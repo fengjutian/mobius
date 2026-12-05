@@ -22,15 +22,15 @@
 
 use std::{
     sync::{
-        mpsc::{channel, Receiver, TryRecvError},
         Arc,
+        mpsc::{Receiver, TryRecvError, channel},
     },
     time::{Duration, Instant},
 };
 
 use codeweaver_editor_core::Editor;
 use codeweaver_inference::completion::{
-    backend_from_env, budget_from_env, trim_to_the_block, CompletionBackend, CompletionRequest,
+    CompletionBackend, CompletionRequest, backend_from_env, budget_from_env, trim_to_the_block,
 };
 use codeweaver_text::{Buffer, BufferVersion, TextOffset};
 
@@ -58,6 +58,14 @@ pub const MAX_AFTER: usize = 8;
 
 /// How many tokens the answer may have.
 pub const MAX_TOKENS: usize = 64;
+
+/// How long the hands have to be still before the model is asked.
+///
+/// A question about a text that is still being written is of no use: the
+/// answer is about a text that is gone by the time it comes. The window
+/// wakes up every hundred milliseconds, so the question goes out with the
+/// first wake-up after the hands are still.
+pub const DEBOUNCE: Duration = Duration::from_millis(60);
 
 /// The suggestion that is on offer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +112,9 @@ pub struct Inline {
     /// The same text is not asked about twice: the answer would be the same
     /// answer.
     asked: Option<String>,
+    /// The text that is waiting to be asked about, and when it stopped
+    /// changing.
+    pending: Option<(usize, Instant)>,
     /// How long the editor waits for an answer.
     budget: Duration,
 }
@@ -132,8 +143,18 @@ impl Inline {
             answer: None,
             suggestion: None,
             asked: None,
+            pending: None,
             budget: budget_from_env(),
         }
+    }
+
+    /// Notes that the text has changed, so that the model is asked about it.
+    ///
+    /// The question does not go out at once: it goes out when the hands have
+    /// been still for a moment. A question about a text that is still being
+    /// written is of no use.
+    pub fn note_the_change(&mut self, tab: usize) {
+        self.pending = Some((tab, Instant::now()));
     }
 
     /// Whether there is a model to ask.
@@ -187,9 +208,7 @@ impl Inline {
         // then, and the answer is dropped then.
         std::thread::spawn(move || {
             let text = match backend.complete(&request) {
-                Ok(completion) => {
-                    Ok(trim_to_the_block(&completion.text, indent, MAX_LINES))
-                }
+                Ok(completion) => Ok(trim_to_the_block(&completion.text, indent, MAX_LINES)),
                 Err(error) => Err(error.to_string()),
             };
             let _ = sender.send(Answer {
@@ -209,21 +228,35 @@ impl Inline {
 
     /// Collects the answer of the model, if it has come.
     ///
+    /// The question goes out from here as well: the window wakes up every
+    /// hundred milliseconds, and the question goes out with the first
+    /// wake-up after the hands have been still.
+    ///
     /// Returns whether something changed, so that the window knows that it
     /// has to draw again.
     pub fn poll(&mut self, editor: &Editor) -> bool {
+        let mut changed = false;
+        // The question goes out when the hands have been still for a moment,
+        // and only when no question is on its way: one question at a time.
+        if self.answer.is_none()
+            && let Some((tab, still_since)) = self.pending
+            && still_since.elapsed() >= DEBOUNCE
+        {
+            self.pending = None;
+            changed |= self.ask(tab, editor);
+        }
         let Some(answers) = self.answer.as_ref() else {
-            return false;
+            return changed;
         };
         let answer = match answers.try_recv() {
             Ok(answer) => {
                 self.answer = None;
                 answer
             }
-            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Empty) => return changed,
             Err(TryRecvError::Disconnected) => {
                 self.answer = None;
-                return false;
+                return changed;
             }
         };
         let buffer = editor.buffer();
@@ -236,8 +269,18 @@ impl Inline {
                     return true;
                 }
                 // The answer is of no use when the text has moved on since
-                // the question, or when the caret is somewhere else.
-                if answer.version != buffer.version() || answer.offset != caret {
+                // the question. The question is asked again for the text
+                // that is there now: one question at a time, and the last
+                // one is about the text the person has finished with.
+                if answer.version != buffer.version() {
+                    // The text may be the same as it was: the question about
+                    // it is asked again.
+                    self.asked = None;
+                    self.pending = Some((answer.tab, Instant::now()));
+                    return true;
+                }
+                // The answer is of no use when the caret is somewhere else.
+                if answer.offset != caret {
                     return true;
                 }
                 if text.trim().is_empty() {
@@ -350,7 +393,12 @@ fn question_of(buffer: &Buffer, caret: usize) -> Option<Question> {
         .take_while(|character| *character == ' ' || *character == '\t')
         .count();
     let first = line.saturating_sub(PREFIX_LINES);
-    let last = (line + SUFFIX_LINES).min(buffer.line_count().saturating_sub(1));
+    let mut last = (line + SUFFIX_LINES).min(buffer.line_count().saturating_sub(1));
+    // The last line of a document that ends with a line break is empty, and
+    // there is nothing of it to send.
+    if last > line && buffer.line_text(last).is_empty() {
+        last -= 1;
+    }
     let prefix = buffer.slice(buffer.line_range(first).start..TextOffset(caret));
     let suffix = buffer.slice(TextOffset(caret)..buffer.line_range(last).end);
     Some(Question {
@@ -472,7 +520,10 @@ mod tests {
         assert!(inline.ask(0, &editor));
         assert!(wait_for_the_answer(&mut inline, &editor));
         assert!(inline.accept(&mut editor));
-        assert_eq!(editor.buffer().slice(TextOffset(0)..TextOffset(15)), "let value = 42;");
+        assert_eq!(
+            editor.buffer().slice(TextOffset(0)..TextOffset(15)),
+            "let value = 42;"
+        );
     }
 
     #[test]
@@ -497,7 +548,10 @@ mod tests {
         assert!(inline.ask(0, &editor));
         assert!(wait_for_the_answer(&mut inline, &editor));
         assert!(inline.accept_next_word(&mut editor));
-        assert_eq!(editor.buffer().slice(TextOffset(0)..TextOffset(9)), "let value");
+        assert_eq!(
+            editor.buffer().slice(TextOffset(0)..TextOffset(9)),
+            "let value"
+        );
     }
 
     #[test]
@@ -509,7 +563,10 @@ mod tests {
         assert!(wait_for_the_answer(&mut inline, &editor));
         inline.dismiss();
         assert!(!inline.accept(&mut editor));
-        assert_eq!(editor.buffer().slice(TextOffset(0)..TextOffset(14)), "let value = 1;");
+        assert_eq!(
+            editor.buffer().slice(TextOffset(0)..TextOffset(14)),
+            "let value = 1;"
+        );
     }
 
     #[test]
@@ -552,16 +609,54 @@ mod tests {
         let mut editor = editor_of("let value = 1;\n");
         editor.set_carets(&[TextOffset(12)]);
         assert!(inline.ask(0, &editor));
-        assert!(!inline.ask(0, &editor), "the same text is not asked about twice");
+        assert!(
+            !inline.ask(0, &editor),
+            "the same text is not asked about twice"
+        );
+    }
+
+    #[test]
+    fn the_question_goes_out_when_the_hands_are_still() {
+        let mut inline = inline_of("42;");
+        let mut editor = editor_of("let value = \n");
+        editor.set_carets(&[TextOffset(12)]);
+        inline.note_the_change(0);
+        // The hands are still for a moment: the question goes out.
+        std::thread::sleep(DEBOUNCE + Duration::from_millis(10));
+        assert!(inline.poll(&editor));
+        for _ in 0..400 {
+            if inline.suggestion().is_some() {
+                break;
+            }
+            inline.poll(&editor);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            inline.suggestion().map(|suggestion| suggestion.text.clone()),
+            Some("42;".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_question_waits_for_the_hands_to_stop() {
+        let mut inline = inline_of("42;");
+        let editor = editor_of("let value = \n");
+        inline.note_the_change(0);
+        assert!(
+            !inline.poll(&editor),
+            "the question waits for the hands to stop"
+        );
+        assert!(inline.suggestion().is_none());
     }
 
     #[test]
     fn the_question_is_the_text_around_the_caret() {
         let buffer = Buffer::new("fn main() {\n    let value = 1;\n}\n");
+        // The caret is after "va", in the middle of the word "value".
         let caret = 22;
         let question = question_of(&buffer, caret).expect("there is a question");
-        assert_eq!(question.prefix, "fn main() {\n    let value");
-        assert_eq!(question.suffix, " = 1;\n}");
+        assert_eq!(question.prefix, "fn main() {\n    let va");
+        assert_eq!(question.suffix, "lue = 1;\n}");
         assert_eq!(question.indent, 4);
     }
 
@@ -583,7 +678,10 @@ mod tests {
         let caret = text.len() - 1;
         let question = question_of(&buffer, caret).expect("there is a question");
         let lines = question.prefix.lines().count();
-        assert!(lines <= PREFIX_LINES + 1, "the prefix is not too long: {lines}");
+        assert!(
+            lines <= PREFIX_LINES + 1,
+            "the prefix is not too long: {lines}"
+        );
     }
 
     #[test]
@@ -606,9 +704,9 @@ mod tests {
     fn there_is_no_model_when_none_is_named() {
         // The machine of the test may have a model; the editor is only
         // checked when there is none.
-        let inline = Inline::new();
+        let mut inline = Inline::new();
         if !inline.is_ready() {
-            let mut editor = editor_of("let value = 1;\n");
+            let editor = editor_of("let value = 1;\n");
             assert!(!inline.ask(0, &editor));
             assert!(inline.suggestion().is_none());
         }

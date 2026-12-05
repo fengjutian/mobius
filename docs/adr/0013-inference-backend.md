@@ -99,8 +99,19 @@ trait InferenceBackend {
 
 落地位置：接口与两个后端在 `editor/crates/inference`（包名 `codeweaver-inference`），
 索引在 `editor/crates/workspace/src/semantic.rs`，接线路径是查找面板的「按意思找」
-模式（`SearchPanel::start_the_search_by_meaning`）。目前只做了 `embed` 这一半，
-`complete` 与路由表还没做。
+模式（`SearchPanel::start_the_search_by_meaning`）。
+
+`complete` 这一半已经落地，但形状和本文写的不一样，得记下来：接口是
+`CompletionBackend::complete(&CompletionRequest) -> Result<Completion, CompletionError>`，
+**不是流式**（`CompletionRequest` 里没有 `CancelToken`）。取消是靠"答案回来时对不上就丢掉"
+实现的——版本、光标、预算三项都对不上就丢。理由是流式要改 HTTP 读取路径（SSE 分帧），
+而本机没有模型可验证流式的收益，先把交互层做完整。什么时候补流式，取决于本机跑起来
+之后的实测延迟。
+
+落地的位置：`editor/crates/inference/src/completion.rs` 放接口与 HTTP 后端，
+`editor/crates/platform/src/services/inline.rs` 放交互层（什么时候问、答案什么时候作废、
+按键怎么用）。路由表（`InferenceRouter`）仍然没有做：现在的"路由"只是
+「有没有配 `CODEWEAVER_COMPLETION_URL`」。
 
 ## 被否决的方案
 

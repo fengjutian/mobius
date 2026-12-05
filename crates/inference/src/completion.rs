@@ -20,7 +20,7 @@
 
 use std::{fmt, sync::Arc, time::Duration};
 
-use http_client::{http, AsyncBody, HttpClient, HttpRequestExt, Json};
+use http_client::{AsyncBody, HttpClient, HttpRequestExt, Json, http};
 use serde::{Deserialize, Serialize};
 
 /// The environment variable that says where the model is.
@@ -214,8 +214,8 @@ impl CompletionBackend for HttpBackend {
                 .map_err(|error| CompletionError::Unreachable(error.to_string()))?;
             Ok::<String, CompletionError>(text)
         })?;
-        let answer: TheAnswer =
-            serde_json::from_str(&answer).map_err(|error| CompletionError::BadAnswer(error.to_string()))?;
+        let answer: TheAnswer = serde_json::from_str(&answer)
+            .map_err(|error| CompletionError::BadAnswer(error.to_string()))?;
         let choice = answer
             .choices
             .into_iter()

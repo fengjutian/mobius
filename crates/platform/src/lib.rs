@@ -8155,6 +8155,9 @@ impl NativeApplication {
                 };
                 if taken {
                     self.status = Some(format!("已接受行内补全（{name}，{lines} 行）"));
+                    // The text is changed: the model is asked about the text
+                    // that is there now.
+                    self.inline.note_the_change(tab);
                 }
                 taken
             }
@@ -8172,23 +8175,22 @@ impl NativeApplication {
 
     /// Asks the model what could come next at the caret.
     ///
-    /// The question is asked on a thread of its own: the window keeps
-    /// drawing while the model thinks, and the answer that comes late is
-    /// thrown away.
+    /// The question does not go out at once: it goes out when the hands have
+    /// been still for a moment. A question about a text that is still being
+    /// written is of no use.
     fn ask_for_inline_completion(&mut self) {
         if !self.inline.is_ready() {
             return;
         }
         let tab = front_tab(&self.groups);
-        let editor = &self.panes[tab].editor;
-        self.inline.ask(tab, editor);
+        self.inline.note_the_change(tab);
     }
 
     /// Collects the answer of the model, if it has come.
     ///
     /// The model talks on a thread of its own, so its answer is collected
-    /// once per frame — the same way the answer of the language server is.
-    /// Returns whether something the user can see changed.
+    /// once the window wakes up — the same way the answer of the language
+    /// server is. Returns whether something the user can see changed.
     fn pump_inline(&mut self) -> bool {
         let editor = &self.panes[front_tab(&self.groups)].editor;
         self.inline.poll(editor)
@@ -15298,6 +15300,12 @@ impl ApplicationHandler for NativeApplication {
         {
             self.ask_the_windows_to_be_drawn();
         }
+        // The model of the line completion is asked when the hands stop, and
+        // it answers on a thread of its own: the window has to wake up to
+        // hear what it said.
+        if self.pump_inline() {
+            self.ask_the_windows_to_be_drawn();
+        }
         // The work that is not saved is written to a backup every few
         // seconds, so that a crash does not throw it away.
         self.pump_hot_exit();
@@ -16055,11 +16063,6 @@ impl ApplicationHandler for NativeApplication {
                 // The language server answers on its own thread, so its
                 // answers are collected the same way.
                 if self.pump_lsp() {
-                    window.request_redraw();
-                }
-                // The model of the line completion answers on its own thread
-                // as well.
-                if self.pump_inline() {
                     window.request_redraw();
                 }
                 // The task talks on a thread of its own as well.
@@ -21065,6 +21068,85 @@ mod tests {
         assert!(app.hover.as_deref().is_some_and(|text| text.contains("fn answer")));
         assert!(app.handle_lsp_key(&named(NamedKey::Escape)));
         assert!(app.hover.is_none());
+    }
+
+    /// A model that always says the same thing.
+    struct TheModel {
+        answer: String,
+    }
+
+    impl codeweaver_inference::completion::CompletionBackend for TheModel {
+        fn name(&self) -> &str {
+            "测试模型"
+        }
+
+        fn complete(
+            &self,
+            _request: &codeweaver_inference::completion::CompletionRequest,
+        ) -> Result<
+            codeweaver_inference::completion::Completion,
+            codeweaver_inference::completion::CompletionError,
+        > {
+            Ok(codeweaver_inference::completion::Completion {
+                text: self.answer.clone(),
+            })
+        }
+    }
+
+    #[test]
+    fn the_tab_key_takes_the_suggestion_of_the_model() {
+        let path = scratch("inline.txt");
+        fs::write(&path, "let value = \n").unwrap();
+        let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+        app.inline = inline::Inline::with_backend(Some(std::sync::Arc::new(TheModel {
+            answer: "42;".to_owned(),
+        })));
+        // The caret stands at the end of the line.
+        app.editor_mut().set_carets(&[TextOffset(12)]);
+        let tab = front_tab(&app.groups);
+        app.inline.note_the_change(tab);
+        // The question goes out when the hands have been still.
+        std::thread::sleep(inline::DEBOUNCE + Duration::from_millis(10));
+        for _ in 0..400 {
+            app.pump_inline();
+            if app.inline.suggestion().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            app.inline.suggestion().is_some(),
+            "the model answered and the answer is on offer"
+        );
+
+        assert!(app.handle_lsp_key(&named(NamedKey::Tab)));
+        assert_eq!(app.editor().text(), "let value = 42;\n");
+    }
+
+    #[test]
+    fn the_escape_key_throws_the_suggestion_of_the_model_away() {
+        let path = scratch("inline-escape.txt");
+        fs::write(&path, "let value = \n").unwrap();
+        let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+        app.inline = inline::Inline::with_backend(Some(std::sync::Arc::new(TheModel {
+            answer: "42;".to_owned(),
+        })));
+        app.editor_mut().set_carets(&[TextOffset(12)]);
+        let tab = front_tab(&app.groups);
+        app.inline.note_the_change(tab);
+        std::thread::sleep(inline::DEBOUNCE + Duration::from_millis(10));
+        for _ in 0..400 {
+            app.pump_inline();
+            if app.inline.suggestion().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.inline.suggestion().is_some());
+
+        assert!(app.handle_lsp_key(&named(NamedKey::Escape)));
+        assert!(app.inline.suggestion().is_none());
+        assert_eq!(app.editor().text(), "let value = \n");
     }
 
     #[test]

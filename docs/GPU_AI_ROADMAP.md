@@ -214,3 +214,43 @@ CODEWEAVER_FRAME_STATS=<path>
   是「有没有配 `CODEWEAVER_EMBEDDING_URL`」；索引还没有落盘的**自动**位置（能存能读，
   但没人替它决定存哪儿）；10 万行仓库的首轮 ≤ 60 s、增量 ≤ 2 s 这两个验收数字
   **还没有实测**（本机没有 embedding 模型，只有词法后端）。
+
+**2026-12-05（阶段 3 的第三块）**
+
+- **行内补全已落地**：后端在 `editor/crates/inference/src/completion.rs`，交互层在
+  `editor/crates/platform/src/services/inline.rs`；
+- **问法是 FIM（fill-in-the-middle）**：把光标前的代码和光标后的代码一起发给模型，
+  模型写中间。这是开源实现里通行的做法——llama.cpp 的 server、vLLM、LM Studio、
+  janas-server 都答这个形状（`POST /v1/completions`，前缀放 `prompt`、后缀放 `suffix`；
+  llama.cpp 还有原生的 `POST /infill`）。选了 `/v1/completions` + `suffix`，因为它兼容面最广；
+- **模型在别处，不在编辑器进程里**：配 `CODEWEAVER_COMPLETION_URL`（可选
+  `CODEWEAVER_COMPLETION_MODEL`，默认 `local-model`）才生效。**没配就什么都不发生**——
+  和 embedding 不一样，这里**没有词法兜底**：代码不是没有模型也能算出来的东西，
+  编辑器不自己写代码，也不假装有模型；
+- **预算**：`CODEWEAVER_COMPLETION_BUDGET_MS`，默认 300 ms。超时的请求直接作废，
+  HTTP 请求本身也带这个超时；
+- **什么时候问**：打字停下来（去抖 60 ms，窗口每 100 ms 醒一次，所以最迟下一次醒来就问）；
+  **一次只问一个**，上一次还在路上就不重复问。答案回来要同时满足三条才显示：
+  文本版本没变、光标没动、没超预算；否则丢掉并重新问一次；
+- **什么时候不问**：光标右边同一行超过 8 个字符（那是在改已有的代码，不是在续写）、
+  有选区、文本没变过；
+- **窗口**：前缀 40 行、后缀 20 行。**不放别的文件的代码**——janas-server 的经验是
+  别的文件放在最前面、经常变，会让整段 prompt 重新读一遍；
+- **截断规则**：缩进比光标那行浅的地方就是结尾（llama.cpp 的 `n_indent` 是同一条规则），
+  最多 20 行，末尾的空行丢掉；
+- **按键**：Tab 全收、Shift+Tab 只收第一行、Ctrl+Right 收下一个词、Esc 丢掉。
+  语言服务器的弹窗和片段的占位符优先于幽灵文本——那两样是打字的人要的，幽灵文本只是猜测；
+- **画法**：幽灵文本（ghost text），用主题里的 `text_ghost` 颜色画在光标处，盖在原文字上，
+  和 VS Code 的画法一样；
+- 开源对标（先看了别人怎么做）：llama.cpp server 的 `/v1/completions`（带 `suffix`）与
+  原生 `/infill`（`input_prefix` / `input_suffix` / `n_indent` / `t_max_predict_ms`）、
+  janas-server（`/v1/completions` + `suffix`）、Copilot 式的交互（ghost text、Tab 全收、
+  Shift+Tab 收首行、Ctrl+Right 收下一个词、光标右侧 ≤ 8 字符才自动触发）；
+- 未完成：**流式没做**，现在是一次拿整段，所以「首 token 早到」这条没有兑现——
+  实测 llama.cpp 冷启动后的第一个窗口要 17 s、热窗口 1.5–2.2 s，所以**用本机模型时
+  预算要调大**（`CODEWEAVER_COMPLETION_BUDGET_MS=3000` 之类），300 ms 的默认值只对
+  足够快的服务有效；**「补全端到端 p95 ≤ 300 ms」这个验收数字还没有实测**
+  （本机没有模型服务，也没有接帧统计）；**路由表（`InferenceRouter`）没有**，
+  现在只有「有没有配 URL」这一个分支；**没有模型时的界面没有专门入口**，
+  只有环境变量这一条路。
+
