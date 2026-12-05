@@ -318,9 +318,13 @@ impl Inline {
     /// the text that is there now.
     ///
     /// A suggestion that is about another text is of no use: it would stand
-    /// at a place where it does not belong.
-    pub fn ghost_text(&self, editor: &Editor) -> Option<&str> {
+    /// at a place where it does not belong. The tab is part of that: another
+    /// file may have the same caret in the same version of its text.
+    pub fn ghost_text(&self, tab: usize, editor: &Editor) -> Option<&str> {
         let suggestion = self.suggestion.as_ref()?;
+        if suggestion.tab != tab {
+            return None;
+        }
         if suggestion.offset != editor.caret().0 {
             return None;
         }
@@ -632,7 +636,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
-            inline.suggestion().map(|suggestion| suggestion.text.clone()),
+            inline
+                .suggestion()
+                .map(|suggestion| suggestion.text.clone()),
             Some("42;".to_owned())
         );
     }

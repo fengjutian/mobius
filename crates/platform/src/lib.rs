@@ -16179,9 +16179,10 @@ impl ApplicationHandler for NativeApplication {
                     && self.completion_origin == self.completion_target();
                 // The suggestion of the model belongs to the file that is on
                 // screen: it is worked out before the panes are borrowed.
+                let ghost_tab = front_tab(&self.groups);
                 let ghost = self
                     .inline
-                    .ghost_text(&self.panes[front_tab(&self.groups)].editor)
+                    .ghost_text(ghost_tab, &self.panes[ghost_tab].editor)
                     .map(str::to_owned);
                 let Some(renderer) = self.renderer.as_mut() else {
                     return;
