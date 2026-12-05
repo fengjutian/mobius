@@ -12,6 +12,7 @@
 //!   "description": "A few commands for Rust projects",
 //!   "engines": { "codeweaver": ">=0.10.0" },
 //!   "main": "./main.js",
+//!   "icon": "beaker",
 //!   "activationEvents": ["onCommand:rust-tools.format"],
 //!   "contributes": {
 //!     "commands": [
@@ -99,6 +100,16 @@ pub struct Manifest {
     /// An extension without a program only contributes commands on paper; it
     /// is read, listed, and says that it cannot be started yet.
     pub main: Option<String>,
+    /// The icon of the extension, when it has one.
+    ///
+    /// It is the **name of a glyph of the editor's icon font** — `beaker`,
+    /// `rocket`, `gear`. The editor draws that glyph where the extension is
+    /// shown: a view of the extension gets it on the activity bar.
+    ///
+    /// A name that the icon font does not have is **not** an error: the
+    /// extension is still an extension, and the editor says that it does not
+    /// know the icon and draws the icon of the extensions instead.
+    pub icon: Option<String>,
     /// The engine of the editor it is written for: `>=0.10.0`.
     pub engines: String,
     /// What makes the editor start it.
@@ -195,6 +206,26 @@ pub fn parse(text: &str) -> Loaded {
     let display_name = text_of(object, "displayName").unwrap_or_else(|| name.clone());
     let publisher = text_of(object, "publisher");
     let description = text_of(object, "description");
+
+    // The icon of the extension: the name of a glyph of the editor's icon
+    // font. The name is **not checked here** — this crate does not know the
+    // font — but a field that is not a name at all is a mistake in the
+    // manifest, and it is said out loud.
+    let icon = match object.get("icon") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(icon)) => {
+            let icon = icon.trim();
+            if icon.is_empty() {
+                None
+            } else {
+                Some(icon.to_owned())
+            }
+        }
+        Some(_) => {
+            errors.push(format!("扩展 {name} 的 icon 不是图标的名字"));
+            None
+        }
+    };
 
     // The extension says which editor it is written for, and the editor says
     // whether that is the one it is. An extension that asks for another
@@ -430,6 +461,7 @@ pub fn parse(text: &str) -> Loaded {
             publisher,
             description,
             main,
+            icon,
             engines,
             activation,
             commands,
@@ -553,8 +585,49 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_without_a_name_says_so() {
-        let loaded = parse(r#"{ "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#);
+    fn the_icon_of_an_extension_is_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "icon": "beaker"
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.icon.as_deref(), Some("beaker"));
+    }
+
+    #[test]
+    fn a_manifest_without_an_icon_has_none() {
+        let loaded = parse(a_manifest());
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.icon, None);
+    }
+
+    #[test]
+    fn an_icon_that_is_not_a_name_is_refused() {
+        // The name of a glyph is a name: a number is a mistake in the
+        // manifest, and it is said out loud.
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "icon": 42
+            }"#,
+        );
+        assert!(loaded.manifest.is_none());
+        assert!(
+            loaded.errors.iter().any(|error| error.contains("icon")),
+            "got {:?}",
+            loaded.errors
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_a_name_says_so() {        let loaded = parse(r#"{ "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#);
         assert!(loaded.manifest.is_none());
         assert!(
             loaded.errors.iter().any(|error| error.contains("name")),

@@ -44,6 +44,9 @@ fn the_glyphs() -> &'static HashMap<String, char> {
             let Some(name) = name else {
                 continue;
             };
+            if name.is_empty() {
+                continue;
+            }
             let Some(character) = characters.get(&index) else {
                 continue;
             };
@@ -161,10 +164,12 @@ fn the_characters_of_the_glyphs(font: &[u8]) -> Option<HashMap<usize, char>> {
     let (sub, _) = chosen?;
 
     // The table of format 4: the characters are in pieces, and each piece
-    // says which glyphs it stands for.
+    // says which glyphs it stands for. The pieces follow one another: the
+    // ends of the ranges, the starts of them, the change of every glyph,
+    // and the place where the glyphs are written out.
     let segments = u16::from_be_bytes(font.get(sub + 6..sub + 8)?.try_into().ok()?) as usize / 2;
     let ends_at = sub + 14;
-    let starts_at = ends_at + segments * 2;
+    let starts_at = sub + 16 + segments * 2;
     let deltas_at = starts_at + segments * 2;
     let ranges_at = deltas_at + segments * 2;
 
@@ -255,6 +260,10 @@ mod tests {
         // The font of this editor has 630 icons. A font that is read half way
         // is a font that is half an icon set, and the count is what says so.
         assert_eq!(how_many_glyphs(), 630);
+        // The sum of the codepoints of all of them: it says that the table
+        // is the one of the font and not a part of it.
+        let sum: u32 = the_glyphs().values().map(|one| *one as u32).sum();
+        assert_eq!(sum, 38_004_928);
     }
 
     #[test]
@@ -272,31 +281,5 @@ mod tests {
     fn a_file_that_is_not_a_font_has_no_glyphs() {
         assert!(the_names_of_the_glyphs(b"not a font at all").is_none());
         assert!(the_characters_of_the_glyphs(b"not a font at all").is_none());
-    }
-
-    #[test]
-    fn debug_the_tables() {
-        println!("post: {:?}", the_table(ICON_FONT, b"post"));
-        println!("cmap: {:?}", the_table(ICON_FONT, b"cmap"));
-        let names = the_names_of_the_glyphs(ICON_FONT);
-        let characters = the_characters_of_the_glyphs(ICON_FONT);
-        println!("names: {:?}", names.as_ref().map(|v| v.len()));
-        println!("chars: {:?}", characters.as_ref().map(|v| v.len()));
-        if let (Some(names), Some(characters)) = (names, characters) {
-            let mut hits = 0;
-            for (index, name) in names.iter().enumerate() {
-                if name.is_some() && characters.contains_key(&index) {
-                    hits += 1;
-                }
-            }
-            println!("hits: {hits}");
-            println!(
-                "the keys of the characters: {:?} .. {:?}",
-                characters.keys().min(),
-                characters.keys().max()
-            );
-            println!("name 1: {:?}, character 1: {:?}", names[1], characters.get(&1));
-            println!("name 630: {:?}, character 630: {:?}", names[630], characters.get(&630));
-        }
     }
 }

@@ -289,6 +289,12 @@ pub struct ExtensionView {
     pub extension_id: String,
     /// The name of the extension it belongs to.
     pub extension: String,
+    /// The icon of the extension, when it has one.
+    ///
+    /// It is the name of a glyph of the editor's icon font. The view is
+    /// drawn with it on the activity bar, so that a person can tell whose
+    /// view they are looking at.
+    pub icon: Option<String>,
 }
 
 /// The views the extensions add, and what was refused.
@@ -325,6 +331,19 @@ pub fn views_of(extensions: &[Installed]) -> Views {
             }
             continue;
         }
+        // The icon of the extension is the name of a glyph of the icon font.
+        // A name that the font does not have is **said out loud**, and the
+        // view is drawn with the icon of the extensions instead: a view
+        // without an icon is better than a view with the wrong one.
+        let icon = match installed.manifest.icon.as_deref() {
+            Some(name) if crate::icons::codepoint_of_name(name).is_none() => {
+                views.refusals.push(format!(
+                    "扩展 {extension} 的图标 {name} 图标字体里没有：它的视图画的是扩展的图标"
+                ));
+                None
+            }
+            other => other.map(str::to_owned),
+        };
         for view in &installed.manifest.views {
             if !taken.insert(view.id.clone()) {
                 views.refusals.push(format!(
@@ -338,6 +357,7 @@ pub fn views_of(extensions: &[Installed]) -> Views {
                 name: view.name.clone(),
                 extension_id: extension_id.clone(),
                 extension: extension.clone(),
+                icon: icon.clone(),
             });
         }
     }
@@ -625,6 +645,18 @@ mod tests {
         views: Vec<(&str, &str)>,
         menus: Vec<(&str, &str)>,
     ) -> Installed {
+        an_extension_with_menus_and_icon(name, with_main, enabled, views, menus, None)
+    }
+
+    /// An extension that brings an icon of its own.
+    fn an_extension_with_menus_and_icon(
+        name: &str,
+        with_main: bool,
+        enabled: bool,
+        views: Vec<(&str, &str)>,
+        menus: Vec<(&str, &str)>,
+        icon: Option<&str>,
+    ) -> Installed {
         Installed {
             folder: PathBuf::from(format!("C:/ext/{name}")),
             manifest: Manifest {
@@ -634,6 +666,7 @@ mod tests {
                 publisher: Some("codeweaver".to_owned()),
                 description: None,
                 main: with_main.then(|| "./main.js".to_owned()),
+                icon: icon.map(str::to_owned),
                 engines: ">=0.10.0".to_owned(),
                 activation: vec![format!("onCommand:{name}.go")],
                 commands: vec![Contribution {
@@ -1051,6 +1084,46 @@ mod tests {
         assert_eq!(views.views[0].extension_id, "codeweaver.one");
         assert_eq!(views.views[0].extension, "Extension one");
         assert!(views.refusals.is_empty(), "got {:?}", views.refusals);
+    }
+
+    #[test]
+    fn the_view_of_an_extension_brings_the_icon_of_the_extension() {
+        let views = views_of(&[an_extension_with_menus_and_icon(
+            "one",
+            true,
+            true,
+            vec![("one.panel", "我的面板")],
+            Vec::new(),
+            Some("beaker"),
+        )]);
+        assert_eq!(views.views.len(), 1);
+        assert_eq!(views.views[0].icon.as_deref(), Some("beaker"));
+        assert!(views.refusals.is_empty(), "got {:?}", views.refusals);
+    }
+
+    #[test]
+    fn an_icon_that_the_font_does_not_have_is_said_out_loud() {
+        // The view is still there — it is drawn with the icon of the
+        // extensions — but the person is told that the icon they asked for
+        // is not one the editor has.
+        let views = views_of(&[an_extension_with_menus_and_icon(
+            "one",
+            true,
+            true,
+            vec![("one.panel", "我的面板")],
+            Vec::new(),
+            Some("not-an-icon-at-all"),
+        )]);
+        assert_eq!(views.views.len(), 1);
+        assert_eq!(views.views[0].icon, None);
+        assert!(
+            views
+                .refusals
+                .iter()
+                .any(|refusal| refusal.contains("not-an-icon-at-all")),
+            "got {:?}",
+            views.refusals
+        );
     }
 
     #[test]

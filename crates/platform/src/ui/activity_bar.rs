@@ -103,6 +103,11 @@ pub enum Section {
         id: String,
         /// The name the person reads above it.
         name: String,
+        /// The icon of the extension that added it, when it has one.
+        ///
+        /// It is the name of a glyph of the editor's icon font: the extension
+        /// brings the icon of its own, and this is where it is written down.
+        icon: Option<String>,
     },
 }
 
@@ -403,26 +408,37 @@ pub fn draw_settings(scene: &mut FrameScene, viewport: Rect, bar: Rect, theme: &
 
 /// Draws the icon of one activity.
 fn draw_icon(scene: &mut FrameScene, viewport: Rect, section: &Section, icon: Rect, color: Color) {
-    icons::draw(scene, viewport, icon, icon_of(section), color);
+    match section {
+        Section::Builtin(_) => icons::draw(scene, viewport, icon, icon_of(section), color),
+        // The icon of an extension is the one it brings: the name of a glyph
+        // of the icon font. A name that the font does not have is drawn as
+        // the icon of the extensions — the view is still there, and it says
+        // that it belongs to an extension.
+        Section::View { icon: Some(name), .. } => {
+            if !icons::draw_by_name(scene, viewport, icon, name, color) {
+                icons::draw(scene, viewport, icon, icons::Icon::Extensions, color);
+            }
+        }
+        Section::View { icon: None, .. } => {
+            icons::draw(scene, viewport, icon, icons::Icon::Extensions, color);
+        }
+    }
 }
 
 /// The glyph of an activity in the icon font.
 ///
 /// The names are the ones Codicons gives them: the file tree is `files`, the
 /// debugger is `debug-alt` (the bug with a play mark on it).
-///
-/// An extension cannot bring an icon of its own yet, so a view of an
-/// extension gets the icon of the extensions: it says that this one belongs
-/// to an extension.
 fn icon_of(section: &Section) -> icons::Icon {
     match section {
         Section::Builtin(Activity::Files) => icons::Icon::Files,
         Section::Builtin(Activity::Search) => icons::Icon::Search,
         Section::Builtin(Activity::SourceControl) => icons::Icon::SourceControl,
         Section::Builtin(Activity::Debug) => icons::Icon::Debug,
-        Section::Builtin(Activity::Extensions) | Section::View { .. } => icons::Icon::Extensions,
+        Section::Builtin(Activity::Extensions) => icons::Icon::Extensions,
         Section::Builtin(Activity::Problems) => icons::Icon::Problems,
         Section::Builtin(Activity::Agent) => icons::Icon::Chat,
+        Section::View { .. } => icons::Icon::Extensions,
     }
 }
 
@@ -479,6 +495,7 @@ mod tests {
         Section::View {
             id: id.to_owned(),
             name: name.to_owned(),
+            icon: None,
         }
     }
 
@@ -704,5 +721,70 @@ mod tests {
         side.show(a_view("gone.panel", "走了的视图"));
         let sections = Activity::sections();
         assert_eq!(side.next(&sections), Section::Builtin(Activity::Files));
+    }
+
+    /// A view an extension added, with the icon it brings.
+    fn a_view_with_icon(id: &str, name: &str, icon: &str) -> Section {
+        Section::View {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            icon: Some(icon.to_owned()),
+        }
+    }
+
+    /// Draws the bar and returns the glyphs that were drawn.
+    fn the_glyphs(views: &[Section]) -> Vec<String> {
+        let items = ActivityBar::layout(bar(), None, &Badges::default(), views);
+        let mut scene = FrameScene::default();
+        let window = crate::theme::Window::from_colors(&std::collections::BTreeMap::new());
+        let theme = Palette {
+            text: crate::theme::Text::from_colors(&std::collections::HashMap::new(), &window),
+            window,
+        };
+        draw(
+            &mut scene,
+            Rect::new(0.0, 0.0, 48.0, 800.0),
+            Rect::new(0.0, 0.0, 48.0, 800.0),
+            &items.items,
+            &theme,
+        );
+        scene
+            .glyph_runs
+            .iter()
+            .map(|run| run.text.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_view_is_drawn_with_the_icon_of_its_extension() {
+        let view = a_view_with_icon("one.panel", "我的面板", "beaker");
+        let glyphs = the_glyphs(std::slice::from_ref(&view));
+        let beaker = icons::codepoint_of_name("beaker").expect("the font has it");
+        assert!(
+            glyphs.contains(&beaker.to_string()),
+            "the icon of the extension is drawn: {glyphs:?}"
+        );
+    }
+
+    #[test]
+    fn a_view_without_an_icon_is_drawn_with_the_icon_of_the_extensions() {
+        let view = a_view("one.panel", "我的面板");
+        let glyphs = the_glyphs(std::slice::from_ref(&view));
+        let extensions = icons::Icon::Extensions.codepoint().to_string();
+        assert!(
+            glyphs.contains(&extensions),
+            "the icon of the extensions is drawn: {glyphs:?}"
+        );
+    }
+
+    #[test]
+    fn a_view_with_an_icon_the_font_does_not_have_is_drawn_with_the_icon_of_the_extensions() {
+        let view = a_view_with_icon("one.panel", "我的面板", "not-an-icon-at-all");
+        let glyphs = the_glyphs(std::slice::from_ref(&view));
+        let extensions = icons::Icon::Extensions.codepoint().to_string();
+        assert!(
+            glyphs.contains(&extensions),
+            "the icon of the extensions is drawn: {glyphs:?}"
+        );
     }
 }

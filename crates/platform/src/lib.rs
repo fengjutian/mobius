@@ -3604,6 +3604,9 @@ impl NativeApplication {
             .map(|view| Section::View {
                 id: view.id.clone(),
                 name: view.name.clone(),
+                // The icon the extension brings: it is drawn on the activity
+                // bar, so that the person can tell whose view they are on.
+                icon: view.icon.clone(),
             })
             .collect()
     }
@@ -10224,7 +10227,7 @@ impl NativeApplication {
                     "按 Enter 聚焦输入框",
                 )],
             ),
-            Section::View { id, name } => self.rows_of_a_view(id, name, panel),
+            Section::View { id, name, .. } => self.rows_of_a_view(id, name, panel),
         }
     }
 
@@ -27634,6 +27637,7 @@ mod tests {
         Section::View {
             id: "one.panel".to_owned(),
             name: "我的面板".to_owned(),
+            icon: None,
         }
     }
 

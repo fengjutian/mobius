@@ -107,7 +107,7 @@ impl Icon {
             Icon::Ellipsis => '\u{ea7c}',
             Icon::Replace => '\u{eb3d}',
             Icon::Globe => '\u{eb01}',
-            Icon::Json => '\u{eb0f}',
+            Icon::Json => '\u{ea91}',
             Icon::Markdown => '\u{eb1d}',
             Icon::Package => '\u{eb29}',
             Icon::Rocket => '\u{eb44}',
@@ -124,13 +124,13 @@ impl Icon {
             Icon::Debug => "debug-alt",
             Icon::Extensions => "extensions",
             Icon::Chat => "comment",
-            Icon::Problems => "warning",
+            Icon::Problems => "error",
             Icon::FileCode => "file-code",
             Icon::FileSetting => "settings-gear",
             Icon::FileText => "file-text",
             Icon::FilePicture => "file-media",
             Icon::FileWorkspace => "split-vertical",
-            Icon::File => "file",
+            Icon::File => "symbol-file",
             Icon::Folder => "folder",
             Icon::FolderOpened => "folder-opened",
             Icon::ChevronDown => "chevron-down",
@@ -143,7 +143,7 @@ impl Icon {
             Icon::Ellipsis => "ellipsis",
             Icon::Replace => "replace",
             Icon::Globe => "globe",
-            Icon::Json => "json",
+            Icon::Json => "symbol-structure",
             Icon::Markdown => "markdown",
             Icon::Package => "package",
             Icon::Rocket => "rocket",
@@ -152,11 +152,51 @@ impl Icon {
     }
 }
 
+/// The glyph of that name in the icon font.
+///
+/// The name is the one the font calls the picture by: `beaker`, `rocket`,
+/// `gear`. A name that the font does not have is `None` — the caller decides
+/// what to draw instead, and saying so is better than drawing a glyph that
+/// is not the one that was asked for.
+///
+/// This is what lets an **extension bring an icon of its own**: it writes the
+/// name of a glyph in its manifest, and the editor draws that glyph.
+pub fn codepoint_of_name(name: &str) -> Option<char> {
+    codeweaver_render::icon_codepoint(name)
+}
+
 /// Draws an icon in the room the caller gives it.
 ///
 /// The glyph is centered in `rect` and is drawn at the size of the smaller
 /// side, so that an icon in a wide row and in a square box look the same.
 pub fn draw(scene: &mut FrameScene, viewport: Rect, rect: Rect, icon: Icon, color: Color) {
+    push_glyph(scene, viewport, rect, icon.codepoint(), color);
+}
+
+/// Draws the glyph of that name in the room the caller gives it.
+///
+/// It says whether it was drawn: a name that the icon font does not have is
+/// not drawn at all, and the caller puts something else there instead. An
+/// extension that asks for an icon that is not there must not take the place
+/// of the icon of the editor.
+pub fn draw_by_name(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    rect: Rect,
+    name: &str,
+    color: Color,
+) -> bool {
+    match codepoint_of_name(name) {
+        Some(glyph) => {
+            push_glyph(scene, viewport, rect, glyph, color);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Draws one glyph of the icon font.
+fn push_glyph(scene: &mut FrameScene, viewport: Rect, rect: Rect, glyph: char, color: Color) {
     let size = rect.size.width.min(rect.size.height).max(1.0);
     let bounds = Rect::new(
         rect.origin.x + (rect.size.width - size) / 2.0,
@@ -165,7 +205,7 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, rect: Rect, icon: Icon, colo
         size,
     );
     scene.push_text(
-        icon.codepoint().to_string(),
+        glyph.to_string(),
         bounds,
         TextStyle {
             clip: viewport,
@@ -238,6 +278,53 @@ mod tests {
         assert_eq!(Icon::Debug.codepoint(), '\u{eb91}');
         assert_eq!(Icon::Extensions.codepoint(), '\u{eae6}');
         assert_eq!(Icon::FileCode.codepoint(), '\u{eae9}');
+    }
+
+    #[test]
+    fn every_icon_is_the_glyph_the_font_calls_it_by() {
+        // The names written down here are the names of the font, and the
+        // numbers are the ones of the font too: an icon that is not the one
+        // the font has would draw the wrong picture, or nothing at all.
+        for icon in ALL {
+            assert_eq!(
+                codepoint_of_name(icon.name()),
+                Some(icon.codepoint()),
+                "{} is not the glyph the font has",
+                icon.name()
+            );
+        }
+    }
+
+    #[test]
+    fn an_icon_of_an_extension_is_drawn_by_its_name() {
+        let mut scene = FrameScene::default();
+        let drawn = draw_by_name(
+            &mut scene,
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+            Rect::new(10.0, 20.0, 20.0, 20.0),
+            "beaker",
+            Color::rgb(1.0, 1.0, 1.0),
+        );
+        assert!(drawn, "the font has a glyph of that name");
+        assert_eq!(scene.glyph_runs.len(), 1, "one glyph");
+        let run = &scene.glyph_runs[0];
+        assert_eq!(run.family, TextFamily::Icon);
+        assert_eq!(run.text, codepoint_of_name("beaker").unwrap().to_string());
+        assert_eq!(run.font_size, 20.0);
+    }
+
+    #[test]
+    fn an_icon_that_the_font_does_not_have_is_not_drawn() {
+        let mut scene = FrameScene::default();
+        let drawn = draw_by_name(
+            &mut scene,
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+            Rect::new(10.0, 20.0, 20.0, 20.0),
+            "not-an-icon-at-all",
+            Color::rgb(1.0, 1.0, 1.0),
+        );
+        assert!(!drawn, "there is no such glyph");
+        assert!(scene.glyph_runs.is_empty(), "nothing was drawn");
     }
 
     #[test]
