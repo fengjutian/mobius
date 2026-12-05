@@ -484,6 +484,11 @@ pub fn default_registry() -> CommandRegistry {
         command("view.zoomReset", "重置缩放", "视图", "ctrl+0", When::Always),
         command("view.splitRight", "向右分屏", "视图", "ctrl+\\", When::Always),
     command("view.splitDown", "向下分屏", "视图", "ctrl+shift+\\", When::Always),
+        // The two commands that move a tab into the column next to it. The
+        // keys are the ones of the arrow, with the control key: the keys of
+        // the arrows alone are the ones of the navigation.
+        command("workbench.moveTabLeft", "把标签页移到左边的栏", "视图", "ctrl+alt+arrowleft", When::Always),
+        command("workbench.moveTabRight", "把标签页移到右边的栏", "视图", "ctrl+alt+arrowright", When::Always),
         command("workbench.settings", "打开设置", "文件", "ctrl+,", When::Always),
         command("workbench.keybindings", "键盘快捷方式", "文件", "ctrl+k", When::Always),
         command("workbench.save", "保存文件", "文件", "ctrl+s", When::HasFile),

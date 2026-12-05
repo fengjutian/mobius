@@ -7,9 +7,60 @@
 //! The box knows which name it is about, so that the editor can say where
 //! the name is in the document without keeping that in two places.
 
+use codeweaver_lsp::positions::offset_at;
 use codeweaver_lsp::protocol::WorkspaceEdit;
-use codeweaver_text::Buffer;
+use codeweaver_text::{Buffer, TextOffset};
 use winit::keyboard::{Key, NamedKey};
+
+/// One place of a rename, with the text that is there and the text that
+/// takes its place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// The name of the file the place is in.
+    pub file: String,
+    /// The line the place is on, counted from one.
+    pub line: usize,
+    /// The text that is there now.
+    pub before: String,
+    /// The text that takes its place.
+    pub after: String,
+}
+
+impl Change {
+    /// The place in one line, the way the preview shows it.
+    pub fn line(&self) -> String {
+        format!(
+            "{}:{}  -{}  +{}",
+            self.file, self.line, self.before, self.after
+        )
+    }
+}
+
+/// The places of a rename in one file.
+///
+/// The text that is there now is read from the buffer of the file: the server
+/// says which ranges change, and the editor says what is in them.
+///
+/// The places are in the order of the document: the server may say them in
+/// any order, and a list that jumps about is a list nobody can read.
+pub fn changes_of(buffer: &Buffer, edit: &WorkspaceEdit, uri: &str) -> Vec<Change> {
+    let mut changes: Vec<Change> = edit
+        .edits_of(uri)
+        .into_iter()
+        .filter_map(|edit| {
+            let start = offset_at(buffer, edit.range.start)?;
+            let end = offset_at(buffer, edit.range.end)?;
+            Some(Change {
+                file: name_of(uri),
+                line: buffer.line_of_offset(start) + 1,
+                before: buffer.slice(TextOffset(start)..TextOffset(end)),
+                after: edit.new_text,
+            })
+        })
+        .collect();
+    changes.sort_by_key(|change| change.line);
+    changes
+}
 
 /// What a rename is about to change.
 ///
@@ -359,6 +410,61 @@ pub fn word_at_caret(buffer: &Buffer, caret: usize) -> Option<(usize, usize)> {
 mod tests {
     use super::*;
     use codeweaver_lsp::protocol::{Position, Range, TextEdit};
+
+    #[test]
+    fn the_places_of_a_rename_say_what_is_there_and_what_takes_its_place() {
+        let buffer = Buffer::new("fn main() {\n    let count = 1;\n}\n");
+        let uri = "file:///C:/work/main.rs";
+        let mut edit = WorkspaceEdit::default();
+        edit.changes.insert(
+            uri.to_owned(),
+            vec![TextEdit {
+                range: Range {
+                    start: Position::new(1, 8),
+                    end: Position::new(1, 13),
+                },
+                new_text: "total".to_owned(),
+            }],
+        );
+
+        let changes = changes_of(&buffer, &edit, uri);
+
+        assert_eq!(changes.len(), 1, "one place changes");
+        assert_eq!(changes[0].line, 2, "the place is on the second line");
+        assert_eq!(changes[0].before, "count");
+        assert_eq!(changes[0].after, "total");
+    }
+
+    #[test]
+    fn the_places_of_a_rename_are_in_the_order_of_the_document() {
+        let buffer = Buffer::new("fn a() {}\nfn b() {}\n");
+        let uri = "file:///C:/work/main.rs";
+        let mut edit = WorkspaceEdit::default();
+        edit.changes.insert(
+            uri.to_owned(),
+            vec![
+                TextEdit {
+                    range: Range {
+                        start: Position::new(1, 3),
+                        end: Position::new(1, 4),
+                    },
+                    new_text: "bb".to_owned(),
+                },
+                TextEdit {
+                    range: Range {
+                        start: Position::new(0, 3),
+                        end: Position::new(0, 4),
+                    },
+                    new_text: "aa".to_owned(),
+                },
+            ],
+        );
+
+        let changes = changes_of(&buffer, &edit, uri);
+
+        let lines: Vec<usize> = changes.iter().map(|change| change.line).collect();
+        assert_eq!(lines, vec![1, 2], "the places are in the order of the file");
+    }
 
     #[test]
     fn a_part_of_the_text_is_replaced() {

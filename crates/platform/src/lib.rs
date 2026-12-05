@@ -1210,6 +1210,11 @@ struct RenamePreview {
     request: RenameRequest,
     /// What the user is told about it.
     summary: rename::RenameSummary,
+    /// The places that change in the file that is open.
+    ///
+    /// The other files are counted in the summary: their text is on the disk,
+    /// and the editor does not read the disk to draw a preview.
+    changes: Vec<rename::Change>,
 }
 
 /// What came of a change that was put into the files.
@@ -2125,6 +2130,36 @@ impl NativeApplication {
     /// and its own text: it is an editor of its own, under the other one.
     fn split_down(&mut self) {
         self.split_the_window(Axis::Stacked);
+    }
+
+    /// Moves the tab of the active column into the column next to it.
+    ///
+    /// The column the tab goes to is the one next to the active one: the one
+    /// to the right, or the one to the left when there is none to the right.
+    /// A window with one column has nowhere to put the tab, and says so.
+    ///
+    /// The tab goes to the end of the other column: the person who moves it
+    /// wants to see it, and the tab that is in front is the one that was
+    /// there before.
+    fn move_the_tab_to_the_next_column(&mut self, to_the_right: bool) {
+        let tab = front_tab(&self.groups);
+        let Some(source) = self.groups.column_of(tab) else {
+            return;
+        };
+        let count = self.groups.len();
+        if count < 2 {
+            self.status = Some("窗口只有一栏，标签页没有地方可去".to_owned());
+            return;
+        }
+        let destination = if to_the_right {
+            (source + 1) % count
+        } else {
+            (source + count - 1) % count
+        };
+        if self.groups.move_tab(tab, destination, None) {
+            self.status = Some(format!("标签页移到了第 {} 栏", destination + 1));
+            self.save_session();
+        }
     }
 
     /// Divides the active column in two, and opens a file of its own in the
@@ -7439,7 +7474,9 @@ impl NativeApplication {
         let frames = debug.frames.len();
         let body = bottom_panel::content(self.window_layout(size).bottom_panel);
         let Some(index) = debug::frame_in_panel(cursor, body, frames) else {
-            return false;
+            // The click was not on a frame: it may be on a variable, and a
+            // variable that has parts is opened by clicking on it.
+            return self.press_the_debug_variable(cursor, body);
         };
         // Two clicks in a row on the same frame are a double click.
         let now = Instant::now();
@@ -7456,6 +7493,44 @@ impl NativeApplication {
         };
         if debug.select_frame(index) {
             self.status = Some(format!("挑了第 {} 帧", index + 1));
+        }
+        true
+    }
+
+    /// Opens the parts of a variable when the person clicks on it.
+    ///
+    /// A variable that has parts is asked about once: the parts are kept
+    /// until the program walks on. A variable without parts says so, rather
+    /// than doing nothing under the finger of the person.
+    fn press_the_debug_variable(&mut self, cursor: Point, body: Rect) -> bool {
+        let Some(debug) = self.debug.as_ref() else {
+            return false;
+        };
+        let rows = debug::rows_of_variables(&debug.variables, &debug.children);
+        let Some(index) = debug::variable_in_panel(cursor, body, rows.len()) else {
+            return false;
+        };
+        let Some((variable, _)) = rows.get(index) else {
+            return false;
+        };
+        let name = variable.name.clone();
+        let reference = variable.variables_reference;
+        let has_parts = variable.has_children();
+        let shown = debug.children_are_shown(reference);
+        if !has_parts {
+            self.status = Some(format!("{name} 没有下一层"));
+            return true;
+        }
+        if shown {
+            self.status = Some(format!("{name} 的下一层已经在了"));
+            return true;
+        }
+        let Some(debug) = self.debug.as_mut() else {
+            return false;
+        };
+        match debug.ask_for_children(reference) {
+            Ok(()) => self.status = Some(format!("正在读 {name} 的下一层")),
+            Err(error) => self.status = Some(format!("{name} 的下一层读不到：{error}")),
         }
         true
     }
@@ -9018,10 +9093,20 @@ impl NativeApplication {
             return false;
         }
         let said = summary.say(&request.old_name, &request.new_name);
+        // The places that change in the file that is open are worked out now:
+        // the preview is a difference, not a number of places.
+        let changes = {
+            let pane = &self.panes[front_tab(&self.groups)];
+            match pane.document_uri.clone() {
+                Some(uri) => rename::changes_of(pane.editor.buffer(), &edit, &uri),
+                None => Vec::new(),
+            }
+        };
         self.rename_preview = Some(RenamePreview {
             edit,
             request: request.clone(),
             summary,
+            changes,
         });
         self.status = Some(format!("{said}。回车才改，Esc 取消"));
         true
@@ -13088,6 +13173,8 @@ impl NativeApplication {
             }
             "view.splitRight" => self.split_right(),
             "view.splitDown" => self.split_down(),
+            "workbench.moveTabLeft" => self.move_the_tab_to_the_next_column(false),
+            "workbench.moveTabRight" => self.move_the_tab_to_the_next_column(true),
             "workbench.save" => {
                 if let Some(tab) = self.tabs.active().map(|tab| tab.id) {
                     self.save_tab(tab);
@@ -15496,6 +15583,9 @@ impl ApplicationHandler for NativeApplication {
                     state: debug.state,
                     output: &debug.output,
                     variables: &debug.variables,
+                    children: &debug.children,
+                    threads: &debug.threads,
+                    current_thread: Some(debug.thread_id),
                     frame: debug.frame.as_deref(),
                     frames: &debug.frames,
                     selected_frame: debug.selected_frame,
@@ -15602,6 +15692,7 @@ impl ApplicationHandler for NativeApplication {
                         extension_views: &extension_views,
                         find: self.find.as_ref(),
                         rename: self.rename_box.as_ref(),
+        rename_preview: self.rename_preview.as_ref(),
                         completion: self.completion.as_ref().filter(|_| completion_is_current),
                         hover: self.hover.as_deref(),
                         signature_help: self.signature_help.text(),
@@ -15906,6 +15997,8 @@ struct Chrome<'a> {
     find: Option<&'a FindBar>,
     /// The box that asks for the new name, when it is open.
     rename: Option<&'a RenameBox>,
+    /// The difference of a rename that waits for the user to say yes.
+    rename_preview: Option<&'a RenamePreview>,
     /// The list of completions, when it is open.
     completion: Option<&'a CompletionPopup>,
     /// The language-server hover shown beside the caret.
@@ -16707,6 +16800,16 @@ fn build_scene(
         &mut ui_measurer,
         theme,
     );
+    // The difference of a rename waits for the user to say yes: it is drawn
+    // over the body, because the difference is what the person is looking at
+    // before the name is changed.
+    push_rename_preview(
+        &mut scene,
+        viewport,
+        body,
+        chrome.rename_preview,
+        theme,
+    );
     if let (Some(input), Some(rect)) = (chrome.extension_box, install_box) {
         draw_rename_box(&mut scene, viewport, rect, input, &mut ui_measurer, theme);
     }
@@ -17334,6 +17437,138 @@ fn push_find_field(
 fn rename_box_rect(body: Rect) -> Rect {
     let width = 380.0f32.min(body.size.width.max(1.0));
     Rect::new(body.origin.x + 8.0, body.origin.y + 8.0, width, 40.0)
+}
+
+/// How many places of a rename are written down in the preview.
+const SHOWN_CHANGES: usize = 10;
+
+/// Draws the difference of a rename that waits for the user to say yes.
+///
+/// The panel is in the middle of the body: the difference is the thing the
+/// person has to look at before the name is changed.
+///
+/// The places that change in the file that is open are the ones that are
+/// written down. The other files are counted in the heading: their text is
+/// on the disk, and the editor does not read the disk to draw a preview.
+fn push_rename_preview(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    body: Rect,
+    preview: Option<&RenamePreview>,
+    theme: &theme::Palette,
+) {
+    let Some(preview) = preview else {
+        return;
+    };
+    let width = 560.0f32.min(body.size.width.max(1.0));
+    let height = 260.0f32.min(body.size.height.max(1.0));
+    let rect = Rect::new(
+        body.origin.x + (body.size.width - width) / 2.0,
+        body.origin.y + (body.size.height - height) / 2.0,
+        width,
+        height,
+    );
+    scene.push_quad(rect, theme.window.panel_background, viewport);
+    scene.push_quad(
+        Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
+        theme.window.focus_border,
+        viewport,
+    );
+    let heading = format!(
+        "把 {} 改成 {} · {} 个文件，{} 处",
+        preview.request.old_name,
+        preview.request.new_name,
+        preview.summary.files.len(),
+        preview.summary.places
+    );
+    scene.push_text(
+        heading,
+        Rect::new(
+            rect.origin.x + 12.0,
+            rect.origin.y + 10.0,
+            (rect.size.width - 24.0).max(1.0),
+            20.0,
+        ),
+        TextStyle {
+            clip: viewport,
+            color: theme.window.text_primary,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    if preview.changes.is_empty() {
+        scene.push_text(
+            "这个文件里没有地方要改",
+            Rect::new(
+                rect.origin.x + 12.0,
+                rect.origin.y + 34.0,
+                (rect.size.width - 24.0).max(1.0),
+                20.0,
+            ),
+            TextStyle {
+                clip: viewport,
+                color: theme.window.description_foreground,
+                font_size: 13.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+    } else {
+        let shown = preview.changes.len().min(SHOWN_CHANGES);
+        for (index, change) in preview.changes.iter().take(shown).enumerate() {
+            scene.push_text(
+                change.line(),
+                Rect::new(
+                    rect.origin.x + 12.0,
+                    rect.origin.y + 34.0 + index as f32 * 18.0,
+                    (rect.size.width - 24.0).max(1.0),
+                    20.0,
+                ),
+                TextStyle {
+                    clip: viewport,
+                    color: theme.window.text_soft,
+                    font_size: 13.0,
+                    line_height: 18.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+        }
+        if preview.changes.len() > SHOWN_CHANGES {
+            scene.push_text(
+                format!("…还有 {} 处", preview.changes.len() - SHOWN_CHANGES),
+                Rect::new(
+                    rect.origin.x + 12.0,
+                    rect.origin.y + 34.0 + shown as f32 * 18.0,
+                    (rect.size.width - 24.0).max(1.1),
+                    20.0,
+                ),
+                TextStyle {
+                    clip: viewport,
+                    color: theme.window.description_foreground,
+                    font_size: 13.0,
+                    line_height: 18.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+        }
+    }
+    scene.push_text(
+        "回车才改，Esc 取消",
+        Rect::new(
+            rect.origin.x + 12.0,
+            rect.max_y() - 24.0,
+            (rect.size.width - 24.0).max(1.0),
+            20.0,
+        ),
+        TextStyle {
+            clip: viewport,
+            color: theme.window.text_muted,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
 }
 
 fn extension_install_rect(body: Rect) -> Rect {
@@ -22579,6 +22814,35 @@ mod tests {
     }
 
     #[test]
+    fn the_command_that_moves_the_tab_moves_it_into_the_next_column() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.split_right();
+        app.split_right();
+        let tab = front_tab(&app.groups);
+        let before = app.groups.column_of(tab).expect("the tab is in a column");
+
+        assert!(app.run_named_command("workbench.moveTabRight"));
+
+        let after = app.groups.column_of(tab).expect("the tab is in a column");
+        assert_ne!(after, before, "the tab is in another column");
+    }
+
+    #[test]
+    fn the_command_that_moves_the_tab_says_so_when_there_is_only_one_column() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        let tab = front_tab(&app.groups);
+        let before = app.groups.column_of(tab);
+
+        assert!(app.run_named_command("workbench.moveTabLeft"));
+
+        assert_eq!(
+            app.groups.column_of(tab),
+            before,
+            "the tab stays where it was"
+        );
+    }
+
+    #[test]
     fn a_region_that_is_folded_hides_its_lines() {
         let mut app = app_with_a_foldable_region("folding");
         let foldable = app.panes[front_tab(&app.groups)].foldables[0];
@@ -23087,6 +23351,7 @@ mod tests {
                 old_name: "main".to_owned(),
             },
             summary: rename::RenameSummary::default(),
+            changes: Vec::new(),
         });
 
         // Nothing may happen behind the renaming that the user cannot see.
@@ -23114,6 +23379,7 @@ mod tests {
                 old_name: "main".to_owned(),
             },
             summary: rename::RenameSummary::default(),
+            changes: Vec::new(),
         });
         assert!(
             app.a_modal_is_open(),

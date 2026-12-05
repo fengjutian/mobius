@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use codeweaver_dap::handshake::{Handshake, Step};
-use codeweaver_dap::protocol::{CompletionItem, LaunchRequest, StackFrame, Variable};
-use codeweaver_dap::{AdapterConfig, Client, DapError, DapEvent};
+use codeweaver_dap::protocol::{CompletionItem, LaunchRequest, StackFrame, Thread, Variable};
+use codeweaver_dap::{AdapterConfig, Client, DapError, DapEvent, ThreadEventReason};
 use codeweaver_text::{Anchor, Buffer};
 
 use crate::theme::Palette;
@@ -462,6 +462,17 @@ pub struct Debugger {
     pub output: Vec<String>,
     /// The variables of the frame the program is stopped in.
     pub variables: Vec<Variable>,
+    /// The threads of the program.
+    ///
+    /// The adapter says which threads there are when the program stops: the
+    /// program is in one of them, and the others are working on something
+    /// else.
+    pub threads: Vec<Thread>,
+    /// The parts of the variables that have been opened.
+    ///
+    /// A variable that has parts is asked about when the person opens it, and
+    /// the parts are kept until the program walks on.
+    pub children: HashMap<i64, Vec<Variable>>,
     /// The name of the frame the variables belong to.
     pub frame: Option<String>,
     /// The number of the frame the variables belong to.
@@ -543,6 +554,8 @@ impl Debugger {
             thread_id: 0,
             output: Vec::new(),
             variables: Vec::new(),
+            threads: Vec::new(),
+            children: HashMap::new(),
             frame: None,
             frame_id: None,
             frames: Vec::new(),
@@ -659,6 +672,44 @@ impl Debugger {
             }
         }
 
+        // The threads of the program: which one it is in, and which ones
+        // there are besides it.
+        for answer in self.client.drain_threads() {
+            changed = true;
+            match answer {
+                Ok(threads) => self.threads = threads,
+                Err(error) => self.push_output(&format!("线程读不到：{error}")),
+            }
+        }
+
+        // A thread that began or ended changes the list of the threads.
+        for event in self.client.drain_thread_events() {
+            changed = true;
+            match event.reason {
+                ThreadEventReason::Started => {
+                    // The list is asked again: a thread that began is not in
+                    // the old one.
+                    if let Err(error) = self.client.threads() {
+                        self.push_output(&format!("线程读不到：{error}"));
+                    }
+                }
+                ThreadEventReason::Exited => {
+                    self.threads.retain(|thread| thread.id != event.thread_id);
+                }
+            }
+        }
+
+        // The parts of the variables that have been opened.
+        for answer in self.client.drain_children() {
+            changed = true;
+            match answer {
+                Ok(children) => {
+                    self.children.insert(children.reference, children.variables);
+                }
+                Err(error) => self.push_output(&format!("变量的下一层读不到：{error}")),
+            }
+        }
+
         for event in self.client.drain_events() {
             changed = true;
             match event {
@@ -685,6 +736,16 @@ impl Debugger {
                         self.count_the_hit(id);
                     }
                     self.variables.clear();
+                    // The parts of the variables belong to the frame the
+                    // program was in: it walked on, and they are of no use
+                    // any more.
+                    self.children.clear();
+                    // The threads of the program are asked for: the program
+                    // is in one of them, and the others are working on
+                    // something else.
+                    if let Err(error) = self.client.threads() {
+                        self.push_output(&format!("线程读不到：{error}"));
+                    }
                     self.frame = None;
                     self.frame_id = None;
                     // The stack of the program is read again: the program
@@ -901,6 +962,20 @@ impl Debugger {
         true
     }
 
+    /// Asks the adapter for the parts of a variable.
+    ///
+    /// A variable that has parts is asked about when the person opens it. The
+    /// adapter is asked once: the parts are kept until the program walks on.
+    pub fn ask_for_children(&mut self, reference: i64) -> Result<(), DapError> {
+        let frame = self.frame_id.unwrap_or_default();
+        self.client.children(frame, reference)
+    }
+
+    /// Whether the parts of a variable are on the screen.
+    pub fn children_are_shown(&self, reference: i64) -> bool {
+        self.children.contains_key(&reference)
+    }
+
     /// Asks the adapter what names it offers for the text of the console.
     ///
     /// The names that are in scope are the adapter's business: it is the one
@@ -1057,6 +1132,70 @@ pub fn frame_in_panel(
     (index < frames.min(SHOWN_FRAMES)).then_some(index)
 }
 
+/// The rows of the variables of the frame.
+///
+/// A variable that has parts is shown with them under it, one step further to
+/// the right. The list is flat: every row says how deep it is, so that the
+/// window can draw it and pick it without walking the tree again.
+///
+/// The parts that have not been asked for are not in the list: a variable
+/// whose parts are not there is shown without them, and asking for them is
+/// the work of the person who opens it.
+pub fn rows_of_variables(
+    variables: &[Variable],
+    children: &HashMap<i64, Vec<Variable>>,
+) -> Vec<(Variable, usize)> {
+    let mut rows = Vec::new();
+    push_the_variables(variables, children, 0, &mut rows);
+    rows
+}
+
+/// Puts the variables and their parts into the rows of the panel.
+fn push_the_variables(
+    variables: &[Variable],
+    children: &HashMap<i64, Vec<Variable>>,
+    depth: usize,
+    rows: &mut Vec<(Variable, usize)>,
+) {
+    for variable in variables {
+        rows.push((variable.clone(), depth));
+        if variable.has_children()
+            && let Some(parts) = children.get(&variable.variables_reference)
+        {
+            push_the_variables(parts, children, depth + 1, rows);
+        }
+    }
+}
+
+/// The variable under a point of the window, when there is one.
+///
+/// The variables are in the column on the right of the panel: a click on one
+/// of them opens its parts.
+///
+/// The point is in the pixels of the window, and the panel is the place of
+/// the panel.
+pub fn variable_in_panel(
+    point: codeweaver_render::Point,
+    panel: codeweaver_render::Rect,
+    rows: usize,
+) -> Option<usize> {
+    let x = point.x - panel.origin.x;
+    if !panel.contains(point) || x < VARIABLE_LEFT {
+        return None;
+    }
+    let top = panel.origin.y + ROW_TOP;
+    if point.y < top {
+        return None;
+    }
+    let row = ((point.y - top) / ROW_HEIGHT).floor();
+    if row < 0.0 {
+        return None;
+    }
+    let index = row as usize;
+    // Only the variables that are on the screen can be picked.
+    (index < rows.min(SHOWN_VARIABLES)).then_some(index)
+}
+
 /// The panel of the debugger, as the window draws it.
 pub struct DebugPanel<'a> {
     /// What the session is doing.
@@ -1065,6 +1204,12 @@ pub struct DebugPanel<'a> {
     pub output: &'a [String],
     /// The variables of the frame that is picked.
     pub variables: &'a [Variable],
+    /// The parts of the variables that have been opened.
+    pub children: &'a HashMap<i64, Vec<Variable>>,
+    /// The threads of the program.
+    pub threads: &'a [Thread],
+    /// The thread the program is in.
+    pub current_thread: Option<i64>,
     /// The name of the frame the variables belong to.
     pub frame: Option<&'a str>,
     /// The frames of the stack, the top one first.
@@ -1073,6 +1218,28 @@ pub struct DebugPanel<'a> {
     pub selected_frame: usize,
     /// The program that is being debugged.
     pub program: &'a str,
+}
+
+/// The heading of the column of the stack.
+///
+/// The threads of the program are in it: the person has to see which thread
+/// the program is in, and which ones are working on something else.
+fn heading_of_the_stack(panel: &DebugPanel) -> String {
+    if panel.threads.is_empty() {
+        return "调用栈 · 双击跳到源码".to_owned();
+    }
+    let threads: Vec<String> = panel
+        .threads
+        .iter()
+        .map(|thread| {
+            if Some(thread.id) == panel.current_thread {
+                format!("●{}", thread.line())
+            } else {
+                thread.line()
+            }
+        })
+        .collect();
+    format!("调用栈 · {} · 双击跳到源码", threads.join("、"))
 }
 
 /// Draws the panel of the debugger.
@@ -1126,7 +1293,7 @@ pub fn draw_panel(
     if panel.state == DebugState::Stopped {
         // The stack of the program.
         scene.push_text(
-            "调用栈 · 双击跳到源码",
+            heading_of_the_stack(panel),
             Rect::new(
                 rect.origin.x + STACK_LEFT,
                 rect.origin.y + HEADING_TOP,
@@ -1239,14 +1406,18 @@ pub fn draw_panel(
             );
             rows = rows.max(1);
         } else {
-            let shown = panel.variables.len().min(SHOWN_VARIABLES);
-            for (index, variable) in panel.variables.iter().take(shown).enumerate() {
+            let rows_of_variables = rows_of_variables(panel.variables, panel.children);
+            let shown = rows_of_variables.len().min(SHOWN_VARIABLES);
+            for (index, (variable, depth)) in rows_of_variables.iter().take(shown).enumerate() {
+                // The parts of a variable are one step further to the right:
+                // the person has to see which variable they belong to.
+                let indent = *depth as f32 * 14.0;
                 scene.push_text(
                     variable.line(),
                     Rect::new(
-                        rect.origin.x + VARIABLE_LEFT,
+                        rect.origin.x + VARIABLE_LEFT + indent,
                         rect.origin.y + ROW_TOP + index as f32 * ROW_HEIGHT,
-                        (rect.size.width - VARIABLE_LEFT - 12.0).max(1.0),
+                        (rect.size.width - VARIABLE_LEFT - 12.0 - indent).max(1.0),
                         20.0,
                     ),
                     TextStyle {
@@ -1259,8 +1430,8 @@ pub fn draw_panel(
                 );
             }
             rows = rows.max(shown);
-            if panel.variables.len() > SHOWN_VARIABLES {
-                let more = panel.variables.len() - SHOWN_VARIABLES;
+            if rows_of_variables.len() > SHOWN_VARIABLES {
+                let more = rows_of_variables.len() - SHOWN_VARIABLES;
                 scene.push_text(
                     format!("…还有 {more} 个变量"),
                     Rect::new(
