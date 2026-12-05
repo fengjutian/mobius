@@ -36,15 +36,14 @@ pub fn set_state(state: impl Into<String>) {
 
 /// The state that was remembered.
 fn state_of() -> String {
-    STATE
-        .get()
-        .and_then(|shared| {
-            shared
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone()
-        })
-        .unwrap_or_default()
+    let Some(shared) = STATE.get() else {
+        return String::new();
+    };
+    let state = shared
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    state
 }
 
 /// The place the reports live in.

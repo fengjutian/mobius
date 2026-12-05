@@ -34,6 +34,9 @@ GPUI 的单向状态更新、帧调度和组件化思想，但不依赖 GPUI，�
 - 自动保存：`files.autoSave` 可以选 `afterDelay`（停手一会儿）、`onFocusChange`
   （键盘离开编辑器）或 `onWindowChange`（窗口失去焦点）；
 - 崩溃恢复：没保存的文件每 5 秒留一份备份，编辑器再次启动时放回编辑器；
+- 崩溃报告：编辑器自己崩了会把报告写在 `%APPDATA%\CodeWeaver\crash\` 里
+  （崩的原因、在哪里崩的、崩的时候在看哪个文件），下次启动时状态栏会把
+  报告的位置说出来；
 - 语言服务器的语义 token（`textDocument/semanticTokens/full`）、签名提示
   （`textDocument/signatureHelp`）和代码透镜（`textDocument/codeLens`）；
 - 语言服务器说的「地方」：转到定义、转到类型定义、转到实现、查找所有引用，
@@ -263,6 +266,25 @@ GitHub Actions 里有一个手动触发的工作流（`.github/workflows/window-
 （环境变量 `CODEWEAVER_LAYOUT_FILE` 指到哪就写哪），
 脚本用 `tools/window-layout.ps1` 读它。
 写两遍的数字早晚会对不上——菜单栏是 30px 高，脚本里曾经一个都不知道。
+
+## 打包
+
+编辑器是一个程序：着色器、字体、主题和翻译都编进了二进制里，
+所以一个包就是那个程序、检查用的假语言服务器和假调试适配器，
+外加一份说明。打包的脚本是：
+
+```powershell
+powershell -File tools\package.ps1                   # 编译并打包
+powershell -File tools\package.ps1 -SkipBuild       # 只打包已经编好的
+powershell -File tools\package.ps1 -Version 0.13.0  # 给包起名
+```
+
+包写在 `dist\` 里，文件名带着版本号和平台：
+`mobius-editor-<版本>-windows-x64.zip`。
+
+GitHub Actions 里有一个工作流（`.github/workflows/release.yml`）：
+推一个 `v0.13.0` 这样的标签，它就在 Windows 上编出包，
+把它作为 release 发出去；也可以手动触发，先看看包长什么样再打标签。
 
 ## 运行
 

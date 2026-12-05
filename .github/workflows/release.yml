@@ -1,0 +1,77 @@
+# The package of the editor.
+#
+# The editor is one program: everything it needs is inside the binary, so a
+# package is the binary, the two programs the checks need, and a note that
+# says how to start it. The script under `tools/package.ps1` builds that
+# package.
+#
+# The run happens when a tag of the shape `v0.13.0` is pushed: the tag says
+# which version the package is, and the package is published as a release of
+# the repository. The workflow can also be started by hand, which is how a
+# package is made before the tag is pushed.
+#
+# The release is a zip of one program, not an installer: the editor writes
+# its settings, its session and its backups into `%APPDATA%\CodeWeaver\`, so
+# it needs no installation to work. An installer is a thing of its own and
+# is not made here.
+
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version of the package, e.g. 0.13.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: The package for Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: './crates/platform -> target'
+
+      # The version comes from the tag, and from the input when the workflow
+      # is started by hand.
+      - name: Put the editor into a package
+        shell: pwsh
+        run: pwsh -File tools/package.ps1 -Version $version
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          version: ${{ inputs.version || github.ref_name }}
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobius-editor-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+      # The release is only published when the run came from a tag: a run
+      # that was started by hand is a package to look at, not a release.
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = Get-ChildItem dist\*.zip | Select-Object -First 1
+          if (-not $zip) { throw '没有找到包' }
+          gh release create "${{ github.ref_name }}" $zip.FullName --title "${{ github.ref_name }}" --generate-notes

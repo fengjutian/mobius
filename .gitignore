@@ -5,6 +5,13 @@ target/
 # Scratch files of the local checks: screenshots, logs, sample documents.
 .dev-logs/
 
+# The packages that tools\package.ps1 builds.
+dist/
+
+# The scratch directory of the local cargo runs (the temporary files of the
+# compiler and of the tools that are run from the shell).
+.tmp-cargo-temp/
+
 # The scratch directory the unit tests and the local checks write into.
 .tmp-tests/
 
