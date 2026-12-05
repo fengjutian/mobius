@@ -522,6 +522,14 @@ pub fn default_registry() -> CommandRegistry {
         command("editor.columnSelectRight", "列选择向右", "编辑", "ctrl+shift+alt+arrowright", When::Always),
         command("editor.columnSelectLeft", "列选择向左", "编辑", "ctrl+shift+alt+arrowleft", When::Always),
         command("editor.addWordCursor", "在下一个同样的词上加光标", "编辑", "ctrl+d", When::Always),
+        // The three commands of the folds. The first two have the keys that
+        // sit next to each other on the keyboard, so that the pair is found
+        // by the hand and not by the head. The third one has no key: it acts
+        // on the region the caret is in, and the caret is not known before
+        // the command is asked for.
+        command("editor.foldAll", "折叠全部", "编辑", "ctrl+alt+[", When::HasFile),
+        command("editor.unfoldAll", "展开全部", "编辑", "ctrl+alt+]", When::HasFile),
+        Command::new("editor.toggleFold", "折叠或展开光标所在的区域", "编辑").when(When::HasFile),
         command("search.findInFiles", "在工程中搜索", "搜索", "ctrl+shift+f", When::Always),
         command("search.replaceInFiles", "在工程中替换", "搜索", "ctrl+shift+h", When::Always),
         command("workspace.gotoSymbol", "在工作区里找符号", "搜索", "ctrl+shift+o", When::Always),

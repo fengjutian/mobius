@@ -154,4 +154,7 @@ CODEWEAVER_FRAME_STATS=<path>
   surface 不支持的档位不会被采用），`Renderer::set_present_mode` 可在运行时切换；
 - `GpuContext` 已落地：`Instance`/`Adapter`/`Device`/`Queue` 归进程所有，`Renderer` 只借；
   多 surface 与 AI 共用设备的接口位置已经就位（尚无第二个使用者）；
-- 未完成：三层队列、字形与模型的配额、设备丢失恢复、多 surface。
+- 三层调度策略已落地（`render::schedule`）：实时层永不拒绝、超出 4 ms 记为违规；
+  交互层超额返回 `Deferred`；超过单次上限的非实时提交返回 `TooLarge`。
+  帧内记账已接进 `Renderer`（有 GPU 计时时按真实 GPU 毫秒计），交互/背景的提交方尚未接入；
+- 未完成：字形与模型的配额、设备丢失恢复、多 surface、AI 提交方接入调度。

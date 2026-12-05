@@ -77,6 +77,35 @@ impl Folds {
         true
     }
 
+    /// Folds every region that can be folded.
+    ///
+    /// Only the outermost regions are folded. A region inside another one is
+    /// hidden by the outer region anyway, and folding both would leave a fold
+    /// that cannot be opened before the outer one is opened first.
+    ///
+    /// The regions come in the order of the document, so the ones that are
+    /// inside the region that was folded last are the ones that start before
+    /// its end.
+    ///
+    /// The number of regions that were folded is returned: a region that was
+    /// folded already is not counted twice.
+    pub fn fold_all(&mut self, buffer: &mut Buffer, foldables: &[Foldable]) -> usize {
+        let mut folded = 0;
+        // The end of the region that was folded last. Everything that starts
+        // before it is inside that region, and is hidden by it.
+        let mut hidden_until = 0;
+        for foldable in foldables {
+            if foldable.origin < hidden_until {
+                continue;
+            }
+            if self.fold(buffer, foldable) {
+                folded += 1;
+            }
+            hidden_until = foldable.end;
+        }
+        folded
+    }
+
     /// Whether the region is folded.
     pub fn is_folded(&self, buffer: &Buffer, foldable: &Foldable) -> bool {
         self.index_of(buffer, foldable).is_some()
@@ -293,6 +322,41 @@ mod tests {
         let mut folds = Folds::default();
 
         assert!(!folds.unfold(&mut buffer, &regions[0]));
+    }
+
+    #[test]
+    fn folding_everything_folds_the_regions_that_are_not_inside_another_one() {
+        let text = "fn outer() {\n    fn inner() {\n        let x = 1;\n    }\n}\n";
+        let mut buffer = Buffer::new(text);
+        let regions = foldables(text);
+        let mut folds = Folds::default();
+
+        let folded = folds.fold_all(&mut buffer, &regions);
+
+        assert_eq!(folded, 1, "the inner region is hidden by the outer one");
+        assert_eq!(folds.len(), 1);
+    }
+
+    #[test]
+    fn folding_everything_twice_folds_nothing_new() {
+        let mut buffer = Buffer::new(TEXT);
+        let regions = foldables(TEXT);
+        let mut folds = Folds::default();
+
+        assert_eq!(folds.fold_all(&mut buffer, &regions), 2);
+        assert_eq!(folds.fold_all(&mut buffer, &regions), 0);
+    }
+
+    #[test]
+    fn opening_everything_forgets_every_fold() {
+        let mut buffer = Buffer::new(TEXT);
+        let regions = foldables(TEXT);
+        let mut folds = Folds::default();
+        folds.fold_all(&mut buffer, &regions);
+
+        folds.clear(&mut buffer);
+
+        assert!(folds.is_empty());
     }
 
     #[test]

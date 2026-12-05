@@ -187,17 +187,22 @@ impl FrameStats {
 
     /// Records the frame that was just submitted, and writes a line when the
     /// window is full.
-    pub fn after_submit(&mut self, device: &wgpu::Device) {
+    ///
+    /// Returns the GPU time of the frame, when the device could tell it: the
+    /// scheduler charges the frame's share to it.
+    pub fn after_submit(&mut self, device: &wgpu::Device) -> Option<f32> {
         self.frames += 1;
-        if let Some(gpu_ms) = self.timer.read(device) {
+        let gpu_ms = self.timer.read(device);
+        if let Some(ms) = gpu_ms {
             if self.samples.len() == CAPACITY {
                 self.samples.pop_front();
             }
-            self.samples.push_back(gpu_ms);
+            self.samples.push_back(ms);
         }
         if self.frames.is_multiple_of(WINDOW as u64) {
             self.write_report();
         }
+        gpu_ms
     }
 
     fn write_report(&self) {

@@ -2,6 +2,7 @@ mod frame_stats;
 mod gpu;
 mod images;
 mod scene;
+mod schedule;
 
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
@@ -17,6 +18,7 @@ pub use scene::{
     srgb_to_linear, Color, FrameScene, GlyphRun, ImageId, ImageQuad, Point, Quad, Rect, Size,
     TextFamily, TextStyle,
 };
+pub use schedule::{Budget, CancelToken, Decision, GpuScheduler, Layer};
 use thiserror::Error;
 use winit::{dpi::PhysicalSize, window::Window};
 
@@ -105,6 +107,8 @@ pub struct Renderer {
     text: TextState,
     /// The pictures of the window and the textures they name.
     images: ImageLayer,
+    /// What may go on the device this frame.
+    scheduler: GpuScheduler,
     /// The GPU timing of this run, when `CODEWEAVER_FRAME_STATS` asked for it.
     ///
     /// The measurement waits for the GPU to finish a frame, so it is off by
@@ -545,6 +549,15 @@ impl Renderer {
         self.config.present_mode
     }
 
+    /// What may go on the device this frame.
+    ///
+    /// The interactive and background layers of the editor ask this before
+    /// they submit: an answer that can wait a frame is worth less than a
+    /// frame that arrives on time.
+    pub fn scheduler(&self) -> &GpuScheduler {
+        &self.scheduler
+    }
+
     /// Changes how the window presents, if the surface offers the mode.
     ///
     /// What the user feels is decided here more than anywhere else: waiting
@@ -639,6 +652,7 @@ impl Renderer {
 
         let frame_stats = FrameStats::new(&gpu.device, &gpu.queue);
         let images = ImageLayer::new(&gpu.device, format);
+        let scheduler = GpuScheduler::new(Budget::from_env());
 
         Ok(Self {
             gpu,
@@ -655,6 +669,7 @@ impl Renderer {
             linear_colors: format.is_srgb(),
             text,
             images,
+            scheduler,
             frame_stats,
         })
     }
@@ -690,6 +705,8 @@ impl Renderer {
         if self.size.width == 0 || self.size.height == 0 {
             return Ok(());
         }
+        // A new frame: every layer gets its share of the device again.
+        self.scheduler.begin_frame();
         let scale = scale_factor as f32;
         let instances = &mut self.quad_instances;
         instances.clear();
@@ -804,8 +821,15 @@ impl Renderer {
         }
         self.gpu.queue.submit([encoder.finish()]);
         output.present();
-        if let Some(stats) = &mut self.frame_stats {
-            stats.after_submit(&self.gpu.device);
+        let gpu_ms = self
+            .frame_stats
+            .as_mut()
+            .and_then(|stats| stats.after_submit(&self.gpu.device));
+        if let Some(gpu_ms) = gpu_ms {
+            // The frame's own share is charged to the real-time layer. It is
+            // never deferred — a frame that is late is a stutter — but going
+            // over the budget is counted for the regression checks.
+            self.scheduler.try_submit(Layer::Realtime, gpu_ms);
         }
         self.text.atlas.trim();
         Ok(())
