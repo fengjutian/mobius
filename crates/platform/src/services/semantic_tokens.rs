@@ -149,7 +149,7 @@ impl SemanticTokens {
                         }
                     }
                     Err(error) => {
-                        eprintln!("could not read the semantic tokens: {error}");
+                        tracing::warn!("could not read the semantic tokens: {error}");
                     }
                 }
             }
@@ -167,7 +167,7 @@ impl SemanticTokens {
             match server.request_semantic_tokens(uri) {
                 Ok(_) => self.asked = Some(current),
                 Err(error) => {
-                    eprintln!("could not ask the server for the semantic tokens: {error}");
+                    tracing::warn!("could not ask the server for the semantic tokens: {error}");
                     self.asked = None;
                 }
             }

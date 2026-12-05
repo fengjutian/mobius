@@ -2,13 +2,15 @@ use codeweaver_editor_core::Editor;
 use codeweaver_text::ApplyError;
 
 /// Inserts a newline with the indentation implied by the current line.
+///
+/// Only the caret's line and the characters on either side of the caret are
+/// read. Copying the text before and after the caret would walk the whole
+/// document on every keystroke, which is what large files cannot afford.
 pub fn enter(editor: &mut Editor) -> Result<String, ApplyError> {
-    let before = editor.text_before_caret();
-    let after = editor.text_after_caret();
-    let line = before.rsplit('\n').next().unwrap_or("");
+    let line = editor.line_prefix_at_caret();
     let indent: String = line.chars().take_while(|character| character.is_whitespace()).collect();
     let opener = line.trim_end().chars().last().filter(|character| matches!(character, '{' | '[' | '('));
-    let closer = after.chars().next();
+    let closer = editor.char_after_caret();
     let matching = matches!((opener, closer), (Some('{'), Some('}')) | (Some('['), Some(']')) | (Some('('), Some(')')));
     let extra = if opener.is_some() { "    " } else { "" };
     let inserted = if matching {
@@ -31,8 +33,8 @@ pub fn type_pair(editor: &mut Editor, text: &str) -> Option<Result<String, Apply
     }
     let character = text.chars().next()?;
     if text.chars().count() != 1 { return None; }
-    let after = editor.text_after_caret();
-    if matches!(character, ')' | ']' | '}') && after.starts_with(character) {
+    let after = editor.char_after_caret();
+    if matches!(character, ')' | ']' | '}') && after == Some(character) {
         editor.move_right();
         return Some(Ok(String::new()));
     }
@@ -42,11 +44,10 @@ pub fn type_pair(editor: &mut Editor, text: &str) -> Option<Result<String, Apply
         _ => return None,
     };
     if matches!(character, '"' | '\'' | '`') {
-        let before = editor.text_before_caret();
-        if before.chars().last().is_some_and(|previous| previous.is_alphanumeric() || previous == '_') {
+        if editor.char_before_caret().is_some_and(|previous| previous.is_alphanumeric() || previous == '_') {
             return None;
         }
-        if after.starts_with(character) {
+        if after == Some(character) {
             editor.move_right();
             return Some(Ok(String::new()));
         }
@@ -85,6 +86,17 @@ mod tests {
     }
 
     #[test]
+    fn enter_only_looks_at_the_text_left_of_the_caret() {
+        // The caret sits inside the indentation, so the indentation is what
+        // precedes it, not the indentation of the whole line.
+        let mut editor = Editor::new("    value".to_owned());
+        editor.move_right();
+        let inserted = enter(&mut editor).unwrap();
+        assert_eq!(inserted, "\n ");
+        assert_eq!(editor.text(), " \n    value");
+    }
+
+    #[test]
     fn an_opening_delimiter_inserts_its_pair() {
         let mut editor = Editor::new(String::new());
         type_pair(&mut editor, "(").unwrap().unwrap();
@@ -99,5 +111,24 @@ mod tests {
         let mut editor = Editor::new("can".to_owned());
         for _ in 0..3 { editor.move_right(); }
         assert!(type_pair(&mut editor, "'").is_none());
+    }
+
+    #[test]
+    fn a_pair_steps_over_the_closing_delimiter_already_there() {
+        let mut editor = Editor::new("()".to_owned());
+        editor.move_right();
+        let stepped = type_pair(&mut editor, ")").unwrap().unwrap();
+        assert_eq!(stepped, "");
+        assert_eq!(editor.caret().0, 2);
+        assert_eq!(editor.text(), "()");
+    }
+
+    #[test]
+    fn a_pair_before_wide_characters_keeps_the_offsets() {
+        let mut editor = Editor::new("中文".to_owned());
+        editor.move_right();
+        type_pair(&mut editor, "\"").unwrap().unwrap();
+        assert_eq!(editor.text(), "中\"\"文");
+        assert_eq!(editor.caret().0, 4);
     }
 }

@@ -13,7 +13,7 @@ mod anchor;
 
 pub use anchor::{Anchor, AnchorId, AnchorRange, Bias};
 
-use std::{collections::BTreeMap, ops::Range, sync::Arc};
+use std::{collections::BTreeMap, ops::Range};
 
 use ropey::Rope;
 use thiserror::Error;
@@ -71,26 +71,44 @@ impl Transaction {
 
 /// An immutable view of the buffer at a specific version.
 ///
-/// The snapshot owns its text, so it stays valid no matter how the live buffer
-/// changes afterwards.
+/// The snapshot shares the rope with the buffer it was taken from, so taking
+/// one runs in O(1) time and no text is copied. The text only has to be
+/// materialised when a caller asks for it with [`BufferSnapshot::text`].
 #[derive(Clone, Debug)]
 pub struct BufferSnapshot {
-    text: Arc<str>,
+    rope: Rope,
     version: BufferVersion,
 }
 
 impl BufferSnapshot {
-    pub fn text(&self) -> &str {
-        &self.text
+    /// The whole text of the snapshot.
+    ///
+    /// This copies the document, so it is the wrong call for anything that
+    /// runs per frame. Use [`BufferSnapshot::slice`] to read a region.
+    pub fn text(&self) -> String {
+        self.rope.to_string()
     }
     pub fn version(&self) -> BufferVersion {
         self.version
     }
+    /// The text in a byte range, without copying the rest of the document.
+    pub fn slice(&self, range: Range<TextOffset>) -> String {
+        let len = self.rope.len_bytes();
+        let start = self.char_index(range.start.0.min(len));
+        let end = self.char_index(range.end.0.min(len)).max(start);
+        self.rope.slice(start..end).to_string()
+    }
     pub fn len(&self) -> TextOffset {
-        TextOffset(self.text.len())
+        TextOffset(self.rope.len_bytes())
     }
     pub fn is_empty(&self) -> bool {
-        self.text.is_empty()
+        self.rope.len_bytes() == 0
+    }
+    pub fn line_count(&self) -> usize {
+        self.rope.len_lines()
+    }
+    fn char_index(&self, byte_offset: usize) -> usize {
+        self.rope.byte_to_char(byte_offset)
     }
 }
 
@@ -261,6 +279,46 @@ impl Buffer {
         self.slice(range)
     }
 
+    /// The text of the line that contains `offset`, from the line start up to
+    /// `offset`.
+    ///
+    /// This is what an edit needs to look at what is to the left of the caret
+    /// — indentation, the character before it — without copying the document
+    /// the way `slice(0..offset)` would.
+    pub fn line_prefix(&self, offset: TextOffset) -> String {
+        let offset = offset.0.min(self.rope.len_bytes());
+        let line = self.line_of_offset(offset);
+        let start = self.rope.line_to_byte(line);
+        self.slice(TextOffset(start)..TextOffset(offset))
+    }
+
+    /// The text of the line that contains `offset`, without its line break.
+    pub fn line_text_at(&self, offset: TextOffset) -> String {
+        let line = self.line_of_offset(offset.0);
+        self.line_text(line)
+    }
+
+    /// The scalar that ends at or before `offset`.
+    ///
+    /// An offset inside a multi-byte scalar is treated as the start of that
+    /// scalar, so the result is the scalar before it. Reading a character this
+    /// way runs in O(log n) and copies nothing.
+    pub fn char_before(&self, offset: TextOffset) -> Option<char> {
+        let offset = offset.0.min(self.rope.len_bytes());
+        let char_index = self.char_index(offset);
+        (char_index > 0).then(|| self.rope.char(char_index - 1))
+    }
+
+    /// The scalar that starts at or after `offset`.
+    ///
+    /// An offset inside a multi-byte scalar is treated as the start of that
+    /// scalar, so the result is that scalar.
+    pub fn char_after(&self, offset: TextOffset) -> Option<char> {
+        let offset = offset.0.min(self.rope.len_bytes());
+        let char_index = self.char_index(offset);
+        (char_index < self.rope.len_chars()).then(|| self.rope.char(char_index))
+    }
+
     /// The index of the line that contains `offset`.
     ///
     /// An offset that points at a line break belongs to the line the break
@@ -290,9 +348,12 @@ impl Buffer {
     }
 
     /// An immutable view of the current text.
+    ///
+    /// The snapshot shares the rope, so this is O(1): no text is copied and
+    /// the snapshot stays valid however the buffer changes afterwards.
     pub fn snapshot(&self) -> BufferSnapshot {
         BufferSnapshot {
-            text: Arc::from(self.rope.to_string().as_str()),
+            rope: self.rope.clone(),
             version: self.version,
         }
     }
@@ -737,6 +798,76 @@ mod tests {
         let buffer = Buffer::new("only\nline");
         assert_eq!(buffer.line_count(), 2);
         assert_eq!(buffer.line_text(1), "line");
+    }
+
+    #[test]
+    fn a_line_prefix_stops_at_the_offset() {
+        let buffer = Buffer::new("first\n  second\nthird");
+        assert_eq!(buffer.line_prefix(TextOffset(0)), "");
+        assert_eq!(buffer.line_prefix(TextOffset(8)), "  ");
+        assert_eq!(buffer.line_prefix(TextOffset(13)), "  secon");
+        // The line break belongs to the line it ends, so a caret sitting on it
+        // sees the line's text, not the empty line after it.
+        assert_eq!(buffer.line_prefix(TextOffset(5)), "first");
+        assert_eq!(buffer.line_prefix(TextOffset(14)), "  second");
+    }
+
+    #[test]
+    fn a_line_prefix_does_not_copy_the_document() {
+        // Reading the caret's line has to stay independent of document size;
+        // the assertion that matters is that the prefix is the line, never the
+        // text before the line.
+        let mut text = String::new();
+        for _ in 0..10_000 {
+            text.push_str("line with content\n");
+        }
+        text.push_str("    tail");
+        let buffer = Buffer::new(text);
+        let end = buffer.len();
+        assert_eq!(buffer.line_prefix(end), "    tail");
+    }
+
+    #[test]
+    fn a_wide_character_line_keeps_its_prefix() {
+        let buffer = Buffer::new("中文行\nabc");
+        assert_eq!(buffer.line_prefix(TextOffset(9)), "中文行");
+        assert_eq!(buffer.line_text_at(TextOffset(9)), "中文行");
+        assert_eq!(buffer.line_text_at(TextOffset(10)), "abc");
+    }
+
+    #[test]
+    fn characters_around_an_offset_are_the_ones_touching_it() {
+        let buffer = Buffer::new("a中b");
+        assert_eq!(buffer.char_before(TextOffset(0)), None);
+        assert_eq!(buffer.char_after(TextOffset(0)), Some('a'));
+        assert_eq!(buffer.char_before(TextOffset(1)), Some('a'));
+        assert_eq!(buffer.char_after(TextOffset(1)), Some('中'));
+        assert_eq!(buffer.char_before(TextOffset(4)), Some('中'));
+        assert_eq!(buffer.char_after(TextOffset(4)), Some('b'));
+        assert_eq!(buffer.char_before(TextOffset(5)), Some('b'));
+        assert_eq!(buffer.char_after(TextOffset(5)), None);
+        // A caret past the end is clamped to the end.
+        assert_eq!(buffer.char_after(TextOffset(99)), None);
+        assert_eq!(buffer.char_before(TextOffset(99)), Some('b'));
+    }
+
+    #[test]
+    fn a_snapshot_shares_the_text_it_was_taken_from() {
+        let mut buffer = Buffer::new("first\nsecond");
+        let snapshot = buffer.snapshot();
+        assert_eq!(snapshot.line_count(), 2);
+        assert_eq!(snapshot.len(), TextOffset(12));
+        assert_eq!(snapshot.slice(TextOffset(0)..TextOffset(5)), "first");
+        assert_eq!(snapshot.slice(TextOffset(6)..TextOffset(12)), "second");
+        buffer
+            .apply(Transaction::new(
+                0,
+                vec![TextEdit::new(TextOffset(0)..TextOffset(0), "x")],
+            ))
+            .unwrap();
+        // The snapshot is unaffected by later edits.
+        assert_eq!(snapshot.text(), "first\nsecond");
+        assert_eq!(snapshot.version(), 0);
     }
 
     #[test]

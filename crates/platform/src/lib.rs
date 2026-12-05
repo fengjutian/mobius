@@ -15,7 +15,7 @@
 #[path = "services/context.rs"] mod context;
 #[path = "services/debug.rs"] pub mod debug;
 #[path = "ui/developer.rs"] mod developer;
-#[path = "services/devlog.rs"] mod devlog;
+#[path = "services/devlog.rs"] pub mod devlog;
 #[path = "ui/diff_review.rs"] mod diff_review;
 #[path = "editor/editor_view.rs"] pub mod editor_view;
 #[path = "ui/extension_box.rs"] mod extension_box;
@@ -38,6 +38,7 @@
 #[path = "config/when.rs"] pub mod when;
 #[path = "services/launch.rs"] mod launch;
 #[path = "workbench/layout.rs"] mod layout;
+#[path = "services/logging.rs"] pub mod logging;
 #[path = "services/lsp.rs"] mod lsp;
 #[path = "services/semantic_tokens.rs"] mod semantic_tokens;
 #[path = "services/signature_help.rs"] mod signature_help;
@@ -959,7 +960,10 @@ pub struct NativeApplication {
     /// a file, so that a run nobody watched can still be read afterwards.
     dev: bool,
     /// The log of this run, when the editor is in development mode.
-    dev_log: Option<DevLog>,
+    ///
+    /// It is shared with the subscriber that writes the lines of the
+    /// libraries, so both end up in the same file.
+    dev_log: Option<Arc<DevLog>>,
     /// The panel that shows what the editor is doing inside, when it is open.
     developer: Option<DeveloperPanel>,
     /// The status that was written to the log, so that it is written once.
@@ -1279,8 +1283,10 @@ impl NativeApplication {
         dev_log: Option<PathBuf>,
     ) -> Result<Self> {
         // The log is opened before anything else happens, so that what
-        // happens while the editor starts is in it too.
-        let dev_log = dev_log.map(DevLog::open);
+        // happens while the editor starts is in it too. It is also what the
+        // `tracing` subscriber of this run writes its lines into.
+        let dev_log = dev_log.map(|path| Arc::new(DevLog::open(path)));
+        logging::install(dev_log.clone());
         let dev = dev_log.is_some();
         let workspace = Workspace::detached();
         // The keys a person changed live in a file next to the project. The
@@ -1376,7 +1382,9 @@ impl NativeApplication {
                             pane.document_uri = Some(uri);
                             server = Some(client);
                         }
-                        Err(error) => eprintln!("could not start the language server: {error}"),
+                        Err(error) => {
+                            tracing::warn!("could not start the language server: {error}")
+                        }
                     }
                 }
                 // The file is watched from the start, so a change behind the
@@ -1724,8 +1732,13 @@ impl NativeApplication {
     ///
     /// Without the development mode there is no log, and the line goes
     /// nowhere: the editor does not write files behind the person's back.
+    ///
+    /// A line that goes through `tracing` reaches the same log (see
+    /// [`logging`]); this is the editor's own channel for what it did, and it
+    /// stays on purpose separate from the diagnostics of the libraries, so
+    /// that a test can write a log of its own without a subscriber.
     fn note(&mut self, line: &str) {
-        if let Some(log) = self.dev_log.as_mut() {
+        if let Some(log) = self.dev_log.as_ref() {
             log.write(line);
         }
     }
@@ -2786,7 +2799,7 @@ impl NativeApplication {
             }
             Err(error) => {
                 self.status = Some(format!("保存失败：{error}"));
-                eprintln!("could not save the document: {error}");
+                tracing::error!("could not save the document: {error}");
                 // The mistake is written down when the person allows it. The
                 // name of the file is not: what went wrong is enough.
                 self.telemetry
@@ -6344,7 +6357,7 @@ impl NativeApplication {
                     changed = true;
                 }
                 LspEvent::Disconnected { reason } => {
-                    eprintln!("the language server went away: {reason}");
+                    tracing::warn!("the language server went away: {reason}");
                     self.status = Some(format!("语言服务器断开了：{reason}"));
                     self.server = None;
                     self.completion = None;
@@ -6449,7 +6462,7 @@ impl NativeApplication {
                 }
                 Err(error) => {
                     self.formatting = None;
-                    eprintln!("could not format the file: {error}");
+                    tracing::warn!("could not format the file: {error}");
                     self.status = Some(format!("格式化失败：{error}"));
                     changed = true;
                 }
@@ -6486,7 +6499,7 @@ impl NativeApplication {
                 }
                 Err(error) => {
                     self.renaming = None;
-                    eprintln!("could not rename: {error}");
+                    tracing::warn!("could not rename: {error}");
                     self.status = Some(format!("重命名失败：{error}"));
                     changed = true;
                 }
@@ -6514,7 +6527,7 @@ impl NativeApplication {
                 }
                 Err(error) => {
                     self.on_type_formatting = None;
-                    eprintln!("could not format on type: {error}");
+                    tracing::warn!("could not format on type: {error}");
                     // The server does not do this. It is said once, and the
                     // server is not asked again.
                     self.on_type_off = true;
@@ -6580,7 +6593,9 @@ impl NativeApplication {
                     changed = true;
                 }
                 Err(error) => {
-                    eprintln!("could not ask the server whether the place can be renamed: {error}");
+                    tracing::warn!(
+                        "could not ask the server whether the place can be renamed: {error}"
+                    );
                     // The editor falls back to what it can do by itself, and
                     // the reason the server could not be asked is said.
                     self.open_the_rename_box_at_the_caret(Some(&format!(
@@ -6613,7 +6628,7 @@ impl NativeApplication {
                     changed = true;
                 }
                 Err(error) => {
-                    eprintln!("could not get the code actions: {error}");
+                    tracing::warn!("could not get the code actions: {error}");
                     self.status = Some(format!("代码操作失败：{error}"));
                     changed = true;
                 }
@@ -6632,7 +6647,7 @@ impl NativeApplication {
                     changed = true;
                 }
                 Err(error) => {
-                    eprintln!("the command of the server failed: {error}");
+                    tracing::warn!("the command of the server failed: {error}");
                     self.status = Some(format!("命令没跑起来：{error}"));
                     changed = true;
                 }
@@ -6682,7 +6697,7 @@ impl NativeApplication {
         if let Some(server) = self.server.as_ref()
             && let Err(error) = server.did_change(&uri, generation, &text, &changes)
         {
-            eprintln!("could not tell the language server about the change: {error}");
+            tracing::warn!("could not tell the language server about the change: {error}");
         }
     }
 
@@ -7435,7 +7450,7 @@ impl NativeApplication {
                 };
                 if let (Some(option), Some(session)) = (option, self.agent.as_mut()) {
                     if let Err(error) = session.answer_permission(option) {
-                        eprintln!("could not answer the permission request: {error}");
+                        tracing::warn!("could not answer the permission request: {error}");
                     }
                     return true;
                 }
@@ -7485,7 +7500,7 @@ impl NativeApplication {
                 if let Some(session) = self.agent.as_mut()
                     && let Err(error) = session.cancel()
                 {
-                    eprintln!("could not cancel the turn: {error}");
+                    tracing::warn!("could not cancel the turn: {error}");
                 }
                 true
             }
@@ -7651,7 +7666,7 @@ impl NativeApplication {
         match outcome {
             Some(Ok(id)) => self.completion_request = Some((id, origin)),
             Some(Err(error)) => {
-                eprintln!("could not ask the server for completions: {error}");
+                tracing::warn!("could not ask the server for completions: {error}");
                 self.status = Some(format!("补全请求失败：{error}"));
             }
             None => self.status = Some("没有语言服务器".to_owned()),
@@ -8036,7 +8051,7 @@ impl NativeApplication {
                 self.status = Some("正在格式化…".to_owned());
             }
             Some(Err(error)) => {
-                eprintln!("could not ask the server to format the file: {error}");
+                tracing::warn!("could not ask the server to format the file: {error}");
                 self.status = Some(format!("格式化请求失败：{error}"));
             }
             None => self.status = Some("没有语言服务器，格式化不了".to_owned()),
@@ -8074,7 +8089,7 @@ impl NativeApplication {
             return false;
         }
         if let Err(error) = self.panes[front_tab(&self.groups)].editor.replace_edits(changes) {
-            eprintln!("could not put the formatting in: {error}");
+            tracing::warn!("could not put the formatting in: {error}");
             self.status = Some(format!("格式化结果写不进去：{error}"));
             return false;
         }
@@ -8174,7 +8189,7 @@ impl NativeApplication {
                     Some(self.panes[front_tab(&self.groups)].editor.version());
             }
             Err(error) => {
-                eprintln!("could not ask the server to format on type: {error}");
+                tracing::warn!("could not ask the server to format on type: {error}");
                 // The server does not do this. It is said once, and the
                 // server is not asked again.
                 self.on_type_off = true;
@@ -8208,7 +8223,7 @@ impl NativeApplication {
             return false;
         }
         if let Err(error) = self.panes[front_tab(&self.groups)].editor.replace_edits(changes) {
-            eprintln!("could not put the on-type formatting in: {error}");
+            tracing::warn!("could not put the on-type formatting in: {error}");
             self.status = Some(format!("打完就格式化的结果写不进去：{error}"));
             return false;
         }
@@ -8368,7 +8383,7 @@ impl NativeApplication {
                 self.status = Some("正在问服务器这里能做什么…".to_owned());
             }
             Some(Err(error)) => {
-                eprintln!("could not ask the server for code actions: {error}");
+                tracing::warn!("could not ask the server for code actions: {error}");
                 self.status = Some(format!("代码操作请求失败：{error}"));
             }
             None => self.status = Some("没有语言服务器，代码操作不了".to_owned()),
@@ -8421,7 +8436,7 @@ impl NativeApplication {
             match outcome {
                 Some(Ok(())) => self.status = Some(format!("让服务器去做：{title}")),
                 Some(Err(error)) => {
-                    eprintln!("could not run the command of the server: {error}");
+                    tracing::warn!("could not run the command of the server: {error}");
                     self.status = Some(format!("命令没跑起来：{error}"));
                 }
                 None => self.status = Some("没有语言服务器，这个操作做不了".to_owned()),
@@ -8554,7 +8569,7 @@ impl NativeApplication {
                 self.status = Some(format!("正在跑：{title}"));
             }
             Err(error) => {
-                eprintln!("could not start the task: {error}");
+                tracing::warn!("could not start the task: {error}");
                 self.status = Some(format!("任务起不来：{error}"));
             }
         }
@@ -8666,7 +8681,9 @@ impl NativeApplication {
                     return;
                 }
                 Some(Err(error)) => {
-                    eprintln!("could not ask the server whether the place can be renamed: {error}");
+                    tracing::warn!(
+                        "could not ask the server whether the place can be renamed: {error}"
+                    );
                     // The editor falls back to what it can do by itself, and
                     // the reason the server could not be asked is said.
                     self.open_the_rename_box_at_the_caret(Some(&format!(
@@ -8786,7 +8803,7 @@ impl NativeApplication {
                 self.status = Some("正在重命名…".to_owned());
             }
             Some(Err(error)) => {
-                eprintln!("could not ask the server to rename: {error}");
+                tracing::warn!("could not ask the server to rename: {error}");
                 self.status = Some(format!("重命名请求失败：{error}"));
             }
             None => self.status = Some("没有语言服务器，重命名不了".to_owned()),
@@ -10437,7 +10454,7 @@ impl NativeApplication {
                 });
             }
             Err(error) => {
-                eprintln!("could not ask git about the files: {error}");
+                tracing::warn!("could not ask git about the files: {error}");
                 self.status = Some(format!("git 问不了：{error}"));
             }
         }
@@ -12654,7 +12671,7 @@ impl NativeApplication {
                     lines.push(DeveloperLine::good("日志在写".to_owned()));
                 } else {
                     lines.push(DeveloperLine::warning(
-                        log.problem().unwrap_or("日志没有在写").to_owned(),
+                        log.problem().unwrap_or_else(|| "日志没有在写".to_owned()),
                     ));
                 }
             }
@@ -12721,7 +12738,7 @@ impl NativeApplication {
                     lines.push(DeveloperLine::text("还没有话说".to_owned()));
                 }
                 for line in tail {
-                    lines.push(DeveloperLine::text(line.to_owned()));
+                    lines.push(DeveloperLine::text(line));
                 }
             }
             None => lines.push(DeveloperLine::text("没有日志".to_owned())),
@@ -13161,7 +13178,7 @@ impl NativeApplication {
                 self.status = Some(format!("正在跑：{title}"));
             }
             Err(error) => {
-                eprintln!("could not start the task: {error}");
+                tracing::warn!("could not start the task: {error}");
                 self.status = Some(format!("命令起不来：{error}"));
             }
         }
@@ -13197,7 +13214,7 @@ impl NativeApplication {
                     Some("终端开着：写命令回车就跑，Esc 把键盘还给编辑器".to_owned());
             }
             Err(error) => {
-                eprintln!("could not start the terminal: {error}");
+                tracing::warn!("could not start the terminal: {error}");
                 self.status = Some(format!("终端起不来：{error}"));
             }
         }
@@ -14315,7 +14332,7 @@ impl ApplicationHandler for NativeApplication {
         if self.window.is_none()
             && let Err(error) = self.create_window(event_loop)
         {
-            eprintln!("CodeWeaver could not start: {error:#}");
+            tracing::error!("CodeWeaver could not start: {error:#}");
             event_loop.exit();
         }
     }
@@ -14332,7 +14349,7 @@ impl ApplicationHandler for NativeApplication {
         if self.new_window_is_wanted {
             self.new_window_is_wanted = false;
             if let Err(error) = self.create_window(event_loop) {
-                eprintln!("CodeWeaver could not open a second window: {error:#}");
+                tracing::error!("CodeWeaver could not open a second window: {error:#}");
                 self.status = Some("第二个窗口没有打开".to_owned());
             }
         }
@@ -14545,7 +14562,7 @@ impl ApplicationHandler for NativeApplication {
                         } else if self.terminal_has_focus {
                             self.write_terminal_input(&text);
                         } else if let Err(error) = self.panes[front_tab(&self.groups)].editor.insert(&text) {
-                            eprintln!("failed to commit IME text: {error}");
+                            tracing::error!("failed to commit IME text: {error}");
                         } else {
                             into_the_document = true;
                         }
@@ -15145,7 +15162,7 @@ impl ApplicationHandler for NativeApplication {
                     _ => Ok(()),
                 };
                 if let Err(error) = result {
-                    eprintln!("editor input transaction failed: {error}");
+                    tracing::error!("editor input transaction failed: {error}");
                 }
                 // The places of the snippet move along with the text.
                 self.keep_the_snippet_in_place(before);
@@ -15393,11 +15410,11 @@ impl ApplicationHandler for NativeApplication {
                 match renderer.render(&scene, scale_factor) {
                     Ok(()) => {}
                     Err(RendererError::Surface(wgpu::SurfaceError::OutOfMemory)) => {
-                        eprintln!("GPU is out of memory; exiting");
+                        tracing::error!("GPU is out of memory; exiting");
                         event_loop.exit();
                     }
                     Err(error) => {
-                        eprintln!("frame rendering failed: {error}");
+                        tracing::error!("frame rendering failed: {error}");
                     }
                 }
             }
@@ -26588,7 +26605,7 @@ mod tests {
         let source = an_extension_to_install("closed");
         let (mut app, _) = an_editor_with_its_own_extension_folder("extension-host-restart");
         let log = scratch("extension-host-restart.log");
-        app.dev_log = Some(devlog::DevLog::open(log.clone()));
+        app.dev_log = Some(Arc::new(devlog::DevLog::open(log.clone())));
 
         app.set_extension_host(extension_host::HostProgram {
             program: host.display().to_string(),
@@ -26912,7 +26929,7 @@ mod tests {
         };
         let mut app = an_editor_with_a_view("extension-view-load", true);
         let log = scratch("extension-view-load.log");
-        app.dev_log = Some(devlog::DevLog::open(log.clone()));
+        app.dev_log = Some(Arc::new(devlog::DevLog::open(log.clone())));
         app.set_extension_host(extension_host::HostProgram {
             program: host.display().to_string(),
             args: Vec::new(),

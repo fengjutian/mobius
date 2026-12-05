@@ -41,7 +41,9 @@ use codeweaver_platform::{dev_log_path, extension_host::HostProgram, HighlightPo
 /// itself is written into `.dev-logs/editor.log` in the folder the editor
 /// was started in, and `Ctrl+Shift+D` opens the developer panel, which shows
 /// that log, the commands of the editor and the state of the language
-/// server.
+/// server. `RUST_LOG` chooses how much is written (it is `info` in
+/// development mode and `warn` otherwise: `RUST_LOG=wgpu=info` adds the
+/// words of one library without the rest).
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1).peekable();
     if args.peek().is_some_and(|arg| arg == "--install-extension") {

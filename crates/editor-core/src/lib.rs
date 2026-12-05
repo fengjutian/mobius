@@ -146,6 +146,8 @@ impl Editor {
         &mut self.buffer
     }
 
+    /// An immutable view of the buffer that shares its text instead of
+    /// copying it.
     pub fn snapshot(&self) -> BufferSnapshot {
         self.buffer.snapshot()
     }
@@ -156,22 +158,48 @@ impl Editor {
 
     /// The version of the buffer, without copying the text.
     ///
-    /// `snapshot()` copies the whole document; anything that only needs the
-    /// version must use this instead.
+    /// Neither `version()` nor `snapshot()` copies the document: a snapshot
+    /// shares the rope, so anything that only needs the version can read it
+    /// here and anything that needs a stable view can take a snapshot.
     pub fn version(&self) -> codeweaver_text::BufferVersion {
         self.buffer.version()
     }
 
     /// The text before the caret.
+    ///
+    /// This copies the whole prefix, so it costs as much as the document is
+    /// long. Anything that runs while typing should use
+    /// [`Editor::line_prefix_at_caret`] or [`Editor::char_before_caret`].
     pub fn text_before_caret(&self) -> String {
         let caret = self.caret();
         self.buffer.slice(TextOffset(0)..caret)
     }
 
     /// The text after the caret.
+    ///
+    /// This copies the whole suffix, so it costs as much as the document is
+    /// long. Anything that runs while typing should use
+    /// [`Editor::char_after_caret`].
     pub fn text_after_caret(&self) -> String {
         let caret = self.caret();
         self.buffer.slice(caret..self.buffer.len())
+    }
+
+    /// The text of the caret's line, from the line start up to the caret.
+    ///
+    /// The cost is the length of the line, not the length of the document.
+    pub fn line_prefix_at_caret(&self) -> String {
+        self.buffer.line_prefix(self.caret())
+    }
+
+    /// The character that ends at or before the caret.
+    pub fn char_before_caret(&self) -> Option<char> {
+        self.buffer.char_before(self.caret())
+    }
+
+    /// The character that starts at or after the caret.
+    pub fn char_after_caret(&self) -> Option<char> {
+        self.buffer.char_after(self.caret())
     }
 
     /// Every selection, in the order of the text.

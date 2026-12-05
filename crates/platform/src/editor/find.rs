@@ -193,7 +193,7 @@ impl FindBar {
         };
         let replacement = self.replacement.clone();
         if let Err(error) = editor.replace_ranges(vec![range], &replacement) {
-            eprintln!("could not replace the match: {error}");
+            tracing::warn!("could not replace the match: {error}");
             return false;
         }
         self.search(editor);
@@ -212,7 +212,7 @@ impl FindBar {
         let count = ranges.len();
         let replacement = self.replacement.clone();
         if let Err(error) = editor.replace_ranges(ranges, &replacement) {
-            eprintln!("could not replace the matches: {error}");
+            tracing::warn!("could not replace the matches: {error}");
             return 0;
         }
         self.search(editor);

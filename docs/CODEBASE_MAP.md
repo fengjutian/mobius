@@ -13,6 +13,7 @@
 | Agent 面板、权限与消息 | [agent-ui](../crates/agent-ui/src/lib.rs) 管理面板会话，[agent-acp](../crates/agent-acp/src/lib.rs) 处理协议与传输；界面接线在 [platform](../crates/platform/src/lib.rs)。 |
 | 高亮、补全与诊断 | [syntax](../crates/syntax/src/lib.rs) 处理高亮，[lsp](../crates/lsp/src/lib.rs) 处理协议与位置转换，界面接线在 [platform](../crates/platform/src/lib.rs)。 |
 | 调试与扩展 | [dap](../crates/dap/src/lib.rs) 处理调试协议，[extensions](../crates/extensions/src/lib.rs) 管理扩展，[extension-host](../crates/extension-host/src/lib.rs) 处理宿主通信。 |
+| 日志与开发面板 | [platform/logging.rs](../crates/platform/src/services/logging.rs) 装 `tracing` 订阅器（级别、终端、`log` 桥），落点是 [devlog.rs](../crates/platform/src/services/devlog.rs)，面板在 [developer.rs](../crates/platform/src/ui/developer.rs)。 |
 | 官网 | [website/src/pages/index.astro](../website/src/pages/index.astro) 是首页入口。 |
 
 优先在对应 crate 的 `src/` 就近找单元测试，在 `tests/` 找集成测试。例如，LSP 客户端的集成测试在 [lsp/tests/client.rs](../crates/lsp/tests/client.rs)。窗口级验收入口见 [CI 工作流](../.github/workflows/window-regression.yml)。

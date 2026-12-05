@@ -23,6 +23,7 @@
 | [ADR-0008](0008-find-and-replace.md) | 查找替换建在多光标地基上，搜索是分块的 | 已接受 |
 | [ADR-0009](0009-syntax-highlighting.md) | 语法高亮用 tree-sitter，查询自带，解析增量 | 已接受 |
 | [ADR-0010](0010-language-server.md) | 语言服务器走 LSP，自建轻客户端，诊断与补全先落地 | 已接受 |
+| [ADR-0011](0011-logging.md) | 日志用 `tracing`，落点仍是自建的开发日志，`log` 记录经桥接汇入 | 已接受 |
 
 ## 待补
 

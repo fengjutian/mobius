@@ -91,7 +91,7 @@ impl CodeLenses {
                         }
                     }
                     Err(error) => {
-                        eprintln!("could not read the code lenses: {error}");
+                        tracing::warn!("could not read the code lenses: {error}");
                     }
                 }
             }
@@ -109,7 +109,7 @@ impl CodeLenses {
             match server.request_code_lens(uri) {
                 Ok(_) => self.asked = Some(current),
                 Err(error) => {
-                    eprintln!("could not ask the server for the code lenses: {error}");
+                    tracing::warn!("could not ask the server for the code lenses: {error}");
                     self.asked = None;
                 }
             }

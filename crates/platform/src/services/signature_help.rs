@@ -127,7 +127,7 @@ impl SignatureHelp {
                 self.pending = true;
             }
             Err(error) => {
-                eprintln!("could not ask the server about the signature: {error}");
+                tracing::warn!("could not ask the server about the signature: {error}");
                 self.place = None;
                 self.pending = false;
                 self.text = None;
@@ -189,7 +189,7 @@ impl SignatureHelp {
                         }
                     }
                     Err(error) => {
-                        eprintln!("could not read the signature help: {error}");
+                        tracing::warn!("could not read the signature help: {error}");
                         self.pending = false;
                     }
                 }
