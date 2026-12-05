@@ -110,7 +110,15 @@ impl AgentSession {
     ) -> Result<(), String> {
         let mut blocks = vec![PromptBlock::text(instruction)];
         for item in context {
-            blocks.push(PromptBlock::resource(item.path.clone(), item.text.clone()));
+            // The block says what it is before it says what it holds: the
+            // model has to be able to tell the lines around the caret from
+            // the top of the file, and it cannot tell them by looking.
+            let mut text = String::new();
+            if !item.piece.reason.is_empty() {
+                text.push_str(&format!("（{}）\n", item.piece.reason));
+            }
+            text.push_str(item.piece.text.as_str());
+            blocks.push(PromptBlock::resource(item.piece.path.clone(), text));
         }
         self.client
             .start_prompt_blocks(&self.session_id, &blocks)

@@ -101,6 +101,10 @@ prompt 的唯一可靠方式。
   显著下降；
 - 快照的字段一旦公开就成为契约，改动需要版本化。
 
+落地位置：快照的类型、预算、前缀指纹和序列化在 `editor/crates/context`（包名
+`codeweaver-context`），组装器在 `editor/crates/platform/src/services/context.rs`，
+接线路径是 `NativeApplication::refresh_agent_context`。
+
 ## 被否决的方案
 
 - **每个功能各自拼 prompt**：七种风格、七处隐私漏洞、无法统一测试；这是当前状态，

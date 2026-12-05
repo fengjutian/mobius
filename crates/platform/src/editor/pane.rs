@@ -112,6 +112,12 @@ pub struct EditorPane {
     /// the person can read it and search in it, but the editor does not let
     /// them change a file that it cannot really keep up with.
     pub read_only: bool,
+    /// Whether the project keeps this file out.
+    ///
+    /// A file that `.gitignore` says is not part of the project is still
+    /// shown and still edited, but it may not leave the machine: a snapshot
+    /// of the context that holds one is marked as one that stays here.
+    pub kept_out: bool,
 }
 
 impl EditorPane {
@@ -140,6 +146,7 @@ impl EditorPane {
             column: None,
             occurrences: Vec::new(),
             read_only: false,
+            kept_out: false,
         }
     }
 
@@ -149,6 +156,7 @@ impl EditorPane {
         // The document has its address from the start: the editor has to know
         // which files are open even when no language server is running.
         let document_uri = Some(codeweaver_lsp::protocol::file_uri(document.path()));
+        let kept_out = crate::context::is_kept_out(document.path());
         EditorPane {
             tab,
             editor,
@@ -172,6 +180,7 @@ impl EditorPane {
             column: None,
             occurrences: Vec::new(),
             read_only: false,
+            kept_out,
         }
     }
 

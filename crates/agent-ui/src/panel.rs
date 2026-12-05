@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use codeweaver_agent_acp::{
     PermissionOutcome, SessionEvent, StopReason, ToolCallContent, ToolStatus, Usage,
 };
+use codeweaver_context::{ContextSnapshot, Piece, PieceKind};
 
 /// The state of one tool call in the panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,28 +44,17 @@ pub struct PendingPermission {
     pub options: Vec<String>,
 }
 
-/// Where a piece of context comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContextSource {
-    /// The file that is open.
-    CurrentFile,
-    /// The part of the file that is selected.
-    Selection,
-    /// Another file that is open in a tab.
-    OtherTab,
-}
-
 /// One piece of context the user can send with the prompt.
+///
+/// The piece itself says what it is, where it comes from and why it is in
+/// here; the item adds the one thing the panel owns, which is whether the
+/// user chose to send it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContextItem {
     /// A stable id, so the selection survives a redraw.
     pub id: String,
-    /// Where it comes from.
-    pub source: ContextSource,
-    /// The path it belongs to, for the user to recognise it.
-    pub path: String,
-    /// The text that would be sent.
-    pub text: String,
+    /// The piece of context.
+    pub piece: Piece,
     /// Whether the user chose to send it.
     pub selected: bool,
 }
@@ -72,17 +62,49 @@ pub struct ContextItem {
 impl ContextItem {
     /// The label the panel shows for this item.
     pub fn label(&self) -> String {
-        match self.source {
-            ContextSource::CurrentFile => format!("当前文件 · {}", self.path),
-            ContextSource::Selection => format!("选区 · {}", self.path),
-            ContextSource::OtherTab => format!("标签 · {}", self.path),
+        match self.piece.kind {
+            PieceKind::FileBody => format!("文件开头 · {}", self.piece.path),
+            PieceKind::VisibleRange => format!("光标附近 · {}", self.piece.path),
+            PieceKind::Selection => format!("选区 · {}", self.piece.path),
+            PieceKind::Diagnostics => format!("诊断 · {}", self.piece.path),
+            PieceKind::NearbyFile => format!("邻近文件 · {}", self.piece.path),
+            PieceKind::GitState => "git 状态".to_owned(),
+            PieceKind::TerminalTail => "终端尾部".to_owned(),
         }
     }
 
     /// How many bytes the item would send.
     pub fn bytes(&self) -> usize {
-        self.text.len()
+        self.piece.text.len()
     }
+
+    /// The path the item belongs to.
+    pub fn path(&self) -> &str {
+        &self.piece.path
+    }
+
+    /// The text the item would send.
+    pub fn text(&self) -> &str {
+        &self.piece.text
+    }
+}
+
+/// The id of a piece, so that the panel can remember what the user chose.
+///
+/// The id says what the piece is and which file it is about, and not which
+/// lines it covers: the lines around the caret move as the person types, and
+/// the choice the person made should not be lost every time they do.
+fn the_id_of(piece: &Piece) -> String {
+    format!("{}:{}", piece.kind.as_str(), piece.path)
+}
+
+/// Whether a piece is sent unless the person says otherwise.
+///
+/// The file that is open is what the question is about, so it goes along. The
+/// files next door are there because they may help, and the person is the one
+/// who says whether they do.
+fn sent_by_default(piece: &Piece) -> bool {
+    !matches!(piece.kind, PieceKind::NearbyFile)
 }
 
 /// What the user decided about one block of a proposed change.
@@ -262,6 +284,12 @@ pub struct AgentPanel {
     pub error: Option<String>,
     /// The context the user chose to send.
     pub context: Vec<ContextItem>,
+    /// The snapshot the context was taken from.
+    ///
+    /// It is the whole of what the editor decided to offer: the pieces, the
+    /// budget they were cut to, the fingerprint of the prefix and whether the
+    /// request may leave the machine.
+    pub snapshot: Option<ContextSnapshot>,
     /// The changes waiting for the user's decision, in the order they came.
     pub pending_diffs: Vec<DiffProposal>,
     /// Latest read-only text preview for each tool and file in this turn.
@@ -545,21 +573,48 @@ impl AgentPanel {
     /// The selection of the items that are already there is kept, so the
     /// panel does not forget what the user picked when the file list
     /// changes.
-    pub fn set_context(&mut self, items: Vec<ContextItem>) {
+    pub fn set_context(&mut self, snapshot: ContextSnapshot) {
         let previous: BTreeMap<String, bool> = self
             .context
             .iter()
             .map(|item| (item.id.clone(), item.selected))
             .collect();
-        self.context = items
-            .into_iter()
-            .map(|mut item| {
-                if let Some(selected) = previous.get(&item.id) {
-                    item.selected = *selected;
+        self.context = snapshot
+            .pieces
+            .iter()
+            .map(|piece| {
+                let id = the_id_of(piece);
+                let selected = previous
+                    .get(&id)
+                    .copied()
+                    .unwrap_or_else(|| sent_by_default(piece));
+                ContextItem {
+                    id,
+                    piece: piece.clone(),
+                    selected,
                 }
-                item
             })
             .collect();
+        self.snapshot = Some(snapshot);
+    }
+
+    /// What the context of the last snapshot was, in a line a person reads.
+    ///
+    /// It says how much is going out and whether it may leave the machine:
+    /// both are things the person has to be able to see before they send.
+    pub fn context_summary(&self) -> String {
+        let Some(snapshot) = self.snapshot.as_ref() else {
+            return String::new();
+        };
+        let mut summary = format!(
+            "{} 块 · 约 {} token",
+            snapshot.pieces.len(),
+            snapshot.total_tokens()
+        );
+        if snapshot.local_only {
+            summary.push_str(" · 仅本机");
+        }
+        summary
     }
 
     /// Chooses or unchooses a context item.
@@ -896,6 +951,7 @@ fn preview_hunks(old: &str, new: &str) -> Vec<HunkEntry> {
 mod tests {
     use super::*;
     use codeweaver_agent_acp::{PermissionOption, PermissionRequest};
+    use codeweaver_context::Span;
 
     #[test]
     fn tool_snapshots_refresh_the_read_only_preview() {
@@ -1169,33 +1225,79 @@ mod tests {
     #[test]
     fn the_context_keeps_what_the_user_chose() {
         let mut panel = AgentPanel::new();
-        let item = ContextItem {
-            id: "file:src/app.rs".to_owned(),
-            source: ContextSource::CurrentFile,
-            path: "src/app.rs".to_owned(),
-            text: "fn main() {}".to_owned(),
-            selected: false,
-        };
-        panel.set_context(vec![item.clone()]);
-        panel.toggle_context("file:src/app.rs");
-        assert!(panel.selected_context().len() == 1);
+        let piece = Piece::new(
+            PieceKind::NearbyFile,
+            "src/app.rs",
+            Span::new(0, 1),
+            "fn main() {}",
+            "邻近文件",
+        );
+        // A file next door is not sent until the person says so.
+        panel.set_context(ContextSnapshot::new(vec![piece.clone()]));
+        assert!(panel.selected_context().is_empty());
+        panel.toggle_context("nearby-file:src/app.rs");
+        assert_eq!(panel.selected_context().len(), 1);
 
         // The list changes, the choice does not.
-        panel.set_context(vec![item]);
-        assert!(panel.selected_context().len() == 1);
+        panel.set_context(ContextSnapshot::new(vec![piece]));
+        assert_eq!(panel.selected_context().len(), 1);
     }
 
     #[test]
     fn an_unchosen_context_item_is_not_sent() {
         let mut panel = AgentPanel::new();
-        panel.set_context(vec![ContextItem {
-            id: "a".to_owned(),
-            source: ContextSource::CurrentFile,
-            path: "a.rs".to_owned(),
-            text: "text".to_owned(),
-            selected: false,
-        }]);
+        let piece = Piece::new(
+            PieceKind::NearbyFile,
+            "a.rs",
+            Span::new(0, 1),
+            "text",
+            "邻近文件",
+        );
+        panel.set_context(ContextSnapshot::new(vec![piece]));
         assert!(panel.selected_context().is_empty());
+    }
+
+    #[test]
+    fn the_file_that_is_open_is_sent_unless_the_person_says_otherwise() {
+        let mut panel = AgentPanel::new();
+        let piece = Piece::new(
+            PieceKind::VisibleRange,
+            "a.rs",
+            Span::new(0, 1),
+            "text",
+            "光标附近",
+        );
+        panel.set_context(ContextSnapshot::new(vec![piece]));
+        assert_eq!(panel.selected_context().len(), 1);
+    }
+
+    #[test]
+    fn the_summary_says_how_much_is_going_out() {
+        let mut panel = AgentPanel::new();
+        let piece = Piece::new(
+            PieceKind::VisibleRange,
+            "a.rs",
+            Span::new(0, 1),
+            "abcd",
+            "光标附近",
+        );
+        panel.set_context(ContextSnapshot::new(vec![piece]));
+        assert_eq!(panel.context_summary(), "1 块 · 约 1 token");
+    }
+
+    #[test]
+    fn the_summary_says_when_the_request_may_not_leave_the_machine() {
+        let mut panel = AgentPanel::new();
+        let piece = Piece::new(
+            PieceKind::VisibleRange,
+            "a.rs",
+            Span::new(0, 1),
+            "abcd",
+            "附近",
+        )
+        .local();
+        panel.set_context(ContextSnapshot::new(vec![piece]));
+        assert!(panel.context_summary().contains("仅本机"));
     }
 
     #[test]

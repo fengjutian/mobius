@@ -9,8 +9,9 @@
 mod panel;
 
 pub use panel::{
-    AgentPanel, ContextItem, ContextSource, DiffProposal, HunkDecision, HunkEntry, PendingPermission,
-    ToolEntry, TraceEntry, TraceKind,
+    AgentPanel, ContextItem, DiffProposal, HunkDecision, HunkEntry, PendingPermission, ToolEntry,
+    TraceEntry, TraceKind,
 };
 
 pub use codeweaver_agent_acp::Usage;
+pub use codeweaver_context::{Category, ContextSnapshot, Piece, PieceKind, Span};

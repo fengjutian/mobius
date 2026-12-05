@@ -11,6 +11,7 @@
 | 排版、命中测试与画帧 | [ui](../crates/ui/src/lib.rs) 负责排版和命中测试，[platform](../crates/platform/src/lib.rs) 组装场景，[render](../crates/render/src/lib.rs) 消费 `FrameScene`。 |
 | 标签、分栏与工作台 | 从 [workbench](../crates/workbench/src/lib.rs) 的状态模型和 [platform](../crates/platform/src/lib.rs) 的交互逻辑查起。 |
 | Agent 面板、权限与消息 | [agent-ui](../crates/agent-ui/src/lib.rs) 管理面板会话，[agent-acp](../crates/agent-acp/src/lib.rs) 处理协议与传输；界面接线在 [platform](../crates/platform/src/lib.rs)。 |
+| 送给 AI 的上下文 | [context](../crates/context/src/lib.rs) 放快照、预算与前缀指纹，组装器在 [platform/services/context.rs](../crates/platform/src/services/context.rs)，接线路径是 `NativeApplication::refresh_agent_context`。 |
 | 高亮、补全与诊断 | [syntax](../crates/syntax/src/lib.rs) 处理高亮，[lsp](../crates/lsp/src/lib.rs) 处理协议与位置转换，界面接线在 [platform](../crates/platform/src/lib.rs)。 |
 | 调试与扩展 | [dap](../crates/dap/src/lib.rs) 处理调试协议，[extensions](../crates/extensions/src/lib.rs) 管理扩展，[extension-host](../crates/extension-host/src/lib.rs) 处理宿主通信。 |
 | 日志与开发面板 | [platform/logging.rs](../crates/platform/src/services/logging.rs) 装 `tracing` 订阅器（级别、终端、`log` 桥），落点是 [devlog.rs](../crates/platform/src/services/devlog.rs)，面板在 [developer.rs](../crates/platform/src/ui/developer.rs)。 |

@@ -6193,54 +6193,73 @@ impl NativeApplication {
     ///
     /// The list is rebuilt whenever the state it describes changes: a tab
     /// was opened, the selection moved, the file that is open changed.
+    ///
+    /// What the list holds is a snapshot ([ADR-0014]): the pieces are
+    /// bounded, they say why they are in there, and they are cut down to the
+    /// budget before they are offered. The file that is open is read around
+    /// the caret and not from the top to the bottom.
     pub fn refresh_agent_context(&mut self) {
         let Some(session) = self.agent.as_mut() else {
             return;
         };
-        let current = self
-            .panes
-            .get(front_tab(&self.groups))
-            .and_then(|pane| pane.document.as_ref())
-            .map(|document| document.display_path())
-            .zip(
-                self.panes
-                    .get(front_tab(&self.groups))
-                    .map(|pane| pane.editor.text()),
-            );
-        let selection = self
-            .panes
-            .get(front_tab(&self.groups))
-            .and_then(|pane| context::selection_text(&pane.editor))
-            .zip(
-                self.panes
-                    .get(front_tab(&self.groups))
-                    .and_then(|pane| pane.document.as_ref())
-                    .map(|document| document.display_path()),
-            );
-        let tabs: Vec<(String, String)> = self
-            .panes
+        let front = front_tab(&self.groups);
+        let mut files: Vec<(String, &Editor, bool)> = Vec::new();
+        if let Some(pane) = self.panes.get(front)
+            && let Some(document) = pane.document.as_ref()
+        {
+            files.push((document.display_path(), &pane.editor, pane.kept_out));
+        }
+        for (index, pane) in self.panes.iter().enumerate() {
+            if index == front {
+                continue;
+            }
+            let Some(document) = pane.document.as_ref() else {
+                continue;
+            };
+            files.push((document.display_path(), &pane.editor, pane.kept_out));
+        }
+        let current = files
+            .first()
+            .map(|(path, editor, kept_out)| context::OpenFile {
+                path,
+                editor,
+                kept_out: *kept_out,
+            });
+        let others: Vec<context::OpenFile<'_>> = files
             .iter()
-            .enumerate()
-            .filter(|(index, _)| *index != front_tab(&self.groups))
-            .filter_map(|(_, pane)| {
-                let document = pane.document.as_ref()?;
-                Some((document.display_path(), pane.editor.text()))
+            .skip(1)
+            .map(|(path, editor, kept_out)| context::OpenFile {
+                path,
+                editor,
+                kept_out: *kept_out,
             })
             .collect();
+        let diagnostics = self
+            .panes
+            .get(front)
+            .and_then(|pane| pane.document_uri.as_ref())
+            .and_then(|uri| self.diagnostics.get(uri))
+            .map(|list| {
+                list.iter()
+                    .take(context::DIAGNOSTIC_LINES)
+                    .map(|diagnostic| {
+                        format!(
+                            "第 {} 行：{}",
+                            diagnostic.range.start.line as usize + 1,
+                            diagnostic.message
+                        )
+                    })
+                    .collect::<Vec<String>>()
+            })
+            .unwrap_or_default();
 
-        let current = current
-            .as_ref()
-            .map(|(path, text)| (path.as_str(), text.as_str()));
-        let selection = selection
-            .as_ref()
-            .map(|(path, text)| (path.as_str(), text.as_str()));
-        let tab_refs: Vec<(&str, &str)> = tabs
-            .iter()
-            .map(|(path, text)| (path.as_str(), text.as_str()))
-            .collect();
-
-        let items = context::build_context(current, selection, &tab_refs);
-        session.panel_mut().set_context(items);
+        let snapshot = context::build_snapshot(
+            current.as_ref(),
+            &others,
+            &diagnostics,
+            &codeweaver_context::BudgetPolicy::default(),
+        );
+        session.panel_mut().set_context(snapshot);
     }
 
     /// Chooses or unchooses one piece of context.
@@ -10455,6 +10474,11 @@ impl NativeApplication {
     fn toggle_agent_panel(&mut self) {
         self.agent_panel_open = !self.agent_panel_open;
         self.agent_input_focused = self.agent_panel_open;
+        // The panel shows what is going to be sent, so the list is made when
+        // the panel opens and not only when a prompt is sent.
+        if self.agent_panel_open {
+            self.refresh_agent_context();
+        }
         self.status = Some(if self.agent_panel_open {
             if self.agent.is_some() || self.endpoint.is_some() || EndpointSettings::from_env().is_some() {
                 "AI 对话已打开，输入问题后按 Enter 发送".to_owned()
@@ -10586,6 +10610,9 @@ impl NativeApplication {
                         self.agent = Some(session);
                         self.agent_error = None;
                         self.status = Some("agent 已就绪".to_owned());
+                        // The panel can now show what is going to be sent: the
+                        // session is what holds the context.
+                        self.refresh_agent_context();
                         if let Some(prompt) = starting.question
                             && self.send_agent_prompt(&prompt)
                             && starting.submitted_draft.as_deref() == Some(self.agent_input.text())
@@ -18827,15 +18854,29 @@ fn push_agent_panel(
             // agent gets to see is the user's decision, and it is made
             // before the turn starts.
             if !panel.context.is_empty() {
-                body.push_str("上下文\n");
-                for (index, item) in panel.context.iter().enumerate() {
-                    body.push_str(&format!(
-                        "\n{} {}（{} 字节）",
+                body.push_str(&format!("上下文 · {}\n", panel.context_summary()));
+                for item in panel.context.iter() {
+                    let mut line = format!(
+                        "\n{} {}（{}）",
                         if item.selected { "[x]" } else { "[ ]" },
                         item.label(),
-                        item.bytes()
-                    ));
-                    let _ = index;
+                        item.piece.reason
+                    );
+                    if item.piece.span.lines() > 0 {
+                        line.push_str(&format!(
+                            " · 第 {}–{} 行",
+                            item.piece.span.start + 1,
+                            item.piece.span.end
+                        ));
+                    }
+                    if item.piece.local_only {
+                        line.push_str(" · 仅本机");
+                    }
+                    if item.piece.truncated {
+                        line.push_str(" · 已截断");
+                    }
+                    line.push_str(&format!(" · 约 {} token", item.piece.tokens()));
+                    body.push_str(&line);
                 }
                 body.push('\n');
             }
@@ -27345,6 +27386,78 @@ mod tests {
         app.apply_pending_diff();
         assert_eq!(app.panes[front_tab(&app.groups)].editor.text(), "first\nkeep\nLAST\n");
         assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+    }
+
+    #[test]
+    fn the_context_that_is_offered_is_the_bounded_snapshot() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .unwrap();
+        let endpoint = root.parent().unwrap().join("codeweaver-hermes-lab/dist/acp/server.js");
+        if !endpoint.is_file() {
+            eprintln!("Skipping ACP integration test: {} is unavailable", endpoint.display());
+            return;
+        }
+        let node = std::env::var("CODEWEAVER_TEST_NODE").unwrap_or_else(|_| "node".into());
+        if let Err(error) = std::process::Command::new(&node).arg("--version").output() {
+            assert!(std::env::var_os("CODEWEAVER_TEST_NODE").is_none(), "could not start configured Node.js: {error}");
+            eprintln!("Skipping ACP integration test: could not start Node.js: {error}");
+            return;
+        }
+        let fixture = root.join("crates/agent-acp/tests/fixtures/mock-acp-agent.mjs");
+        let directory = scratch_dir("acp-context-snapshot");
+        let path = directory.join("fixture.txt");
+        let text = (0..500)
+            .map(|line| format!("line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, &text).unwrap();
+        let mut app = NativeApplication::new(Some(path.clone())).unwrap();
+        // The caret is deep in the file, so the top of the file and the lines
+        // around the caret are two different pieces.
+        let front = front_tab(&app.groups);
+        app.panes[front]
+            .editor
+            .set_carets(&[codeweaver_text::TextOffset(3_000)]);
+        let session = AgentSession::start(&EndpointSettings {
+            program: node,
+            args: vec![fixture.to_string_lossy().into_owned(), "context".into()],
+            cwd: directory,
+        }).unwrap();
+        app.agent = Some(session);
+        app.refresh_agent_context();
+
+        let panel = app.agent.as_ref().unwrap().panel();
+        let head = panel
+            .context
+            .iter()
+            .find(|item| item.piece.kind == codeweaver_context::PieceKind::FileBody)
+            .expect("the top of the file is offered");
+        let window = panel
+            .context
+            .iter()
+            .find(|item| item.piece.kind == codeweaver_context::PieceKind::VisibleRange)
+            .expect("the window around the caret is offered");
+        // The top of the file is sent, but not all of it, and the lines
+        // around the caret are sent instead of the whole file.
+        assert!(head.piece.text.contains("line 0"));
+        assert!(!head.piece.text.contains("line 100"));
+        assert!(!window.piece.text.contains("line 0\n"));
+        let sent: usize = panel
+            .selected_context()
+            .iter()
+            .map(|item| item.bytes())
+            .sum();
+        assert!(
+            sent < text.len(),
+            "the whole file is not sent: {sent} bytes of {}",
+            text.len()
+        );
+        // The prefix is the part that does not move while the person types.
+        let snapshot = app.agent.as_ref().unwrap().panel().snapshot.as_ref();
+        assert!(snapshot.is_some(), "the snapshot is kept");
+        assert!(!snapshot.unwrap().prefix_id.is_empty());
     }
 
     #[test]
