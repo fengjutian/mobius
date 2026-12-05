@@ -12,6 +12,16 @@
 //! The editor's event loop never blocks on the adapter: it drains
 //! [`Client::drain_events`] once per frame, and the steps of a debug session
 //! are driven from there.
+//!
+//! Two things the editor has to know are kept by the client itself, because
+//! the adapter only says them once in a while:
+//!
+//! - the threads of the program. The adapter names them, and the editor has
+//!   to be able to say which one the program is in, so that the steps it
+//!   asks for are about the thread that is stopped;
+//! - the parts of a variable. A variable that is a struct carries the number
+//!   its parts are asked for by, and the parts are asked for with the same
+//!   request as the variables of a group.
 
 pub mod framing;
 pub mod handshake;
@@ -34,8 +44,8 @@ use serde_json::{Value, json};
 use crate::framing::{FrameReader, serialize};
 use crate::handshake::Step;
 use crate::protocol::{
-    Breakpoint, BreakpointRequest, CompletionItem, EvaluateResult, LaunchRequest, Scope, StackFrame,
-    Variable,
+    Breakpoint, BreakpointRequest, Children, CompletionItem, EvaluateResult, LaunchRequest, Scope,
+    SetVariableResult, StackFrame, Thread, Variable,
 };
 
 /// Something went wrong while talking to the adapter.
@@ -95,6 +105,29 @@ pub enum DapEvent {
     Disconnected { reason: String },
 }
 
+/// Something about a thread of the program.
+///
+/// This is not one of the events the editor shows: it says that a thread
+/// began or ended, and the client keeps track of the threads because of
+/// it. The editor is told about it all the same, so that it can read the
+/// list of the threads again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadEvent {
+    /// Why the adapter says it: the thread began or the thread ended.
+    pub reason: ThreadEventReason,
+    /// The number of the thread.
+    pub thread_id: i64,
+}
+
+/// Why the adapter says something about a thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThreadEventReason {
+    /// The thread began.
+    Started,
+    /// The thread ended.
+    Exited,
+}
+
 /// How to start the debug adapter.
 #[derive(Clone, Debug)]
 pub struct AdapterConfig {
@@ -146,6 +179,23 @@ enum Pending {
         /// The channel the answer goes to.
         sender: Sender<Result<(i64, Vec<Variable>), DapError>>,
     },
+    /// The answer of `variables` for the parts of a variable.
+    ///
+    /// The answer carries the frame the parts belong to and the number they
+    /// were asked for by: the parts of one variable are not the parts of
+    /// another, and the editor has to know whose parts they are.
+    Children {
+        /// The frame the parts belong to.
+        frame_id: i64,
+        /// The number the parts were asked for by.
+        reference: i64,
+        /// The channel the answer goes to.
+        sender: Sender<Result<Children, DapError>>,
+    },
+    /// The answer of `threads` is the list of the threads.
+    Threads(Sender<Result<Vec<Thread>, DapError>>),
+    /// The answer of `setVariable` is the new worth of the variable.
+    SetVariable(Sender<Result<SetVariableResult, DapError>>),
     /// The answer of `evaluate` is the worth of the expression.
     Evaluation(Sender<Result<EvaluateResult, DapError>>),
     /// The answer of `completions` is the list of the names that are on offer.
@@ -157,6 +207,8 @@ enum Pending {
 enum Message {
     /// Something happened.
     Event(DapEvent),
+    /// A thread began or ended.
+    Thread(ThreadEvent),
     /// The answer of a request of the editor.
     Response {
         seq: i64,
@@ -175,7 +227,7 @@ enum Message {
 fn parse(text: &str) -> Option<Message> {
     let value: Value = serde_json::from_str(text).ok()?;
     match value.get("type")?.as_str()? {
-        "event" => parse_event(&value).map(Message::Event),
+        "event" => parse_event(&value),
         "response" => Some(Message::Response {
             seq: value
                 .get("request_seq")
@@ -204,7 +256,21 @@ fn parse(text: &str) -> Option<Message> {
 }
 
 /// Reads an event of the adapter.
-fn parse_event(value: &Value) -> Option<DapEvent> {
+///
+/// The thread event is kept apart from the others: it is not something the
+/// editor shows, and it changes what the client knows about the threads.
+fn parse_event(value: &Value) -> Option<Message> {
+    if value.get("event")?.as_str()? == "thread" {
+        return parse_thread_event(value).map(Message::Thread);
+    }
+    parse_known_event(value).map(Message::Event)
+}
+
+/// Reads an event of the adapter that the editor knows.
+///
+/// An event of another kind is nothing: the adapter may say many things,
+/// and the ones that are not understood must not stop the session.
+fn parse_known_event(value: &Value) -> Option<DapEvent> {
     let body = value.get("body");
     let number = |name: &str| {
         body.and_then(|body| body.get(name))
@@ -285,6 +351,72 @@ fn parse_event(value: &Value) -> Option<DapEvent> {
     }
 }
 
+/// Reads the event that says a thread began or ended.
+///
+/// The event without a thread is nothing: a thread that cannot be named is
+/// not a thread the editor can ask about. The same goes for a reason that
+/// is neither of the two the protocol knows.
+fn parse_thread_event(value: &Value) -> Option<ThreadEvent> {
+    let body = value.get("body")?;
+    let thread_id = body.get("threadId").and_then(Value::as_i64)?;
+    let reason = match body.get("reason").and_then(Value::as_str)? {
+        "started" => ThreadEventReason::Started,
+        "exited" => ThreadEventReason::Exited,
+        _ => return None,
+    };
+    Some(ThreadEvent { reason, thread_id })
+}
+
+/// What the client knows about the threads of the program.
+///
+/// The list is written by the thread that reads the adapter and read by the
+/// one that drives the editor, so it is behind a lock. The threads are
+/// remembered rather than asked for again: the adapter names them once, and
+/// the editor has to know the threads of the program between two stops.
+#[derive(Default)]
+struct Threads {
+    /// Every thread the client has heard of.
+    known: Vec<Thread>,
+    /// The thread the program is in.
+    current: Option<i64>,
+}
+
+impl Threads {
+    /// Remembers a thread, with the name it has now.
+    ///
+    /// A thread that is already known keeps its place in the list: the
+    /// order of the threads is the order the adapter named them in, and the
+    /// panel of the threads shows them in that order.
+    fn remember(&mut self, thread: Thread) {
+        match self.known.iter_mut().find(|known| known.id == thread.id) {
+            Some(known) => {
+                // A thread that only says that it began has no name yet:
+                // the name it had is better than no name at all.
+                if !thread.name.is_empty() {
+                    known.name = thread.name;
+                }
+            }
+            None => self.known.push(thread),
+        }
+    }
+
+    /// Forgets a thread that ended.
+    ///
+    /// A thread that ended is not a thread of the program any more, and the
+    /// program is not in it either.
+    fn forget(&mut self, thread_id: i64) {
+        self.known.retain(|thread| thread.id != thread_id);
+        if self.current == Some(thread_id) {
+            self.current = None;
+        }
+    }
+
+    /// Says that the program is in a thread.
+    fn set_current(&mut self, thread_id: i64) {
+        self.current = Some(thread_id);
+    }
+}
+
 /// A connection to a debug adapter.
 pub struct Client {
     stdin: Arc<Mutex<Option<ChildStdin>>>,
@@ -301,8 +433,18 @@ pub struct Client {
     stack_traces: Receiver<Result<Vec<StackFrame>, DapError>>,
     scopes: Receiver<Result<(i64, Vec<Scope>), DapError>>,
     variables: Receiver<Result<(i64, Vec<Variable>), DapError>>,
+    children: Receiver<Result<Children, DapError>>,
+    threads: Receiver<Result<Vec<Thread>, DapError>>,
+    thread_events: Receiver<ThreadEvent>,
+    set_variables: Receiver<Result<SetVariableResult, DapError>>,
     evaluations: Receiver<Result<EvaluateResult, DapError>>,
     completions: Receiver<Result<Vec<CompletionItem>, DapError>>,
+    /// What the client knows about the threads of the program.
+    ///
+    /// The reader thread writes into it as the events come in, and the
+    /// editor reads from it: the threads are known between two stops, and
+    /// the editor asks about them when it draws them.
+    thread_state: Arc<Mutex<Threads>>,
     /// Whether the adapter has said that it is ready.
     ready: Arc<AtomicBool>,
     /// Whether the adapter is still there.
@@ -322,6 +464,10 @@ struct Senders {
     stack_traces: Sender<Result<Vec<StackFrame>, DapError>>,
     scopes: Sender<Result<(i64, Vec<Scope>), DapError>>,
     variables: Sender<Result<(i64, Vec<Variable>), DapError>>,
+    children: Sender<Result<Children, DapError>>,
+    threads: Sender<Result<Vec<Thread>, DapError>>,
+    thread_events: Sender<ThreadEvent>,
+    set_variables: Sender<Result<SetVariableResult, DapError>>,
     evaluations: Sender<Result<EvaluateResult, DapError>>,
     completions: Sender<Result<Vec<CompletionItem>, DapError>>,
 }
@@ -351,6 +497,10 @@ impl Client {
         let (stack_trace_sender, stack_traces) = channel();
         let (scope_sender, scopes) = channel();
         let (variable_sender, variables) = channel();
+        let (child_sender, children) = channel();
+        let (thread_sender, threads) = channel();
+        let (thread_event_sender, thread_events) = channel();
+        let (set_variable_sender, set_variables) = channel();
         let (evaluation_sender, evaluations) = channel();
         let (completion_sender, completions) = channel();
         let senders = Senders {
@@ -360,6 +510,10 @@ impl Client {
             stack_traces: stack_trace_sender,
             scopes: scope_sender,
             variables: variable_sender,
+            children: child_sender,
+            threads: thread_sender,
+            thread_events: thread_event_sender,
+            set_variables: set_variable_sender,
             evaluations: evaluation_sender,
             completions: completion_sender,
         };
@@ -367,15 +521,25 @@ impl Client {
         let next_seq = Arc::new(Mutex::new(1));
         let ready = Arc::new(AtomicBool::new(false));
         let running = Arc::new(AtomicBool::new(true));
+        let thread_state = Arc::new(Mutex::new(Threads::default()));
 
         let reader = {
             let pending = Arc::clone(&pending);
             let ready = Arc::clone(&ready);
             let running = Arc::clone(&running);
             let stdin = Arc::clone(&stdin);
+            let thread_state = Arc::clone(&thread_state);
             let thread_senders = senders.clone();
             std::thread::spawn(move || {
-                read_loop(stdout, stdin, pending, thread_senders, ready, running)
+                read_loop(
+                    stdout,
+                    stdin,
+                    pending,
+                    thread_senders,
+                    thread_state,
+                    ready,
+                    running,
+                )
             })
         };
 
@@ -390,8 +554,13 @@ impl Client {
             stack_traces,
             scopes,
             variables,
+            children,
+            threads,
+            thread_events,
+            set_variables,
             evaluations,
             completions,
+            thread_state,
             ready,
             running,
             reader: Some(reader),
@@ -541,6 +710,18 @@ impl Client {
         )
     }
 
+    /// Asks what threads the program has.
+    ///
+    /// The answer is the list of the threads with their numbers: the number
+    /// is what the stack, the steps and the variables are asked for by.
+    ///
+    /// The list is asked for again when the program stops: threads begin
+    /// and end while the program runs, and the list of the last time is a
+    /// list of the past.
+    pub fn threads(&self) -> Result<(), DapError> {
+        self.request("threads", json!({}), Some(Pending::Threads(self.threads_sender())))
+    }
+
     /// Asks for the groups of variables of a frame.
     ///
     /// The answer carries the frame the groups belong to: the groups of one
@@ -573,6 +754,27 @@ impl Client {
         )
     }
 
+    /// Asks for the parts of a variable.
+    ///
+    /// The parts are asked for with the same request as the variables of a
+    /// group: the number that comes with a variable says what its parts are
+    /// asked for by, and the number is zero when the variable has nothing
+    /// under it.
+    ///
+    /// The frame is not part of the request, and the editor keeps it with
+    /// the answer: the parts of one frame are not the parts of another.
+    pub fn children(&self, frame_id: i64, reference: i64) -> Result<(), DapError> {
+        self.request(
+            "variables",
+            json!({ "variablesReference": reference }),
+            Some(Pending::Children {
+                frame_id,
+                reference,
+                sender: self.children_sender(),
+            }),
+        )
+    }
+
     /// Asks the adapter what an expression is worth.
     ///
     /// The expression is in the language of the program that is being
@@ -586,6 +788,27 @@ impl Client {
                 "context": "repl",
             }),
             Some(Pending::Evaluation(self.evaluations_sender())),
+        )
+    }
+
+    /// Sets the worth of a variable.
+    ///
+    /// The variable is named inside the group of variables it is in: the
+    /// adapter is given the number of the group, the name of the variable
+    /// and the worth it is to have.
+    ///
+    /// The answer is the new worth of the variable, and the adapter is the
+    /// one that decides it: what is asked for is not always what is given
+    /// back.
+    pub fn set_variable(&self, reference: i64, name: &str, value: &str) -> Result<(), DapError> {
+        self.request(
+            "setVariable",
+            json!({
+                "variablesReference": reference,
+                "name": name,
+                "value": value,
+            }),
+            Some(Pending::SetVariable(self.set_variables_sender())),
         )
     }
 
@@ -647,6 +870,76 @@ impl Client {
     /// Every answer says the frame the variables belong to.
     pub fn drain_variables(&self) -> Vec<Result<(i64, Vec<Variable>), DapError>> {
         drain(&self.variables)
+    }
+
+    /// The answers of the requests for the parts of a variable.
+    ///
+    /// Every answer says the frame the parts belong to and the number they
+    /// were asked for by.
+    pub fn drain_children(&self) -> Vec<Result<Children, DapError>> {
+        drain(&self.children)
+    }
+
+    /// The answers of the requests for the threads.
+    ///
+    /// The answer is the list of the threads with their numbers.
+    pub fn drain_threads(&self) -> Vec<Result<Vec<Thread>, DapError>> {
+        drain(&self.threads)
+    }
+
+    /// The events that say that a thread began or ended.
+    ///
+    /// The editor is told about them, so that it can read the list of the
+    /// threads again: a thread that begins is not in the list of the last
+    /// time.
+    pub fn drain_thread_events(&self) -> Vec<ThreadEvent> {
+        drain(&self.thread_events)
+    }
+
+    /// The answers of the requests that set a variable.
+    ///
+    /// The answer does not name the variable: the editor keeps the ones it
+    /// asked for, the way it does with the expressions.
+    pub fn drain_set_variables(&self) -> Vec<Result<SetVariableResult, DapError>> {
+        drain(&self.set_variables)
+    }
+
+    /// Every thread the client knows.
+    ///
+    /// The threads are the ones the adapter named and the ones it said
+    /// began since. The list is what the editor draws: the threads of the
+    /// program are the threads of the last answer and of the events since.
+    pub fn known_threads(&self) -> Vec<Thread> {
+        let threads = self
+            .thread_state
+            .lock()
+            .expect("the thread lock is not poisoned");
+        threads.known.clone()
+    }
+
+    /// The thread the program is in.
+    ///
+    /// There is no thread until the adapter says one: the program is in a
+    /// thread from the first stop on, and the steps of the debugger are
+    /// about that thread.
+    pub fn current_thread_id(&self) -> Option<i64> {
+        let threads = self
+            .thread_state
+            .lock()
+            .expect("the thread lock is not poisoned");
+        threads.current
+    }
+
+    /// Whether a thread is known.
+    ///
+    /// The editor asks this before it uses a number: the number of a thread
+    /// that was never named is the number of nowhere.
+    pub fn has_thread(&self, thread_id: i64) -> bool {
+        let threads = self
+            .thread_state
+            .lock()
+            .expect("the thread lock is not poisoned");
+        threads.known.iter().any(|thread| thread.id == thread_id)
     }
 
     /// The answers of the requests for the worth of an expression.
@@ -749,6 +1042,22 @@ impl Client {
         self.senders.variables.clone()
     }
 
+    /// A channel for the answers of the requests for the parts of a
+    /// variable.
+    fn children_sender(&self) -> Sender<Result<Children, DapError>> {
+        self.senders.children.clone()
+    }
+
+    /// A channel for the answers of the requests for the threads.
+    fn threads_sender(&self) -> Sender<Result<Vec<Thread>, DapError>> {
+        self.senders.threads.clone()
+    }
+
+    /// A channel for the answers of the requests that set a variable.
+    fn set_variables_sender(&self) -> Sender<Result<SetVariableResult, DapError>> {
+        self.senders.set_variables.clone()
+    }
+
     /// A channel for the answers of the requests for the worth of an
     /// expression.
     fn evaluations_sender(&self) -> Sender<Result<EvaluateResult, DapError>> {
@@ -777,6 +1086,7 @@ fn read_loop(
     stdin: Arc<Mutex<Option<ChildStdin>>>,
     pending: Arc<Mutex<HashMap<i64, Pending>>>,
     senders: Senders,
+    thread_state: Arc<Mutex<Threads>>,
     ready: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
 ) {
@@ -790,7 +1100,7 @@ fn read_loop(
             Err(_) => break,
         };
         for text in frames.push(&buffer[..read]) {
-            dispatch(&text, &pending, &senders, &ready, &stdin);
+            dispatch(&text, &pending, &senders, &thread_state, &ready, &stdin);
         }
     }
     running.store(false, Ordering::SeqCst);
@@ -804,6 +1114,7 @@ fn dispatch(
     text: &str,
     pending: &Arc<Mutex<HashMap<i64, Pending>>>,
     senders: &Senders,
+    thread_state: &Arc<Mutex<Threads>>,
     ready: &Arc<AtomicBool>,
     stdin: &Arc<Mutex<Option<ChildStdin>>>,
 ) {
@@ -815,7 +1126,47 @@ fn dispatch(
             if event == DapEvent::Initialized {
                 ready.store(true, Ordering::SeqCst);
             }
+            // The program is in the thread the adapter says: the stack, the
+            // steps and the variables of the editor are about that thread.
+            let thread_id = match &event {
+                DapEvent::Stopped { thread_id, .. } | DapEvent::Continued { thread_id } => {
+                    Some(*thread_id)
+                }
+                _ => None,
+            };
+            if let Some(thread_id) = thread_id {
+                let mut threads = thread_state
+                    .lock()
+                    .expect("the thread lock is not poisoned");
+                threads.set_current(thread_id);
+            }
             let _ = senders.events.send(event);
+        }
+        Message::Thread(event) => {
+            // A thread began or ended. The client keeps track of the threads
+            // itself, and the editor is told about it, so that it can read
+            // the list of the threads again.
+            {
+                let mut threads = thread_state
+                    .lock()
+                    .expect("the thread lock is not poisoned");
+                match event.reason {
+                    ThreadEventReason::Started => {
+                        threads.remember(Thread {
+                            id: event.thread_id,
+                            name: String::new(),
+                        });
+                        // The first thread of the program is the one the
+                        // program is in: the threads that begin later are
+                        // workers, and the program is not in them.
+                        if threads.current.is_none() {
+                            threads.set_current(event.thread_id);
+                        }
+                    }
+                    ThreadEventReason::Exited => threads.forget(event.thread_id),
+                }
+            }
+            let _ = senders.thread_events.send(event);
         }
         Message::Response {
             seq,
@@ -868,6 +1219,44 @@ fn dispatch(
                         None => read_list(&body, "variables").map(|variables| (frame_id, variables)),
                     });
                 }
+                Pending::Children {
+                    frame_id,
+                    reference,
+                    sender,
+                } => {
+                    let _ = sender.send(match error {
+                        Some(error) => Err(error),
+                        None => read_list(&body, "variables").map(|variables| Children {
+                            frame_id,
+                            reference,
+                            variables,
+                        }),
+                    });
+                }
+                Pending::Threads(sender) => {
+                    let answer: Result<Vec<Thread>, DapError> = match error {
+                        Some(error) => Err(error),
+                        None => read_list(&body, "threads"),
+                    };
+                    // The threads of the answer are remembered: the editor
+                    // asks about a thread by its number, and the number of a
+                    // thread that was never named is the number of nowhere.
+                    if let Ok(list) = &answer {
+                        let mut threads = thread_state
+                            .lock()
+                            .expect("the thread lock is not poisoned");
+                        for thread in list {
+                            threads.remember(thread.clone());
+                        }
+                    }
+                    let _ = sender.send(answer);
+                }
+                Pending::SetVariable(sender) => {
+                    let _ = sender.send(match error {
+                        Some(error) => Err(error),
+                        None => read_one(&body),
+                    });
+                }
                 Pending::Evaluation(sender) => {
                     let _ = sender.send(match error {
                         Some(error) => Err(error),
@@ -909,8 +1298,8 @@ fn dispatch(
 ///
 /// The protocol puts the list in a named field: the answer of
 /// `setBreakpoints` has `breakpoints`, the answer of `stackTrace` has
-/// `stackFrames`, the answer of `scopes` has `scopes`, and the answer of
-/// `variables` has `variables`.
+/// `stackFrames`, the answer of `scopes` has `scopes`, the answer of
+/// `variables` has `variables`, and the answer of `threads` has `threads`.
 ///
 /// A body that does not have the field is an error and not an empty list:
 /// an empty list and a wrong shape look the same, and only one of them is
@@ -925,12 +1314,13 @@ fn read_list<T: serde::de::DeserializeOwned>(
     serde_json::from_value(list.clone()).map_err(|error| DapError::Protocol(error.to_string()))
 }
 
-/// Reads the answer of `evaluate`: the worth of the expression.
+/// Reads the answer of `evaluate` or of `setVariable`: the worth of
+/// something.
 ///
 /// A body that is not the shape of an answer is an error and not an empty
 /// value: an empty value and a wrong shape look the same, and only one of
 /// them is true.
-fn read_one(body: &Value) -> Result<EvaluateResult, DapError> {
+fn read_one<T: serde::de::DeserializeOwned>(body: &Value) -> Result<T, DapError> {
     serde_json::from_value(body.clone()).map_err(|error| DapError::Protocol(error.to_string()))
 }
 
@@ -1049,12 +1439,161 @@ mod tests {
 
     #[test]
     fn an_event_the_editor_does_not_know_is_not_a_problem() {
-        assert!(parse(r#"{"seq":1,"type":"event","event":"thread"}"#).is_none());
+        // The editor knows the events of the protocol it has business
+        // with; the others are the adapter's own talk.
+        assert!(parse(r#"{"seq":1,"type":"event","event":"module"}"#).is_none());
     }
 
     #[test]
     fn a_message_that_is_not_json_is_not_a_problem() {
         assert!(parse("not json at all").is_none());
+    }
+
+    #[test]
+    fn the_event_of_a_thread_that_began_is_read() {
+        let message = parse(
+            r#"{"seq":11,"type":"event","event":"thread","body":{"reason":"started","threadId":7}}"#,
+        )
+        .expect("the message is read");
+        assert_eq!(
+            message,
+            Message::Thread(ThreadEvent {
+                reason: ThreadEventReason::Started,
+                thread_id: 7,
+            })
+        );
+    }
+
+    #[test]
+    fn the_event_of_a_thread_that_ended_is_read() {
+        let message = parse(
+            r#"{"seq":12,"type":"event","event":"thread","body":{"reason":"exited","threadId":7}}"#,
+        )
+        .expect("the message is read");
+        assert_eq!(
+            message,
+            Message::Thread(ThreadEvent {
+                reason: ThreadEventReason::Exited,
+                thread_id: 7,
+            })
+        );
+    }
+
+    #[test]
+    fn an_event_of_a_thread_without_a_thread_is_nothing() {
+        // The event says something about a thread that cannot be named:
+        // there is no thread to keep, and nothing to show either.
+        assert!(parse(r#"{"seq":13,"type":"event","event":"thread","body":{"reason":"started"}}"#)
+            .is_none());
+    }
+
+    #[test]
+    fn the_threads_of_the_program_are_read() {
+        let body = json!({
+            "threads": [
+                { "id": 1, "name": "Main Thread" },
+                { "id": 2, "name": "Worker" },
+            ],
+        });
+        let threads: Vec<Thread> = read_list(&body, "threads").expect("the threads are read");
+        assert_eq!(threads.len(), 2);
+        assert_eq!(threads[0].id, 1);
+        assert_eq!(threads[0].name, "Main Thread");
+        assert_eq!(threads[1].id, 2);
+        assert_eq!(threads[1].name, "Worker");
+    }
+
+    #[test]
+    fn a_body_without_the_threads_is_an_error_and_not_an_empty_list() {
+        let body = json!({ "totalThreads": 0 });
+        let threads: Result<Vec<Thread>, DapError> = read_list(&body, "threads");
+        assert!(threads.is_err(), "the wrong shape must not look like an empty list");
+    }
+
+    #[test]
+    fn the_parts_of_a_variable_are_read_with_the_number_they_are_asked_for_by() {
+        let body = json!({
+            "variables": [
+                { "name": "x", "value": "1", "type": "i32", "variablesReference": 0 },
+                { "name": "origin", "value": "(0, 0)", "type": "Point", "variablesReference": 300 },
+            ],
+        });
+        let parts: Vec<Variable> = read_list(&body, "variables").expect("the parts are read");
+        assert_eq!(parts.len(), 2);
+        assert!(
+            !parts[0].has_children(),
+            "a number of zero has nothing under the variable"
+        );
+        assert!(parts[1].has_children());
+        assert_eq!(parts[1].variables_reference, 300);
+    }
+
+    #[test]
+    fn a_body_without_the_parts_is_an_error_and_not_an_empty_list() {
+        let body = json!({ "variablesReference": 300 });
+        let parts: Result<Vec<Variable>, DapError> = read_list(&body, "variables");
+        assert!(parts.is_err(), "the wrong shape must not look like an empty list");
+    }
+
+    #[test]
+    fn the_new_worth_of_a_variable_that_was_set_is_read() {
+        let body = json!({ "value": "7", "type": "i32", "variablesReference": 0 });
+        let answer: SetVariableResult = read_one(&body).expect("the answer is read");
+        assert_eq!(answer.value, "7");
+        assert_eq!(answer.type_.as_deref(), Some("i32"));
+        assert_eq!(answer.variables_reference, 0);
+    }
+
+    #[test]
+    fn an_answer_that_is_not_a_worth_is_an_error_and_not_an_empty_one() {
+        let body = json!({ "value": 7 });
+        let answer: Result<SetVariableResult, DapError> = read_one(&body);
+        assert!(answer.is_err(), "the wrong shape must not look like an empty worth");
+    }
+
+    #[test]
+    fn the_thread_the_program_is_in_is_remembered() {
+        let mut threads = Threads::default();
+        threads.remember(Thread {
+            id: 1,
+            name: "Main Thread".to_owned(),
+        });
+        threads.set_current(1);
+        assert_eq!(threads.current, Some(1));
+        assert!(threads.known.iter().any(|thread| thread.id == 1));
+    }
+
+    #[test]
+    fn a_thread_that_began_keeps_the_name_it_had() {
+        // The event that says that a thread began says nothing about its
+        // name: the name it had is better than no name at all.
+        let mut threads = Threads::default();
+        threads.remember(Thread {
+            id: 1,
+            name: "Main Thread".to_owned(),
+        });
+        threads.remember(Thread {
+            id: 1,
+            name: String::new(),
+        });
+        assert_eq!(threads.known.len(), 1);
+        assert_eq!(threads.known[0].name, "Main Thread");
+    }
+
+    #[test]
+    fn a_thread_that_ended_is_forgotten() {
+        let mut threads = Threads::default();
+        threads.remember(Thread {
+            id: 2,
+            name: "Worker".to_owned(),
+        });
+        threads.set_current(2);
+        threads.forget(2);
+        assert!(
+            !threads.known.iter().any(|thread| thread.id == 2),
+            "a thread that ended is not a thread of the program"
+        );
+        assert_eq!(threads.current, None);
     }
 
     #[test]

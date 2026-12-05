@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use codeweaver_dap::handshake::Handshake;
-use codeweaver_dap::protocol::{BreakpointRequest, LaunchRequest};
+use codeweaver_dap::protocol::{BreakpointRequest, LaunchRequest, Variable};
 use codeweaver_dap::{AdapterConfig, Client, DapEvent};
 
 /// Starts the fake adapter and says hello to it.
@@ -63,6 +63,28 @@ fn events_until(client: &Client, wanted: impl Fn(&DapEvent) -> bool) -> Vec<DapE
         }
         found.iter().any(&wanted).then(|| found.clone())
     })
+}
+
+/// The variables of a frame, as the adapter says them.
+///
+/// The groups of the frame are asked for first: the variables of a frame
+/// live in a group, and the group is what the adapter names.
+fn variables_of_a_frame(client: &Client, frame_id: i64) -> Vec<Variable> {
+    client.scopes(frame_id).expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_scopes();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let (frame_id, scopes) = answer.expect("the adapter answered");
+    client
+        .variables(frame_id, scopes[0].variables_reference)
+        .expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_variables();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let (_, variables) = answer.expect("the adapter answered");
+    variables
 }
 
 #[test]
@@ -483,4 +505,167 @@ fn the_session_ends_when_the_program_is_terminated() {
         matches!(event, DapEvent::Terminated)
     });
     assert!(events.contains(&DapEvent::Terminated));
+}
+
+#[test]
+fn the_threads_of_the_program_are_known() {
+    let client = client();
+    client.threads().expect("the request goes through");
+
+    let answer = wait_for(|| {
+        let mut answers = client.drain_threads();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let threads = answer.expect("the adapter answered");
+    assert_eq!(threads.len(), 2);
+    assert_eq!(threads[0].id, 1);
+    assert_eq!(threads[0].name, "Main Thread");
+    assert_eq!(threads[1].id, 2);
+    assert_eq!(threads[1].name, "Worker");
+
+    // The client knows the threads of the answer, and it knows that a
+    // thread it never heard of is not there.
+    assert!(client.has_thread(1));
+    assert!(client.has_thread(2));
+    assert!(
+        !client.has_thread(9),
+        "the number of a thread that was never named is the number of nowhere"
+    );
+    let known = client.known_threads();
+    assert_eq!(known.len(), 2, "the threads of the answer: {known:?}");
+    assert_eq!(known[0].name, "Main Thread");
+}
+
+#[test]
+fn the_thread_the_program_is_in_is_known() {
+    let client = running_client();
+    events_until(&client, |event| matches!(event, DapEvent::Stopped { .. }));
+
+    assert_eq!(
+        client.current_thread_id(),
+        Some(1),
+        "the program is in the thread it stopped in"
+    );
+}
+
+#[test]
+fn a_thread_that_ended_is_forgotten() {
+    let client = running_client();
+    client.threads().expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_threads();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    answer.expect("the adapter answered");
+    assert!(client.has_thread(2));
+
+    // The worker ends with the program, and the editor has to hear that the
+    // thread is gone.
+    client.terminate().expect("the session ends");
+    wait_for(|| {
+        let events = client.drain_thread_events();
+        events
+            .iter()
+            .any(|event| event.thread_id == 2)
+            .then_some(())
+    });
+
+    assert!(
+        !client.has_thread(2),
+        "a thread that ended is not a thread of the program"
+    );
+    assert!(client.has_thread(1));
+}
+
+#[test]
+fn the_parts_of_a_variable_are_known() {
+    let client = running_client();
+    events_until(&client, |event| matches!(event, DapEvent::Stopped { .. }));
+
+    // The second frame has a struct among its variables.
+    let variables = variables_of_a_frame(&client, 2);
+    let parent = variables
+        .iter()
+        .find(|variable| variable.has_children())
+        .expect("a variable with parts");
+    let reference = parent.variables_reference;
+
+    client.children(2, reference).expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_children();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let children = answer.expect("the adapter answered");
+    // The answer says the frame the parts belong to and the number they
+    // were asked for by.
+    assert_eq!(children.frame_id, 2);
+    assert_eq!(children.reference, reference);
+    let parts = children.variables;
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts[0].name, "x");
+    assert!(
+        !parts[0].has_children(),
+        "a number of zero has nothing under the variable"
+    );
+    assert_eq!(parts[2].name, "origin");
+    assert!(
+        parts[2].has_children(),
+        "the parts of the parts can be asked for too"
+    );
+}
+
+#[test]
+fn the_parts_of_the_parts_of_a_variable_are_known() {
+    let client = running_client();
+    events_until(&client, |event| matches!(event, DapEvent::Stopped { .. }));
+
+    let variables = variables_of_a_frame(&client, 2);
+    let parent = variables
+        .iter()
+        .find(|variable| variable.has_children())
+        .expect("a variable with parts");
+    client
+        .children(2, parent.variables_reference)
+        .expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_children();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let children = answer.expect("the adapter answered");
+    let inner = children
+        .variables
+        .iter()
+        .find(|variable| variable.has_children())
+        .expect("a variable with parts of its own");
+
+    client
+        .children(2, inner.variables_reference)
+        .expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_children();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let children = answer.expect("the adapter answered");
+    assert_eq!(children.reference, inner.variables_reference);
+    let parts = children.variables;
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].name, "x");
+    assert!(!parts[0].has_children());
+}
+
+#[test]
+fn the_new_worth_of_a_variable_that_was_set_is_known() {
+    let client = running_client();
+    events_until(&client, |event| matches!(event, DapEvent::Stopped { .. }));
+
+    client
+        .set_variable(101, "count", "7")
+        .expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_set_variables();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let worth = answer.expect("the adapter answered");
+    assert_eq!(worth.value, "7");
+    assert_eq!(worth.type_.as_deref(), Some("i32"));
 }

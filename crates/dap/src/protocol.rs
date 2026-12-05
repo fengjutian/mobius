@@ -1,8 +1,8 @@
 //! The shapes of the Debug Adapter Protocol.
 //!
-//! Only the parts the editor needs are here: the breakpoints, the frames of
-//! the stack, the groups of variables and the variables themselves. The rest
-//! of the protocol is the adapter's business.
+//! Only the parts the editor needs are here: the breakpoints, the threads,
+//! the frames of the stack, the groups of variables and the variables
+//! themselves. The rest of the protocol is the adapter's business.
 
 use std::collections::BTreeMap;
 
@@ -161,6 +161,37 @@ pub struct Breakpoint {
     pub hit_count: Option<u64>,
 }
 
+/// One thread of the program that is being debugged.
+///
+/// The number of the thread is what the stack, the steps and the variables
+/// are asked for by: the frames of one thread are not the frames of
+/// another.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Thread {
+    /// The number the thread is asked for by.
+    pub id: i64,
+    /// The name of the thread, as the adapter says it.
+    ///
+    /// The name is empty when the adapter says nothing about it: a thread
+    /// without a name is still a thread.
+    #[serde(default)]
+    pub name: String,
+}
+
+impl Thread {
+    /// The thread in one line, the way the panel shows it.
+    ///
+    /// The name says what the thread is and the number says which one it
+    /// is: two threads may carry the same name.
+    pub fn line(&self) -> String {
+        if self.name.is_empty() {
+            format!("线程 {}", self.id)
+        } else {
+            format!("{} ({})", self.name, self.id)
+        }
+    }
+}
+
 /// One frame of the stack.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StackFrame {
@@ -277,6 +308,15 @@ impl EvaluateResult {
 }
 
 impl Variable {
+    /// Whether the variable has parts that can be asked for.
+    ///
+    /// The number the parts are asked for by is the only way to know: a
+    /// panel that shows an arrow on every variable asks the adapter about
+    /// the leaves it cannot answer, and the leaves look like a mistake.
+    pub fn has_children(&self) -> bool {
+        self.variables_reference != 0
+    }
+
     /// The variable in one line, the way the panel shows it.
     pub fn line(&self) -> String {
         match self.type_.as_ref() {
@@ -284,6 +324,42 @@ impl Variable {
             None => format!("{} = {}", self.name, self.value),
         }
     }
+}
+
+/// The parts of a variable.
+///
+/// The parts of a variable are the fields of a struct, the items of a
+/// list: the adapter gives every variable the number its parts are asked
+/// for by, and the parts are asked for with the same request as the
+/// variables of a group.
+///
+/// The parts carry the frame they belong to and the number they were asked
+/// for by: the parts of one variable are not the parts of another.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Children {
+    /// The frame the parts belong to.
+    pub frame_id: i64,
+    /// The number the parts were asked for by.
+    pub reference: i64,
+    /// The parts themselves.
+    pub variables: Vec<Variable>,
+}
+
+/// The answer of the adapter to a variable that was set.
+///
+/// The adapter is the one that knows what a variable may be worth: the
+/// worth that is asked for is not always the worth that is given back.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetVariableResult {
+    /// The new worth of the variable, as the adapter says it.
+    #[serde(default)]
+    pub value: String,
+    /// The type of the new worth, when the adapter says it.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    /// The number the children of the new worth are asked for by.
+    #[serde(rename = "variablesReference", default)]
+    pub variables_reference: i64,
 }
 
 /// One completion the adapter offers for the debug console.
@@ -349,6 +425,51 @@ mod tests {
         assert_eq!(variable.value, "3");
         assert_eq!(variable.type_.as_deref(), Some("i32"));
         assert_eq!(variable.line(), "count: i32 = 3");
+    }
+
+    #[test]
+    fn a_variable_with_parts_is_read_with_the_number_of_them() {
+        let variable: Variable = serde_json::from_str(
+            r#"{"name":"point","value":"(1, 2)","type":"Point","variablesReference":300}"#,
+        )
+        .expect("the variable is read");
+        assert!(variable.has_children());
+        assert_eq!(variable.variables_reference, 300);
+    }
+
+    #[test]
+    fn a_variable_without_parts_has_none() {
+        let variable: Variable = serde_json::from_str(
+            r#"{"name":"count","value":"3","type":"i32","variablesReference":0}"#,
+        )
+        .expect("the variable is read");
+        assert!(!variable.has_children());
+    }
+
+    #[test]
+    fn a_thread_is_read_with_its_name() {
+        let thread: Thread =
+            serde_json::from_str(r#"{"id":2,"name":"Worker"}"#).expect("the thread is read");
+        assert_eq!(thread.id, 2);
+        assert_eq!(thread.name, "Worker");
+        assert_eq!(thread.line(), "Worker (2)");
+    }
+
+    #[test]
+    fn a_thread_without_a_name_still_says_something() {
+        let thread: Thread = serde_json::from_str(r#"{"id":3}"#).expect("the thread is read");
+        assert_eq!(thread.name, "");
+        assert_eq!(thread.line(), "线程 3");
+    }
+
+    #[test]
+    fn the_new_worth_of_a_variable_that_was_set_is_read() {
+        let answer: SetVariableResult =
+            serde_json::from_str(r#"{"value":"7","type":"i32","variablesReference":0}"#)
+                .expect("the answer is read");
+        assert_eq!(answer.value, "7");
+        assert_eq!(answer.type_.as_deref(), Some("i32"));
+        assert_eq!(answer.variables_reference, 0);
     }
 
     #[test]

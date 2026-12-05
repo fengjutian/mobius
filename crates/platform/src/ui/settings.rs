@@ -46,6 +46,12 @@ pub const TRIM_TRAILING_WHITESPACE: &str = "files.trimTrailingWhitespace";
 /// The name of the setting that says whether the language server formats the
 /// file when it is saved.
 pub const FORMAT_ON_SAVE: &str = "editor.formatOnSave";
+
+/// Whether the server formats the line that is being typed.
+///
+/// It is on by default: the server says which characters it wants to hear
+/// about, and the editor asks about those and about nothing else.
+pub const FORMAT_ON_TYPE: &str = "editor.formatOnType";
 /// The name of the setting that says which theme the editor is drawn with.
 pub const COLOR_THEME: &str = "workbench.colorTheme";
 /// The name of the setting that says when the editor saves a file by itself.
@@ -267,6 +273,8 @@ pub struct Values {
     pub trim_trailing_whitespace: bool,
     /// Whether the language server formats the file when it is saved.
     pub format_on_save: bool,
+    /// Whether the language server formats the line while it is typed.
+    pub format_on_type: bool,
     /// The id of the theme the editor is drawn with.
     pub color_theme: String,
     /// When the editor saves a file by itself.
@@ -333,6 +341,16 @@ pub fn catalog(values: &Values) -> Vec<Setting> {
                 value: values.format_on_save,
             },
             default: Value::Flag(false),
+        },
+        Setting {
+            id: FORMAT_ON_TYPE,
+            title: "打完就格式化",
+            description: "打字的时候，语言服务器会把这行排好版。服务器没有这个本事时，编辑器一次也不会问。",
+            category: "general",
+            control: Control::Toggle {
+                value: values.format_on_type,
+            },
+            default: Value::Flag(true),
         },
         Setting {
             id: FONT_SIZE,

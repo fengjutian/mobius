@@ -12,6 +12,11 @@
 //!   variables, and `variables` with two variables; every frame has
 //!   variables of its own, so that the frame the editor asks about can be
 //!   told from the answer;
+//! - `threads` answers with the two threads of the program, and the program
+//!   says that a thread began and that one ended;
+//! - `variables` answers with the parts of a variable when the number that
+//!   is asked for is one of the parts, and `setVariable` answers with the
+//!   new worth of the variable;
 //! - `next`, `stepIn` and `stepOut` stop the program again, `continue` lets
 //!   it run on, and `terminate` ends the session.
 
@@ -196,25 +201,96 @@ impl Adapter {
                     .and_then(|arguments| arguments.get("variablesReference"))
                     .and_then(Value::as_i64)
                     .unwrap_or(0);
-                let (first, second) = match reference {
-                    102 => ("total", "6"),
-                    103 => ("depth", "2"),
-                    _ => ("count", "3"),
+                let body = match reference {
+                    // The parts of the struct of the locals. One of the
+                    // parts is a struct itself, so that the parts of the
+                    // parts can be asked for too, and the others have
+                    // nothing under them.
+                    200 => json!({
+                        "variables": [
+                            {
+                                "name": "x",
+                                "value": "1",
+                                "type": "i32",
+                                "variablesReference": 0,
+                            },
+                            {
+                                "name": "y",
+                                "value": "2",
+                                "type": "i32",
+                                "variablesReference": 0,
+                            },
+                            {
+                                "name": "origin",
+                                "value": "(0, 0)",
+                                "type": "Point",
+                                "variablesReference": 300,
+                            },
+                        ],
+                    }),
+                    300 => json!({
+                        "variables": [
+                            {
+                                "name": "x",
+                                "value": "0",
+                                "type": "i32",
+                                "variablesReference": 0,
+                            },
+                            {
+                                "name": "y",
+                                "value": "0",
+                                "type": "i32",
+                                "variablesReference": 0,
+                            },
+                        ],
+                    }),
+                    _ => json!({ "variables": locals(reference) }),
                 };
+                self.answer(output, seq, body);
+            }
+            "setVariable" => {
+                // The adapter looks at what it is told: a variable without a
+                // name, without a worth or without a group is refused, so
+                // that the contract can be checked — the editor has to send
+                // all three.
+                let arguments = message.get("arguments");
+                let name = arguments
+                    .and_then(|arguments| arguments.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if name.is_empty() {
+                    self.failure(output, seq, "the name of the variable is missing");
+                    return;
+                }
+                let Some(value) = arguments
+                    .and_then(|arguments| arguments.get("value"))
+                    .and_then(Value::as_str)
+                else {
+                    self.failure(output, seq, "the worth of the variable is missing");
+                    return;
+                };
+                if arguments
+                    .and_then(|arguments| arguments.get("variablesReference"))
+                    .and_then(Value::as_i64)
+                    .is_none()
+                {
+                    self.failure(output, seq, "the group of the variable is missing");
+                    return;
+                }
                 let body = json!({
-                    "variables": [
-                        {
-                            "name": first,
-                            "value": second,
-                            "type": "i32",
-                            "variablesReference": 0,
-                        },
-                        {
-                            "name": "name",
-                            "value": "greeting",
-                            "type": "&str",
-                            "variablesReference": 0,
-                        },
+                    "value": value,
+                    "type": "i32",
+                    "variablesReference": 0,
+                });
+                self.answer(output, seq, body);
+            }
+            "threads" => {
+                // The program runs in one thread and has a worker that
+                // does something else.
+                let body = json!({
+                    "threads": [
+                        { "id": 1, "name": "Main Thread" },
+                        { "id": 2, "name": "Worker" },
                     ],
                 });
                 self.answer(output, seq, body);
@@ -305,6 +381,13 @@ impl Adapter {
             }
             "terminate" => {
                 self.answer(output, seq, json!({}));
+                // The worker ends with the program: the editor has to hear
+                // that the thread is gone.
+                self.event(
+                    output,
+                    "thread",
+                    json!({ "reason": "exited", "threadId": 2 }),
+                );
                 self.event(output, "terminated", json!({}));
             }
             _ => {
@@ -329,6 +412,12 @@ impl Adapter {
             return;
         }
         self.started = true;
+        // The thread the program runs in begins with the program.
+        self.event(
+            output,
+            "thread",
+            json!({ "reason": "started", "threadId": 1 }),
+        );
         self.event(
             output,
             "output",
@@ -389,6 +478,42 @@ impl Adapter {
 
 /// The names the adapter of the tests offers for the console.
 const NAMES: &[&str] = &["total", "count", "name", "print"];
+
+/// The variables of a group of variables.
+///
+/// The second frame has a struct among its variables, so that the editor
+/// can be checked against the protocol of the parts: the parts of a struct
+/// are asked for by the number that comes with it.
+fn locals(reference: i64) -> Vec<Value> {
+    let (first, second) = match reference {
+        102 => ("total", "6"),
+        103 => ("depth", "2"),
+        _ => ("count", "3"),
+    };
+    let mut variables = vec![
+        json!({
+            "name": first,
+            "value": second,
+            "type": "i32",
+            "variablesReference": 0,
+        }),
+        json!({
+            "name": "name",
+            "value": "greeting",
+            "type": "&str",
+            "variablesReference": 0,
+        }),
+    ];
+    if reference == 102 {
+        variables.push(json!({
+            "name": "point",
+            "value": "(1, 2)",
+            "type": "Point",
+            "variablesReference": 200,
+        }));
+    }
+    variables
+}
 
 /// The word before the caret, and where it begins.
 ///

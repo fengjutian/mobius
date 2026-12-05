@@ -101,7 +101,7 @@ use codeweaver_render::{
     Color, FrameScene, Point, Rect, Renderer, RendererError, Size, TextFamily, TextStyle,
 };
 use codeweaver_extensions as extensions;
-use codeweaver_syntax::Language;
+use codeweaver_syntax::{Foldable, Language, Syntax};
 use codeweaver_text::{Bias, TextOffset};
 use codeweaver_ui::TextMeasurer;
 use codeweaver_workspace::{
@@ -852,6 +852,12 @@ pub struct NativeApplication {
     trim_trailing_whitespace: bool,
     /// Whether the file is formatted by the language server when it is saved.
     format_on_save: bool,
+    /// Whether the line is formatted by the language server while it is
+    /// typed.
+    ///
+    /// It is on by default. The server says which characters it wants to hear
+    /// about, and the editor asks about those and about nothing else.
+    format_on_type: bool,
     /// The version of the text that the server has formatted.
     ///
     /// A file that has just been formatted is not formatted again: the server
@@ -1426,6 +1432,11 @@ impl NativeApplication {
         let format_on_save = user_settings
             .flag(settings::FORMAT_ON_SAVE)
             .unwrap_or(false);
+        // Whether the line is formatted by the server while it is typed. It
+        // is on unless the person says otherwise.
+        let format_on_type = user_settings
+            .flag(settings::FORMAT_ON_TYPE)
+            .unwrap_or(true);
         // When the editor saves a file by itself, and how long it waits
         // before it does.
         let auto_save_mode = auto_save::Mode::parse(user_settings.text(auto_save::MODE));
@@ -1616,6 +1627,7 @@ impl NativeApplication {
             policy: HighlightPolicy::default(),
             trim_trailing_whitespace,
             format_on_save,
+            format_on_type,
             formatted_at: None,
             save_after_format: false,
             auto_save_mode,
@@ -3237,6 +3249,15 @@ impl NativeApplication {
                 if self.settings_in_force.from_the_workspace {
                     said.push_str(&format!("，字号 {}（工作区定的）", self.zoom.label()));
                 }
+                let fixed: Vec<&str> = self
+                    .settings_in_force
+                    .fixed()
+                    .into_iter()
+                    .filter(|key| *key != workspace_settings::FONT_SIZE)
+                    .collect();
+                if !fixed.is_empty() {
+                    said.push_str(&format!("，工作区还定了 {}", fixed.join("、")));
+                }
                 for error in &self.settings_in_force.errors {
                     said.push_str(&format!("，{error}"));
                 }
@@ -4551,7 +4572,43 @@ impl NativeApplication {
         let workspace = self.open_workspace.as_ref().map(|workspace| {
             workspace_settings::Settings::new(workspace.settings.clone())
         });
-        self.settings_in_force = workspace_settings::resolve(self.user_zoom, workspace.as_ref());
+        let resolved = workspace_settings::resolve(self.user_zoom, workspace.as_ref());
+        // The settings the workspace does not say are the ones of the person.
+        // The workspace only has a say over the settings it says something
+        // about.
+        let user = &self.user_settings;
+        let format_on_save = resolved
+            .format_on_save
+            .unwrap_or_else(|| user.flag(settings::FORMAT_ON_SAVE).unwrap_or(false));
+        let format_on_type = resolved
+            .format_on_type
+            .unwrap_or_else(|| user.flag(settings::FORMAT_ON_TYPE).unwrap_or(true));
+        let trim_trailing_whitespace = resolved.trim_trailing_whitespace.unwrap_or_else(|| {
+            user.flag(settings::TRIM_TRAILING_WHITESPACE)
+                .unwrap_or(false)
+        });
+        let auto_save = resolved
+            .auto_save
+            .clone()
+            .or_else(|| user.text(auto_save::MODE).map(str::to_owned));
+        let auto_save_delay = resolved.auto_save_delay.unwrap_or_else(|| {
+            user.number(auto_save::DELAY)
+                .unwrap_or(auto_save::DEFAULT_DELAY as f64) as u64
+        });
+        let color_theme = resolved
+            .color_theme
+            .clone()
+            .or_else(|| user.text(settings::COLOR_THEME).map(str::to_owned));
+
+        self.format_on_save = format_on_save;
+        self.format_on_type = format_on_type;
+        self.trim_trailing_whitespace = trim_trailing_whitespace;
+        self.auto_save_mode = auto_save::Mode::parse(auto_save.as_deref());
+        self.auto_save_delay = Duration::from_millis(auto_save_delay);
+        if let Some(id) = color_theme {
+            self.theme = theme::builtin::registry().by_id_or_first(&id).clone();
+        }
+        self.settings_in_force = resolved;
         self.zoom = self.settings_in_force.zoom;
         self.apply_the_zoom();
     }
@@ -4746,6 +4803,7 @@ impl NativeApplication {
             max_bytes: self.policy.max_bytes,
             trim_trailing_whitespace: self.trim_trailing_whitespace,
             format_on_save: self.format_on_save,
+            format_on_type: self.format_on_type,
             color_theme: self.theme.id.clone(),
             auto_save: self.auto_save_mode.id().to_owned(),
             auto_save_delay: self.auto_save_delay.as_millis() as f64,
@@ -4997,6 +5055,11 @@ impl NativeApplication {
             settings::FORMAT_ON_SAVE => {
                 if let Some(flag) = value.flag() {
                     self.format_on_save = flag;
+                }
+            }
+            settings::FORMAT_ON_TYPE => {
+                if let Some(flag) = value.flag() {
+                    self.format_on_type = flag;
                 }
             }
             settings::COLOR_THEME => {
@@ -7227,6 +7290,100 @@ impl NativeApplication {
         }
     }
 
+    /// Folds every region of the file that can be folded.
+    ///
+    /// The regions the highlighter knows are the ones that begin on a line
+    /// that is on screen. Folding the whole file needs the regions of the
+    /// whole file, so the file is parsed once here and the regions of that
+    /// parse are the answer.
+    ///
+    /// The parse is the price of the answer. It is paid once, when the
+    /// command is pressed, and the file is the one the person is looking at.
+    fn fold_every_region(&mut self) {
+        let tab = front_tab(&self.groups);
+        let Some(regions) = self.all_foldables_of(tab) else {
+            self.status = Some("这个文件里没有可以折叠的区域".to_owned());
+            return;
+        };
+        let folded = {
+            let pane = &mut self.panes[tab];
+            pane.folds.fold_all(pane.editor.buffer_mut(), &regions)
+        };
+        self.status = Some(format!("折叠了 {folded} 处"));
+    }
+
+    /// Opens every region of the file that is folded.
+    fn open_every_region(&mut self) {
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        let count = pane.folds.len();
+        pane.folds.clear(pane.editor.buffer_mut());
+        self.status = Some(if count == 0 {
+            "这个文件里没有折叠的区域".to_owned()
+        } else {
+            format!("展开了 {count} 处")
+        });
+    }
+
+    /// Folds the region the caret is in, or opens it again.
+    ///
+    /// The region is the smallest one that holds the caret: a caret inside a
+    /// function inside a module is in the function, and folding the module
+    /// would take the caret out of sight.
+    fn toggle_the_region_at_the_caret(&mut self) {
+        let tab = front_tab(&self.groups);
+        let Some(regions) = self.all_foldables_of(tab) else {
+            self.status = Some("光标所在的地方没有可以折叠的区域".to_owned());
+            return;
+        };
+        let caret = self.panes[tab].editor.caret().0;
+        let Some(region) = regions
+            .iter()
+            .filter(|region| region.origin <= caret && caret <= region.end)
+            .min_by_key(|region| region.end - region.origin)
+        else {
+            self.status = Some("光标所在的地方没有可以折叠的区域".to_owned());
+            return;
+        };
+        let region = *region;
+        let pane = &mut self.panes[tab];
+        if pane.folds.is_folded(pane.editor.buffer(), &region) {
+            pane.folds.unfold(pane.editor.buffer_mut(), &region);
+            self.status = Some("展开了这一处".to_owned());
+        } else {
+            pane.folds.fold(pane.editor.buffer_mut(), &region);
+            self.status = Some("折叠了这一处".to_owned());
+        }
+    }
+
+    /// The regions of the whole file that can be folded.
+    ///
+    /// The highlighter answers for the part of the text that is on screen: a
+    /// region that begins off the screen has no arrow next to it. The whole
+    /// file needs the regions of the whole file, so the file is parsed once
+    /// here and the regions of that parse are the answer.
+    ///
+    /// `None` when there is no answer: a file without a grammar has no
+    /// regions, and a file that is too big to be parsed has none either.
+    fn all_foldables_of(&self, tab: usize) -> Option<Vec<Foldable>> {
+        let pane = &self.panes[tab];
+        let path = pane.document.as_ref()?.path();
+        let language = Language::from_path(path)?;
+        let text = pane.editor.text();
+        let mut syntax = Syntax::new();
+        syntax.set_language(Some(language));
+        // The limits of the pane are the limits here: a file that the pane
+        // does not highlight is a file that cannot be folded either.
+        syntax.set_policy(pane.policy);
+        syntax.parse_text(
+            &text,
+            pane.editor.version(),
+            pane.editor.buffer().line_count(),
+        );
+        let regions = syntax.foldables_of_text(&text, 0..text.len());
+        (!regions.is_empty()).then_some(regions)
+    }
+
     /// Handles a click in the panel of the debugger.
     ///
     /// A click on a frame of the stack picks that frame: the variables that
@@ -8145,6 +8302,10 @@ impl NativeApplication {
     /// the text of the document for nothing. A server that does not do this
     /// is asked once, and after that it is not asked again.
     fn format_on_type(&mut self, typed: &str) {
+        if !self.format_on_type {
+            // The person turned it off: the server is not asked at all.
+            return;
+        }
         if self.on_type_off {
             return;
         }
@@ -12962,6 +13123,9 @@ impl NativeApplication {
             "editor.addWordCursor" => {
                 self.add_the_next_word();
             }
+            "editor.foldAll" => self.fold_every_region(),
+            "editor.unfoldAll" => self.open_every_region(),
+            "editor.toggleFold" => self.toggle_the_region_at_the_caret(),
             "search.findInFiles" => self.open_search_panel(false),
             "search.replaceInFiles" => self.open_search_panel(true),
             "terminal.toggle" => self.open_terminal(),
@@ -22308,6 +22472,40 @@ mod tests {
     }
 
     #[test]
+    fn the_command_that_folds_everything_folds_the_region_of_the_file() {
+        let mut app = app_with_a_foldable_region("folding-all");
+
+        assert!(app.run_named_command("editor.foldAll"));
+
+        let pane = &app.panes[front_tab(&app.groups)];
+        assert_eq!(pane.folds.len(), 1, "the function is folded");
+    }
+
+    #[test]
+    fn the_command_that_opens_everything_opens_the_region_of_the_file() {
+        let mut app = app_with_a_foldable_region("folding-unfold-all");
+        app.run_named_command("editor.foldAll");
+
+        assert!(app.run_named_command("editor.unfoldAll"));
+
+        let pane = &app.panes[front_tab(&app.groups)];
+        assert!(pane.folds.is_empty(), "nothing is folded any more");
+    }
+
+    #[test]
+    fn the_command_that_folds_the_region_of_the_caret_folds_it_and_opens_it_again() {
+        let mut app = app_with_a_foldable_region("folding-toggle");
+        // The caret goes into the body of the function.
+        app.editor_mut().set_carets(&[TextOffset(5)]);
+
+        assert!(app.run_named_command("editor.toggleFold"));
+        assert_eq!(app.panes[front_tab(&app.groups)].folds.len(), 1);
+
+        assert!(app.run_named_command("editor.toggleFold"));
+        assert!(app.panes[front_tab(&app.groups)].folds.is_empty());
+    }
+
+    #[test]
     fn a_region_that_is_folded_hides_its_lines() {
         let mut app = app_with_a_foldable_region("folding");
         let foldable = app.panes[front_tab(&app.groups)].foldables[0];
@@ -22414,6 +22612,48 @@ mod tests {
         // The answer is about a text that is not the text that is there.
         assert!(!app.apply_formatting(edits, before + 1));
         assert_eq!(app.editor().text(), "fn main( ){}\n", "the text is untouched");
+    }
+
+    #[test]
+    fn the_setting_that_turns_the_formatting_while_typing_off_is_in_the_page() {
+        let app = NativeApplication::new(None).expect("the application starts");
+        let values = app.settings_values();
+        let page = settings::catalog(&values);
+        let setting = page
+            .iter()
+            .find(|setting| setting.id == settings::FORMAT_ON_TYPE)
+            .expect("the setting is in the page of the settings");
+
+        assert!(
+            matches!(setting.control, settings::Control::Toggle { .. }),
+            "the setting is a switch"
+        );
+        assert_eq!(
+            setting.default,
+            settings::Value::Flag(true),
+            "it is on unless the person says otherwise"
+        );
+    }
+
+    #[test]
+    fn the_setting_that_turns_the_formatting_while_typing_off_reaches_the_editor() {
+        let directory = scratch_dir("format-on-type");
+        let file = directory.join("file.rs");
+        fs::write(&file, "fn main() {}\n").unwrap();
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        // The settings of the person are written into a file of this test,
+        // not into the file of the person who is running the tests.
+        app.settings_path = Some(directory.join("settings.json"));
+
+        app.put_the_setting(settings::FORMAT_ON_TYPE, &SettingValue::Flag(false));
+
+        assert!(!app.format_on_type, "the editor does not ask the server");
+        let written = fs::read_to_string(directory.join("settings.json")).unwrap();
+        assert!(
+            written.contains("editor.formatOnType"),
+            "the setting is written down: {written}"
+        );
     }
 
     #[test]

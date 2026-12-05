@@ -16,8 +16,16 @@
 //! unit: the workspace file is the shape VS Code writes, where the size of
 //! the text is `editor.fontSize` in **pixels**; the file of the user is the
 //! shape this editor writes, where it is `fontSize` in **percent**. They say
-//! the same thing — 16 pixels is the usual size, which is 100 percent — and
-//! the change between the two is made here, in one place.
+//! the same thing — 16 pixels is the usual size, which is 100 percent — and the
+//! change between the two is made here, in one place.
+//!
+//! The values of a workspace file are all **strings**: the file turns every
+//! value into a string when it reads it, so a switch is the text `true` or
+//! `false` and a number is the text of the number. A value that cannot be
+//! read as what it says it is — `true` spelled `yes`, a size spelled `big` —
+//! is **named** and the setting of the user is used instead. A broken setting
+//! must not take the editor down with it, and it must not be swallowed
+//! either: the person has to know that what they wrote down is not in force.
 
 use std::collections::BTreeMap;
 
@@ -25,6 +33,43 @@ use crate::zoom::{Zoom, DEFAULT_FONT_SIZE};
 
 /// The name of the setting that says how big the text is.
 pub const FONT_SIZE: &str = "editor.fontSize";
+
+/// The name of the setting that says whether the file is formatted when it is
+/// saved.
+pub const FORMAT_ON_SAVE: &str = "editor.formatOnSave";
+
+/// The name of the setting that says whether the line is formatted while it
+/// is typed.
+pub const FORMAT_ON_TYPE: &str = "editor.formatOnType";
+
+/// The name of the setting that says whether the spaces at the end of a line
+/// are taken away when a file is saved.
+pub const TRIM_TRAILING_WHITESPACE: &str = "files.trimTrailingWhitespace";
+
+/// The name of the setting that says when the editor saves a file by itself.
+pub const AUTO_SAVE: &str = "files.autoSave";
+
+/// The name of the setting that says how long the editor waits before it
+/// saves a file by itself, in milliseconds.
+pub const AUTO_SAVE_DELAY: &str = "files.autoSaveDelay";
+
+/// The name of the setting that says which theme the editor is drawn with.
+pub const COLOR_THEME: &str = "workbench.colorTheme";
+
+/// Every setting the editor understands in a workspace file.
+///
+/// A setting that is not in this list is not wrong: it may be a setting of
+/// another editor. It is named all the same, so that the person knows it has
+/// no effect here.
+const KNOWN: &[&str] = &[
+    FONT_SIZE,
+    FORMAT_ON_SAVE,
+    FORMAT_ON_TYPE,
+    TRIM_TRAILING_WHITESPACE,
+    AUTO_SAVE,
+    AUTO_SAVE_DELAY,
+    COLOR_THEME,
+];
 
 /// The settings of one layer.
 ///
@@ -45,6 +90,44 @@ impl Settings {
     /// The value of one setting, the way the file writes it.
     pub fn get(&self, key: &str) -> Option<&str> {
         self.values.get(key).map(String::as_str)
+    }
+
+    /// Whether one setting is on, when the layer says something about it.
+    ///
+    /// `Ok(None)` means the layer says nothing about it.
+    /// `Err` means it does say something, and what it says cannot be used:
+    /// the reason is in the error, because a setting that is broken must be
+    /// named and not swallowed.
+    pub fn flag(&self, key: &str) -> Result<Option<bool>, String> {
+        let Some(value) = self.get(key) else {
+            return Ok(None);
+        };
+        match value.trim() {
+            "true" => Ok(Some(true)),
+            "false" => Ok(Some(false)),
+            other => Err(format!("{key}（{other}）不是 true 也不是 false，没有用上")),
+        }
+    }
+
+    /// The number one setting says, when the layer says something about it.
+    pub fn number(&self, key: &str) -> Result<Option<f64>, String> {
+        let Some(value) = self.get(key) else {
+            return Ok(None);
+        };
+        match value.trim().parse::<f64>() {
+            Ok(number) => Ok(Some(number)),
+            Err(_) => Err(format!("{key}（{value}）不是一个数字，没有用上")),
+        }
+    }
+
+    /// The text one setting says, when the layer says something about it.
+    ///
+    /// A setting that is there but empty says nothing: an empty theme is not
+    /// a theme, and an empty mode is not a mode.
+    pub fn text(&self, key: &str) -> Option<&str> {
+        self.get(key)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
     }
 
     /// The size of the text this layer asks for.
@@ -75,7 +158,7 @@ impl Settings {
         self.values
             .keys()
             .map(String::as_str)
-            .filter(|key| *key != FONT_SIZE)
+            .filter(|key| !KNOWN.contains(key))
             .collect()
     }
 }
@@ -91,6 +174,50 @@ pub struct Resolved {
     pub errors: Vec<String>,
     /// The settings of the workspace that the editor does not know.
     pub unknown: Vec<String>,
+    /// Whether the workspace says the file is formatted when it is saved.
+    pub format_on_save: Option<bool>,
+    /// Whether the workspace says the line is formatted while it is typed.
+    pub format_on_type: Option<bool>,
+    /// Whether the workspace says the spaces at the end of a line are taken
+    /// away when a file is saved.
+    pub trim_trailing_whitespace: Option<bool>,
+    /// When the workspace says the editor saves a file by itself.
+    pub auto_save: Option<String>,
+    /// How long the workspace says the editor waits before it saves a file by
+    /// itself, in milliseconds.
+    pub auto_save_delay: Option<u64>,
+    /// Which theme the workspace says the editor is drawn with.
+    pub color_theme: Option<String>,
+    /// The settings the workspace has fixed.
+    ///
+    /// These are the settings the person cannot change here: the workspace
+    /// wins over them, and saying so is better than letting the person
+    /// change something that does not happen.
+    pub fn fixed(&self) -> Vec<&'static str> {
+        let mut fixed = Vec::new();
+        if self.from_the_workspace {
+            fixed.push(FONT_SIZE);
+        }
+        if self.format_on_save.is_some() {
+            fixed.push(FORMAT_ON_SAVE);
+        }
+        if self.format_on_type.is_some() {
+            fixed.push(FORMAT_ON_TYPE);
+        }
+        if self.trim_trailing_whitespace.is_some() {
+            fixed.push(TRIM_TRAILING_WHITESPACE);
+        }
+        if self.auto_save.is_some() {
+            fixed.push(AUTO_SAVE);
+        }
+        if self.auto_save_delay.is_some() {
+            fixed.push(AUTO_SAVE_DELAY);
+        }
+        if self.color_theme.is_some() {
+            fixed.push(COLOR_THEME);
+        }
+        fixed
+    }
 }
 
 /// Works out the settings that are in force.
@@ -98,6 +225,10 @@ pub struct Resolved {
 /// The workspace wins over the user. A value that cannot be used is **named**
 /// and the setting of the user is used instead: a broken setting must not
 /// take the editor down with it.
+///
+/// A setting the workspace does not say is `None` here: the editor keeps the
+/// setting of the person, and only the workspace that says something changes
+/// what is in force.
 pub fn resolve(user: Zoom, workspace: Option<&Settings>) -> Resolved {
     let mut resolved = Resolved {
         zoom: user,
@@ -119,7 +250,35 @@ pub fn resolve(user: Zoom, workspace: Option<&Settings>) -> Resolved {
         }
         Err(error) => resolved.errors.push(error),
     }
+    resolved.format_on_save = flag_of(workspace, FORMAT_ON_SAVE, &mut resolved.errors);
+    resolved.format_on_type = flag_of(workspace, FORMAT_ON_TYPE, &mut resolved.errors);
+    resolved.trim_trailing_whitespace = flag_of(
+        workspace,
+        TRIM_TRAILING_WHITESPACE,
+        &mut resolved.errors,
+    );
+    resolved.auto_save = workspace.text(AUTO_SAVE).map(str::to_owned);
+    match workspace.number(AUTO_SAVE_DELAY) {
+        Ok(Some(delay)) if delay >= 0.0 => resolved.auto_save_delay = Some(delay as u64),
+        Ok(Some(delay)) => resolved.errors.push(format!(
+            "{AUTO_SAVE_DELAY}（{delay}）不是一个可以等待的时间，没有用上"
+        )),
+        Ok(None) => {}
+        Err(error) => resolved.errors.push(error),
+    }
+    resolved.color_theme = workspace.text(COLOR_THEME).map(str::to_owned);
     resolved
+}
+
+/// Reads one switch of the workspace, and names the ones that are broken.
+fn flag_of(workspace: &Settings, key: &str, errors: &mut Vec<String>) -> Option<bool> {
+    match workspace.flag(key) {
+        Ok(value) => value,
+        Err(error) => {
+            errors.push(error);
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -173,6 +332,51 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_the_editor_knows_are_not_named_as_unknown() {
+        let layer = settings(&[
+            (FONT_SIZE, "16"),
+            (FORMAT_ON_SAVE, "true"),
+            (FORMAT_ON_TYPE, "false"),
+            (TRIM_TRAILING_WHITESPACE, "true"),
+            (AUTO_SAVE, "afterDelay"),
+            (AUTO_SAVE_DELAY, "500"),
+            (COLOR_THEME, "Dark 2026"),
+        ]);
+        assert!(
+            layer.unknown().is_empty(),
+            "every one of them is known: {:?}",
+            layer.unknown()
+        );
+    }
+
+    #[test]
+    fn a_switch_of_the_workspace_is_read() {
+        let layer = settings(&[(FORMAT_ON_SAVE, "true"), (FORMAT_ON_TYPE, "false")]);
+        assert_eq!(
+            layer.flag(FORMAT_ON_SAVE).expect("the switch is read"),
+            Some(true)
+        );
+        assert_eq!(
+            layer.flag(FORMAT_ON_TYPE).expect("the switch is read"),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn a_switch_that_is_not_a_switch_is_named() {
+        let layer = settings(&[(FORMAT_ON_SAVE, "yes")]);
+        let said = layer.flag(FORMAT_ON_SAVE).expect_err("it is not a switch");
+        assert!(said.contains("editor.formatOnSave"), "got {said}");
+        assert!(said.contains("yes"), "got {said}");
+    }
+
+    #[test]
+    fn a_layer_that_says_nothing_about_a_switch_leaves_it_alone() {
+        let layer = settings(&[(FONT_SIZE, "16")]);
+        assert_eq!(layer.flag(FORMAT_ON_SAVE).expect("the switch is read"), None);
+    }
+
+    #[test]
     fn without_a_workspace_the_size_of_the_user_is_in_force() {
         let user = Zoom::of(120.0);
         let resolved = resolve(user, None);
@@ -180,6 +384,10 @@ mod tests {
         assert!(!resolved.from_the_workspace, "the user says what the size is");
         assert!(resolved.errors.is_empty());
         assert!(resolved.unknown.is_empty());
+        assert!(
+            resolved.format_on_save.is_none(),
+            "the workspace says nothing, so the setting of the user is in force"
+        );
     }
 
     #[test]
@@ -211,5 +419,57 @@ mod tests {
         assert!(!resolved.from_the_workspace);
         assert_eq!(resolved.errors.len(), 1);
         assert!(resolved.errors[0].contains("editor.fontSize"), "got {:?}", resolved.errors);
+    }
+
+    #[test]
+    fn the_settings_the_workspace_says_are_the_ones_that_are_in_force() {
+        let workspace = settings(&[
+            (FORMAT_ON_SAVE, "true"),
+            (FORMAT_ON_TYPE, "false"),
+            (TRIM_TRAILING_WHITESPACE, "true"),
+            (AUTO_SAVE, "afterDelay"),
+            (AUTO_SAVE_DELAY, "500"),
+            (COLOR_THEME, "Dark 2026"),
+        ]);
+
+        let resolved = resolve(Zoom::of(120.0), Some(&workspace));
+
+        assert_eq!(resolved.format_on_save, Some(true));
+        assert_eq!(resolved.format_on_type, Some(false));
+        assert_eq!(resolved.trim_trailing_whitespace, Some(true));
+        assert_eq!(resolved.auto_save, Some("afterDelay".to_owned()));
+        assert_eq!(resolved.auto_save_delay, Some(500));
+        assert_eq!(resolved.color_theme, Some("Dark 2026".to_owned()));
+        assert!(resolved.errors.is_empty(), "got {:?}", resolved.errors);
+    }
+
+    #[test]
+    fn a_broken_switch_of_the_workspace_is_named_and_the_users_one_is_used() {
+        let workspace = settings(&[(FORMAT_ON_SAVE, "maybe")]);
+
+        let resolved = resolve(Zoom::of(120.0), Some(&workspace));
+
+        assert_eq!(resolved.format_on_save, None, "the setting of the user is in force");
+        assert_eq!(resolved.errors.len(), 1);
+        assert!(
+            resolved.errors[0].contains("editor.formatOnSave"),
+            "got {:?}",
+            resolved.errors
+        );
+    }
+
+    #[test]
+    fn a_delay_that_cannot_be_waited_for_is_named() {
+        let workspace = settings(&[(AUTO_SAVE_DELAY, "-1")]);
+
+        let resolved = resolve(Zoom::of(120.0), Some(&workspace));
+
+        assert_eq!(resolved.auto_save_delay, None);
+        assert_eq!(resolved.errors.len(), 1);
+        assert!(
+            resolved.errors[0].contains("files.autoSaveDelay"),
+            "got {:?}",
+            resolved.errors
+        );
     }
 }
