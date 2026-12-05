@@ -16,7 +16,7 @@ pub use codicons::{codepoint_of as icon_codepoint, how_many_glyphs as icon_count
 pub use codicons::the_names as icon_names;
 pub use frame_stats::{FrameStats, report_line};
 pub use gpu::GpuContext;
-pub use images::{ImageLayer, TextureRegistry};
+pub use images::{ImageLayer, TextureError, TextureRegistry};
 pub use scene::{
     srgb_to_linear, Color, FrameScene, GlyphRun, ImageId, ImageQuad, Point, Quad, Rect, Size,
     TextFamily, TextStyle,
@@ -551,6 +551,29 @@ impl Renderer {
     /// the registry owns the GPU memory and gives it back on `remove`.
     pub fn textures_mut(&mut self) -> &mut TextureRegistry {
         self.images.registry_mut()
+    }
+
+    /// Uploads a picture and names it.
+    ///
+    /// The picture is `width * height * 4` bytes of RGBA in the colour of the
+    /// screen. The registry has a budget: a picture that does not fit gives
+    /// back the ones that have not been drawn for a while, and a picture that
+    /// is on screen is never one of them.
+    ///
+    /// This is the way the **platform** puts a picture of its own on the
+    /// screen: the icon of an extension, for instance, is a picture the
+    /// extension brought with it.
+    pub fn insert_image(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<ImageId, images::TextureError> {
+        let inserted =
+            self.images
+                .registry_mut()
+                .insert(&self.gpu.device, &self.gpu.queue, width, height, rgba)?;
+        Ok(inserted.id)
     }
 
     /// The mode the window presents with.

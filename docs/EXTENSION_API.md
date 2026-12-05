@@ -1,4 +1,4 @@
-# 扩展 API（冻结契约 v0.1）
+# 扩展 API（冻结契约 v0.2）
 
 这份文件是**契约**，不是愿望清单。
 
@@ -19,10 +19,16 @@
 | `crates/extensions/src/install.rs` | 装进去 / 删掉 |
 | `crates/extensions/src/package.rs` | 拆 zip 包 |
 | `crates/extensions/src/download.rs` | 从 URL 下载 zip 包 |
+| `crates/extensions/src/net.rs` | 替扩展发的那一个网络请求 |
 | `crates/extensions/src/registry.rs` | 市场：读索引、按 id 装 |
 | `crates/extensions/src/store.rs` | 记住哪些扩展是关着的、哪些扩展是从哪个市场来的 |
 | `crates/extension-host/src/protocol.rs` | 编辑器和 host 之间说的话（JSON-RPC） |
+| `crates/extension-host/src/session.rs` | 一个 host 一个扩展：那次对话 |
 | `crates/platform/src/services/extension_host.rs` | 哪些命令属于哪个扩展、哪些能做 |
+| `crates/platform/src/services/extension_contrib.rs` | 扩展加进来的东西：主题、语言、片段、语法 |
+| `crates/platform/src/services/extension_process.rs` | 扩展起的进程，编辑器攥着句柄 |
+| `crates/platform/src/services/extension_icons.rs` | 扩展带来的图标：PNG 和 SVG |
+| `crates/platform/src/services/extension_net.rs` | 网络的回答回到那个 host 那里 |
 | `schemas/extension.schema.json` | 清单的 JSON Schema（draft 2020-12） |
 | `crates/extensions/tests/freeze.rs` | 把这份契约钉住的检查 |
 | `crates/extensions/tests/registry.rs` | 市场的检查 |
@@ -120,7 +126,8 @@
 
 | API 版本 | 什么时候 | 变了什么 |
 |---|---|---|
-| `0.1.0` | 现在 | 第一版冻结：清单字段、能力白名单、生命周期、市场索引格式 |
+| `0.1.0` | 2026-08 | 第一版冻结：清单字段、能力白名单、生命周期、市场索引格式 |
+| `0.2.0` | 现在 | 清单**变严**了（破坏性）：`icon` 可以是图片文件；`contributes` 里的 `themes` / `languages` / `snippets` / `grammars` 从「被忽略」变成「被读，形状不对就报错」。同时加了顶层 `permissions`（扩展**声明**权限）、`process/spawn`、`network/http`，host 变成**一个扩展一个进程** |
 
 ---
 
@@ -138,6 +145,7 @@
   "engines": { "codeweaver": ">=0.10.0" },
   "main": "./main.js",
   "icon": "beaker",
+  "permissions": [ "workspace.read", "editor.write" ],
   "activationEvents": ["onCommand:rust-tools.format"],
   "contributes": {
     "commands": [
@@ -150,7 +158,19 @@
       "view/title": [
         { "command": "rust-tools.format", "when": "view == rust-tools.panel" }
       ]
-    }
+    },
+    "themes": [
+      { "id": "rust-tools.night", "label": "Rust Tools Night", "path": "./theme.json" }
+    ],
+    "languages": [
+      { "id": "rust", "extensions": [ ".rsx" ] }
+    ],
+    "snippets": [
+      { "language": "rust", "path": "./snippets/rust.json" }
+    ],
+    "grammars": [
+      { "language": "rust", "path": "./queries/rust.scm" }
+    ]
   }
 }
 ```
@@ -166,7 +186,8 @@
 | `publisher` | 字符串 | 否 | 谁写的。**没有的话扩展的 id 就是 `name` 本身** | 当作没写 |
 | `description` | 字符串 | 否 | 它是干什么的，给人看的 | 当作没写 |
 | `main` | 字符串 | 否 | 扩展的程序，**扩展文件夹里面的相对路径**。绝对路径不行 | 整个清单不用 |
-| `icon` | 字符串 | 否 | 扩展自己的图标：**图标字体里的字形名**，比如 `"beaker"`（见下） | 不是名字就整个清单不用；名字不认识只是不用这个图标 |
+| `icon` | 字符串 | 否 | 扩展自己的图标：**图标字体里的字形名**（`"beaker"`），或者**扩展文件夹里的图片文件**（`"./icon.png"`、`"./icon.svg"`，见下） | 不是名字也不是路径就整个清单不用；字形名不认识只是不用这个图标 |
+| `permissions` | 字符串数组 | 否 | 扩展**声明**它要什么权限（见第三节） | 名字不在白名单里、或者编辑器还没做，整个清单不用 |
 | `activationEvents` | 字符串数组 | 否 | 什么事情叫醒它，比如 `"onCommand:rust-tools.format"`。编辑器**原样交给 host**，不解释里面的意思 | 整个清单不用 |
 | `contributes` | 对象 | 否 | 它往编辑器里加什么（见下表） | 整个清单不用 |
 
@@ -180,6 +201,15 @@
 | `contributes.views.sidebar[].name` | 字符串 | **是** | 视图上面人读的名字 | 整个清单不用 |
 | `contributes.menus["view/title"][].command` | 字符串 | **是** | 这个按钮跑哪条命令 | 整个清单不用 |
 | `contributes.menus["view/title"][].when` | 字符串 | **是** | 这个按钮在哪个视图的标题栏上 | 整个清单不用 |
+| `contributes.themes[].id` | 字符串 | **是** | 主题的 id，设置文件里用它来点名 | 整个清单不用 |
+| `contributes.themes[].label` | 字符串 | **是** | 人读的主题名字 | 整个清单不用 |
+| `contributes.themes[].path` | 字符串 | **是** | 主题文件，**扩展文件夹里的相对路径** | 整个清单不用 |
+| `contributes.languages[].id` | 字符串 | **是** | 语言的 id，**必须是编辑器认识的语言**（`rust`、`python`……） | 整个清单不用 |
+| `contributes.languages[].extensions` | 字符串数组 | **是** | 哪些文件是这个语言的，带点（`".rsx"`）或者不带点都行 | 整个清单不用 |
+| `contributes.snippets[].language` | 字符串 | **是** | 片段是给哪个语言的 | 整个清单不用 |
+| `contributes.snippets[].path` | 字符串 | **是** | 片段文件，**扩展文件夹里的相对路径** | 整个清单不用 |
+| `contributes.grammars[].language` | 字符串 | **是** | 查询是给哪个语言的 | 整个清单不用 |
+| `contributes.grammars[].path` | 字符串 | **是** | 查询文件，**扩展文件夹里的相对路径** | 整个清单不用 |
 
 还有几条**容器和菜单的规矩**：
 
@@ -190,6 +220,17 @@
 - **`when` 今天只认一种写法**：`view == 视图的 id`。别的写法（比如 `editorLangId == rust`）
   会让整个清单不用，**而且把原话抄出来给人看**。VS Code 的条件语言大得多，
   假装懂它会把按钮放错地方。
+- **贡献点里的路径一律相对扩展文件夹**。绝对路径不行，`../` 爬出文件夹也不行：
+  扩展带来的文件是**它自己文件夹里的**那个。
+
+### 四种贡献点，说的不是一回事
+
+| 贡献点 | 它加的是 | 编辑器今天怎么用 |
+|---|---|---|
+| **主题** `themes` | 一套颜色 | 主题文件是 **VS Code 主题 JSON** 的形状。读进来之后，主题**注册表**里多一个主题，设置页里**能选**，选中立刻生效 |
+| **语言** `languages` | 哪些文件是哪个语言 | 编辑器的 **tree-sitter 语法是编进二进制里的**，扩展不能临时加一门新语言。所以这里说的是**关联**：`.rsx` 是 Rust。**编辑器不认识的语言被拒**，并且说清楚为什么 |
+| **片段** `snippets` | 一批代码片段 | 片段文件是 **VS Code 片段 JSON** 的形状（`名字 → { prefix, body, description }`）。片段**并进补全列表**：语言服务器的建议和扩展的片段是**同一个列表**。没有语言服务器的时候，片段自己就是那个列表 |
+| **语法** `grammars` | 额外的着色规则 | 查询文件是 **tree-sitter 查询**（`.scm`）。它的 captures **加在**语言自己的查询**后面**：扩展给某种语言多上一点色，不动原来那些颜色 |
 
 ### 清单是严格的：错一处，整个清单不用
 
@@ -202,20 +243,26 @@
 
 ### 扩展自己的图标：`icon`
 
-扩展可以带一个**自己的图标**：清单里写一个**字形名**，编辑器画那个字形。
+扩展可以带一个**自己的图标**：清单里写一个**字形名**，编辑器画那个字形；
+也可以写一个**图片文件**，编辑器把图片画上去。
 
 ```json
 { "name": "rust-tools", "icon": "beaker" }
+{ "name": "rust-tools", "icon": "./icon.png" }
+{ "name": "rust-tools", "icon": "./icon.svg" }
 ```
 
-- 字形名是**编辑器图标字体（Codicons）里的名字**：`beaker`、`rocket`、`gear`、
+- **字形名**是**编辑器图标字体（Codicons）里的名字**：`beaker`、`rocket`、`gear`、
   `symbol-file`…… 一共 630 个。名字就是字体自己的名字，一个字不多一个字不少。
+- **图片文件**看**后缀**认：`.png` 和 `.svg` 是图片，**别的都是字形名**。
+  图片必须是**扩展文件夹里的相对路径**，绝对路径和 `../` 爬出去都不行。
 - 它画在**扩展的视图旁边**（活动栏上）：扩展的视图画的是扩展自己的图标，
   一眼能看出这个视图是谁的。
-- **字体里没有这个名字不是错**：扩展照样是扩展，编辑器**明说**
+- **字体里没有这个字形名不是错**：扩展照样是扩展，编辑器**明说**
   「扩展 X 的图标 Y 图标字体里没有」，然后画扩展的图标。
-- **写图片路径（`"./icon.png"`）现在还不支持** —— 见第六节。
-  写了这样一个路径，编辑器**不认识它**，会画扩展的图标。
+- **PNG 保留自己的颜色**；**SVG 是掩码**：它只说形状，颜色由编辑器给，
+  就是活动栏那条线的颜色——深色主题浅色主题都看得见。
+- **图片读不出来不是扩展坏了**：编辑器**明说**读不出来的原因，然后画扩展的图标。
 
 图标字体的名字是**字体的文件自己说的**（`codicon.ttf` 的 `post`/`cmap` 表），
 不是谁手抄的：字体换了，名字跟着换。
@@ -223,7 +270,7 @@
 ### 不认识的字段怎么办：**忽略**
 
 清单里写了编辑器不认识的东西 —— 顶层的（比如 `"iconPath"`），
-或者 `contributes` 里的（比如 `"grammars"`）—— **一律忽略，不报错**。
+或者 `contributes` 里的（比如 `"keybindings"`）—— **一律忽略，不报错**。
 
 这是**故意**的：扩展是给别人写的，写清单的人可能用的是更新版本的编辑器。
 忽略不认识的东西，扩展就能在新旧两边都跑起来。
@@ -232,7 +279,9 @@
 
 - `contributes.views` 里的**容器名**和 `contributes.menus` 里的**菜单名**：不认识就是错
   （只有 `sidebar` 和 `view/title` 这两个）。
-- `contributes.commands` / `views` / `menus` **里面每一项的字段名**：不认识的就是错。
+- `contributes` 里**每一个已知的贡献点**（`commands`、`views`、`menus`、`themes`、
+  `languages`、`snippets`、`grammars`）：**形状不对就是错**，而且把错在哪说出来。
+  这一条是 **v0.2 变严的地方**：以前这些是被忽略的。
 
 ### 清单的 JSON Schema
 
@@ -251,11 +300,11 @@
 | **命令** | ✅ 已经实现 | `contributes.commands`。命令面板里会出现，分组是扩展的名字 |
 | **侧边栏视图** | ✅ 已经实现 | `contributes.views.sidebar`。**扩展必须有 `main`**，没有的话视图不放出来（放出来也是空的） |
 | **视图标题栏的按钮** | ✅ 已经实现 | `contributes.menus["view/title"]`。按钮只能跑**这个扩展自己的**命令、挂**这个扩展自己的**视图，否则被拒并说清楚 |
-| **自己的图标** | ✅ 已经实现 | 顶层 `icon`：图标字体里的**字形名**。画在扩展的视图旁边（活动栏上） |
-| 主题 | ❌ **未实现** | `contributes.themes` 被忽略，没有效果 |
-| 语言 | ❌ **未实现** | `contributes.languages` 被忽略，没有效果 |
-| 代码片段 | ❌ **未实现** | `contributes.snippets` 被忽略，没有效果 |
-| 语法 | ❌ **未实现** | `contributes.grammars` 被忽略，没有效果 |
+| **自己的图标** | ✅ 已经实现 | 顶层 `icon`：图标字体里的**字形名**，或者扩展文件夹里的 **PNG / SVG**。画在扩展的视图旁边（活动栏上） |
+| **主题** | ✅ 已经实现 | `contributes.themes`。主题是 VS Code 主题 JSON 的形状；读进来之后设置页里能选，选中立刻生效 |
+| **语言** | ✅ 已经实现 | `contributes.languages`。**关联**：哪些文件是哪个语言。编辑器不认识的语言被拒并说清楚 |
+| **代码片段** | ✅ 已经实现 | `contributes.snippets`。VS Code 片段 JSON 的形状；并进补全列表，和语言服务器的建议是同一个列表 |
+| **语法** | ✅ 已经实现 | `contributes.grammars`。tree-sitter 查询；captures **加在**语言自己的查询**后面** |
 | 键位 | ❌ **不在契约里** | 清单里没有这个字段，写了也被忽略 |
 | 设置项 | ❌ **不在契约里** | 同上 |
 
@@ -268,8 +317,8 @@
 | **读当前打开的文件** | ✅ 已经实现 | `editor/activeFile` |
 | **改当前打开的文件** | ✅ 已经实现 | `editor/replaceSelection`（换掉选中的部分）、`editor/setSelection`（挪光标） |
 | **往自己的视图里放条目** | ✅ 已经实现 | `view/setItems`（一次调用换掉整个视图的内容，不是往里加） |
-| **起进程** | ❌ **未实现** | 协议里没有这个方法。编辑器不会替扩展起任何进程 |
-| **访问网络** | ❌ **未实现** | 协议里没有这个方法。编辑器不会替扩展发任何请求 |
+| **起进程** | ✅ 已经实现 | `process/spawn`。**编辑器起进程**，编辑器**攥着句柄**：进程是使用者要看住、要能停的东西 |
+| **访问网络** | ✅ 已经实现 | `network/http`。**编辑器发请求**，在**自己的一条线程**上；窗口不等网络 |
 
 ### 权限名
 
@@ -280,28 +329,37 @@
 | `contributes.commands` | ✅ | — |
 | `contributes.views` | ✅ | — |
 | `contributes.menus` | ✅ | — |
+| `contributes.themes` | ✅ | — |
+| `contributes.languages` | ✅ | — |
+| `contributes.snippets` | ✅ | — |
+| `contributes.grammars` | ✅ | — |
 | `workspace.read` | ✅ | `workspace/workspaceFolders`、`workspace/readFile` |
 | `workspace.write` | ✅ | `workspace/writeFile`、`workspace/editFile` |
 | `editor.read` | ✅ | `editor/activeFile` |
 | `editor.write` | ✅ | `editor/replaceSelection`、`editor/setSelection` |
 | `view.write` | ✅ | `view/setItems` |
-| `contributes.themes` | ❌ 预留 | — |
-| `contributes.languages` | ❌ 预留 | — |
-| `contributes.snippets` | ❌ 预留 | — |
-| `contributes.grammars` | ❌ 预留 | — |
-| `process.spawn` | ❌ 预留 | — |
-| `network.http` | ❌ 预留 | — |
+| `process.spawn` | ✅ | `process/spawn` |
+| `network.http` | ✅ | `network/http` |
 
-**白名单是边界，不是请求。** 扩展**不能声明**权限：清单里**没有** `permissions` 字段。
-白名单说的是**编辑器允许什么**，越界的东西编辑器直接不答应：
+**白名单是边界，扩展的 `permissions` 是请求。** 两句话都要当真：
 
-- 白名单里**没有**的名字 → 拒（"白名单里没有的权限"）；
-- 白名单里有、但**还没实现**的名字 → 也拒（"编辑器还不支持"）。
+- **白名单**说的是**编辑器允许什么**。白名单里没有的名字 → 拒；
+  白名单里有但**还没实现**的名字 → 也拒（"编辑器还不支持"）。
+- **扩展的 `permissions`** 说的是**这个扩展要什么**。清单里没有写、
+  或者写了白名单里没有的名字 → **整个清单不用**，并且把错处说出来。
 
-代码：`compat::check_permissions`、`compat::permission_of_method`。
+运行时真正把关的地方是**权限名**：一个扩展的消息落在哪个权限上，
+那个权限**必须在这个扩展的 `permissions` 里**，否则编辑器**回绝**并说清楚：
 
-> 运行时真正把关的地方是**消息名**：编辑器只回答它认识的消息
-> （`platform/src/services/extension_host.rs` 的 `answer_of`），别的消息一律拒。
+```text
+扩展 one 没有要 process.spawn 这个权限（让编辑器起一个进程）
+```
+
+为什么能这么严：**一个扩展一个 host 进程**。编辑器知道每一个问题来自哪个扩展，
+所以「这个扩展准不准起进程」是有答案的。
+
+代码：`compat::check_permissions`、`compat::permission_of_method`，
+运行期的门在 `platform/src/lib.rs` 的 `the_answer_of_the_host`。
 
 ### 别的扩展（`crates/zed-extension-api`）
 
@@ -320,13 +378,38 @@ WASM 组件的扩展作者用，跟这份契约**不是一回事**。
 | 阶段 | 今天是什么样 | 代码 |
 |---|---|---|
 | **发现** | 扫两个文件夹：用户的（`%APPDATA%\CodeWeaver\extensions`）和工程的（`<根>\.codeweaver\extensions`）。**先读到的那个赢**，后读到的同名扩展被跳过，并且说清楚是哪两份 | `discovery.rs` 的 `discover` |
-| **激活** | 编辑器把**开着而且有 `main`** 的扩展告诉 host（`initialize`）；跑一条命令之前，先请 host 加载这个扩展（`activate`，带着 id、文件夹、程序） | `platform` 的 `specs_of`、`loaded_of` |
+| **激活** | 编辑器**给每个扩展起一个自己的 host 进程**（`initialize` 里只说这一个扩展）；跑一条命令之前，先请 host 加载这个扩展（`activate`，带着 id、文件夹、程序） | `platform` 的 `specs_of`、`loaded_of`、`session.rs` 的 `HostSession::start` |
 | **运行** | 编辑器请 host 跑一条命令（`executeCommand`，带着命令 id 和参数）。host 想要改编辑器的东西，就反过来问编辑器 | `protocol.rs` |
 | **停用** | 扩展可以导出 `deactivate()`。编辑器在**关窗口**与**重启 host** 之前，先请 host 停掉每一个**加载过的**扩展（`deactivate`，带着 id、文件夹、程序），**等它回答**之后才停 host。扩展没有 `deactivate` 也行：host 会说它没有可停的东西 | `protocol.rs` 的 `DEACTIVATE`、`session.rs` 的 `shutdown` |
 | **卸载** | 把扩展的文件夹删掉。**只删用户目录里的**：工程里的扩展是使用者自己的源码，删了是惊吓，编辑器会拒绝，并且告诉他「关掉就行」 | `install.rs` 的 `uninstall` |
 
 还有一条：**没有 `main` 的扩展起不来**。它的命令会出现在命令面板里，
 但按下去会说清楚为什么跑不了，不会什么都不做。
+
+### 一个扩展一个进程
+
+**host 是按扩展起的，不是按编辑器起的。** 一个扩展一个 host 进程：
+
+- **崩了不牵连别人**：一个扩展的 host 崩了，别的扩展照跑。
+- **编辑器知道每个问题来自谁**：host 问编辑器一件事，编辑器知道这是哪个扩展问的，
+  所以「这个扩展准不准起进程」这种问题**有答案**（见第三节的权限）。
+- **host 说的 `initialize` 里只有它那一个扩展**：一个 host 只管一个扩展，
+  它不该知道别的扩展的事。
+
+代价是**进程多**：装了十个扩展就有十个 host 进程。这是隔离的价钱。
+
+### 进程和网络，编辑器替扩展做
+
+`process/spawn` 和 `network/http` 这两件事，**是编辑器做的，不是扩展做的**。
+
+- **进程**：编辑器起它，**攥着句柄**，并且告诉扩展进程的号。进程是使用者
+  要看得见、要能停的东西，编辑器是那个攥着它的人。进程的标准输入输出**接到空处**，
+  免得它抢编辑器的终端。进程**结束了，编辑器就把它收回来**：句柄不留在一个
+  已经不在了的进程身上，日志里会说一句「扩展 X 的进程结束了」。
+- **网络**：编辑器发请求，在**自己的一条线程**上。窗口**不等网络**——
+  慢的地址不该把编辑器冻住。回答到了再写回给那个 host。
+
+这两件事都要扩展**声明**了对应的权限（`process.spawn` / `network.http`）才做。
 
 ### `deactivate`：扩展自己收尾
 
@@ -373,14 +456,25 @@ export function deactivate() {
 
 - host 崩了，崩的是它自己，编辑器只是看见 host 没了；
 - 编辑器**不把**扩展的代码读进自己的地址空间；
-- 扩展**不能**让编辑器替它起进程、替它访问网络（协议里没有这两个方法）。
+- 扩展**不能**直接碰文件系统：读和写都得**问**编辑器（`workspace/readFile`、
+  `workspace/writeFile`、`workspace/editFile`），由编辑器决定给不给、给什么。
+  协议里没有让扩展自己打开文件的办法。
 
-**但是**：隔离的粒度是 **host**，不是扩展。一个 host 装很多个扩展，
-所以**一个扩展崩了会带走这个 host 上的别的扩展**，编辑器能做的只是重开 host。
+**隔离的粒度是扩展，不是 host**（v0.2 改的）：**一个扩展一个 host 进程**。
 
-扩展**不能**直接碰文件系统：读和写都得**问**编辑器（`workspace/readFile`、
-`workspace/writeFile`、`workspace/editFile`），由编辑器决定给不给、给什么。
-协议里没有让扩展自己打开文件的办法。
+- 一个扩展崩了，**别的扩展照跑**；
+- 编辑器知道每一个问题来自哪个扩展，所以**权限**是有意义的：
+  「这个扩展准不准起进程」这个问题有答案；
+- host 的 `initialize` 里**只有它那一个扩展**：一个 host 不该知道别的扩展的事。
+
+代价是进程多：装了十个扩展就有十个 host 进程。
+
+**进程和网络是编辑器替扩展做的**，不是扩展自己做的：
+
+- `process/spawn`：编辑器起进程、**攥着句柄**，并且把进程的号告诉扩展。
+- `network/http`：编辑器发请求，在**自己的一条线程**上；窗口**不等网络**。
+
+这两件事都要扩展**声明**了对应的权限才做（见第三节）。
 
 ---
 
@@ -526,14 +620,10 @@ upgrade_from_registry(市场地址, 扩展 id, 扩展目录, 已装的那一个,
 
 | # | 没做的 | 今天是什么样 |
 |---|---|---|
-| 1 | **注册主题 / 语言 / 片段 / 语法** | 清单里写了就被忽略，没有效果 |
-| 2 | **扩展声明权限** | 清单里没有 `permissions` 字段。白名单是编辑器的边界，不是扩展的请求 |
-| 3 | **起进程** | 协议里没有这个方法 |
-| 4 | **访问网络** | 协议里没有这个方法 |
-| 5 | **每个扩展一个进程** | 隔离的粒度是 host。一个扩展崩了会带走同一个 host 上的别的扩展 |
-| 6 | **图标文件（PNG / SVG）** | `icon` 现在只认**图标字体里的字形名**。写图片路径（`"./icon.png"`）不会被画出来，编辑器画扩展的图标 |
-| 7 | **降级已装的扩展** | 升级只往新的走。市场里的版本不比装着的新的，就**不升** |
-| 8 | **语言服务器、调试适配器** | 这两样不在 v0.1 契约里。仓库里的 `crates/zed-extension-api`（WASM/WIT）是另一套，而且**没有接进编辑器** |
+| 1 | **降级已装的扩展** | 升级只往新的走。市场里的版本不比装着的新的，就**不升** |
+| 2 | **语言服务器、调试适配器** | 这两样不在 v0.2 契约里。仓库里的 `crates/zed-extension-api`（WASM/WIT）是另一套，而且**没有接进编辑器** |
+| 3 | **扩展带一门新语言** | 编辑器的 tree-sitter 语法是**编进二进制里**的。扩展能说「`.rsx` 是 Rust」，但不能加一门编辑器不认识的语言 |
+| 4 | **扩展带一个新语法** | 扩展加的是**查询**（着色规则），不是语法本身 |
 
 ---
 
@@ -541,12 +631,12 @@ upgrade_from_registry(市场地址, 扩展 id, 扩展目录, 已装的那一个,
 
 `crates/extensions/tests/freeze.rs` 把这份契约钉住：
 
-- API 版本号就是 `0.1.0`；
+- API 版本号就是 `0.2.0`；
 - 清单的三个必填字段缺了，报的错**一字不改**地钉住；
 - 不认识的字段是**忽略**，钉住；
-- 图标是**字形名**，读进来；不是名字的，报的错**一字不改**地钉住；
+- 图标是**字形名或者图片路径**，读进来；不是名字也不是路径的，报的错**一字不改**地钉住；
 - 版本范围的判定：兼容 / 不兼容 / 非法版本号，钉住具体值；
 - 权限白名单的名字和顺序、以及「实现了哪些」，钉住；
-- 白名单外的权限被拒、还没实现的权限被拒，钉住。
+- 白名单外的权限被拒，钉住；**每一个白名单里的权限编辑器都做了**，钉住。
 
 改契约之前，先改这份检查——它会告诉你哪里对不上了。

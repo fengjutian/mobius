@@ -136,6 +136,11 @@ fn the_extension(folder: &Path) -> Installed {
             }],
             views: Vec::new(),
             menus: Vec::new(),
+            permissions: Vec::new(),
+            themes: Vec::new(),
+            languages: Vec::new(),
+            snippets: Vec::new(),
+            grammars: Vec::new(),
         },
         enabled: true,
     }
@@ -231,7 +236,9 @@ fn a_real_host_loads_a_real_extension_and_runs_its_command() {
     let mut session = HostSession::start(
         &node,
         &[script],
-        &specs,
+        // **One host serves one extension**: the host is told which one it
+        // is for, and not about the others.
+        &specs[0],
         "0.10.0",
     )
     .expect("the real host starts");
@@ -451,7 +458,7 @@ fn an_installed_extension_is_really_loaded_and_its_command_really_runs() {
     assert_eq!(specs.len(), 1);
     assert_eq!(specs[0].folder, installed.folder.display().to_string());
 
-    let mut session = HostSession::start(&node, &[script], &specs, "0.10.0")
+    let mut session = HostSession::start(&node, &[script], &specs[0], "0.10.0")
         .expect("the real host starts");
     let events = until(&mut session, "handshake", |events| {
         answer(events, &Subject::Handshake).is_some()

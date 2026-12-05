@@ -439,6 +439,23 @@ impl Registry {
     pub fn default_theme(&self) -> &Theme {
         &self.themes[0]
     }
+
+    /// A registry with more themes in it.
+    ///
+    /// The themes of the extensions are **added** to the ones that are built
+    /// in: an extension that adds a theme does not take a built-in theme
+    /// away. A theme whose id is already there is not added a second time —
+    /// the one that is there is the one the person picked.
+    pub fn extended(&self, extra: Vec<Theme>) -> Registry {
+        let mut themes = self.themes.clone();
+        for theme in extra {
+            if themes.iter().any(|one| one.id == theme.id) {
+                continue;
+            }
+            themes.push(theme);
+        }
+        Registry { themes }
+    }
 }
 
 /// The color of a part of the window, as a number of the red, green and blue.

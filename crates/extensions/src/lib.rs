@@ -20,6 +20,7 @@ mod discovery;
 mod download;
 mod install;
 mod manifest;
+pub mod net;
 mod package;
 mod registry;
 mod store;
@@ -37,7 +38,8 @@ pub use discovery::{
 pub use download::install_from_url;
 pub use install::{install, is_in, uninstall};
 pub use manifest::{
-    Contribution, Loaded as LoadedManifest, Manifest, MenuContribution, SIDEBAR_CONTAINER,
+    Contribution, GrammarContribution, Icon, LanguageContribution, Loaded as LoadedManifest,
+    Manifest, MenuContribution, SIDEBAR_CONTAINER, SnippetContribution, ThemeContribution,
     VIEW_TITLE_MENU, ViewContribution, parse, read,
 };
 pub use package::{install_from_zip, unpack_into};
@@ -47,5 +49,6 @@ pub use registry::{
     parse as parse_registry, upgrade_from_registry,
 };
 pub use store::{
-    Loaded as LoadedStore, Store, forget_source, read as read_store, user_path, write as write_store,
+    Loaded as LoadedStore, Store, forget_source, read as read_store, user_path,
+    write as write_store,
 };

@@ -16,6 +16,7 @@
 | 行内补全 | 后端在 [inference/completion.rs](../crates/inference/src/completion.rs)（FIM），交互层在 [platform/services/inline.rs](../crates/platform/src/services/inline.rs)，幽灵文本画在 [platform/editor/editor_view.rs](../crates/platform/src/editor/editor_view.rs)。 |
 | 高亮、补全与诊断 | [syntax](../crates/syntax/src/lib.rs) 处理高亮，[lsp](../crates/lsp/src/lib.rs) 处理协议与位置转换，界面接线在 [platform](../crates/platform/src/lib.rs)。 |
 | 调试与扩展 | [dap](../crates/dap/src/lib.rs) 处理调试协议，[extensions](../crates/extensions/src/lib.rs) 管理扩展，[extension-host](../crates/extension-host/src/lib.rs) 处理宿主通信。 |
+| 扩展生态：贡献点、权限、进程与网络 | 清单与白名单在 [extensions](../crates/extensions/src/lib.rs)（`manifest.rs`、`compat.rs`），**一个扩展一个 host 进程**在 [extension-host/session.rs](../crates/extension-host/src/session.rs)；贡献点（主题、语言、片段、语法）在 [platform/services/extension_contrib.rs](../crates/platform/src/services/extension_contrib.rs)，权限门与进程在 [platform/services/extension_process.rs](../crates/platform/src/services/extension_process.rs)，网络在 [extensions/net.rs](../crates/extensions/src/net.rs)，图标在 [platform/services/extension_icons.rs](../crates/platform/src/services/extension_icons.rs)；冻结契约在 [docs/EXTENSION_API.md](EXTENSION_API.md)。 |
 | 日志与开发面板 | [platform/logging.rs](../crates/platform/src/services/logging.rs) 装 `tracing` 订阅器（级别、终端、`log` 桥），落点是 [devlog.rs](../crates/platform/src/services/devlog.rs)，面板在 [developer.rs](../crates/platform/src/ui/developer.rs)。 |
 | 官网 | [website/src/pages/index.astro](../website/src/pages/index.astro) 是首页入口。 |
 

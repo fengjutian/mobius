@@ -298,11 +298,14 @@ pub struct Values {
     pub ui_language: String,
 }
 
-/// The settings the editor has.///
+/// The settings the editor has, with the themes that are on offer.
+///
 /// Only the settings that really do something are here: a setting that does
 /// nothing is a lie the editor tells the person.
-pub fn catalog(values: &Values) -> Vec<Setting> {
-    let themes = crate::theme::builtin::registry();
+///
+/// The themes are **given**, not looked up: the ones of the extensions are in
+/// there too, and the person can pick one of them.
+pub fn catalog(values: &Values, themes: &crate::theme::Registry) -> Vec<Setting> {
     vec![
         Setting {
             id: COLOR_THEME,
@@ -1479,7 +1482,7 @@ mod tests {
 
     #[test]
     fn the_catalog_holds_the_settings_the_editor_has() {
-        let settings = catalog(&values());
+        let settings = catalog(&values(), &crate::theme::builtin::registry());
         assert!(settings.iter().any(|setting| setting.id == FONT_SIZE));
         assert!(settings.iter().any(|setting| setting.id == MAX_LINES));
         assert!(settings.iter().any(|setting| setting.id == MAX_BYTES));
@@ -1497,7 +1500,7 @@ mod tests {
 
     #[test]
     fn the_automatic_save_is_one_of_the_modes_the_editor_has() {
-        let settings = catalog(&values());
+        let settings = catalog(&values(), &crate::theme::builtin::registry());
         let auto_save = settings
             .iter()
             .find(|setting| setting.id == AUTO_SAVE)
@@ -1526,7 +1529,7 @@ mod tests {
 
     #[test]
     fn the_theme_is_one_of_the_themes_the_editor_has() {
-        let settings = catalog(&values());
+        let settings = catalog(&values(), &crate::theme::builtin::registry());
         let theme = settings
             .iter()
             .find(|setting| setting.id == COLOR_THEME)
@@ -1552,10 +1555,13 @@ mod tests {
 
     #[test]
     fn a_setting_shows_the_value_it_has_now() {
-        let settings = catalog(&Values {
-            font_size: 18.0,
-            ..values()
-        });
+        let settings = catalog(
+            &Values {
+                font_size: 18.0,
+                ..values()
+            },
+            &crate::theme::builtin::registry(),
+        );
         let font = settings
             .iter()
             .find(|setting| setting.id == FONT_SIZE)
@@ -1566,7 +1572,7 @@ mod tests {
 
     #[test]
     fn the_kinds_of_settings_are_the_ones_that_have_settings() {
-        let page = Page::new(catalog(&values()));
+        let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         let categories = page.categories();
         assert_eq!(categories.len(), 4);
         assert_eq!(categories[0], ("general", "常规"));
@@ -1577,7 +1583,7 @@ mod tests {
 
     #[test]
     fn writing_in_the_search_box_narrows_the_list_down() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         assert_eq!(page.visible().len(), 15);
         page.type_text("字号");
         let visible = page.visible();
@@ -1587,7 +1593,7 @@ mod tests {
 
     #[test]
     fn the_search_looks_at_the_name_of_the_setting_too() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.type_text("colorTheme");
         assert_eq!(page.visible().len(), 1);
         assert_eq!(page.setting(COLOR_THEME).unwrap().title, "颜色主题");
@@ -1595,7 +1601,7 @@ mod tests {
 
     #[test]
     fn a_kind_of_settings_shows_only_the_settings_of_that_kind() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.pick_category(Some(0));
         let visible = page.visible();
         assert_eq!(visible.len(), 5, "the general settings are the five of them");
@@ -1622,7 +1628,7 @@ mod tests {
 
     #[test]
     fn the_pick_stays_inside_the_list() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.move_selection(-1);
         assert_eq!(page.selected_index(), Some(0));
         page.move_selection(9);
@@ -1631,7 +1637,7 @@ mod tests {
 
     #[test]
     fn a_switch_is_flipped_and_says_what_it_is_now() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         select(&mut page, TRIM_TRAILING_WHITESPACE);
         let (id, value) = page.toggle_selected().expect("the switch is flipped");
         assert_eq!(id, TRIM_TRAILING_WHITESPACE);
@@ -1644,7 +1650,7 @@ mod tests {
 
     #[test]
     fn a_number_stays_inside_its_range() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         select(&mut page, FONT_SIZE);
         assert!(page.change_number(-1).is_some());
         assert_eq!(page.value_of(FONT_SIZE), Some(Value::Number(13.0)));
@@ -1657,14 +1663,14 @@ mod tests {
 
     #[test]
     fn a_value_that_is_outside_the_range_is_not_taken() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         assert!(!page.set_value(FONT_SIZE, &Value::Number(400.0)));
         assert_eq!(page.value_of(FONT_SIZE), Some(Value::Number(14.0)));
     }
 
     #[test]
     fn the_list_of_choices_opens_and_the_choice_is_taken() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         select(&mut page, COLOR_THEME);
         assert!(page.open_choices(), "the theme is a list of choices");
         page.move_in_choices(1);
@@ -1675,14 +1681,14 @@ mod tests {
 
     #[test]
     fn a_setting_that_is_not_a_list_has_no_list_to_open() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         select(&mut page, FONT_SIZE);
         assert!(!page.open_choices());
     }
 
     #[test]
     fn the_search_box_can_be_emptied() {
-        let mut page = Page::new(catalog(&values()));
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.type_text("字号");
         page.clear_search();
         assert_eq!(page.visible().len(), 15);
@@ -1690,7 +1696,7 @@ mod tests {
 
     #[test]
     fn the_page_is_drawn_with_a_search_box_and_a_tree() {
-        let page = Page::new(catalog(&values()));
+        let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         let body = Rect::new(0.0, 0.0, 1000.0, 700.0);
         let layout = layout(body);
         assert!(layout.search.contains(Point { x: 40.0, y: 20.0 }));
@@ -1703,7 +1709,7 @@ mod tests {
 
     #[test]
     fn clicking_the_tree_picks_a_kind_of_settings() {
-        let page = Page::new(catalog(&values()));
+        let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         let body = Rect::new(0.0, 0.0, 1000.0, 700.0);
         let layout = layout(body);
         let hit = hit(

@@ -40,7 +40,16 @@
       "type": "string",
       "minLength": 1,
       "pattern": "\\S",
-      "description": "扩展自己的图标，写的是**编辑器图标字体里的字形名**（比如 \"beaker\"、\"rocket\"、\"gear\"）。它画在扩展的视图旁边（活动栏上）。字体里没有这个名字不是错：编辑器会明说，然后画扩展的图标。写图片路径（比如 \"./icon.png\"）现在还不支持。"
+      "description": "扩展自己的图标。看后缀认：\".png\" 和 \".svg\" 是**图片文件**（在扩展文件夹里的相对路径），别的都是**编辑器图标字体里的字形名**（比如 \"beaker\"、\"rocket\"、\"gear\"）。它画在扩展的视图旁边（活动栏上）。字体里没有这个字形名不是错：编辑器会明说，然后画扩展的图标。图片读不出来也不是扩展坏了：编辑器明说读不出来的原因。写绝对路径会让整个清单不用。"
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "description": "这个扩展**要**什么权限。名字必须在编辑器的白名单里（workspace.read、workspace.write、editor.read、editor.write、view.write、process.spawn、network.http、contributes.*），而且必须是编辑器今天做了的。写了白名单里没有的名字，整个清单不用，并且把错处写出来。运行期：一条消息落在哪个权限上，那个权限必须在这个列表里，否则编辑器回绝。"
     },
     "engines": {
       "type": "object",
@@ -53,7 +62,7 @@
           "description": "这个扩展是给哪个版本的编辑器写的，写成版本范围：\">=0.10.0\"、\">=0.10.0 <0.13.0\"、\"^0.12.0\"、\"~0.12.0\"、\"=0.12.0\"。比较符有 >= > <= < = ^ ~ 七个，没有符号的版本号就是「正好是它」。缺失或者是空的会让整个清单不用。"
         }
       },
-      "description": "扩展给哪个版本的编辑器写的。编辑器读它，但**现在还没有**拿它来拒绝不兼容的扩展——见 docs/EXTENSION_API.md 的「当前未实现」。"
+      "description": "扩展给哪个版本的编辑器写的。编辑器拿它来**拒绝**不兼容的扩展：不兼容的扩展不会被装上，并且把差在哪里写出来。"
     },
     "activationEvents": {
       "type": "array",
@@ -67,7 +76,7 @@
     "contributes": {
       "type": "object",
       "additionalProperties": true,
-      "description": "这个扩展往编辑器里加什么。里面不认识的种类是**忽略**的（比如 themes、languages、snippets、grammars 今天都不认）。",
+      "description": "这个扩展往编辑器里加什么。里面不认识的种类是**忽略**的（比如 keybindings、walkthroughs 今天都不认）；**认识**的种类形状不对就是错，整个清单不用，并且把错在哪写出来。",
       "properties": {
         "commands": {
           "type": "array",
@@ -151,6 +160,111 @@
             }
           },
           "description": "这个扩展加到菜单里的按钮。编辑器只有 view/title 这一个菜单，放进别的菜单会让整个清单不用。"
+        },
+        "themes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "path"],
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "主题的 id，设置文件里用它来点名。跟内置的主题重了的时候，内置的赢。"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "人读的主题名字。"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "not": { "pattern": "^([A-Za-z]:|[\\\\/])" },
+                "description": "主题文件，在扩展文件夹里的相对路径。形状是 VS Code 主题 JSON。绝对路径或者爬出文件夹的路径会让整个清单不用。"
+              }
+            }
+          },
+          "description": "这个扩展加的主题。主题读进来之后，主题注册表里多一个主题，设置页里能选。"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "extensions"],
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "语言的 id，**必须是编辑器认识的语言**（rust、python、javascript、typescript、tsx、json、yaml、html、c、cpp、go、markdown）。扩展不能加一门新语言：语法是编进编辑器二进制里的。不认识的语言会让整个清单不用，并且说清楚为什么。"
+              },
+              "extensions": {
+                "type": "array",
+                "minLength": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "description": "哪些文件是这个语言的，带点（\".rsx\"）或者不带点（\"rsx\"）都行。"
+              }
+            }
+          },
+          "description": "这个扩展说的文件关联：哪些文件是哪个语言。"
+        },
+        "snippets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["language", "path"],
+            "additionalProperties": true,
+            "properties": {
+              "language": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "片段是给哪个语言的。"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "not": { "pattern": "^([A-Za-z]:|[\\\\/])" },
+                "description": "片段文件，在扩展文件夹里的相对路径。形状是 VS Code 片段 JSON（名字 → { prefix, body, description }）。"
+              }
+            }
+          },
+          "description": "这个扩展加的代码片段。片段并进补全列表，和语言服务器的建议是同一个列表。"
+        },
+        "grammars": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["language", "path"],
+            "additionalProperties": true,
+            "properties": {
+              "language": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "查询是给哪个语言的。"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "not": { "pattern": "^([A-Za-z]:|[\\\\/])" },
+                "description": "查询文件，在扩展文件夹里的相对路径。形状是 tree-sitter 查询（.scm）。"
+              }
+            }
+          },
+          "description": "这个扩展加的着色规则。查询的 captures **加在**语言自己的查询**后面**：扩展给某种语言多上一点色，不动原来那些颜色。"
         }
       }
     }

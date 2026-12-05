@@ -25,6 +25,10 @@
 #[path = "ui/problem_filter.rs"] mod problem_filter;
 #[path = "ui/explorer_menu.rs"] mod explorer_menu;
 #[path = "services/extension_host.rs"] pub mod extension_host;
+#[path = "services/extension_contrib.rs"] mod extension_contrib;
+#[path = "services/extension_icons.rs"] mod extension_icons;
+#[path = "services/extension_net.rs"] mod extension_net;
+#[path = "services/extension_process.rs"] mod extension_process;
 #[path = "ui/file_icons.rs"] pub mod file_icons;
 #[path = "editor/find.rs"] pub mod find;
 #[path = "ui/folder_picker.rs"] mod folder_picker;
@@ -788,7 +792,31 @@ pub struct NativeApplication {
     /// The host is a program of its own: the editor starts it, asks it to
     /// load the extensions, and asks it to run their commands. It lives in
     /// the component `extension_host`, which knows nothing about the window.
-    extension_host: Option<extension_host::HostSession>,
+    ///
+    /// **There is one host per extension.** An extension that crashes takes
+    /// nothing else with it, and the editor knows which extension every
+    /// question comes from — which is what makes the permission of the
+    /// extension mean something.
+    extension_hosts: std::collections::BTreeMap<String, extension_host::HostSession>,
+    /// What the extensions add to the editor: the themes, the languages, the
+    /// snippets and the grammars.
+    extension_contrib: extension_contrib::Contributions,
+    /// The themes the editor knows: the ones that are built in, and the ones
+    /// the extensions add.
+    ///
+    /// The registry is worked out again when the extensions are read again:
+    /// an extension that is taken away takes its theme with it.
+    theme_registry: theme::Registry,
+    /// The processes the extensions started.
+    ///
+    /// The editor holds them, because a process is something a person has to
+    /// be able to see and to stop.
+    extension_processes: Vec<extension_process::Spawned>,
+    /// The answers of the network, for the extensions that asked for one.
+    ///
+    /// The request goes on a thread of its own: the window must not wait for
+    /// the network.
+    extension_net: extension_net::Answers,
     /// The program of the host, when one was named.
     ///
     /// It comes from the command line or from the environment. Without one
@@ -808,6 +836,18 @@ pub struct NativeApplication {
     /// extension puts its own rows in it. The list is what the activity bar
     /// draws and what the side bar shows.
     extension_views: Vec<extension_host::ExtensionView>,
+    /// The pictures the extensions brought, by the id of the view.
+    ///
+    /// They are read once and kept: a picture is read from the disk and
+    /// rasterized, and that is work that does not have to happen again for
+    /// every frame.
+    extension_pictures: std::collections::BTreeMap<String, extension_icons::Picture>,
+    /// The pictures that are on the GPU, by the id of the view.
+    ///
+    /// The colour is the one the picture was uploaded with: a mask takes the
+    /// colour of the bar it is drawn on, and the bar changes with the theme.
+    extension_picture_ids:
+        std::collections::BTreeMap<String, (codeweaver_render::ImageId, (u8, u8, u8))>,
     /// The rows of every view, by the id of the view.
     ///
     /// The rows are what the extension last put in the view: they stay until
@@ -1164,6 +1204,17 @@ struct PendingConflict {
     selected: usize,
     /// What the user chose for each conflict.
     choices: Vec<codeweaver_diff::Choice>,
+}
+
+/// What the editor has to say to a host that asked something.
+enum TheAnswer {
+    /// The answer is ready now.
+    Ready(Result<serde_json::Value, String>),
+    /// The answer is on its way.
+    ///
+    /// The request went to the network on a thread of its own: the window
+    /// must not wait for the network, and the answer comes back later.
+    Later,
 }
 
 /// What the box that asks about a breakpoint is asking.
@@ -1670,11 +1721,17 @@ impl NativeApplication {
             extension_store: extensions::Store::default(),
             extension_store_path: None,
             extension_errors: Vec::new(),
-            extension_host: None,
+            extension_hosts: std::collections::BTreeMap::new(),
+            extension_contrib: extension_contrib::Contributions::default(),
+            theme_registry: theme::builtin::registry(),
+            extension_processes: Vec::new(),
+            extension_net: extension_net::Answers::new(),
             extension_host_program: extension_host::HostProgram::from_env(),
             extension_host_problem: None,
             extension_commands: Vec::new(),
             extension_views: Vec::new(),
+            extension_pictures: std::collections::BTreeMap::new(),
+            extension_picture_ids: std::collections::BTreeMap::new(),
             extension_view_items: std::collections::HashMap::new(),
             extension_menu_buttons: Vec::new(),
             extension_box: None,
@@ -1772,7 +1829,7 @@ impl NativeApplication {
         if let Some(id) = application.user_settings.text(settings::COLOR_THEME)
             && !id.is_empty()
         {
-            application.theme = theme::builtin::registry().by_id_or_first(id).clone();
+            application.theme = application.theme_registry.by_id_or_first(id).clone();
         }
         // A workspace that was named on the command line is opened now: the
         // window is there, so what went wrong can be said out loud.
@@ -1878,31 +1935,44 @@ impl NativeApplication {
 
     /// Starts the host of the extensions.
     ///
-    /// The host is started when the window runs, because only then are the
-    /// extensions known: the host is told which ones are on and which of
-    /// them have a program. A host that cannot be started is **said out
-    /// loud** — a command of an extension that has nobody to run it must
-    /// not be a command that does nothing.
+    /// **One host per extension.** The host is started when the window runs,
+    /// because only then are the extensions known: each host is told which
+    /// one extension it serves. A host that cannot be started is **said out
+    /// loud** — a command of an extension that has nobody to run it must not
+    /// be a command that does nothing.
     fn start_extension_host(&mut self) {
         let Some(program) = self.extension_host_program.clone() else {
             return;
         };
-        match extension_host::HostSession::start(
-            &program.program,
-            &program.args,
-            &extension_host::specs_of(&self.extensions),
-            env!("CARGO_PKG_VERSION"),
-        ) {
-            Ok(session) => {
-                self.extension_host = Some(session);
-                self.note(&format!("扩展宿主起来了：{}", program.program));
+        let specs = extension_host::specs_of(&self.extensions);
+        if specs.is_empty() {
+            return;
+        }
+        let mut started = 0;
+        for spec in specs {
+            match extension_host::HostSession::start(
+                &program.program,
+                &program.args,
+                &spec,
+                env!("CARGO_PKG_VERSION"),
+            ) {
+                Ok(session) => {
+                    self.extension_hosts.insert(spec.id.clone(), session);
+                    started += 1;
+                }
+                Err(error) => {
+                    let said = format!("扩展 {} 的宿主起不来：{error}", spec.id);
+                    self.extension_host_problem = Some(said.clone());
+                    self.status = Some(said.clone());
+                    self.note(&said);
+                }
             }
-            Err(error) => {
-                let said = format!("扩展宿主起不来：{error}");
-                self.extension_host_problem = Some(said.clone());
-                self.status = Some(said.clone());
-                self.note(&said);
-            }
+        }
+        if started > 0 {
+            self.note(&format!(
+                "扩展宿主起来了：{}（{started} 个扩展，各一个进程）",
+                program.program
+            ));
         }
     }
 
@@ -2036,8 +2106,12 @@ impl NativeApplication {
                 return false;
             }
         };
-        let language = Language::from_path(opened.path());
+        let language = self.the_language_of(opened.path());
         let mut pane = EditorPane::opened(tab, opened, language);
+        // The queries of the extensions are added to the ones of the
+        // language: an extension colours more of the language.
+        let queries = self.the_queries_of(language);
+        pane.set_language_with_queries(language, &queries);
         // A file that is too big is opened read-only, and the language server
         // is not started for it: the server would walk the whole of it.
         let classification = self.large_file_policy.classify_file(
@@ -3212,16 +3286,20 @@ impl NativeApplication {
         let Some(server) = self.server.as_ref() else {
             return;
         };
-        let pane = &mut self.panes[front_tab(&self.groups)];
-        let Some(path) = pane.document.as_ref().map(|document| document.path().to_path_buf())
+        let Some(path) = self.panes[front_tab(&self.groups)]
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf())
         else {
+            let pane = &mut self.panes[front_tab(&self.groups)];
             pane.document_uri = None;
             pane.server_version = None;
             return;
         };
-        let Some(language) = Language::from_path(&path) else {
+        let Some(language) = self.the_language_of(&path) else {
             return;
         };
+        let pane = &mut self.panes[front_tab(&self.groups)];
         let uri = codeweaver_lsp::protocol::file_uri(&path);
         let version = pane.editor.version();
         let text = pane.editor.text();
@@ -3456,7 +3534,83 @@ impl NativeApplication {
         self.extensions = discovery.extensions;
         errors.extend(discovery.errors);
         self.extension_errors = errors;
+        self.refresh_extension_contributions();
         self.refresh_extension_commands();
+    }
+
+    /// Reads what the extensions add to the editor.
+    ///
+    /// The themes, the languages, the snippets and the grammars are read
+    /// again every time the extensions are: an extension that is taken away
+    /// takes what it added with it.
+    ///
+    /// What could not be read is **said out loud**: a theme that cannot be
+    /// used is a theme the person asked for and did not get.
+    fn refresh_extension_contributions(&mut self) {
+        self.extension_contrib = extension_contrib::Contributions::of(&self.extensions);
+        self.theme_registry = theme::builtin::registry().extended(
+            self.extension_contrib
+                .themes
+                .iter()
+                .map(|theme| theme.theme.clone())
+                .collect(),
+        );
+        // The theme in force is looked up again: the theme that is in force
+        // may be one of the extension's, and the extension may be gone.
+        let id = self.settings_in_force.color_theme.clone();
+        self.theme = self.theme_registry.by_id_or_first(id.as_deref().unwrap_or("")).clone();
+        for refusal in self.extension_contrib.refusals.clone() {
+            self.note(&refusal);
+        }
+        self.refresh_the_languages_of_the_panes();
+    }
+
+    /// The language of a file.
+    ///
+    /// The editor knows most languages by itself. A file of a language the
+    /// editor does not know may still be in a language: an **extension** can
+    /// say which files are in which language, and then the editor takes it.
+    ///
+    /// What the editor knows comes first: an extension adds files, it does
+    /// not take the files of the editor away.
+    fn the_language_of(&self, path: &Path) -> Option<Language> {
+        Language::from_path(path).or_else(|| self.extension_contrib.language_of(path))
+    }
+
+    /// The queries the extensions add to a language.
+    fn the_queries_of(&self, language: Option<Language>) -> Vec<String> {
+        match language {
+            Some(language) => self.extension_contrib.queries_of(language.name()),
+            None => Vec::new(),
+        }
+    }
+
+    /// Gives the highlighter of every pane the language of its file and the
+    /// queries of the extensions.
+    ///
+    /// An extension that says which files are in which language, or that adds
+    /// queries to a language, changes what the files that are open look like.
+    fn refresh_the_languages_of_the_panes(&mut self) {
+        let contributions = &self.extension_contrib;
+        let wanted: Vec<(usize, Option<Language>, Vec<String>)> = self
+            .panes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, pane)| {
+                let document = pane.document.as_ref()?;
+                let path = document.path();
+                let language =
+                    Language::from_path(path).or_else(|| contributions.language_of(path));
+                let queries = match language {
+                    Some(language) => contributions.queries_of(language.name()),
+                    None => Vec::new(),
+                };
+                Some((index, language, queries))
+            })
+            .collect();
+        for (index, language, queries) in wanted {
+            self.panes[index].set_language_with_queries(language, &queries);
+        }
     }
 
     /// Puts the commands of the extensions into the command table.
@@ -3628,8 +3782,87 @@ impl NativeApplication {
                 // The icon the extension brings: it is drawn on the activity
                 // bar, so that the person can tell whose view they are on.
                 icon: view.icon.clone(),
+                // The picture the extension brings is drawn in the place of
+                // the glyph, when it brought one.
+                picture: self.extension_picture_ids.get(&view.id).map(|(id, _)| *id),
             })
             .collect()
+    }
+
+    /// Puts the pictures of the extensions on the GPU.
+    ///
+    /// A picture that an extension brought is drawn on the activity bar, and
+    /// a picture has to be on the GPU before it can be drawn. The picture is
+    /// read **once**: it is uploaded again only when the colour of the bar
+    /// has changed, because a mask takes the colour of the bar it is drawn
+    /// on.
+    ///
+    /// A picture that cannot be read is **said out loud**: the icon of the
+    /// extensions is drawn in its place.
+    fn upload_the_pictures_of_the_extensions(&mut self) {
+        // The size of the picture on the GPU. It is bigger than the icon on
+        // the screen, so that the screen may have a scale factor of its own.
+        const SIZE: u32 = 64;
+        let wanted: Vec<(String, PathBuf)> = self
+            .extension_views
+            .iter()
+            .filter_map(|view| {
+                let picture = view.picture.clone()?;
+                Some((view.id.clone(), picture))
+            })
+            .collect();
+        // A view that is gone takes its picture with it.
+        let gone: Vec<String> = self
+            .extension_picture_ids
+            .keys()
+            .filter(|id| !wanted.iter().any(|(one, _)| one == *id))
+            .cloned()
+            .collect();
+        for id in gone {
+            self.extension_picture_ids.remove(&id);
+            self.extension_pictures.remove(&id);
+        }
+        let color = self.theme.palette.window.activity_bar_foreground;
+        let wanted_color = (
+            (color.r * 255.0).round() as u8,
+            (color.g * 255.0).round() as u8,
+            (color.b * 255.0).round() as u8,
+        );
+        for (id, path) in wanted {
+            if !self.extension_pictures.contains_key(&id) {
+                match extension_icons::read_a_picture(&path, SIZE) {
+                    Ok(picture) => {
+                        self.extension_pictures.insert(id.clone(), picture);
+                    }
+                    Err(reason) => {
+                        self.note(&format!("扩展的图标读不出来：{reason}"));
+                        continue;
+                    }
+                }
+            }
+            let Some(picture) = self.extension_pictures.get(&id).cloned() else {
+                continue;
+            };
+            let already = self
+                .extension_picture_ids
+                .get(&id)
+                .map(|(_, color)| *color);
+            if already == Some(wanted_color) {
+                continue;
+            }
+            let Some(renderer) = self.renderer.as_mut() else {
+                return;
+            };
+            let rgba = picture.in_the_colour_of(wanted_color.0, wanted_color.1, wanted_color.2);
+            match renderer.insert_image(picture.width, picture.height, &rgba) {
+                Ok(image) => {
+                    self.extension_picture_ids.insert(id, (image, wanted_color));
+                }
+                Err(error) => {
+                    self.note(&format!("扩展的图标上不了屏幕：{error:?}"));
+                }
+            }
+        }
     }
 
     /// Switches an extension on or off, and remembers it.
@@ -4198,21 +4431,21 @@ impl NativeApplication {
         self.start_extension_host();
     }
 
-    /// Stops the host of the extensions, and the extensions with it.
+    /// Stops the hosts of the extensions, and the extensions with them.
     ///
-    /// An extension that is loaded is asked to **deactivate** before the host
+    /// An extension that is loaded is asked to **deactivate** before its host
     /// is stopped: an extension may hold a process of its own, and only the
     /// host can let go of it.
     ///
     /// The extensions that could not stop are **said out loud**: an extension
     /// that was not stopped may still be holding something.
     fn stop_the_extension_host(&mut self) {
-        let Some(session) = self.extension_host.take() else {
-            return;
-        };
-        for outcome in session.shutdown() {
-            if let Some(error) = outcome.error {
-                self.note(&format!("扩展 {} 没有停下来：{error}", outcome.id));
+        let hosts = std::mem::take(&mut self.extension_hosts);
+        for (_, session) in hosts {
+            for outcome in session.shutdown() {
+                if let Some(error) = outcome.error {
+                    self.note(&format!("扩展 {} 没有停下来：{error}", outcome.id));
+                }
             }
         }
     }
@@ -4226,7 +4459,7 @@ impl NativeApplication {
         if let Some(problem) = self.extension_host_problem.as_ref() {
             return format!("；{problem}");
         }
-        if self.extension_host.is_some() {
+        if !self.extension_hosts.is_empty() {
             return "；宿主重启了".to_owned();
         }
         "；没有宿主，扩展的命令跑不了".to_owned()
@@ -4862,7 +5095,7 @@ impl NativeApplication {
         self.auto_save_mode = auto_save::Mode::parse(auto_save.as_deref());
         self.auto_save_delay = Duration::from_millis(auto_save_delay);
         if let Some(id) = color_theme {
-            self.theme = theme::builtin::registry().by_id_or_first(&id).clone();
+            self.theme = self.theme_registry.by_id_or_first(&id).clone();
         }
         self.settings_in_force = resolved;
         self.zoom = self.settings_in_force.zoom;
@@ -5015,7 +5248,10 @@ impl NativeApplication {
         let values = self.settings_values();
         match kind {
             TabKind::Settings => {
-                self.settings_page = Some(SettingsPage::new(settings::catalog(&values)));
+                self.settings_page = Some(SettingsPage::new(settings::catalog(
+                    &values,
+                    &self.theme_registry,
+                )));
             }
             TabKind::Shortcuts => {
                 self.shortcuts_page = Some(ShortcutsPage::new(self.command_rows()));
@@ -5322,7 +5558,7 @@ impl NativeApplication {
                 if let SettingValue::Text(id) = value {
                     // The theme of the window is changed at once: the person
                     // sees the theme they picked.
-                    self.theme = theme::builtin::registry().by_id_or_first(id).clone();
+                    self.theme = self.theme_registry.by_id_or_first(id).clone();
                 }
             }
             settings::AUTO_SAVE => {
@@ -5853,7 +6089,7 @@ impl NativeApplication {
             self.status = Some(format!("视图 {view_id} 没有程序，放不出东西来"));
             return;
         };
-        let Some(session) = self.extension_host.as_mut() else {
+        let Some(session) = self.extension_hosts.get_mut(&view.extension_id) else {
             self.status = Some(format!("视图 {view_id} 没有宿主，放不出东西来"));
             return;
         };
@@ -6724,7 +6960,12 @@ impl NativeApplication {
             }
             let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
             let prefix = completion::word_before(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
-            let items = completion::matching(list.items, &prefix);
+            // The snippets of the extensions are **one list** with the ones
+            // of the server: a snippet and a suggestion of the server are
+            // both things that could come next at the caret.
+            let mut offered = list.items;
+            offered.extend(self.the_snippet_items());
+            let items = completion::matching(offered, &prefix);
             let start = completion::word_start(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
             if let Some(popup) = CompletionPopup::new(items, start) {
                 self.completion = Some(popup);
@@ -8226,7 +8467,47 @@ impl NativeApplication {
                 tracing::warn!("could not ask the server for completions: {error}");
                 self.status = Some(format!("补全请求失败：{error}"));
             }
-            None => self.status = Some("没有语言服务器".to_owned()),
+            None => {
+                self.status = Some("没有语言服务器".to_owned());
+                // There is no server, but the **snippets of the extensions**
+                // are a list of their own: they do not need a server to be
+                // offered.
+                self.open_the_list_of_the_snippets(origin);
+            }
+        }
+    }
+
+    /// The items the extensions offer for the file that is open.
+    ///
+    /// They are **snippets**: texts with places in them that the person fills
+    /// in. They are one list with the ones of the language server, so that a
+    /// snippet and a suggestion of the server are both in the same place.
+    fn the_snippet_items(&self) -> Vec<codeweaver_lsp::protocol::CompletionItem> {
+        let tab = front_tab(&self.groups);
+        let Some(document) = self.panes[tab].document.as_ref() else {
+            return Vec::new();
+        };
+        let Some(language) = self.the_language_of(document.path()) else {
+            return Vec::new();
+        };
+        self.extension_contrib.items_of(language.name())
+    }
+
+    /// Opens the list of the snippets of the extensions.
+    fn open_the_list_of_the_snippets(&mut self, origin: CompletionOrigin) {
+        let snippets = self.the_snippet_items();
+        if snippets.is_empty() {
+            return;
+        }
+        let caret = self.panes[origin.tab].editor.caret().0;
+        let prefix = completion::word_before(self.panes[origin.tab].editor.buffer(), caret);
+        let items = completion::matching(snippets, &prefix);
+        let start = completion::word_start(self.panes[origin.tab].editor.buffer(), caret);
+        if let Some(popup) = CompletionPopup::new(items, start) {
+            self.completion = Some(popup);
+            self.completion_origin = Some(origin);
+            self.completion_asked.clear();
+            self.inline.dismiss();
         }
     }
 
@@ -10053,7 +10334,7 @@ impl NativeApplication {
         let language = pane
             .document
             .as_ref()
-            .and_then(|document| Language::from_path(document.path()));
+            .and_then(|document| self.the_language_of(document.path()));
         language_label(language)
     }
 
@@ -13437,7 +13718,7 @@ impl NativeApplication {
         );
         keys.set_bool("hasWorkspace", self.open_workspace.is_some());
         if let Some(document) = pane.document.as_ref()
-            && let Some(language) = Language::from_path(document.path())
+            && let Some(language) = self.the_language_of(document.path())
         {
             keys.set_text("resourceLangId", lsp::language_id(language));
         }
@@ -13718,7 +13999,7 @@ impl NativeApplication {
             ));
             return true;
         }
-        let Some(session) = self.extension_host.as_mut() else {
+        let Some(session) = self.extension_hosts.get_mut(&command.extension_id) else {
             let reason = self
                 .extension_host_problem
                 .clone()
@@ -14853,83 +15134,112 @@ impl NativeApplication {
     /// goes to the status bar, a line of the host's log goes to the log of
     /// the run.
     fn pump_extension_host(&mut self) -> bool {
-        let events = match self.extension_host.as_mut() {
-            Some(session) => session.pump(),
-            None => return false,
-        };
-        if events.is_empty() {
-            return false;
-        }
+        // Every host is asked what it said. There is **one host per
+        // extension**, so the editor has to hear from all of them — and it
+        // has to know which one each word came from: the permission of an
+        // extension is what the editor holds it to.
+        let names: Vec<String> = self.extension_hosts.keys().cloned().collect();
         let mut changed = false;
-        for event in events {
-            match event {
-                extension_host::HostEvent::Message(text) => {
-                    self.status = Some(text);
-                    changed = true;
-                }
-                extension_host::HostEvent::Log(text) => {
-                    self.note(&text);
-                    changed = true;
-                }
-                extension_host::HostEvent::Answer {
-                    subject,
-                    result,
-                    error,
-                } => {
-                    let said = match (&subject, error) {
-                        (extension_host::Subject::Handshake, Some(error)) => {
-                            format!("扩展宿主握手失败：{error}")
-                        }
-                        (extension_host::Subject::Handshake, None) => {
-                            "扩展宿主握手成功".to_owned()
-                        }
-                        (extension_host::Subject::Activate(id), Some(error)) => {
-                            format!("扩展 {id} 没有加载起来：{error}")
-                        }
-                        (extension_host::Subject::Activate(id), None) => {
-                            format!("扩展 {id} 加载好了")
-                        }
-                        (extension_host::Subject::Deactivate(id), Some(error)) => {
-                            format!("扩展 {id} 没有停下来：{error}")
-                        }
-                        (extension_host::Subject::Deactivate(id), None) => {
-                            format!("扩展 {id} 停下来了")
-                        }
-                        (extension_host::Subject::Command(command), Some(error)) => {
-                            format!("扩展命令 {command} 跑失败了：{error}")
-                        }
-                        (extension_host::Subject::Command(command), None) => {
-                            format!("扩展命令 {command} 跑完了")
-                        }
-                    };
-                    self.note(&said);
-                    if let Some(result) = result {
-                        self.note(&format!("扩展宿主答：{result}"));
+        for name in names {
+            let events = match self.extension_hosts.get_mut(&name) {
+                Some(session) => session.pump(),
+                None => continue,
+            };
+            if events.is_empty() {
+                continue;
+            }
+            changed = true;
+            for event in events {
+                match event {
+                    extension_host::HostEvent::Message(text) => {
+                        self.status = Some(text);
                     }
-                    self.status = Some(said);
-                    changed = true;
-                }
-                extension_host::HostEvent::Broken(text) => {
-                    self.note(&format!("扩展宿主说了不是消息的话：{text}"));
-                    self.status = Some(format!("扩展宿主说了不是消息的话：{text}"));
-                    changed = true;
-                }
-                extension_host::HostEvent::Gone => {
-                    self.status = Some("扩展宿主退出了".to_owned());
-                    self.note("扩展宿主退出了");
-                    changed = true;
-                }
-                extension_host::HostEvent::Asked {
-                    id,
-                    method,
-                    params,
-                } => {
-                    self.answer_the_host(id, &method, &params);
-                    changed = true;
+                    extension_host::HostEvent::Log(text) => {
+                        self.note(&text);
+                    }
+                    extension_host::HostEvent::Answer {
+                        subject,
+                        result,
+                        error,
+                    } => {
+                        let said = match (&subject, error) {
+                            (extension_host::Subject::Handshake, Some(error)) => {
+                                format!("扩展宿主握手失败：{error}")
+                            }
+                            (extension_host::Subject::Handshake, None) => {
+                                "扩展宿主握手成功".to_owned()
+                            }
+                            (extension_host::Subject::Activate(id), Some(error)) => {
+                                format!("扩展 {id} 没有加载起来：{error}")
+                            }
+                            (extension_host::Subject::Activate(id), None) => {
+                                format!("扩展 {id} 加载好了")
+                            }
+                            (extension_host::Subject::Deactivate(id), Some(error)) => {
+                                format!("扩展 {id} 没有停下来：{error}")
+                            }
+                            (extension_host::Subject::Deactivate(id), None) => {
+                                format!("扩展 {id} 停下来了")
+                            }
+                            (extension_host::Subject::Command(command), Some(error)) => {
+                                format!("扩展命令 {command} 跑失败了：{error}")
+                            }
+                            (extension_host::Subject::Command(command), None) => {
+                                format!("扩展命令 {command} 跑完了")
+                            }
+                        };
+                        self.note(&said);
+                        if let Some(result) = result {
+                            self.note(&format!("扩展宿主答：{result}"));
+                        }
+                        self.status = Some(said);
+                    }
+                    extension_host::HostEvent::Broken(text) => {
+                        self.note(&format!("扩展宿主说了不是消息的话：{text}"));
+                        self.status = Some(format!("扩展宿主说了不是消息的话：{text}"));
+                    }
+                    extension_host::HostEvent::Gone => {
+                        self.status = Some("扩展宿主退出了".to_owned());
+                        self.note("扩展宿主退出了");
+                    }
+                    extension_host::HostEvent::Asked {
+                        id,
+                        method,
+                        params,
+                    } => {
+                        self.answer_the_host(&name, id, &method, &params);
+                    }
                 }
             }
         }
+        // The answers of the network are collected here too: they come on a
+        // thread of their own, and the host that asked for one waits for it.
+        if !self.answer_the_hosts_that_went_to_the_network().is_empty() {
+            changed = true;
+        }
+        self.reap_the_extension_processes();
         changed
+    }
+
+    /// Takes back the processes that are over.
+    ///
+    /// A process an extension started belongs to the editor, and the editor
+    /// does not leave the shell of a process that is gone behind: when the
+    /// process ends, the editor says so and lets it go.
+    fn reap_the_extension_processes(&mut self) {
+        let mut ended: Vec<String> = Vec::new();
+        let mut alive = Vec::with_capacity(self.extension_processes.len());
+        for mut spawned in std::mem::take(&mut self.extension_processes) {
+            if spawned.is_running() {
+                alive.push(spawned);
+            } else {
+                ended.push(spawned.extension);
+            }
+        }
+        self.extension_processes = alive;
+        for extension in ended {
+            self.note(&format!("扩展 {extension} 的进程结束了"));
+        }
     }
 
     /// Answers a question of the host of the extensions.
@@ -14939,39 +15249,26 @@ impl NativeApplication {
     /// is open now. A question that cannot be answered is **refused out
     /// loud**: a host that waits for ever is a host the person has to
     /// restart.
-    fn answer_the_host(&mut self, id: u64, method: &str, params: &serde_json::Value) {
+    ///
+    /// **The extension is named**, because there is one host per extension:
+    /// the answer goes back to the host that asked, and the permission of the
+    /// extension is what the editor holds it to.
+    fn answer_the_host(
+        &mut self,
+        extension: &str,
+        id: u64,
+        method: &str,
+        params: &serde_json::Value,
+    ) {
         // The answer is worked out first: the window is asked what it knows,
         // and only then is the host written to.
-        //
-        // There are two kinds of question. The one that only asks is worked
-        // out from what the window knows; the one that makes the editor do
-        // something touches the text that is open or the files on the disk.
-        let answer = if extension_host::is_a_change(method) {
-            self.apply_the_change(method, params)
-        } else {
-            let roots = self.the_roots_to_search();
-            let workspace = &self.workspace;
-            let read = |path: &Path| -> Result<String, String> {
-                workspace
-                    .open(path)
-                    .map(|document| document.saved_text().to_owned())
-                    .map_err(|error| format!("读不了 {}：{error}", path.display()))
-            };
-            let active = self.panes[front_tab(&self.groups)]
-                .document
-                .as_ref()
-                .map(|document| (document.path(), document.saved_text()));
-            extension_host::answer_of(
-                &extension_host::Answers {
-                    roots: &roots,
-                    read: &read,
-                    active,
-                },
-                method,
-                params,
-            )
+        let answer = self.the_answer_of_the_host(extension, id, method, params);
+        let TheAnswer::Ready(answer) = answer else {
+            // The answer is on its way: the request went to the network on a
+            // thread of its own, and the answer comes back later.
+            return;
         };
-        let Some(session) = self.extension_host.as_mut() else {
+        let Some(session) = self.extension_hosts.get_mut(extension) else {
             return;
         };
         let said = match answer {
@@ -14981,6 +15278,204 @@ impl NativeApplication {
         if let Err(error) = said {
             self.note(&format!("扩展宿主的答案发不出去：{error}"));
         }
+    }
+
+    /// The answer of the editor to a question of one host.
+    ///
+    /// Three kinds of question, and they are kept apart:
+    ///
+    /// * **The gate.** A method that belongs to a permission the extension
+    ///   did not ask for is refused. The extension says what it needs in its
+    ///   manifest, and the editor gives it nothing more than that.
+    /// * **The things the editor does.** Starting a process and going to the
+    ///   network are things the editor does, because the editor is the one
+    ///   that holds the process and the one that knows what the person
+    ///   allowed.
+    /// * **The things the editor knows.** The roots of the workspace, the
+    ///   text of a file, the file that is open now.
+    fn the_answer_of_the_host(
+        &mut self,
+        extension: &str,
+        id: u64,
+        method: &str,
+        params: &serde_json::Value,
+    ) -> TheAnswer {
+        if let Some(permission) = codeweaver_extensions::permission_of_method(method)
+            && !self.extension_asks_for(extension, permission.name)
+        {
+            return TheAnswer::Ready(Err(format!(
+                "扩展 {extension} 没有要 {} 这个权限（{}）",
+                permission.name, permission.summary
+            )));
+        }
+        match method {
+            "process/spawn" => {
+                return TheAnswer::Ready(self.spawn_a_process_of_an_extension(extension, params));
+            }
+            "network/http" => {
+                return self.ask_the_network_for_an_extension(extension, id, params);
+            }
+            _ => {}
+        }
+        if extension_host::is_a_change(method) {
+            return TheAnswer::Ready(self.apply_the_change(method, params));
+        }
+        let roots = self.the_roots_to_search();
+        let workspace = &self.workspace;
+        let read = |path: &Path| -> Result<String, String> {
+            workspace
+                .open(path)
+                .map(|document| document.saved_text().to_owned())
+                .map_err(|error| format!("读不了 {}：{error}", path.display()))
+        };
+        let active = self.panes[front_tab(&self.groups)]
+            .document
+            .as_ref()
+            .map(|document| (document.path(), document.saved_text()));
+        TheAnswer::Ready(extension_host::answer_of(
+            &extension_host::Answers {
+                roots: &roots,
+                read: &read,
+                active,
+            },
+            method,
+            params,
+        ))
+    }
+
+    /// Starts a process for an extension.
+    ///
+    /// The editor holds the process: it is the one that has to be able to
+    /// stop it, and the one that knows which extension it belongs to.
+    fn spawn_a_process_of_an_extension(
+        &mut self,
+        extension: &str,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let command = params
+            .get("command")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let args: Vec<String> = params
+            .get("args")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let cwd = params
+            .get("cwd")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|cwd| !cwd.is_empty());
+        let spawned = extension_process::spawn(extension, &command, &args, cwd)?;
+        let pid = spawned.pid();
+        let command = spawned.command.clone();
+        self.extension_processes.push(spawned);
+        Ok(serde_json::json!({ "pid": pid, "command": command }))
+    }
+
+    /// Goes to the network for an extension.
+    ///
+    /// The request goes on a thread of its own: the window must not wait for
+    /// the network. The answer comes back through the channel, and the window
+    /// writes it to the host that asked.
+    fn ask_the_network_for_an_extension(
+        &mut self,
+        extension: &str,
+        id: u64,
+        params: &serde_json::Value,
+    ) -> TheAnswer {
+        let method = params
+            .get("method")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("GET")
+            .trim()
+            .to_owned();
+        let url = params
+            .get("url")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        if url.is_empty() {
+            return TheAnswer::Ready(Err(
+                "要访问网络，得说清去哪里：url 不是地址".to_owned(),
+            ));
+        }
+        let body = params
+            .get("body")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let sender = self.extension_net.sender().clone();
+        let extension = extension.to_owned();
+        std::thread::spawn(move || {
+            let answer =
+                match codeweaver_extensions::net::fetch(&method, &url, body.as_deref()) {
+                    Ok(answer) => Ok(serde_json::json!({
+                        "status": answer.status,
+                        "body": answer.body,
+                    })),
+                    Err(reason) => Err(reason),
+                };
+            let _ = sender.send(extension_net::Answered {
+                extension,
+                id,
+                answer,
+            });
+        });
+        TheAnswer::Later
+    }
+
+    /// Writes the answers of the network to the hosts that asked for them.
+    ///
+    /// The answer goes back to the host that asked: there is one host per
+    /// extension, and a host that waits for ever is a host the person has
+    /// to restart.
+    ///
+    /// The answers that were written are given back: they say what the
+    /// network said.
+    fn answer_the_hosts_that_went_to_the_network(
+        &mut self,
+    ) -> Vec<extension_net::Answered> {
+        let answered = self.extension_net.drain();
+        for one in &answered {
+            let Some(session) = self.extension_hosts.get_mut(&one.extension) else {
+                continue;
+            };
+            let said = match &one.answer {
+                Ok(result) => session.answer(one.id, result.clone()),
+                Err(reason) => session.refuse(one.id, -32601, reason),
+            };
+            if let Err(error) = said {
+                self.note(&format!("扩展宿主的答案发不出去：{error}"));
+            }
+        }
+        answered
+    }
+
+    /// Whether an extension says in its manifest that it needs a permission.
+    ///
+    /// The list in the manifest is **asked for**, not given: the editor gives
+    /// an extension only the permissions it really has, and a permission the
+    /// editor does not have is said out loud when the manifest is read.
+    fn extension_asks_for(&self, extension: &str, permission: &str) -> bool {
+        self.extensions
+            .iter()
+            .find(|installed| installed.manifest.id() == extension)
+            .is_some_and(|installed| {
+                installed
+                    .manifest
+                    .permissions
+                    .iter()
+                    .any(|asked| asked == permission)
+            })
     }
 
     /// Does what the host of the extensions asks the editor to do.
@@ -16050,6 +16545,10 @@ impl ApplicationHandler for NativeApplication {
                 window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
+                // The pictures the extensions brought are put on the GPU
+                // before anything is drawn: a view draws its picture in the
+                // place of the glyph.
+                self.upload_the_pictures_of_the_extensions();
                 // The breakpoints follow the text: a breakpoint that was above
                 // a line that was added is on the line the text is on now.
                 self.follow_the_breakpoints();
@@ -23923,7 +24422,7 @@ mod tests {
     fn the_setting_that_turns_the_formatting_while_typing_off_is_in_the_page() {
         let app = NativeApplication::new(None).expect("the application starts");
         let values = app.settings_values();
-        let page = settings::catalog(&values);
+        let page = settings::catalog(&values, &app.theme_registry);
         let setting = page
             .iter()
             .find(|setting| setting.id == settings::FORMAT_ON_TYPE)
@@ -27020,7 +27519,7 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
-        assert!(app.extension_host.is_none(), "there is no host");
+        assert!(app.extension_hosts.is_empty(), "there is no host");
 
         assert!(app.run_named_command("one.go"));
         let status = app.status.clone().expect("the editor says something");
@@ -27029,19 +27528,23 @@ mod tests {
 
     #[test]
     fn a_host_that_cannot_be_started_says_why() {
-        let mut app = NativeApplication::new(None).expect("the application starts");
+        // **One host per extension**: a host is only started when there is an
+        // extension for it to serve.
+        let source = an_extension_to_install("host-cannot-start");
+        let (mut app, _) = an_editor_with_its_own_extension_folder("extension-host-no-host");
+        assert!(app.install_the_extension(&source.display().to_string()));
         app.set_extension_host(extension_host::HostProgram {
             program: "this-program-is-not-there-at-all".to_owned(),
             args: Vec::new(),
         });
         app.start_extension_host();
 
-        assert!(app.extension_host.is_none(), "there is no host");
+        assert!(app.extension_hosts.is_empty(), "there is no host");
         let problem = app
             .extension_host_problem
             .clone()
             .expect("the editor says why");
-        assert!(problem.contains("扩展宿主起不来"), "got {problem}");
+        assert!(problem.contains("宿主起不来"), "got {problem}");
     }
 
     #[test]
@@ -28188,7 +28691,11 @@ mod tests {
 
     #[test]
     fn the_host_is_started_again_when_the_extensions_are_reloaded() {
-        let mut app = NativeApplication::new(None).expect("the application starts");
+        // **One host per extension**: the host is only started when there is
+        // an extension for it to serve.
+        let source = an_extension_to_install("host-reload");
+        let (mut app, _) = an_editor_with_its_own_extension_folder("extension-host-reload");
+        assert!(app.install_the_extension(&source.display().to_string()));
         app.set_extension_host(extension_host::HostProgram {
             program: "this-program-is-not-there-at-all".to_owned(),
             args: Vec::new(),
@@ -28204,7 +28711,7 @@ mod tests {
             .extension_host_problem
             .clone()
             .expect("the host was asked again");
-        assert!(problem.contains("扩展宿主起不来"), "got {problem}");
+        assert!(problem.contains("宿主起不来"), "got {problem}");
         assert_ne!(problem, "the reason from before", "the reason is a new one");
     }
 
@@ -28254,12 +28761,11 @@ mod tests {
             program: host.display().to_string(),
             args: Vec::new(),
         });
-        app.start_extension_host();
-        assert!(app.extension_host.is_some(), "the host is running");
-
-        // The extension is installed: the host is told about it when it is
-        // started again.
+        // **One host per extension**: the host of an extension is started
+        // when the extension is there, and it is told about that extension.
         assert!(app.install_the_extension(&source.display().to_string()));
+        app.start_extension_host();
+        assert!(!app.extension_hosts.is_empty(), "the host is running");
 
         // What the host said about the extensions it was told is in the log.
         let mut said = String::new();
@@ -28356,6 +28862,7 @@ mod tests {
             id: "one.panel".to_owned(),
             name: "我的面板".to_owned(),
             icon: None,
+            picture: None,
         }
     }
 
@@ -28446,6 +28953,380 @@ mod tests {
             )
             .expect_err("there is no such view");
         assert!(said.contains("没有这个视图"), "got {said}");
+    }
+
+    /// A project with an extension whose manifest is what is given.
+    fn a_project_with_a_manifest(name: &str, manifest: &str) -> PathBuf {
+        let directory = scratch_dir(name);
+        let extension = extensions::project_folder(&directory).join("one");
+        fs::create_dir_all(&extension).expect("the folder is made");
+        fs::write(extension.join("extension.json"), manifest).expect("the manifest is written");
+        directory
+    }
+
+    /// An editor with an extension whose manifest is what is given.
+    fn an_editor_with_a_manifest(name: &str, manifest: &str) -> NativeApplication {
+        let directory = a_project_with_a_manifest(name, manifest);
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+        app
+    }
+
+    /// The answer of the editor, when it is ready now.
+    fn the_ready_answer(
+        app: &mut NativeApplication,
+        extension: &str,
+        method: &str,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        match app.the_answer_of_the_host(extension, 1, method, params) {
+            TheAnswer::Ready(answer) => answer,
+            TheAnswer::Later => panic!("the answer was not ready yet"),
+        }
+    }
+
+    #[test]
+    fn a_method_the_extension_did_not_ask_for_is_refused() {
+        // The extension says in its manifest what it needs. A method that
+        // belongs to a permission it did not ask for is **refused**: the
+        // editor gives an extension nothing more than it said it needs.
+        let mut app = an_editor_with_a_manifest(
+            "extension-permission-gate",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "main": "./main.js" }"#,
+        );
+        let said = the_ready_answer(
+            &mut app,
+            "one",
+            "process/spawn",
+            &serde_json::json!({ "command": "cmd" }),
+        )
+        .expect_err("the extension did not ask for it");
+        assert!(said.contains("process.spawn"), "got {said}");
+        assert!(said.contains("没有要"), "got {said}");
+    }
+
+    #[test]
+    fn a_method_the_extension_asked_for_is_not_refused() {
+        let mut app = an_editor_with_a_manifest(
+            "extension-permission-asked",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "main": "./main.js",
+                "permissions": [ "workspace.read" ] }"#,
+        );
+        let answer = the_ready_answer(
+            &mut app,
+            "one",
+            "workspace/workspaceFolders",
+            &serde_json::json!({}),
+        )
+        .expect("the extension asked for it");
+        assert!(answer.get("folders").is_some(), "got {answer}");
+    }
+
+    #[test]
+    fn a_process_the_extension_asked_for_is_started_and_the_editor_holds_it() {
+        let mut app = an_editor_with_a_manifest(
+            "extension-process-spawn",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "main": "./main.js",
+                "permissions": [ "process.spawn" ] }"#,
+        );
+        let answer = the_ready_answer(
+            &mut app,
+            "one",
+            "process/spawn",
+            &serde_json::json!({ "command": "cmd", "args": [ "/c", "exit" ] }),
+        )
+        .expect("the process starts");
+        assert!(answer["pid"].as_u64().is_some_and(|pid| pid > 0), "got {answer}");
+        assert_eq!(
+            app.extension_processes.len(),
+            1,
+            "the editor holds the process of the extension"
+        );
+    }
+
+    #[test]
+    fn a_process_that_is_over_is_taken_back() {
+        let mut app = an_editor_with_a_manifest(
+            "extension-process-reaped",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "main": "./main.js",
+                "permissions": [ "process.spawn" ] }"#,
+        );
+        the_ready_answer(
+            &mut app,
+            "one",
+            "process/spawn",
+            &serde_json::json!({ "command": "cmd", "args": [ "/c", "exit" ] }),
+        )
+        .expect("the process starts");
+        // The process is over, but the editor does not know that yet: it is
+        // asked, and the handle is taken back.
+        for _ in 0..40 {
+            app.reap_the_extension_processes();
+            if app.extension_processes.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            app.extension_processes.is_empty(),
+            "the editor does not keep the shell of a process that is gone"
+        );
+    }
+
+    #[test]
+    fn a_process_without_a_command_is_refused() {
+        let mut app = an_editor_with_a_manifest(
+            "extension-process-no-command",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "main": "./main.js",
+                "permissions": [ "process.spawn" ] }"#,
+        );
+        let said = the_ready_answer(
+            &mut app,
+            "one",
+            "process/spawn",
+            &serde_json::json!({ "args": [] }),
+        )
+        .expect_err("there is no command");
+        assert!(said.contains("command"), "got {said}");
+    }
+
+    #[test]
+    fn the_network_of_an_extension_is_asked_on_a_thread_of_its_own() {
+        let mut app = an_editor_with_a_manifest(
+            "extension-network",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "main": "./main.js",
+                "permissions": [ "network.http" ] }"#,
+        );
+        // A server that says one thing and stops.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("the port is free");
+        let address = listener.local_addr().expect("the address");
+        std::thread::spawn(move || {
+            use std::io::{BufRead as _, BufReader, Write};
+            let (mut stream, _) = listener.accept().expect("a caller");
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .expect("the timeout");
+            let mut reader = BufReader::new(&mut stream);
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+            )
+            .expect("the answer is written");
+        });
+
+        let answer = app.the_answer_of_the_host(
+            "one",
+            7,
+            "network/http",
+            &serde_json::json!({
+                "method": "GET",
+                "url": format!("http://{address}/thing"),
+            }),
+        );
+        assert!(
+            matches!(answer, TheAnswer::Later),
+            "the window does not wait for the network"
+        );
+
+        // The answer comes back on its own, and the editor writes it to the
+        // host that asked for it.
+        let mut answered = Vec::new();
+        for _ in 0..200 {
+            answered = app.answer_the_hosts_that_went_to_the_network();
+            if !answered.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(answered.len(), 1, "the answer of the network came back");
+        assert_eq!(answered[0].extension, "one");
+        assert_eq!(answered[0].id, 7);
+        let answer = answered[0].answer.as_ref().expect("the network answered");
+        assert_eq!(answer["status"], 200);
+        assert_eq!(answer["body"], "hello");
+    }
+
+    #[test]
+    fn the_theme_of_an_extension_is_in_the_registry_and_can_be_picked() {
+        let directory = a_project_with_a_manifest(
+            "extension-theme",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": { "themes": [
+                    { "id": "one.night", "label": "One Night", "path": "theme.json" }
+                ] } }"#,
+        );
+        let extension = extensions::project_folder(&directory).join("one");
+        fs::write(
+            extension.join("theme.json"),
+            r##"{ "name": "One Night", "colors": { "editor.background": "#101014" } }"##,
+        )
+        .expect("the theme is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+
+        assert_eq!(app.extension_contrib.themes.len(), 1);
+        let theme = app
+            .theme_registry
+            .by_id("one.night")
+            .expect("the theme of the extension is in the registry");
+        assert_eq!(theme.label, "One Night");
+
+        // The person can pick it in the settings.
+        let values = app.settings_values();
+        let page = settings::catalog(&values, &app.theme_registry);
+        let choice = page
+            .iter()
+            .find(|setting| setting.id == settings::COLOR_THEME)
+            .expect("the theme is a setting");
+        let settings::Control::Choice { options, .. } = &choice.control else {
+            panic!("the theme is a choice");
+        };
+        assert!(
+            options.iter().any(|option| option.value == "one.night"),
+            "the theme of the extension is on offer: {options:?}"
+        );
+    }
+
+    #[test]
+    fn the_language_of_an_extension_says_which_files_are_in_it() {
+        let app = an_editor_with_a_manifest(
+            "extension-language",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": { "languages": [
+                    { "id": "rust", "extensions": [ ".rsx" ] }
+                ] } }"#,
+        );
+        let path = Path::new("C:/work/a.rsx");
+        assert_eq!(
+            app.the_language_of(path),
+            Some(codeweaver_syntax::Language::Rust),
+            "the extension says the file is Rust"
+        );
+        // A file the editor knows by itself is not changed.
+        assert_eq!(
+            app.the_language_of(Path::new("C:/work/a.rs")),
+            Some(codeweaver_syntax::Language::Rust)
+        );
+    }
+
+    #[test]
+    fn the_snippets_of_an_extension_are_in_the_list_of_the_completions() {
+        let directory = a_project_with_a_manifest(
+            "extension-snippets",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": { "snippets": [
+                    { "language": "rust", "path": "snippets.json" }
+                ] } }"#,
+        );
+        let extension = extensions::project_folder(&directory).join("one");
+        fs::write(
+            extension.join("snippets.json"),
+            r#"{ "打印": { "prefix": "dbg", "body": [ "dbg!($1);" ], "description": "打印" } }"#,
+        )
+        .expect("the snippets are written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+
+        assert_eq!(app.extension_contrib.snippets.len(), 1);
+        let items = app.extension_contrib.items_of("Rust");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].label, "dbg");
+        assert_eq!(items[0].insert_text.as_deref(), Some("dbg!($1);"));
+        assert_eq!(items[0].insert_text_format, Some(2), "it is a snippet");
+    }
+
+    #[test]
+    fn the_queries_of_an_extension_are_added_to_the_language() {
+        let directory = a_project_with_a_manifest(
+            "extension-grammar",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": { "grammars": [
+                    { "language": "rust", "path": "extra.scm" }
+                ] } }"#,
+        );
+        let extension = extensions::project_folder(&directory).join("one");
+        fs::write(extension.join("extra.scm"), "(identifier) @function")
+            .expect("the queries are written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+
+        let queries = app.extension_contrib.queries_of("Rust");
+        assert_eq!(queries.len(), 1);
+        assert!(queries[0].contains("@function"), "got {}", queries[0]);
+    }
+
+    #[test]
+    fn the_picture_of_an_extension_is_read_and_the_view_has_it() {
+        let directory = a_project_with_a_manifest(
+            "extension-icon",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "main": "./main.js",
+                "icon": "icon.png",
+                "contributes": { "views": { "sidebar": [
+                    { "id": "one.panel", "name": "我的面板" }
+                ] } } }"#,
+        );
+        let extension = extensions::project_folder(&directory).join("one");
+        let picture = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255]));
+        picture.save(extension.join("icon.png")).expect("the picture is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+
+        assert_eq!(app.extension_views.len(), 1);
+        assert!(
+            app.extension_views[0].picture.is_some(),
+            "the view knows the picture of the extension"
+        );
+        // The picture is read, and it is a square of the size the bar wants.
+        let path = app.extension_views[0]
+            .picture
+            .clone()
+            .expect("the picture is there");
+        let read = extension_icons::read_a_picture(&path, 64).expect("the picture is read");
+        assert_eq!(read.width, 64);
+        assert_eq!(read.height, 64);
+    }
+
+    #[test]
+    fn an_icon_that_is_not_a_picture_is_refused_and_it_is_said() {
+        let app = an_editor_with_a_manifest(
+            "extension-icon-outside",
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "main": "./main.js",
+                "icon": "../../outside.png" }"#,
+        );
+        let status = app.status.clone().expect("the editor says something");
+        assert!(status.contains("文件夹"), "got {status}");
     }
 
     #[test]
@@ -28579,7 +29460,7 @@ mod tests {
             args: Vec::new(),
         });
         app.start_extension_host();
-        assert!(app.extension_host.is_some(), "the host is running");
+        assert!(!app.extension_hosts.is_empty(), "the host is running");
 
         // The view is the sixth one on the bar: the five of the editor, and
         // then the view of the extension.

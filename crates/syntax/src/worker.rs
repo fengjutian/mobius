@@ -20,7 +20,7 @@
 
 use std::{
     ops::Range,
-    sync::mpsc::{channel, Receiver, Sender},
+    sync::mpsc::{Receiver, Sender, channel},
     thread,
 };
 
@@ -30,8 +30,9 @@ use crate::{Foldable, Highlight, HighlightPolicy, Language, Syntax};
 
 /// What the window asks the highlighter for.
 enum Job {
-    /// Changes the language that is highlighted.
-    SetLanguage(Option<Language>),
+    /// Changes the language that is highlighted, with the queries of the
+    /// extensions that are added to the ones of the language.
+    SetLanguage(Option<Language>, Vec<String>),
     /// Changes the sizes at which the highlighter gives up.
     SetPolicy(HighlightPolicy),
     /// Asks for the highlights of a range of the text.
@@ -76,6 +77,9 @@ pub struct SyntaxWorker {
     requests: Sender<Job>,
     results: Receiver<Outcome>,
     language: Option<Language>,
+    /// The queries of the extensions that are added to the ones of the
+    /// language.
+    extra_queries: Vec<String>,
     /// The number of the request that was sent last.
     generation: u64,
     /// The number of the request that was answered last.
@@ -95,6 +99,7 @@ impl SyntaxWorker {
             requests,
             results,
             language,
+            extra_queries: Vec::new(),
             generation: 0,
             finished: 0,
         }
@@ -110,12 +115,29 @@ impl SyntaxWorker {
     /// The new language is used from the next request on; the tree of the old
     /// language is dropped with it.
     pub fn set_language(&mut self, language: Option<Language>) {
-        if self.language == language {
+        self.set_language_with_queries(language, &[]);
+    }
+
+    /// Changes the language that is highlighted, with the queries of the
+    /// extensions that are added to the ones of the language.
+    ///
+    /// The captures of an extension are **added** to the ones of the
+    /// language: an extension colours more of the language, and does not take
+    /// the colour of what is already there away.
+    pub fn set_language_with_queries(
+        &mut self,
+        language: Option<Language>,
+        extra_queries: &[String],
+    ) {
+        if self.language == language && self.extra_queries == extra_queries {
             return;
         }
         self.language = language;
+        self.extra_queries = extra_queries.to_vec();
         // A failed send means the thread is gone; there is nothing to tell.
-        let _ = self.requests.send(Job::SetLanguage(language));
+        let _ = self
+            .requests
+            .send(Job::SetLanguage(language, self.extra_queries.clone()));
     }
 
     /// Changes the sizes at which the highlighter gives up.
@@ -201,11 +223,14 @@ impl SyntaxWorker {
 }
 
 /// The loop of the highlighter thread.
-fn run(requests: Receiver<Job>, results: std::sync::mpsc::Sender<Outcome>, language: Option<Language>) {
+fn run(
+    requests: Receiver<Job>,
+    results: std::sync::mpsc::Sender<Outcome>,
+    language: Option<Language>,
+) {
     let mut syntax = Syntax::new();
     syntax.set_language(language);
     while let Ok(first) = requests.recv() {
-
         // Only the newest *highlight* matters. A backlog of parses would make
         // the highlighter answer questions nobody is waiting for any more.
         //
@@ -223,8 +248,8 @@ fn run(requests: Receiver<Job>, results: std::sync::mpsc::Sender<Outcome>, langu
         let mut outcome: Option<Outcome> = None;
         for (index, job) in pending.into_iter().enumerate() {
             match job {
-                Job::SetLanguage(language) => {
-                    syntax.set_language(language);
+                Job::SetLanguage(language, queries) => {
+                    syntax.set_language_with_queries(language, &queries);
                 }
                 Job::SetPolicy(policy) => syntax.set_policy(policy),
                 Job::Highlight {
@@ -336,7 +361,10 @@ mod tests {
         worker.request(1, text.clone(), 0..text.len(), 1, 0);
 
         let outcome = wait_for(&mut worker);
-        assert!(outcome.degraded, "a big document has to be reported as degraded");
+        assert!(
+            outcome.degraded,
+            "a big document has to be reported as degraded"
+        );
         assert!(outcome.highlights.is_empty());
     }
 

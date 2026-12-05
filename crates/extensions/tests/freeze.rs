@@ -37,7 +37,7 @@ fn a_manifest() -> &'static str {
 fn the_version_of_the_api_is_the_one_that_is_written_down() {
     // The contract version only moves when the contract moves, and that is a
     // breaking change: this check is the thing that has to be changed with it.
-    assert_eq!(API_VERSION, "0.1.0");
+    assert_eq!(API_VERSION, "0.2.0");
 }
 
 #[test]
@@ -155,8 +155,8 @@ fn a_field_that_is_not_known_is_ignored() {
             "iconPath": "./icon.png",
             "contributes": {
                 "commands": [ { "command": "one.go", "title": "go" } ],
-                "grammars": [ { "scopeName": "source.one" } ],
-                "themes": [ { "id": "one-dark" } ]
+                "keybindings": [ { "key": "ctrl+shift+p" } ],
+                "walkthroughs": [ { "id": "one" } ]
             }
         }"#,
     );
@@ -169,6 +169,27 @@ fn a_field_that_is_not_known_is_ignored() {
     assert!(manifest.views.is_empty());
     assert!(manifest.menus.is_empty());
     assert_eq!(manifest.main, None);
+}
+
+#[test]
+fn a_contribution_that_is_known_but_broken_says_what_is_wrong() {
+    // A field the editor knows is not ignored: it is read, and a piece of it
+    // that does not have what it needs is said out loud.
+    let loaded = codeweaver_extensions::parse(
+        r#"{
+            "name": "one",
+            "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "contributes": {
+                "themes": [ { "id": "one-dark" } ]
+            }
+        }"#,
+    );
+    assert_eq!(loaded.manifest, None);
+    assert_eq!(
+        loaded.errors,
+        vec!["扩展 one 的第 1 条主题要有 id、label 和 path".to_owned()]
+    );
 }
 
 #[test]
@@ -185,7 +206,36 @@ fn the_icon_of_an_extension_is_the_name_of_a_glyph() {
     );
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     let manifest = loaded.manifest.expect("the manifest is whole");
-    assert_eq!(manifest.icon.as_deref(), Some("beaker"));
+    assert_eq!(
+        manifest
+            .icon
+            .as_ref()
+            .and_then(codeweaver_extensions::Icon::glyph),
+        Some("beaker")
+    );
+}
+
+#[test]
+fn the_icon_of_an_extension_can_be_a_picture() {
+    // A picture says so by its name: `.png` and `.svg` are pictures, and the
+    // path is inside the folder of the extension.
+    let loaded = codeweaver_extensions::parse(
+        r#"{
+            "name": "one",
+            "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "icon": "./media/icon.svg"
+        }"#,
+    );
+    assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+    let manifest = loaded.manifest.expect("the manifest is whole");
+    assert_eq!(
+        manifest
+            .icon
+            .as_ref()
+            .and_then(codeweaver_extensions::Icon::file),
+        Some("./media/icon.svg")
+    );
 }
 
 #[test]
@@ -201,7 +251,7 @@ fn an_icon_that_is_not_a_name_says_exactly_what_is_wrong() {
     assert_eq!(loaded.manifest, None);
     assert_eq!(
         loaded.errors,
-        vec!["扩展 one 的 icon 不是图标的名字".to_owned()]
+        vec!["扩展 one 的 icon 不是图标的名字，也不是图片的路径".to_owned()]
     );
 }
 
@@ -342,12 +392,35 @@ fn the_permissions_are_the_ones_that_are_written_down() {
             "contributes.commands",
             "contributes.views",
             "contributes.menus",
+            "contributes.themes",
+            "contributes.languages",
+            "contributes.snippets",
+            "contributes.grammars",
             "workspace.read",
             "workspace.write",
             "editor.read",
             "editor.write",
             "view.write",
+            "process.spawn",
+            "network.http",
         ]
+    );
+}
+
+#[test]
+fn every_permission_of_the_contract_is_done_by_the_editor() {
+    // The contract keeps the room for a permission that is **promised but not
+    // done**: the editor says so rather than pretending. Today there is no
+    // such name: everything that is written down is done, and a name that
+    // comes later has to be written down with it.
+    let promised: Vec<&str> = PERMISSIONS
+        .iter()
+        .filter(|one| !one.implemented)
+        .map(|one| one.name)
+        .collect();
+    assert!(
+        promised.is_empty(),
+        "these are in the contract but not done: {promised:?}"
     );
 }
 
@@ -357,16 +430,6 @@ fn a_permission_that_is_not_there_is_refused() {
         .expect_err("it is not a permission of this editor");
     assert!(said.contains("filesystem.write"), "got {said}");
     assert!(said.contains("白名单"), "got {said}");
-}
-
-#[test]
-fn a_permission_that_is_not_implemented_yet_is_refused_too() {
-    // The name is in the contract, but the editor does not do it yet: that is
-    // a different mistake from a name nobody knows, and it is said apart.
-    let said =
-        check_permissions(&["network.http".to_owned()]).expect_err("the editor does not do it yet");
-    assert!(said.contains("network.http"), "got {said}");
-    assert!(said.contains("还不支持"), "got {said}");
 }
 
 #[test]
@@ -381,6 +444,8 @@ fn the_permissions_the_editor_has_are_accepted() {
             "editor.read".to_owned(),
             "editor.write".to_owned(),
             "view.write".to_owned(),
+            "process.spawn".to_owned(),
+            "network.http".to_owned(),
         ]),
         Ok(())
     );

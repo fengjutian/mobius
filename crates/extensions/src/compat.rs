@@ -23,7 +23,7 @@ use std::fmt::Display;
 /// changes its own version every few weeks, and an extension that says
 /// `>=0.10.0` keeps working. The contract version only moves when a rule of
 /// the contract moves, and that is a breaking change (see `docs/EXTENSION_API.md`).
-pub const API_VERSION: &str = "0.1.0";
+pub const API_VERSION: &str = "0.2.0";
 
 /// The version of the editor itself.
 ///
@@ -390,25 +390,25 @@ pub const PERMISSIONS: &[Permission] = &[
     Permission {
         name: "contributes.themes",
         summary: "注册主题",
-        implemented: false,
+        implemented: true,
         methods: &[],
     },
     Permission {
         name: "contributes.languages",
         summary: "注册语言",
-        implemented: false,
+        implemented: true,
         methods: &[],
     },
     Permission {
         name: "contributes.snippets",
         summary: "注册代码片段",
-        implemented: false,
+        implemented: true,
         methods: &[],
     },
     Permission {
         name: "contributes.grammars",
         summary: "注册语法",
-        implemented: false,
+        implemented: true,
         methods: &[],
     },
     Permission {
@@ -444,14 +444,14 @@ pub const PERMISSIONS: &[Permission] = &[
     Permission {
         name: "process.spawn",
         summary: "让编辑器起一个进程",
-        implemented: false,
-        methods: &[],
+        implemented: true,
+        methods: &["process/spawn"],
     },
     Permission {
         name: "network.http",
         summary: "让编辑器替它访问网络",
-        implemented: false,
-        methods: &[],
+        implemented: true,
+        methods: &["network/http"],
     },
 ];
 

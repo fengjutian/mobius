@@ -84,6 +84,35 @@ impl Language {
         })
     }
 
+    /// The language of a name.
+    ///
+    /// The name is the one the person reads and the one an extension says in
+    /// its manifest: `rust`, `Rust`, `c++`, `ts`. The name is compared
+    /// without regard to case and without the spaces around it, because the
+    /// way a name is written is not what it means.
+    ///
+    /// A name that is not a language of the editor is **not** a language: the
+    /// grammars of the editor are the ones it was built with, and a language
+    /// it does not know cannot be highlighted.
+    pub fn of_name(name: &str) -> Option<Language> {
+        let name = name.trim().to_lowercase();
+        Some(match name.as_str() {
+            "rust" | "rs" => Language::Rust,
+            "python" | "py" => Language::Python,
+            "javascript" | "js" => Language::JavaScript,
+            "typescript" | "ts" => Language::TypeScript,
+            "tsx" => Language::Tsx,
+            "json" => Language::Json,
+            "yaml" | "yml" => Language::Yaml,
+            "html" => Language::Html,
+            "c" => Language::C,
+            "cpp" | "c++" | "cxx" => Language::Cpp,
+            "go" | "golang" => Language::Go,
+            "markdown" | "md" => Language::Markdown,
+            _ => return None,
+        })
+    }
+
     /// The name of the language, as it is shown to the user.
     pub fn name(self) -> &'static str {
         match self {

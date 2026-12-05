@@ -40,14 +40,33 @@ fn answered(events: &[HostEvent], subject: &Subject) -> Option<HostEvent> {
     }).cloned()
 }
 
-/// The host that is started, with the extensions that are given to it.
-fn a_session(args: &[String], extensions: &[ExtensionSpec]) -> HostSession {
-    HostSession::start(HOST, args, extensions, "0.10.0").expect("the fake host starts")
+/// The extension the host is told about.
+///
+/// **One host serves one extension**: that is what the isolation is for, and
+/// it is what makes the permission of the extension mean something.
+fn one() -> ExtensionSpec {
+    ExtensionSpec {
+        id: "one".to_owned(),
+        folder: "C:/ext/one".to_owned(),
+        main: "./main.js".to_owned(),
+        activation: Vec::new(),
+        permissions: Vec::new(),
+    }
+}
+
+/// The host that is started, with the extension it serves.
+fn a_session(args: &[String]) -> HostSession {
+    HostSession::start(HOST, args, &one(), "0.10.0").expect("the fake host starts")
+}
+
+/// The host that is started, with the extension it serves.
+fn a_session_of(args: &[String], extension: &ExtensionSpec) -> HostSession {
+    HostSession::start(HOST, args, extension, "0.10.0").expect("the fake host starts")
 }
 
 #[test]
 fn the_host_says_hello_and_the_session_is_ready() {
-    let mut session = a_session(&[], &[]);
+    let mut session = a_session(&[]);
     let events = wait_for(&mut session, |events| {
         answered(events, &Subject::Handshake).is_some()
     });
@@ -57,7 +76,7 @@ fn the_host_says_hello_and_the_session_is_ready() {
             assert!(error.is_none(), "got {error:?}");
             assert_eq!(
                 result,
-                Some(serde_json::json!({ "ok": true, "name": "fake", "extensions": [] })),
+                Some(serde_json::json!({ "ok": true, "name": "fake", "extensions": ["one"] })),
                 "the host said what it is"
             );
         }
@@ -71,14 +90,15 @@ fn the_host_says_which_extensions_it_was_told_about() {
     // The host is told which extensions there are when it is started: a host
     // that was not started again does not know about the extension that was
     // just installed, and the editor has to be able to see the difference.
-    let mut session = a_session(
+    let mut session = a_session_of(
         &[],
-        &[ExtensionSpec {
+        &ExtensionSpec {
             id: "codeweaver.one".to_owned(),
             folder: "C:/ext/one".to_owned(),
             main: "./main.js".to_owned(),
             activation: Vec::new(),
-        }],
+            permissions: Vec::new(),
+        },
     );
     let events = wait_for(&mut session, |events| {
         answered(events, &Subject::Handshake).is_some()
@@ -100,7 +120,7 @@ fn the_host_says_which_extensions_it_was_told_about() {
 
 #[test]
 fn a_command_loads_its_extension_first_and_is_run_afterwards() {
-    let mut session = a_session(&[], &[]);
+    let mut session = a_session(&[]);
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
         .run_command("one.go", &extension)
@@ -128,7 +148,7 @@ fn a_command_loads_its_extension_first_and_is_run_afterwards() {
 
 #[test]
 fn a_command_of_an_extension_that_is_already_loaded_is_run_right_away() {
-    let mut session = a_session(&[], &[]);
+    let mut session = a_session(&[]);
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
         .run_command("one.go", &extension)
@@ -153,7 +173,7 @@ fn a_command_of_an_extension_that_is_already_loaded_is_run_right_away() {
 
 #[test]
 fn the_message_of_the_host_is_a_message_for_the_person() {
-    let mut session = a_session(&[], &[]);
+    let mut session = a_session(&[]);
     let events = wait_for(&mut session, |events| {
         events
             .iter()
@@ -172,7 +192,7 @@ fn the_message_of_the_host_is_a_message_for_the_person() {
 
 #[test]
 fn the_log_of_the_host_is_a_line_of_log() {
-    let mut session = a_session(&[], &[]);
+    let mut session = a_session(&[]);
     let events = wait_for(&mut session, |events| {
         events.iter().any(|event| matches!(event, HostEvent::Log(_)))
     });
@@ -189,7 +209,7 @@ fn the_log_of_the_host_is_a_line_of_log() {
 
 #[test]
 fn a_host_that_says_something_that_is_not_a_message_is_reported() {
-    let mut session = a_session(&["--bad-line".to_owned()], &[]);
+    let mut session = a_session(&["--bad-line".to_owned()]);
     let events = wait_for(&mut session, |events| {
         events.iter().any(|event| matches!(event, HostEvent::Broken(_)))
     });
@@ -206,7 +226,7 @@ fn a_host_that_says_something_that_is_not_a_message_is_reported() {
 
 #[test]
 fn an_extension_that_cannot_be_loaded_says_why_the_command_did_not_run() {
-    let mut session = a_session(&["--fail-activate".to_owned()], &[]);
+    let mut session = a_session(&["--fail-activate".to_owned()]);
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
         .run_command("one.go", &extension)
@@ -228,7 +248,7 @@ fn an_extension_that_cannot_be_loaded_says_why_the_command_did_not_run() {
 
 #[test]
 fn a_question_of_the_host_is_handed_over_and_answered() {
-    let mut session = a_session(&["--ask-editor".to_owned()], &[]);
+    let mut session = a_session(&["--ask-editor".to_owned()]);
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
         .run_command("one.go", &extension)
@@ -275,7 +295,7 @@ fn a_question_of_the_host_is_handed_over_and_answered() {
 
 #[test]
 fn a_host_that_is_gone_is_seen() {
-    let mut session = a_session(&["--die".to_owned()], &[]);
+    let mut session = a_session(&["--die".to_owned()]);
     let events = wait_for(&mut session, |events| {
         events.iter().any(|event| matches!(event, HostEvent::Gone))
     });
@@ -302,7 +322,7 @@ fn an_extension_is_loaded(session: &mut HostSession) {
 fn an_extension_that_is_loaded_is_stopped_before_the_host_is_stopped() {
     // An extension may hold a process of its own: only the host can let go
     // of it, so the editor asks for the stopping first.
-    let mut session = a_session(&[], &[]);
+    let mut session = a_session(&[]);
     an_extension_is_loaded(&mut session);
 
     let outcomes = session.shutdown();
@@ -317,7 +337,7 @@ fn an_extension_that_cannot_stop_says_why() {
     // The host answers that it could not stop the extension: the editor has
     // to say that out loud, because the extension may still be holding
     // something.
-    let mut session = a_session(&["--fail-deactivate".to_owned()], &[]);
+    let mut session = a_session(&["--fail-deactivate".to_owned()]);
     an_extension_is_loaded(&mut session);
 
     let outcomes = session.shutdown();
@@ -334,7 +354,7 @@ fn a_host_that_does_not_know_the_stopping_is_told_so() {
     // An older host does not know the method: the editor does not wait for
     // an answer that will never come, and it says that the extension was
     // not stopped.
-    let mut session = a_session(&["--no-deactivate".to_owned()], &[]);
+    let mut session = a_session(&["--no-deactivate".to_owned()]);
     an_extension_is_loaded(&mut session);
 
     let outcomes = session.shutdown();
@@ -350,7 +370,7 @@ fn a_host_that_does_not_know_the_stopping_is_told_so() {
 fn an_extension_that_was_never_loaded_is_not_stopped() {
     // Nothing was loaded, so there is nothing to stop: the host is asked to
     // stop, and nothing else.
-    let mut session = a_session(&[], &[]);
+    let mut session = a_session(&[]);
     wait_for(&mut session, |events| {
         answered(events, &Subject::Handshake).is_some()
     });

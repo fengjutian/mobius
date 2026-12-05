@@ -18,8 +18,8 @@ use std::ops::Range;
 use codeweaver_editor_core::Editor;
 use codeweaver_syntax::{Foldable, Highlight, HighlightPolicy, Language, SyntaxWorker};
 use codeweaver_text::BufferVersion;
-use codeweaver_workspace::Document;
 use codeweaver_workbench::TabId;
+use codeweaver_workspace::Document;
 
 use crate::breadcrumbs;
 use crate::editor_view::{DiagnosticAnnotation, EditorView, Mark};
@@ -199,6 +199,16 @@ impl EditorPane {
         // is raised: the pane remembers that it has already asked, and the
         // question it remembers is about the limit that was in force then.
         self.asked = None;
+    }
+
+    /// Sets the language that is highlighted, with the queries of the
+    /// extensions that are added to the ones of the language.
+    ///
+    /// The captures of an extension are **added** to the ones of the
+    /// language: an extension colours more of the language, and does not take
+    /// the colour of what is already there away.
+    pub fn set_language_with_queries(&mut self, language: Option<Language>, queries: &[String]) {
+        self.syntax.set_language_with_queries(language, queries);
     }
 
     /// Whether the document has changes that are not on disk yet.

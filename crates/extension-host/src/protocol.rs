@@ -58,6 +58,19 @@ pub const EDIT_FILE: &str = "workspace/editFile";
 /// The rows are the whole content of the view: a call replaces what was
 /// there, it does not add to it.
 pub const SET_VIEW_ITEMS: &str = "view/setItems";
+/// The method the host uses to ask the editor to start a process.
+///
+/// The editor starts the process, not the host: a process is something the
+/// person has to be able to see and to stop, and the editor is the one that
+/// holds it. The extension has to say `process.spawn` in its permissions, or
+/// the editor refuses.
+pub const PROCESS_SPAWN: &str = "process/spawn";
+/// The method the host uses to ask the editor to do an HTTP request.
+///
+/// The editor does the request, not the host: the editor knows what the
+/// person allowed and what not. The extension has to say `network.http` in
+/// its permissions, or the editor refuses.
+pub const NETWORK_HTTP: &str = "network/http";
 /// The method that asks the host to stop.
 pub const SHUTDOWN: &str = "shutdown";
 /// The notification the host sends for its own log.
@@ -154,9 +167,10 @@ pub fn notification(method: &str, params: Value) -> Notification {
 
 /// What the editor tells the host about one extension.
 ///
-/// Each extension names its id, the folder it lives in, and the program it
-/// runs — the host loads `main` from `folder`. An extension without a program
-/// is not sent: there is nothing for the host to load.
+/// Each extension names its id, the folder it lives in, the program it
+/// runs — the host loads `main` from `folder` — and the permissions it says
+/// it needs. An extension without a program is not sent: there is nothing
+/// for the host to load.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionSpec {
     /// The id of the extension: `publisher.name`.
@@ -167,6 +181,12 @@ pub struct ExtensionSpec {
     pub main: String,
     /// What makes the editor start it.
     pub activation: Vec<String>,
+    /// The permissions it says it needs.
+    ///
+    /// The host is told, so that it does not ask for what the editor will
+    /// not give: a host that asks for a permission the extension did not
+    /// declare is told why.
+    pub permissions: Vec<String>,
 }
 
 impl ExtensionSpec {
@@ -177,7 +197,14 @@ impl ExtensionSpec {
             folder: folder.to_owned(),
             main: main.to_owned(),
             activation: Vec::new(),
+            permissions: Vec::new(),
         }
+    }
+
+    /// The extension that asks for these permissions.
+    pub fn with_permissions(mut self, permissions: Vec<String>) -> Self {
+        self.permissions = permissions;
+        self
     }
 }
 
@@ -195,6 +222,7 @@ pub fn initialize_params(editor_version: &str, extensions: &[ExtensionSpec]) -> 
                 "folder": extension.folder,
                 "main": extension.main,
                 "activationEvents": extension.activation,
+                "permissions": extension.permissions,
             })
         })
         .collect();
@@ -223,6 +251,24 @@ pub fn execute_params(command: &str, args: Value) -> Value {
     json!({ "command": command, "args": args })
 }
 
+/// What the editor tells the host to start.
+pub fn spawn_params(command: &str, args: &[String], cwd: Option<&str>) -> Value {
+    json!({
+        "command": command,
+        "args": args,
+        "cwd": cwd,
+    })
+}
+
+/// What the editor tells the host to ask of the network.
+pub fn http_params(method: &str, url: &str, body: Option<&str>) -> Value {
+    json!({
+        "method": method,
+        "url": url,
+        "body": body,
+    })
+}
+
 /// Reads one line of the host as a message.
 ///
 /// A line that is not a message says why: the editor shows the line and the
@@ -234,8 +280,7 @@ pub fn execute_params(command: &str, args: Value) -> Value {
 /// file, for the file that is open now. The editor answers with the number
 /// the request carries, so that the answer finds its question.
 pub fn parse_line(line: &str) -> Result<Message, String> {
-    let value: Value =
-        serde_json::from_str(line).map_err(|error| format!("不是 JSON：{error}"))?;
+    let value: Value = serde_json::from_str(line).map_err(|error| format!("不是 JSON：{error}"))?;
     let object = value
         .as_object()
         .ok_or_else(|| "不是 JSON 对象".to_owned())?;
@@ -405,7 +450,8 @@ mod tests {
 
     #[test]
     fn the_answer_of_the_editor_is_written_as_one_line() {
-        let line = serde_json::to_string(&response(4, json!({ "ok": true }))).expect("it is written");
+        let line =
+            serde_json::to_string(&response(4, json!({ "ok": true }))).expect("it is written");
         assert!(!line.contains('\n'), "one message is one line");
         let message = parse_line(&line).expect("it is read again");
         match message {
@@ -419,8 +465,8 @@ mod tests {
 
     #[test]
     fn a_refusal_of_the_editor_says_why() {
-        let line = serde_json::to_string(&refusal(5, -32601, "没有这个方法"))
-            .expect("it is written");
+        let line =
+            serde_json::to_string(&refusal(5, -32601, "没有这个方法")).expect("it is written");
         let message = parse_line(&line).expect("it is read again");
         match message {
             Message::Response(response) => {

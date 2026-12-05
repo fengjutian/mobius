@@ -82,6 +82,87 @@ pub struct MenuContribution {
 /// "menu → entries" — but the editor has one menu: the title bar of a view.
 pub const VIEW_TITLE_MENU: &str = "view/title";
 
+/// The icon of an extension.
+///
+/// It is either the name of a glyph of the editor's icon font, or a picture
+/// file. The name of the file says which one it is: a `.png` is a picture and
+/// a `.svg` is a picture, anything else is a glyph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Icon {
+    /// The name of a glyph of the editor's icon font: `beaker`, `gear`.
+    Glyph(String),
+    /// A picture file, relative to the folder of the extension.
+    File(String),
+}
+
+impl Icon {
+    /// The name of the glyph, when the icon is a glyph.
+    pub fn glyph(&self) -> Option<&str> {
+        match self {
+            Icon::Glyph(name) => Some(name),
+            Icon::File(_) => None,
+        }
+    }
+
+    /// The path of the picture, when the icon is a picture.
+    pub fn file(&self) -> Option<&str> {
+        match self {
+            Icon::Glyph(_) => None,
+            Icon::File(path) => Some(path),
+        }
+    }
+}
+
+/// A theme an extension adds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThemeContribution {
+    /// The id the settings file uses to name this theme.
+    pub id: String,
+    /// The name the person reads.
+    pub label: String,
+    /// The file the theme is in, relative to the folder of the extension.
+    ///
+    /// The file is a theme of the shape the editor already reads: the shape
+    /// of the themes of VS Code.
+    pub path: String,
+}
+
+/// A language an extension adds.
+///
+/// The grammars of the editor are the ones it was built with, so what an
+/// extension adds is **which files are in which language**: the language
+/// itself has to be one the editor knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LanguageContribution {
+    /// The language the files are in: the name the editor knows it by.
+    pub id: String,
+    /// The extensions of the files, with the dot: `.rs`.
+    pub extensions: Vec<String>,
+}
+
+/// A file of snippets an extension adds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnippetContribution {
+    /// The language the snippets are for.
+    pub language: String,
+    /// The file the snippets are in, relative to the folder of the extension.
+    pub path: String,
+}
+
+/// A grammar an extension adds: the queries that colour a language.
+///
+/// The file is a tree-sitter query: the same shape the queries of the
+/// editor's own languages are written in. Its captures are added to the ones
+/// of the language, so an extension can colour more of the language without
+/// taking the colour of what is already there away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrammarContribution {
+    /// The language the queries are for.
+    pub language: String,
+    /// The file the queries are in, relative to the folder of the extension.
+    pub path: String,
+}
+
 /// What an extension says about itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
@@ -102,14 +183,17 @@ pub struct Manifest {
     pub main: Option<String>,
     /// The icon of the extension, when it has one.
     ///
-    /// It is the **name of a glyph of the editor's icon font** — `beaker`,
-    /// `rocket`, `gear`. The editor draws that glyph where the extension is
-    /// shown: a view of the extension gets it on the activity bar.
+    /// It is either the **name of a glyph of the editor's icon font** —
+    /// `beaker`, `rocket`, `gear` — or a **picture file** (`.png`, `.svg`)
+    /// in the folder of the extension. The editor draws that glyph where the
+    /// extension is shown: a view of the extension gets it on the activity
+    /// bar.
     ///
     /// A name that the icon font does not have is **not** an error: the
     /// extension is still an extension, and the editor says that it does not
-    /// know the icon and draws the icon of the extensions instead.
-    pub icon: Option<String>,
+    /// know the icon and draws the icon of the extensions instead. A picture
+    /// that cannot be read is said out loud too.
+    pub icon: Option<Icon>,
     /// The engine of the editor it is written for: `>=0.10.0`.
     pub engines: String,
     /// What makes the editor start it.
@@ -120,6 +204,20 @@ pub struct Manifest {
     pub views: Vec<ViewContribution>,
     /// The entries it adds to the menus of the editor.
     pub menus: Vec<MenuContribution>,
+    /// The permissions it says it needs.
+    ///
+    /// The list is **asked for**, not given: the editor gives an extension
+    /// only what it really has, and a permission the editor does not have is
+    /// said out loud and the manifest is not whole.
+    pub permissions: Vec<String>,
+    /// The themes it adds.
+    pub themes: Vec<ThemeContribution>,
+    /// The languages it adds.
+    pub languages: Vec<LanguageContribution>,
+    /// The files of snippets it adds.
+    pub snippets: Vec<SnippetContribution>,
+    /// The grammars it adds.
+    pub grammars: Vec<GrammarContribution>,
 }
 
 impl Manifest {
@@ -208,24 +306,66 @@ pub fn parse(text: &str) -> Loaded {
     let description = text_of(object, "description");
 
     // The icon of the extension: the name of a glyph of the editor's icon
-    // font. The name is **not checked here** — this crate does not know the
-    // font — but a field that is not a name at all is a mistake in the
-    // manifest, and it is said out loud.
+    // font, or a picture file in the folder of the extension. The name of the
+    // file says which one it is. The name of a glyph is **not checked here**
+    // — this crate does not know the font — but a field that is not a name at
+    // all is a mistake in the manifest, and it is said out loud.
     let icon = match object.get("icon") {
         None | Some(Value::Null) => None,
         Some(Value::String(icon)) => {
             let icon = icon.trim();
             if icon.is_empty() {
                 None
+            } else if is_a_picture(icon) {
+                if Path::new(icon).is_absolute() {
+                    errors.push(format!(
+                        "扩展 {name} 的 icon 要在扩展的文件夹里，不是 {icon}"
+                    ));
+                    None
+                } else {
+                    Some(Icon::File(icon.to_owned()))
+                }
             } else {
-                Some(icon.to_owned())
+                Some(Icon::Glyph(icon.to_owned()))
             }
         }
         Some(_) => {
-            errors.push(format!("扩展 {name} 的 icon 不是图标的名字"));
+            errors.push(format!(
+                "扩展 {name} 的 icon 不是图标的名字，也不是图片的路径"
+            ));
             None
         }
     };
+
+    // The permissions the extension says it needs. The list is **asked for**:
+    // a name the editor has never heard of, or one the editor does not have
+    // yet, is said out loud and the manifest is not whole.
+    let mut permissions: Vec<String> = Vec::new();
+    match object.get("permissions") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(names)) => {
+            for (index, wanted) in names.iter().enumerate() {
+                match wanted.as_str() {
+                    Some(wanted) if !wanted.trim().is_empty() => {
+                        let wanted = wanted.trim().to_owned();
+                        if permissions.contains(&wanted) {
+                            errors.push(format!("扩展 {name} 把权限 {wanted} 写了两遍"));
+                            continue;
+                        }
+                        permissions.push(wanted);
+                    }
+                    _ => errors.push(format!(
+                        "扩展 {name} 的第 {} 个 permissions 不是一个名字",
+                        index + 1
+                    )),
+                }
+            }
+            if let Err(reason) = compat::check_permissions(&permissions) {
+                errors.push(format!("扩展 {name} 要的权限编辑器不给：{reason}"));
+            }
+        }
+        Some(_) => errors.push(format!("扩展 {name} 的 permissions 不是一个列表")),
+    }
 
     // The extension says which editor it is written for, and the editor says
     // whether that is the one it is. An extension that asks for another
@@ -286,6 +426,10 @@ pub fn parse(text: &str) -> Loaded {
     let mut commands: Vec<Contribution> = Vec::new();
     let mut views: Vec<ViewContribution> = Vec::new();
     let mut menus: Vec<MenuContribution> = Vec::new();
+    let mut themes: Vec<ThemeContribution> = Vec::new();
+    let mut languages: Vec<LanguageContribution> = Vec::new();
+    let mut snippets: Vec<SnippetContribution> = Vec::new();
+    let mut grammars: Vec<GrammarContribution> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut seen_views: BTreeSet<String> = BTreeSet::new();
     if let Some(contributes) = object.get("contributes") {
@@ -443,6 +587,165 @@ pub fn parse(text: &str) -> Loaded {
                         errors.push(format!("扩展 {name} 的 contributes.menus 不是一个对象"))
                     }
                 }
+                match contributes.get("themes") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Array(items)) => {
+                        for (index, item) in items.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(entry) = item.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条 contributes.themes 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            let id = entry.get("id").and_then(Value::as_str);
+                            let label = entry.get("label").and_then(Value::as_str);
+                            let path = entry.get("path").and_then(Value::as_str);
+                            match (id, label, path) {
+                                (Some(id), Some(label), Some(path))
+                                    if !id.trim().is_empty()
+                                        && !label.trim().is_empty()
+                                        && !path.trim().is_empty() =>
+                                {
+                                    themes.push(ThemeContribution {
+                                        id: id.trim().to_owned(),
+                                        label: label.trim().to_owned(),
+                                        path: path.trim().to_owned(),
+                                    });
+                                }
+                                _ => errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条主题要有 id、label 和 path"
+                                )),
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!("扩展 {name} 的 contributes.themes 不是一个列表"))
+                    }
+                }
+                match contributes.get("languages") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Array(items)) => {
+                        for (index, item) in items.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(entry) = item.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条 contributes.languages 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            let id = entry.get("id").and_then(Value::as_str);
+                            let extensions = entry.get("extensions").and_then(Value::as_array);
+                            match (id, extensions) {
+                                (Some(id), Some(extensions))
+                                    if !id.trim().is_empty() && !extensions.is_empty() =>
+                                {
+                                    let mut list: Vec<String> = Vec::new();
+                                    for extension in extensions {
+                                        let Some(extension) = extension.as_str() else {
+                                            errors.push(format!(
+                                                "扩展 {name} 的第 {number} 条语言里有一个 extensions 不是字符串"
+                                            ));
+                                            continue;
+                                        };
+                                        let extension = extension.trim();
+                                        if extension.is_empty() {
+                                            continue;
+                                        }
+                                        let extension = if extension.starts_with('.') {
+                                            extension.to_owned()
+                                        } else {
+                                            format!(".{extension}")
+                                        };
+                                        if !list.contains(&extension) {
+                                            list.push(extension);
+                                        }
+                                    }
+                                    if list.is_empty() {
+                                        errors.push(format!(
+                                            "扩展 {name} 的第 {number} 条语言没有 extensions"
+                                        ));
+                                        continue;
+                                    }
+                                    languages.push(LanguageContribution {
+                                        id: id.trim().to_owned(),
+                                        extensions: list,
+                                    });
+                                }
+                                _ => errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条语言要有 id 和 extensions"
+                                )),
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!("扩展 {name} 的 contributes.languages 不是一个列表"))
+                    }
+                }
+                match contributes.get("snippets") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Array(items)) => {
+                        for (index, item) in items.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(entry) = item.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条 contributes.snippets 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            let language = entry.get("language").and_then(Value::as_str);
+                            let path = entry.get("path").and_then(Value::as_str);
+                            match (language, path) {
+                                (Some(language), Some(path))
+                                    if !language.trim().is_empty() && !path.trim().is_empty() =>
+                                {
+                                    snippets.push(SnippetContribution {
+                                        language: language.trim().to_owned(),
+                                        path: path.trim().to_owned(),
+                                    });
+                                }
+                                _ => errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条片段要有 language 和 path"
+                                )),
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!("扩展 {name} 的 contributes.snippets 不是一个列表"))
+                    }
+                }
+                match contributes.get("grammars") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Array(items)) => {
+                        for (index, item) in items.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(entry) = item.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条 contributes.grammars 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            let language = entry.get("language").and_then(Value::as_str);
+                            let path = entry.get("path").and_then(Value::as_str);
+                            match (language, path) {
+                                (Some(language), Some(path))
+                                    if !language.trim().is_empty() && !path.trim().is_empty() =>
+                                {
+                                    grammars.push(GrammarContribution {
+                                        language: language.trim().to_owned(),
+                                        path: path.trim().to_owned(),
+                                    });
+                                }
+                                _ => errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条语法要有 language 和 path"
+                                )),
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!("扩展 {name} 的 contributes.grammars 不是一个列表"))
+                    }
+                }
             }
         }
     }
@@ -467,9 +770,23 @@ pub fn parse(text: &str) -> Loaded {
             commands,
             views,
             menus,
+            permissions,
+            themes,
+            languages,
+            snippets,
+            grammars,
         }),
         errors,
     }
+}
+
+/// Whether a name is the name of a picture file.
+///
+/// The name of the file says what it is: `.png` and `.svg` are pictures, and
+/// anything else is the name of a glyph.
+fn is_a_picture(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".png") || name.ends_with(".svg")
 }
 
 /// The view a `when` says, when it says one.
@@ -596,7 +913,7 @@ mod tests {
         );
         assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
         let manifest = loaded.manifest.expect("the manifest is whole");
-        assert_eq!(manifest.icon.as_deref(), Some("beaker"));
+        assert_eq!(manifest.icon.as_ref().and_then(Icon::glyph), Some("beaker"));
     }
 
     #[test]
@@ -627,7 +944,150 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_without_a_name_says_so() {        let loaded = parse(r#"{ "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#);
+    fn the_permissions_the_extension_asks_for_are_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "permissions": ["workspace.read", "editor.write"]
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(
+            manifest.permissions,
+            vec!["workspace.read".to_owned(), "editor.write".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_permission_the_editor_does_not_have_is_said_out_loud() {
+        // The list is asked for: a name the editor has never heard of is a
+        // mistake in the manifest, and it is said out loud.
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "permissions": ["filesystem.write"]
+            }"#,
+        );
+        assert!(loaded.manifest.is_none());
+        assert!(
+            loaded
+                .errors
+                .iter()
+                .any(|error| error.contains("filesystem.write")),
+            "got {:?}",
+            loaded.errors
+        );
+    }
+
+    #[test]
+    fn the_themes_the_extension_adds_are_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "themes": [ { "id": "one-dark", "label": "One Dark", "path": "./themes/one-dark.json" } ]
+                }
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.themes.len(), 1);
+        assert_eq!(manifest.themes[0].id, "one-dark");
+        assert_eq!(manifest.themes[0].label, "One Dark");
+        assert_eq!(manifest.themes[0].path, "./themes/one-dark.json");
+    }
+
+    #[test]
+    fn the_languages_the_extension_adds_are_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "languages": [ { "id": "rust", "extensions": [".rs", "rs"] } ]
+                }
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.languages.len(), 1);
+        assert_eq!(manifest.languages[0].id, "rust");
+        // The dot is put in when it is not there, and the same extension is
+        // only kept once: the editor counts the extensions of the files with
+        // the dot.
+        assert_eq!(manifest.languages[0].extensions, vec![".rs".to_owned()]);
+    }
+
+    #[test]
+    fn the_snippets_and_the_grammars_the_extension_adds_are_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "snippets": [ { "language": "rust", "path": "./snippets/rust.json" } ],
+                    "grammars": [ { "language": "rust", "path": "./grammars/rust.scm" } ]
+                }
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.snippets.len(), 1);
+        assert_eq!(manifest.snippets[0].language, "rust");
+        assert_eq!(manifest.snippets[0].path, "./snippets/rust.json");
+        assert_eq!(manifest.grammars.len(), 1);
+        assert_eq!(manifest.grammars[0].language, "rust");
+        assert_eq!(manifest.grammars[0].path, "./grammars/rust.scm");
+    }
+
+    #[test]
+    fn the_icon_of_an_extension_can_be_a_picture() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "icon": "./media/icon.png"
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(
+            manifest.icon.as_ref().and_then(Icon::file),
+            Some("./media/icon.png")
+        );
+    }
+
+    #[test]
+    fn a_picture_outside_the_folder_of_the_extension_is_refused() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "icon": "C:/icons/one.png"
+            }"#,
+        );
+        assert!(loaded.manifest.is_none());
+        assert!(
+            loaded.errors.iter().any(|error| error.contains("icon")),
+            "got {:?}",
+            loaded.errors
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_a_name_says_so() {
+        let loaded = parse(r#"{ "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#);
         assert!(loaded.manifest.is_none());
         assert!(
             loaded.errors.iter().any(|error| error.contains("name")),

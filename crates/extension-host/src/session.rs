@@ -126,9 +126,16 @@ pub enum HostEvent {
 }
 
 /// The host, running.
+///
+/// **One host process serves one extension.** That is the whole point of the
+/// isolation: an extension that crashes takes nothing else with it, and the
+/// editor knows which extension every question comes from — which is what
+/// makes the permission of the extension mean something.
 pub struct HostSession {
     /// The conversation itself.
     client: Client,
+    /// The id of the extension this host serves.
+    extension: String,
     /// The requests that are waiting for an answer.
     waiting: BTreeMap<u64, Subject>,
     /// The extensions the host has loaded, with the place they came from.
@@ -145,31 +152,36 @@ pub struct HostSession {
 }
 
 impl HostSession {
-    /// Starts the host and says hello to it.
+    /// Starts the host of one extension and says hello to it.
     ///
-    /// The extensions that are named are the ones that are switched on
-    /// **and** have a program: an extension without a program is not named,
-    /// because there is nothing for the host to load.
+    /// The extension is named in the hello, so that the host knows what it
+    /// is talking about.
     pub fn start(
         program: &str,
         args: &[String],
-        extensions: &[ExtensionSpec],
+        extension: &ExtensionSpec,
         editor_version: &str,
     ) -> Result<HostSession, HostError> {
         let mut client = Client::start(program, args)?;
         let id = client.request(
             protocol::INITIALIZE,
-            protocol::initialize_params(editor_version, extensions),
+            protocol::initialize_params(editor_version, std::slice::from_ref(extension)),
         )?;
         let mut waiting = BTreeMap::new();
         waiting.insert(id, Subject::Handshake);
         Ok(HostSession {
             client,
+            extension: extension.id.clone(),
             waiting,
             activated: BTreeMap::new(),
             activating: BTreeMap::new(),
             queued: BTreeMap::new(),
         })
+    }
+
+    /// The id of the extension this host serves.
+    pub fn extension(&self) -> &str {
+        &self.extension
     }
 
     /// Whether the host has said hello.
@@ -189,6 +201,12 @@ impl HostSession {
         command: &str,
         extension: &LoadedExtension,
     ) -> Result<(), String> {
+        if extension.id != self.extension {
+            return Err(format!(
+                "这个宿主只管 {}，不管 {}",
+                self.extension, extension.id
+            ));
+        }
         if self.activated.contains_key(&extension.id) {
             self.send_execute(command)?;
             return Ok(());
@@ -210,7 +228,8 @@ impl HostSession {
             .map_err(|error| format!("扩展 {} 加载不了：{error}", extension.id))?;
         self.activating
             .insert(extension.id.clone(), (id, extension.clone()));
-        self.waiting.insert(id, Subject::Activate(extension.id.clone()));
+        self.waiting
+            .insert(id, Subject::Activate(extension.id.clone()));
         self.queued
             .entry(extension.id.clone())
             .or_default()
@@ -238,7 +257,8 @@ impl HostSession {
             .map_err(|error| format!("扩展 {} 加载不了：{error}", extension.id))?;
         self.activating
             .insert(extension.id.clone(), (id, extension.clone()));
-        self.waiting.insert(id, Subject::Activate(extension.id.clone()));
+        self.waiting
+            .insert(id, Subject::Activate(extension.id.clone()));
         Ok(())
     }
 
@@ -251,7 +271,8 @@ impl HostSession {
                 protocol::execute_params(command, Value::Null),
             )
             .map_err(|error| format!("命令 {command} 发不出去：{error}"))?;
-        self.waiting.insert(id, Subject::Command(command.to_owned()));
+        self.waiting
+            .insert(id, Subject::Command(command.to_owned()));
         Ok(())
     }
 

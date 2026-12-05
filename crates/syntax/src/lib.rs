@@ -27,8 +27,8 @@ use std::ops::Range;
 use codeweaver_text::{Buffer, BufferChange, BufferVersion};
 use tree_sitter::{InputEdit, Node, Parser, Point, Query, QueryCursor, StreamingIterator, Tree};
 
-pub use highlight::{Highlight, HighlightKind};
 pub use folding::Foldable;
+pub use highlight::{Highlight, HighlightKind};
 pub use language::Language;
 pub use policy::HighlightPolicy;
 pub use symbols::{Symbol, SymbolKind, SymbolScanner, symbols_of_text};
@@ -39,6 +39,12 @@ pub struct Syntax {
     markdown_cache: markdown::FenceCache,
     parser: Parser,
     language: Option<Language>,
+    /// The queries an extension added to the ones of the language.
+    ///
+    /// They are kept so that the highlighter knows when they change: the
+    /// query of the tree-sitter is built out of the queries of the language
+    /// **and** these, and a change in either of them means a new query.
+    extra_queries: Vec<String>,
     query: Option<Query>,
     tree: Option<Tree>,
     /// The version of the buffer that the tree was parsed from.
@@ -65,6 +71,7 @@ impl Syntax {
             markdown_cache: Default::default(),
             parser: Parser::new(),
             language: None,
+            extra_queries: Vec::new(),
             query: None,
             tree: None,
             version: None,
@@ -119,10 +126,30 @@ impl Syntax {
     /// Returns `true` when the language changed. The tree of the old language
     /// is then gone, and the document has to be parsed again.
     pub fn set_language(&mut self, language: Option<Language>) -> bool {
-        if self.language == language {
+        self.set_language_with_queries(language, &[])
+    }
+
+    /// Sets the language that is highlighted, with the queries of an
+    /// extension added to the ones of the language.
+    ///
+    /// An extension can add queries to a language it knows: the captures of
+    /// the extension are **added** to the ones of the language, so an
+    /// extension colours more of the language without taking the colour of
+    /// what is already there away.
+    ///
+    /// Returns `true` when something changed: the language, or the queries.
+    /// The tree of the old language is then gone, and the document has to be
+    /// parsed again.
+    pub fn set_language_with_queries(
+        &mut self,
+        language: Option<Language>,
+        extra_queries: &[String],
+    ) -> bool {
+        if self.language == language && self.extra_queries == extra_queries {
             return false;
         }
         self.language = language;
+        self.extra_queries = extra_queries.to_vec();
         self.markdown_cache = Default::default();
         self.tree = None;
         self.version = None;
@@ -131,7 +158,11 @@ impl Syntax {
 
         self.query = language.and_then(|language| {
             let grammar = language.grammar();
-            let source = language.queries().join("\n");
+            let mut source = language.queries().join("\n");
+            for extra in &self.extra_queries {
+                source.push('\n');
+                source.push_str(extra);
+            }
             match Query::new(&grammar, &source) {
                 Ok(query) => Some(query),
                 Err(error) => {
@@ -270,7 +301,13 @@ impl Syntax {
         self.highlights.clear();
         self.computed = Some(range.clone());
         if let Some(tree) = &self.tree {
-            markdown::highlight_fences(tree.root_node(), text, &range, &mut self.highlights, &mut self.markdown_cache);
+            markdown::highlight_fences(
+                tree.root_node(),
+                text,
+                &range,
+                &mut self.highlights,
+                &mut self.markdown_cache,
+            );
         }
     }
 
@@ -687,7 +724,10 @@ mod tests {
         let text = "fn main() { let x = 1; }\n";
         let buffer = Buffer::new(text);
 
-        assert!(!syntax.update(&buffer, None), "a big document is not parsed");
+        assert!(
+            !syntax.update(&buffer, None),
+            "a big document is not parsed"
+        );
         assert!(syntax.is_degraded());
         assert!(
             syntax.highlights(&buffer, 0..buffer.len().0).is_empty(),

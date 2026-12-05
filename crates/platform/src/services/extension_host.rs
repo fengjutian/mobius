@@ -295,6 +295,11 @@ pub struct ExtensionView {
     /// drawn with it on the activity bar, so that a person can tell whose
     /// view they are looking at.
     pub icon: Option<String>,
+    /// The picture of the extension, when it has one.
+    ///
+    /// It is a picture file (`.png`, `.svg`) in the folder of the extension:
+    /// the editor draws it on the activity bar in the place of the glyph.
+    pub picture: Option<PathBuf>,
 }
 
 /// The views the extensions add, and what was refused.
@@ -331,18 +336,36 @@ pub fn views_of(extensions: &[Installed]) -> Views {
             }
             continue;
         }
-        // The icon of the extension is the name of a glyph of the icon font.
-        // A name that the font does not have is **said out loud**, and the
-        // view is drawn with the icon of the extensions instead: a view
-        // without an icon is better than a view with the wrong one.
-        let icon = match installed.manifest.icon.as_deref() {
-            Some(name) if crate::icons::codepoint_of_name(name).is_none() => {
-                views.refusals.push(format!(
-                    "扩展 {extension} 的图标 {name} 图标字体里没有：它的视图画的是扩展的图标"
-                ));
-                None
+        // The icon of the extension is either the name of a glyph of the icon
+        // font, or a picture file in the folder of the extension. A name that
+        // the font does not have is **said out loud**, and the view is drawn
+        // with the icon of the extensions instead: a view without an icon is
+        // better than a view with the wrong one. A picture that is not in the
+        // folder of the extension is not the extension's own picture, and it
+        // is refused the same way.
+        let (icon, picture) = match installed.manifest.icon.as_ref() {
+            Some(codeweaver_extensions::Icon::Glyph(name)) => {
+                if crate::icons::codepoint_of_name(name).is_none() {
+                    views.refusals.push(format!(
+                        "扩展 {extension} 的图标 {name} 图标字体里没有：它的视图画的是扩展的图标"
+                    ));
+                    (None, None)
+                } else {
+                    (Some(name.clone()), None)
+                }
             }
-            other => other.map(str::to_owned),
+            Some(codeweaver_extensions::Icon::File(path)) => {
+                match crate::extension_contrib::inside_the_folder(&installed.folder, path) {
+                    Some(picture) => (None, Some(picture)),
+                    None => {
+                        views.refusals.push(format!(
+                            "扩展 {extension} 的图标 {path} 不在扩展的文件夹里：它的视图画的是扩展的图标"
+                        ));
+                        (None, None)
+                    }
+                }
+            }
+            None => (None, None),
         };
         for view in &installed.manifest.views {
             if !taken.insert(view.id.clone()) {
@@ -358,6 +381,7 @@ pub fn views_of(extensions: &[Installed]) -> Views {
                 extension_id: extension_id.clone(),
                 extension: extension.clone(),
                 icon: icon.clone(),
+                picture: picture.clone(),
             });
         }
     }
@@ -516,6 +540,7 @@ pub fn specs_of(extensions: &[Installed]) -> Vec<ExtensionSpec> {
                 folder: installed.folder.display().to_string(),
                 main,
                 activation: installed.manifest.activation.clone(),
+                permissions: installed.manifest.permissions.clone(),
             })
         })
         .collect()
@@ -666,7 +691,7 @@ mod tests {
                 publisher: Some("codeweaver".to_owned()),
                 description: None,
                 main: with_main.then(|| "./main.js".to_owned()),
-                icon: icon.map(str::to_owned),
+                icon: icon.map(|icon| codeweaver_extensions::Icon::Glyph(icon.to_owned())),
                 engines: ">=0.10.0".to_owned(),
                 activation: vec![format!("onCommand:{name}.go")],
                 commands: vec![Contribution {
@@ -687,6 +712,11 @@ mod tests {
                         view: view.to_owned(),
                     })
                     .collect(),
+                permissions: Vec::new(),
+                themes: Vec::new(),
+                languages: Vec::new(),
+                snippets: Vec::new(),
+                grammars: Vec::new(),
             },
             enabled,
         }

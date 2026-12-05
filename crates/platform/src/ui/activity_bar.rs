@@ -7,7 +7,7 @@
 //! The component knows nothing about the editor: it says which activities
 //! there are, where they are drawn, and which one was clicked.
 
-use codeweaver_render::{Color, FrameScene, Point, Rect};
+use codeweaver_render::{Color, FrameScene, ImageId, Point, Rect};
 
 use crate::icons;
 use crate::theme::Palette;
@@ -108,6 +108,11 @@ pub enum Section {
         /// It is the name of a glyph of the editor's icon font: the extension
         /// brings the icon of its own, and this is where it is written down.
         icon: Option<String>,
+        /// The picture of the extension that added it, when it has one.
+        ///
+        /// It is a picture file (`.png`, `.svg`) that the extension brought
+        /// with it. It is drawn in the place of the glyph.
+        picture: Option<ImageId>,
     },
 }
 
@@ -410,11 +415,21 @@ pub fn draw_settings(scene: &mut FrameScene, viewport: Rect, bar: Rect, theme: &
 fn draw_icon(scene: &mut FrameScene, viewport: Rect, section: &Section, icon: Rect, color: Color) {
     match section {
         Section::Builtin(_) => icons::draw(scene, viewport, icon, icon_of(section), color),
+        // The extension brought a **picture**: it is drawn in the place of
+        // the glyph, and the colour of the bar is already in it.
+        Section::View {
+            picture: Some(picture),
+            ..
+        } => {
+            scene.push_image(icon, viewport, *picture);
+        }
         // The icon of an extension is the one it brings: the name of a glyph
         // of the icon font. A name that the font does not have is drawn as
         // the icon of the extensions — the view is still there, and it says
         // that it belongs to an extension.
-        Section::View { icon: Some(name), .. } => {
+        Section::View {
+            icon: Some(name), ..
+        } => {
             if !icons::draw_by_name(scene, viewport, icon, name, color) {
                 icons::draw(scene, viewport, icon, icons::Icon::Extensions, color);
             }
@@ -443,13 +458,7 @@ fn icon_of(section: &Section) -> icons::Icon {
 }
 
 /// Draws the number that tells how much there is.
-fn draw_badge(
-    scene: &mut FrameScene,
-    viewport: Rect,
-    item: Rect,
-    count: usize,
-    theme: &Palette,
-) {
+fn draw_badge(scene: &mut FrameScene, viewport: Rect, item: Rect, count: usize, theme: &Palette) {
     let text = count.to_string();
     // The badge is as wide as its number: a badge that is too wide covers the
     // icon next to it.
@@ -496,6 +505,7 @@ mod tests {
             id: id.to_owned(),
             name: name.to_owned(),
             icon: None,
+            picture: None,
         }
     }
 
@@ -729,6 +739,7 @@ mod tests {
             id: id.to_owned(),
             name: name.to_owned(),
             icon: Some(icon.to_owned()),
+            picture: None,
         }
     }
 
