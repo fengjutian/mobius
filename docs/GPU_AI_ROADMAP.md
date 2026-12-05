@@ -185,3 +185,32 @@ CODEWEAVER_FRAME_STATS=<path>
   `InferenceRouter`，还没落地；token 预算用的是估算（宽字符 1 字 1 token，其余 4 字节
   1 token），没有接真正的 tokenizer；ADR-0014 §4 说的增量失效（文件没改的部分不重新
   物化）还没做，现在每次都是重新切窗口。
+
+**2026-12-05（阶段 3 的第二块）**
+
+- **语义索引 / embedding 已落地**：新增 crate `crates/inference`
+  （`codeweaver-inference`）放推理后端的接口，索引本身在
+  `editor/crates/workspace/src/semantic.rs`；
+- **后端是可插拔的**（ADR-0013 §1）：`EmbeddingBackend` 一个接口两个实现——
+  **HTTP 后端**（OpenAI 形状的 `/v1/embeddings`，Ollama / LM Studio / llama.cpp 的
+  server 都答这个形状，模型跑在那儿）和**词法后端**（进程内算出来的向量，不带模型）。
+  配了 `CODEWEAVER_EMBEDDING_URL` 就走前者（可选 `CODEWEAVER_EMBEDDING_MODEL`，
+  默认 `nomic-embed-text`），没配就走后者；**走的是哪一个，界面上写着**——
+  词法后端不是语言模型，不能让人以为有模型在干活；
+- **索引的样子**：文件按 40 行一块切开，块之间重叠 10 行（不让关键的那行被切成两半），
+  每块一个向量；**没改的文件不重算**（认大小和修改时间），改动只在增量那一次；
+- **索引能落盘**（二进制格式，带版本号；坏了就说坏了，不当成空索引）；
+- **界面**：查找面板多了一个模式——**Alt+S「按意思找」**。写一句话，回车，结果是
+  离那句话最近的代码块，每条写着行范围和相似度（`第 10–50 行 · 像 82%`）；
+  状态栏写着后端是谁（`按意思找到 3 处（后端：词法向量（没有模型））`）；
+  「按意思找」出来的结果**不能直接替换**（替换的是写下来的字，不是意思）；
+- **在后台建索引**：打开查找面板时就在后台线程上建，窗口不等它；
+- 开源对标（先看了别人怎么做）：pgvector+pgvector 源码块、Claude Context（Ollama +
+  Milvus）、code-rag-mcp（LM Studio + Qdrant）、mscodebase（LanceDB + llama.cpp）——
+  **embedding 模型都在本机另一个进程里跑**（Ollama / LM Studio / llama.cpp server），
+  没有人把模型塞进编辑器进程；所以这里的做法也一样：编辑器只管索引、预算和检索，
+  模型在别处，接口是可插拔的；
+- 未完成：路由（ADR-0013 的 `InferenceRouter`）还没有，所以「本地/远程」的策略暂时
+  是「有没有配 `CODEWEAVER_EMBEDDING_URL`」；索引还没有落盘的**自动**位置（能存能读，
+  但没人替它决定存哪儿）；10 万行仓库的首轮 ≤ 60 s、增量 ≤ 2 s 这两个验收数字
+  **还没有实测**（本机没有 embedding 模型，只有词法后端）。

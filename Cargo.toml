@@ -13,6 +13,7 @@ members = [
     "crates/html-to-markdown",
     "crates/http-client",
     "crates/http-client-tls",
+    "crates/inference",
     "crates/lsp",
     "crates/platform",
     "crates/refineable",

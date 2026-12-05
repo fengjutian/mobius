@@ -97,6 +97,11 @@ trait InferenceBackend {
   而不是直连端点。
 - 未配置端点时不再"全无 AI"：如果本地后端可用，补全与索引仍然工作。
 
+落地位置：接口与两个后端在 `editor/crates/inference`（包名 `codeweaver-inference`），
+索引在 `editor/crates/workspace/src/semantic.rs`，接线路径是查找面板的「按意思找」
+模式（`SearchPanel::start_the_search_by_meaning`）。目前只做了 `embed` 这一半，
+`complete` 与路由表还没做。
+
 ## 被否决的方案
 
 - **只做远程**：300 ms 的补全预算撑不住，而且离线或端点未配置时功能整体消失。

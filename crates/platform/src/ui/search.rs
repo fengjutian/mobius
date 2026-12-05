@@ -20,6 +20,7 @@ use std::{
 use codeweaver_render::{FrameScene, Point, Rect, Size, TextFamily, TextStyle};
 use codeweaver_ui::TextMeasurer;
 use codeweaver_workspace::search::{SearchHit, SearchIndex, SearchOptions, SearchResults};
+use codeweaver_workspace::semantic::SemanticIndex;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::rename::RenameBox;
@@ -32,6 +33,13 @@ use crate::theme::Palette;
 /// index that is made for one search is thrown away with the panel, and the
 /// next search would read every file of the project all over again.
 pub type SharedIndex = Arc<Mutex<Option<SearchIndex>>>;
+
+/// The index of the project in vectors, shared with the window.
+///
+/// It is shared for the same reason as the index of the files: making it
+/// takes a vector for every block of every file of the project, and that is
+/// not worth doing twice.
+pub type SharedSemanticIndex = Arc<Mutex<Option<SemanticIndex>>>;
 
 /// The place of the box, from the left of the window.
 const BOX_LEFT: f32 = 16.0;
@@ -60,12 +68,10 @@ const TOGGLE_WIDTH: f32 = 34.0;
 const TOGGLE_GAP: f32 = 6.0;
 
 /// The keys the panel takes.
-pub const HINT: &str =
-    "↑↓ 选结果 · Enter 打开 · Alt+G 折叠 · Alt+C 大小写 · Alt+W 全词 · Alt+R 正则 · Alt+P 路径 · Alt+T 类型";
+pub const HINT: &str = "↑↓ 选结果 · Enter 打开 · Alt+G 折叠 · Alt+C 大小写 · Alt+W 全词 · Alt+R 正则 · Alt+S 按意思找 · Alt+P 路径 · Alt+T 类型";
 
 /// The keys the panel takes, when it replaces as well as finds.
-pub const REPLACE_HINT: &str =
-    "↑↓ 选结果 · Alt+G 折叠 · Alt+C 大小写 · Alt+W 全词 · Alt+R 正则 · Alt+P 路径 · Alt+T 类型 · 替换栏 Enter 预览";
+pub const REPLACE_HINT: &str = "↑↓ 选结果 · Alt+G 折叠 · Alt+C 大小写 · Alt+W 全词 · Alt+R 正则 · Alt+S 按意思找 · Alt+P 路径 · Alt+T 类型 · 替换栏 Enter 预览";
 
 /// Where the focus of the panel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +120,20 @@ pub struct SearchPanel {
     /// It does not count by default: the person who looks for `needle` is
     /// looking for `Needle` too.
     case_sensitive: bool,
+    /// Whether the panel looks for the meaning of the words and not for the
+    /// words themselves.
+    ///
+    /// A sentence is turned into a vector, and the blocks of the project
+    /// that are nearest to it are the ones that are shown. The rules of the
+    /// text search do not apply to it: a sentence is neither a whole word
+    /// nor a regular expression.
+    semantic: bool,
+    /// The name of the backend that answered the last search by meaning.
+    ///
+    /// It is said out loud, because a search by meaning is only as good as
+    /// the model that answered it, and there is a backend that is not a model
+    /// at all.
+    semantic_backend: String,
     /// Whether the text has to be a whole word.
     ///
     /// It does not have to be by default: `cat` is found in `catalog` too.
@@ -155,6 +175,12 @@ pub struct SearchPanel {
     /// The second search of the same project reads the files that changed and
     /// leaves the others alone.
     index: SharedIndex,
+    /// The index of the project in vectors.
+    ///
+    /// It is shared with the window for the same reason as the index of the
+    /// files: making it takes a vector for every block of every file, and
+    /// that is not worth doing twice.
+    semantic_index: SharedSemanticIndex,
     /// The places the text was found.
     hits: Vec<SearchHit>,
     collapsed: std::collections::HashSet<PathBuf>,
@@ -201,6 +227,8 @@ impl SearchPanel {
             replace: RenameBox::message("替换"),
             replacing,
             case_sensitive: false,
+            semantic: false,
+            semantic_backend: String::new(),
             whole_word: false,
             regex: false,
             show_path: false,
@@ -213,6 +241,7 @@ impl SearchPanel {
             search_error: None,
             roots,
             index: SharedIndex::default(),
+            semantic_index: SharedSemanticIndex::default(),
             hits: Vec::new(),
             collapsed: Default::default(),
             selected: 0,
@@ -280,6 +309,21 @@ impl SearchPanel {
         self.look_again();
     }
 
+    /// Whether the panel looks for the meaning of the words.
+    pub fn is_semantic(&self) -> bool {
+        self.semantic
+    }
+
+    /// Turns the search by meaning on or off, and looks again.
+    ///
+    /// The rules of the text search do not apply to a search by meaning: a
+    /// sentence is neither a whole word nor a regular expression. They are
+    /// put aside while it is on, and they come back when it is off again.
+    pub fn toggle_semantic(&mut self) {
+        self.semantic = !self.semantic;
+        self.look_again();
+    }
+
     /// Looks for the text again, when there is text to look for.
     ///
     /// The rule is remembered even when there is nothing to look for: the
@@ -297,14 +341,20 @@ impl SearchPanel {
     /// less than the person expects is because of a rule they did not see.
     fn rules_of(&self) -> String {
         let mut rules: Vec<String> = Vec::new();
-        if self.case_sensitive {
-            rules.push("区分大小写".to_owned());
-        }
-        if self.whole_word {
-            rules.push("全字".to_owned());
-        }
-        if self.regex {
-            rules.push("正则".to_owned());
+        if self.semantic {
+            // A search by meaning has no rules of the text search: the
+            // sentence in the box is the whole of what was asked for.
+            rules.push("按意思找".to_owned());
+        } else {
+            if self.case_sensitive {
+                rules.push("区分大小写".to_owned());
+            }
+            if self.whole_word {
+                rules.push("全字".to_owned());
+            }
+            if self.regex {
+                rules.push("正则".to_owned());
+            }
         }
         let kinds = self.wanted_kinds();
         if !kinds.is_empty() {
@@ -424,6 +474,14 @@ impl SearchPanel {
         self.index = index;
     }
 
+    /// Shares the index of the project in vectors with the window.
+    ///
+    /// The index is worth more than one search: making it takes a vector for
+    /// every block of every file of the project.
+    pub fn share_the_semantic_index(&mut self, index: SharedSemanticIndex) {
+        self.semantic_index = index;
+    }
+
     /// The places the text was found.
     pub fn hits(&self) -> &[SearchHit] {
         &self.hits
@@ -505,6 +563,9 @@ impl SearchPanel {
             self.status = "要找的文字不能是空的".to_owned();
             return false;
         }
+        if self.semantic {
+            return self.start_the_search_by_meaning(needle);
+        }
         let roots = self.roots.clone();
         let shared = Arc::clone(&self.index);
         let (sender, answers) = channel();
@@ -548,6 +609,62 @@ impl SearchPanel {
         true
     }
 
+    /// Starts a search for the meaning of the sentence.
+    ///
+    /// The sentence is turned into a vector, and the blocks of the project
+    /// that are nearest to it are the ones that are shown. The index of the
+    /// project in vectors is made on the same thread: it is shared with the
+    /// window, and the files that did not change keep the vectors they had.
+    fn start_the_search_by_meaning(&mut self, needle: String) -> bool {
+        let roots = self.roots.clone();
+        let shared = Arc::clone(&self.semantic_index);
+        let (sender, answers) = channel();
+        let backend = codeweaver_inference::the_backend();
+        self.semantic_backend = backend.name().to_owned();
+        self.status = format!("正在按意思找 {needle}…");
+        std::thread::spawn(move || {
+            let results = {
+                let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
+                // An index of another project is of no use here: the project
+                // the panel searches is the one the index is made of. The
+                // same goes for an index of another model.
+                let stale = shared
+                    .as_ref()
+                    .map(|index| {
+                        index.roots() != roots.as_slice()
+                            || (backend.dimensions() > 0
+                                && index.dimensions() != backend.dimensions())
+                    })
+                    .unwrap_or(true);
+                if stale {
+                    *shared = Some(SemanticIndex::build(&roots, backend.as_ref()));
+                }
+                let index = shared.as_mut().expect("the index is there");
+                // The files that did not change are not read again.
+                index.refresh(&roots, backend.as_ref());
+                let mut results = SearchResults {
+                    files: index.files(),
+                    ..SearchResults::default()
+                };
+                match backend.embed_one(&needle) {
+                    Ok(query) => {
+                        results.hits = index.search(&query, codeweaver_workspace::semantic::MAX_HITS);
+                    }
+                    Err(error) => results.error = Some(error.to_string()),
+                }
+                results
+            };
+            let _ = sender.send(results);
+        });
+        self.answers = Some(answers);
+        self.running = true;
+        self.hits.clear();
+        self.all_hits.clear();
+        self.searched = false;
+        self.selected = 0;
+        true
+    }
+
     /// Collects the answer of the search, if it has come.
     ///
     /// Returns whether something changed, so that the window knows that it
@@ -579,6 +696,20 @@ impl SearchPanel {
     /// the person expects is because of a rule they did not see.
     fn tell_what_was_found(&mut self) {
         let rules = self.rules_of();
+        if self.semantic {
+            self.status = if let Some(error) = &self.search_error {
+                format!("按意思找失败：{error}")
+            } else if self.hits.is_empty() {
+                format!("按意思没找到（后端：{}）{rules}", self.semantic_backend)
+            } else {
+                format!(
+                    "按意思找到 {} 处（后端：{}）{rules}",
+                    self.hits.len(),
+                    self.semantic_backend
+                )
+            };
+            return;
+        }
         self.status = if let Some(error) = &self.search_error {
             format!("正则表达式无效：{}", error.lines().last().unwrap_or(error))
         } else if self.truncated {
@@ -636,6 +767,11 @@ impl SearchPanel {
                     self.show_type = !self.show_type;
                     self.focus = if self.show_type { SearchFocus::Type } else { SearchFocus::Input };
                     self.filter_the_hits();
+                } else if letter.eq_ignore_ascii_case(&'s') {
+                    // The search by meaning: the sentence in the box is
+                    // turned into a vector, and the blocks of the project
+                    // that are nearest to it are the ones that are shown.
+                    self.toggle_semantic();
                 }
             }
             return SearchCommand::None;
@@ -1558,6 +1694,53 @@ mod tests {
         assert_eq!(panel.status(), "要找的文字不能是空的");
     }
 
+    #[test]
+    fn the_search_by_meaning_is_turned_on_by_its_key() {
+        let mut panel = SearchPanel::new(vec![PathBuf::from("C:\\project")], "");
+        assert!(!panel.is_semantic());
+        panel.handle_key(&character("s"), None, false, true);
+        assert!(panel.is_semantic());
+        // The rules of the text search are put aside while it is on.
+        assert!(panel.rules_of().contains("按意思找"));
+        assert!(!panel.rules_of().contains("全字"));
+    }
+
+    #[test]
+    fn a_search_by_meaning_finds_the_block_that_reads_like_it() {
+        let root = scratch("search-panel-by-meaning");
+        fs::write(
+            root.join("save.rs"),
+            "fn save_the_document() {\n    println!(\"saved\");\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("window.rs"),
+            "fn paint_the_window() {\n    println!(\"painted\");\n}\n",
+        )
+        .unwrap();
+
+        let mut panel = SearchPanel::new(vec![root.clone()], "saving a document to the disk");
+        panel.toggle_semantic();
+        assert!(panel.is_semantic());
+        panel.start_search();
+        wait_for_the_search(&mut panel);
+
+        assert!(
+            !panel.hits().is_empty(),
+            "the panel says: {}",
+            panel.status()
+        );
+        assert_eq!(panel.hits()[0].path, root.join("save.rs"));
+        // The place is a block of lines, and it says how near it was.
+        assert!(panel.hits()[0].end_line.is_some());
+        assert!(panel.hits()[0].score.is_some());
+        assert!(
+            panel.status().contains("按意思找到"),
+            "the panel says: {}",
+            panel.status()
+        );
+    }
+
     /// Waits for the search of the panel to finish.
     fn wait_for_the_search(panel: &mut SearchPanel) {
         for _ in 0..200 {
@@ -1616,6 +1799,8 @@ mod tests {
             path: second.join("src").join("main.rs"),
             line: 12,
             text: "the needle is here".to_owned(),
+            end_line: None,
+            score: None,
         };
 
         assert_eq!(
@@ -1818,6 +2003,8 @@ mod tests {
             path: PathBuf::from("Makefile"),
             line: 1,
             text: "needle".to_owned(),
+            end_line: None,
+            score: None,
         };
         assert!(keeps_the_kind("", &hit), "no kind is asked for, every file is kept");
         assert!(!keeps_the_kind("rs", &hit), "a file without an ending is not a Rust file");

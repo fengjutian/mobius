@@ -20,6 +20,7 @@
 pub mod ignore;
 pub mod index;
 pub mod search;
+pub mod semantic;
 pub mod tree;
 pub mod watch;
 pub mod worktree;
@@ -29,6 +30,7 @@ mod testing;
 
 pub use index::{IndexOptions, SymbolEntry, SymbolIndex};
 pub use search::{SearchHit, SearchOptions, SearchResults};
+pub use semantic::{SemanticChanges, SemanticChunk, SemanticIndex};
 pub use tree::{FileForest, FileTree, NodeKind, TreeNode};
 pub use watch::{ChangeDetector, ExternalChange};
 

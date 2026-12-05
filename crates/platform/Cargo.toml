@@ -15,6 +15,7 @@ codeweaver-diff = { path = "../diff" }
 codeweaver-editor-core = { path = "../editor-core" }
 codeweaver-extension-host = { path = "../extension-host" }
 codeweaver-extensions = { path = "../extensions" }
+codeweaver-inference = { path = "../inference" }
 codeweaver-lsp = { path = "../lsp" }
 codeweaver-render = { path = "../render" }
 codeweaver-syntax = { path = "../syntax" }

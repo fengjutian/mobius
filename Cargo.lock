@@ -539,6 +539,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "codeweaver-inference"
+version = "0.12.0"
+dependencies = [
+ "futures",
+ "http_client",
+ "reqwest_client",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "codeweaver-lsp"
 version = "0.12.0"
 dependencies = [
@@ -561,6 +572,7 @@ dependencies = [
  "codeweaver-editor-core",
  "codeweaver-extension-host",
  "codeweaver-extensions",
+ "codeweaver-inference",
  "codeweaver-lsp",
  "codeweaver-render",
  "codeweaver-syntax",
@@ -637,6 +649,7 @@ version = "0.12.0"
 name = "codeweaver-workspace"
 version = "0.12.0"
 dependencies = [
+ "codeweaver-inference",
  "codeweaver-syntax",
  "regex",
  "thiserror 2.0.21",

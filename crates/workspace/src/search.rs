@@ -51,7 +51,7 @@ pub const MAX_HITS: usize = 1000;
 const BINARY_SNIFF_BYTES: usize = 8000;
 
 /// One place where the text was found.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SearchHit {
     /// The file the place is in.
     pub path: PathBuf,
@@ -59,6 +59,16 @@ pub struct SearchHit {
     pub line: usize,
     /// The text of the line, without its line break.
     pub text: String,
+    /// The last line of the place, when the place covers more than one line.
+    ///
+    /// A place that was found by searching for text is one line; a place that
+    /// was found by meaning is a block of lines.
+    pub end_line: Option<usize>,
+    /// How close the place is to what was asked for, in hundredths.
+    ///
+    /// It is there when the place was found by meaning: a place that was
+    /// found by writing is either there or not.
+    pub score: Option<i32>,
 }
 
 /// How a search is done.
@@ -266,6 +276,8 @@ fn walk(
                     path: path.clone(),
                     line: index + 1,
                     text: line.to_owned(),
+                    end_line: None,
+                    score: None,
                 });
                 if results.hits.len() >= options.max_hits {
                     results.truncated = true;
@@ -564,6 +576,8 @@ impl SearchIndex {
                     path: file.path.clone(),
                     line: index + 1,
                     text: line.to_owned(),
+                    end_line: None,
+                    score: None,
                 });
                 if results.hits.len() >= options.max_hits {
                     results.truncated = true;
@@ -1287,7 +1301,7 @@ fn keep_the_whole_words(
 ///
 /// A zero byte is what tells a text file from a picture: a text file has
 /// none in its first few kilobytes.
-fn holds_no_text(bytes: &[u8]) -> bool {
+pub(crate) fn holds_no_text(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(BINARY_SNIFF_BYTES)];
     head.contains(&0)
 }

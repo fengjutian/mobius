@@ -1006,6 +1006,13 @@ pub struct NativeApplication {
     /// one search is thrown away with the panel, and the next search would
     /// read every file of the project all over again.
     search_index: search::SharedIndex,
+    /// The index of the project in vectors.
+    ///
+    /// It is shared with the panel of the search, and it is made on a thread
+    /// of its own: making it means a vector for every block of every file of
+    /// the project, and that takes long enough that the window must not wait
+    /// for it.
+    semantic_index: search::SharedSemanticIndex,
     /// The panel that lists the symbols of the project, when it is open.
     symbol_panel: Option<SymbolPanel>,
     /// The index of the symbols of the project.
@@ -1713,6 +1720,7 @@ impl NativeApplication {
             terminal_has_focus: false,
             search: None,
             search_index: search::SharedIndex::default(),
+            semantic_index: search::SharedSemanticIndex::default(),
             symbol_panel: None,
             symbol_index,
             quick_open: None,
@@ -8459,6 +8467,8 @@ impl NativeApplication {
                 path: codeweaver_lsp::protocol::uri_to_path(&location.uri)?,
                 line: location.range.start.line as usize + 1,
                 text: "引用".to_owned(),
+                end_line: None,
+                score: None,
             })
         }).collect();
         self.sidebar.show(Section::Builtin(Activity::Search));
@@ -10162,7 +10172,7 @@ impl NativeApplication {
                     if collapsed { continue; }
                     rows.extend(hits.into_iter().map(|hit| sidebar::Row {
                         title: hit.text.trim().to_owned(),
-                        detail: format!("第 {} 行", hit.line),
+                        detail: where_the_place_is(hit),
                         depth: 1,
                         directory: false,
                         expanded: false,
@@ -13901,6 +13911,14 @@ impl NativeApplication {
                 return true;
             }
             SearchCommand::ReplaceAll { needle, replacement } => {
+                if panel.is_semantic() {
+                    // There is nothing to replace: a search by meaning finds
+                    // blocks that read like what was asked for, and they are
+                    // not the text that was written.
+                    self.status = Some("按意思找出来的结果不能直接替换".to_owned());
+                    self.search = Some(panel);
+                    return true;
+                }
                 self.begin_replace_review(&panel, &needle, &replacement);
                 self.search = Some(panel);
                 return true;
@@ -13952,11 +13970,54 @@ impl NativeApplication {
         // started again reads the files that changed and leaves the rest
         // alone.
         panel.share_the_index(Arc::clone(&self.search_index));
+        // The index in vectors is shared for the same reason, and it is made
+        // in the background: it takes a vector for every block of every file
+        // of the project.
+        panel.share_the_semantic_index(Arc::clone(&self.semantic_index));
         self.search = Some(panel);
+        self.start_the_semantic_index();
         self.status = Some(if replacing {
             format!("{where_}写要找的文字，回车开始找；Tab 换到替换那一栏")
         } else {
             format!("{where_}写要找的文字，回车开始找")
+        });
+    }
+
+    /// Starts the work of making the index of the project in vectors.
+    ///
+    /// The work is done on a thread of its own: it reads the whole project
+    /// and asks the backend for a vector of every block of it, and that
+    /// takes long enough that the window must not wait for it. The files
+    /// that did not change keep the vectors they had, so the work is done
+    /// once and then only for what moved.
+    fn start_the_semantic_index(&mut self) {
+        let roots = self.the_roots_to_search();
+        if roots.is_empty() {
+            return;
+        }
+        let shared = Arc::clone(&self.semantic_index);
+        std::thread::spawn(move || {
+            let backend = codeweaver_inference::the_backend();
+            let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
+            // An index of another project is of no use here: the project the
+            // panel searches is the one the index is made of. The same goes
+            // for an index of another model.
+            let stale = shared
+                .as_ref()
+                .map(|index| {
+                    index.roots() != roots.as_slice()
+                        || (backend.dimensions() > 0
+                            && index.dimensions() != backend.dimensions())
+                })
+                .unwrap_or(true);
+            if stale {
+                *shared = Some(codeweaver_workspace::semantic::SemanticIndex::build(
+                    &roots,
+                    backend.as_ref(),
+                ));
+            } else if let Some(index) = shared.as_mut() {
+                index.refresh(&roots, backend.as_ref());
+            }
         });
     }
 
@@ -17448,6 +17509,22 @@ fn front_tab(groups: &Groups) -> usize {
     groups.front().unwrap_or(0)
 }
 
+/// Where a place that was found is, in words.
+///
+/// A place that was found by writing is one line, and a place that was found
+/// by meaning is a block of lines that is as near as the model could get to
+/// what was asked for. The two are told apart, because a person who is told
+/// "line 12" and shown a block of forty lines has been told something that
+/// does not fit.
+fn where_the_place_is(hit: &codeweaver_workspace::search::SearchHit) -> String {
+    match (hit.end_line, hit.score) {
+        (Some(end), Some(score)) => format!("第 {}–{} 行 · 像 {score}%", hit.line, end),
+        (Some(end), None) => format!("第 {}–{} 行", hit.line, end),
+        (None, Some(score)) => format!("第 {} 行 · 像 {score}%", hit.line),
+        (None, None) => format!("第 {} 行", hit.line),
+    }
+}
+
 /// Draws the tab strip.
 ///
 /// The tab that is on screen is lighter than the others, and a tab with
@@ -20755,11 +20832,15 @@ mod tests {
                 path: path.clone(),
                 line: 3,
                 text: "first needle".to_owned(),
+                end_line: None,
+                score: None,
             },
             codeweaver_workspace::search::SearchHit {
                 path,
                 line: 8,
                 text: "second needle".to_owned(),
+                end_line: None,
+                score: None,
             },
         ];
 
