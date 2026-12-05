@@ -152,7 +152,7 @@ fn a_field_that_is_not_known_is_ignored() {
             "version": "1.0.0",
             "engines": { "codeweaver": ">=0.10.0" },
             "somethingNew": { "a": 1 },
-            "icon": "./icon.png",
+            "iconPath": "./icon.png",
             "contributes": {
                 "commands": [ { "command": "one.go", "title": "go" } ],
                 "grammars": [ { "scopeName": "source.one" } ],
