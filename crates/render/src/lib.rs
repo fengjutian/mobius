@@ -1,3 +1,4 @@
+mod codicons;
 mod frame_stats;
 mod gpu;
 mod images;
@@ -11,6 +12,8 @@ use glyphon::{
     Attrs, Buffer, Cache, Color as TextColor, Family, FontSystem, Metrics, Resolution, Shaping,
     SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
+pub use codicons::{codepoint_of as icon_codepoint, how_many_glyphs as icon_count};
+pub use codicons::the_names as icon_names;
 pub use frame_stats::{FrameStats, report_line};
 pub use gpu::GpuContext;
 pub use images::{ImageLayer, TextureRegistry};
