@@ -300,6 +300,35 @@ mod tests {
     }
 
     #[test]
+    fn a_request_holds_the_two_halves_of_the_question() {
+        let request = request("fn main() {", "}");
+        assert_eq!(request.prefix, "fn main() {");
+        assert_eq!(request.suffix, "}");
+        assert_eq!(request.max_tokens, 64);
+        assert_eq!(request.deadline, Duration::from_millis(300));
+    }
+
+    #[test]
+    fn the_question_is_sent_in_the_shape_the_servers_answer() {
+        let request = TheRequest {
+            model: "local-model",
+            prompt: "fn main() {",
+            suffix: "}",
+            max_tokens: 64,
+            temperature: 0.0,
+            stop: vec!["\n\n\n".to_owned()],
+        };
+        let body = serde_json::to_value(&request).expect("the body is written");
+        assert_eq!(body["prompt"], "fn main() {");
+        assert_eq!(body["suffix"], "}");
+        assert_eq!(body["max_tokens"], 64);
+        assert!(
+            body.get("stream").is_none(),
+            "the answer comes in one piece"
+        );
+    }
+
+    #[test]
     fn the_answer_of_a_server_is_read_out_of_the_first_choice() {
         let answer = r#"{"choices":[{"text":"let value = 1;\n"}]}"#;
         let answer: TheAnswer = serde_json::from_str(answer).expect("the answer is read");

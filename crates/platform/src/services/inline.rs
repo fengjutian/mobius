@@ -30,8 +30,7 @@ use std::{
 
 use codeweaver_editor_core::Editor;
 use codeweaver_inference::completion::{
-    backend_from_env, budget_from_env, trim_to_the_block, CompletionBackend, CompletionError,
-    CompletionRequest,
+    backend_from_env, budget_from_env, trim_to_the_block, CompletionBackend, CompletionRequest,
 };
 use codeweaver_text::{Buffer, BufferVersion, TextOffset};
 
@@ -118,8 +117,18 @@ impl Default for Inline {
 impl Inline {
     /// Makes the inline completion of the editor.
     pub fn new() -> Self {
+        Self::with_backend(backend_from_env().ok())
+    }
+
+    /// Makes the inline completion of the editor, with the model that answers.
+    ///
+    /// The model is a backend of [ADR-0013]: the caller does not know where
+    /// it runs. A caller that has a model of its own puts it here.
+    ///
+    /// [ADR-0013]: ../../../docs/adr/0013-inference-backend.md
+    pub fn with_backend(backend: Option<Arc<dyn CompletionBackend>>) -> Self {
         Self {
-            backend: backend_from_env().ok(),
+            backend,
             answer: None,
             suggestion: None,
             asked: None,
@@ -135,11 +144,6 @@ impl Inline {
     /// The name of the model that answers.
     pub fn backend_name(&self) -> Option<&str> {
         self.backend.as_ref().map(|backend| backend.name())
-    }
-
-    /// How long the editor waits for an answer.
-    pub fn budget(&self) -> Duration {
-        self.budget
     }
 
     /// Asks the model what could come next at the caret.
@@ -258,11 +262,6 @@ impl Inline {
     /// The suggestion that is on offer.
     pub fn suggestion(&self) -> Option<&Suggestion> {
         self.suggestion.as_ref()
-    }
-
-    /// The text of the suggestion that is on offer.
-    pub fn suggestion_text(&self) -> Option<&str> {
-        self.suggestion.as_ref().map(|suggestion| suggestion.text.as_str())
     }
 
     /// Whether the suggestion belongs to the tab that is on screen.
@@ -397,11 +396,163 @@ fn next_word_of(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codeweaver_inference::completion::{Completion, CompletionError, CompletionRequest};
 
     fn editor_of(text: &str) -> Editor {
         let mut editor = Editor::new(text);
         editor.set_carets(&[TextOffset(text.len())]);
         editor
+    }
+
+    /// A model that always says the same thing.
+    struct TheModel {
+        answer: String,
+    }
+
+    impl CompletionBackend for TheModel {
+        fn name(&self) -> &str {
+            "测试模型"
+        }
+
+        fn complete(&self, _request: &CompletionRequest) -> Result<Completion, CompletionError> {
+            Ok(Completion {
+                text: self.answer.clone(),
+            })
+        }
+    }
+
+    /// A model that is of no use.
+    struct SilentModel;
+
+    impl CompletionBackend for SilentModel {
+        fn name(&self) -> &str {
+            "不说话的模型"
+        }
+
+        fn complete(&self, _request: &CompletionRequest) -> Result<Completion, CompletionError> {
+            Err(CompletionError::Unreachable("没有回答".to_owned()))
+        }
+    }
+
+    /// An inline completion that asks the model that says `answer`.
+    fn inline_of(answer: &str) -> Inline {
+        Inline::with_backend(Some(Arc::new(TheModel {
+            answer: answer.to_owned(),
+        })))
+    }
+
+    /// Waits for the answer of the model.
+    fn wait_for_the_answer(inline: &mut Inline, editor: &Editor) -> bool {
+        for _ in 0..400 {
+            if inline.poll(editor) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    #[test]
+    fn the_answer_of_the_model_becomes_a_suggestion() {
+        let mut inline = inline_of("42;");
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        let suggestion = inline.suggestion().expect("there is a suggestion");
+        assert_eq!(suggestion.text, "42;");
+        assert_eq!(suggestion.offset, 12);
+    }
+
+    #[test]
+    fn a_suggestion_is_put_into_the_text_when_it_is_taken() {
+        let mut inline = inline_of("42;");
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        assert!(inline.accept(&mut editor));
+        assert_eq!(editor.buffer().slice(TextOffset(0)..TextOffset(15)), "let value = 42;");
+    }
+
+    #[test]
+    fn only_the_first_line_is_taken_when_the_first_line_is_asked_for() {
+        let mut inline = inline_of("42;\n    let other = 2;");
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        assert!(inline.accept_first_line(&mut editor));
+        assert_eq!(
+            editor.buffer().slice(TextOffset(0)..TextOffset(15)),
+            "let value = 42;"
+        );
+    }
+
+    #[test]
+    fn only_the_next_word_is_taken_when_the_next_word_is_asked_for() {
+        let mut inline = inline_of("value = 2;");
+        let mut editor = editor_of("let ");
+        editor.set_carets(&[TextOffset(4)]);
+        assert!(inline.ask(0, &editor));
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        assert!(inline.accept_next_word(&mut editor));
+        assert_eq!(editor.buffer().slice(TextOffset(0)..TextOffset(9)), "let value");
+    }
+
+    #[test]
+    fn a_suggestion_that_is_thrown_away_is_not_put_into_the_text() {
+        let mut inline = inline_of("42;");
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        inline.dismiss();
+        assert!(!inline.accept(&mut editor));
+        assert_eq!(editor.buffer().slice(TextOffset(0)..TextOffset(14)), "let value = 1;");
+    }
+
+    #[test]
+    fn an_answer_about_a_text_that_has_moved_on_is_thrown_away() {
+        let mut inline = inline_of("42;");
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        // The text changes while the model is thinking.
+        editor.insert("x").expect("the text is written");
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        assert!(inline.suggestion().is_none(), "the answer is of no use");
+    }
+
+    #[test]
+    fn an_answer_that_comes_too_late_is_thrown_away() {
+        let mut inline = inline_of("42;");
+        // The budget is a nanosecond: nothing can arrive in time.
+        inline.budget = Duration::from_nanos(1);
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        assert!(inline.suggestion().is_none(), "the answer is too late");
+    }
+
+    #[test]
+    fn a_model_that_does_not_answer_leaves_no_suggestion() {
+        let mut inline = Inline::with_backend(Some(Arc::new(SilentModel)));
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        assert!(inline.suggestion().is_none());
+    }
+
+    #[test]
+    fn the_same_text_is_not_asked_about_twice() {
+        let mut inline = inline_of("42;");
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        assert!(!inline.ask(0, &editor), "the same text is not asked about twice");
     }
 
     #[test]
@@ -459,7 +610,7 @@ mod tests {
         if !inline.is_ready() {
             let mut editor = editor_of("let value = 1;\n");
             assert!(!inline.ask(0, &editor));
-            assert!(inline.suggestion_text().is_none());
+            assert!(inline.suggestion().is_none());
         }
     }
 
@@ -467,6 +618,6 @@ mod tests {
     fn a_suggestion_that_is_thrown_away_is_not_on_offer() {
         let mut inline = Inline::new();
         inline.dismiss();
-        assert!(inline.suggestion_text().is_none());
+        assert!(inline.suggestion().is_none());
     }
 }

@@ -8139,6 +8139,14 @@ impl NativeApplication {
         let backwards = self.modifiers.shift_key();
         match key {
             Key::Named(NamedKey::Tab) => {
+                // The state line says which model wrote the text that was
+                // taken: the person has to know that a model was there.
+                let name = self.inline.backend_name().unwrap_or("模型").to_owned();
+                let lines = self
+                    .inline
+                    .suggestion()
+                    .map(|suggestion| suggestion.text.lines().count())
+                    .unwrap_or(0);
                 let editor = &mut self.panes[tab].editor;
                 let taken = if backwards {
                     self.inline.accept_first_line(editor)
@@ -8146,7 +8154,7 @@ impl NativeApplication {
                     self.inline.accept(editor)
                 };
                 if taken {
-                    self.status = Some("已接受行内补全".to_owned());
+                    self.status = Some(format!("已接受行内补全（{name}，{lines} 行）"));
                 }
                 taken
             }
@@ -23487,6 +23495,7 @@ mod tests {
                 annotations: &[],
                 occurrences: &[],
                 bracket: None,
+                ghost: None,
             },
             &mut measurer,
             &app.theme.palette,

@@ -1253,6 +1253,7 @@ mod tests {
             annotations: &[],
             occurrences: &[],
             bracket: None,
+            ghost: None,
         }
     }
 
@@ -1609,6 +1610,47 @@ mod tests {
             scene.glyph_runs[0].text, "fn",
             "the keyword should be the first thing on the line"
         );
+    }
+
+    #[test]
+    fn the_suggestion_of_the_model_is_drawn_as_ghost_text() {
+        let text = "let value = 1;\n";
+        let (view, mut editor) = view_of(text);
+        editor.set_carets(&[TextOffset(text.len() - 1)]);
+        let mut scene = FrameScene::default();
+        let mut measurer = MonospaceMeasurer::new(10.0);
+        let colors = theme();
+        let highlights: &[Highlight] = &[];
+        view.draw(
+            &mut scene,
+            &editor,
+            "",
+            Rect::new(0.0, 0.0, 1000.0, 200.0),
+            BodyOverlay {
+                find: FindOverlay {
+                    bar: None,
+                    matches: &[],
+                    current: None,
+                },
+                highlights,
+                marks: &[],
+                annotations: &[],
+                occurrences: &[],
+                bracket: None,
+                ghost: Some("42;"),
+            },
+            &mut measurer,
+            &colors,
+        );
+
+        let ghost = theme().window.text_ghost;
+        let texts: Vec<&str> = scene
+            .glyph_runs
+            .iter()
+            .filter(|run| run.color == ghost)
+            .map(|run| run.text.as_str())
+            .collect();
+        assert_eq!(texts, vec!["42;"], "the suggestion stands at the caret");
     }
 
     #[test]
