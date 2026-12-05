@@ -1448,6 +1448,11 @@ impl NativeApplication {
         // is needed. The reason is said all the same.
         let symbol_index = settings_path.as_ref().and_then(|path| {
             let path = path.with_file_name("symbol-index.txt");
+            // A file that is not there is not a mistake: it is the first run,
+            // and the index is made when the panel of the symbols is opened.
+            if !path.exists() {
+                return None;
+            }
             match SymbolIndex::load_from(&path) {
                 Ok(index) => Some(index),
                 Err(error) => {
@@ -13640,6 +13645,11 @@ impl NativeApplication {
         // The text that was in the box is kept: the person who searches
         // twice does not have to type the same word twice.
         self.search_needle = panel.needle().to_owned();
+        // The kinds of file may have taken some of the places out of the
+        // list: the side bar shows the places that are shown.
+        if panel.has_searched() {
+            self.search_hits = panel.hits().to_vec();
+        }
         self.search = Some(panel);
         true
     }
@@ -18835,7 +18845,7 @@ mod tests {
 
     #[test]
     fn an_extension_that_is_not_a_path_is_looked_for_in_the_markets() {
-        let mut app = NativeApplication::new(None).expect("the application starts");
+        let (mut app, _) = an_editor_with_its_own_settings("extension-no-market");
         // Without a market there is nowhere to look.
         assert!(!app.install_the_extension("publisher.name"));
         assert!(app.status.as_deref().is_some_and(|text| text.contains("没有配市场")));
@@ -18843,13 +18853,7 @@ mod tests {
 
     #[test]
     fn a_market_that_does_not_have_the_extension_says_so() {
-        let mut app = NativeApplication::new(None).expect("the application starts");
-        let market = crate::testing::scratch_dir("market-check").join("market.json");
-        std::fs::write(&market, "{ \"extensions\": [] }").expect("the market is written");
-        let _ = app.user_settings.set(
-            EXTENSION_MARKETPLACES,
-            serde_json::json!([market.display().to_string()]),
-        );
+        let (mut app, _) = an_editor_with_an_empty_market("market-check");
         // The name is not a path, so the editor looks for it in the market —
         // and the market does not have it. The install runs on a thread of
         // its own, so the window answers at once.
@@ -18890,12 +18894,25 @@ mod tests {
             ] }"#,
         )
         .expect("the market is written");
-        let mut app = NativeApplication::new(None).expect("the application starts");
+        let mut app = an_editor_with_settings_in(directory.join("settings.json"));
         let _ = app.user_settings.set(
             EXTENSION_MARKETPLACES,
             serde_json::json!([market.display().to_string()]),
         );
         app
+    }
+
+    /// An editor that knows a market that has nothing in it.
+    fn an_editor_with_an_empty_market(key: &str) -> (NativeApplication, PathBuf) {
+        let directory = crate::testing::scratch_dir(key);
+        let market = directory.join("market.json");
+        std::fs::write(&market, "{ \"extensions\": [] }").expect("the market is written");
+        let mut app = an_editor_with_settings_in(directory.join("settings.json"));
+        let _ = app.user_settings.set(
+            EXTENSION_MARKETPLACES,
+            serde_json::json!([market.display().to_string()]),
+        );
+        (app, market)
     }
 
     /// Waits for the thread that reads the markets.
@@ -19059,7 +19076,7 @@ mod tests {
             ] }"#,
         )
         .expect("the market is written");
-        let mut app = NativeApplication::new(None).expect("the application starts");
+        let mut app = an_editor_with_settings_in(directory.join("settings.json"));
         let _ = app.user_settings.set(
             EXTENSION_MARKETPLACES,
             serde_json::json!([market.display().to_string()]),
@@ -21181,6 +21198,87 @@ mod tests {
             app.editor().text(),
             "the needle is here\n",
             "the bulk edit went back as one change"
+        );
+    }
+
+    #[test]
+    fn only_the_files_of_the_kinds_that_are_wanted_are_replaced() {
+        let directory = scratch_project("search-replaces-by-kind");
+        let file = directory.join("main.rs");
+        fs::write(&file, "the needle is here\n").unwrap();
+        let other = directory.join("notes.txt");
+        fs::write(&other, "a needle here\n").unwrap();
+
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        // The panel is opened to find and to replace.
+        app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+        app.handle_search_key(&character("h"), None);
+        app.modifiers = ModifiersState::default();
+        for letter in ["n", "e", "e", "d", "l", "e"] {
+            app.handle_search_key(&character(letter), Some(letter));
+        }
+        app.handle_search_key(&named(NamedKey::Enter), None);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while app
+            .search
+            .as_ref()
+            .is_some_and(|panel| panel.is_running())
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the search did not finish"
+            );
+            app.pump_search();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let hits = app
+            .search
+            .as_ref()
+            .expect("the panel is open")
+            .hits()
+            .to_vec();
+        assert_eq!(hits.len(), 2, "the text is in two files");
+
+        // Only the Rust files are wanted: the other file is taken out of the
+        // list of the places that are found.
+        app.modifiers = ModifiersState::ALT;
+        app.handle_search_key(&character("t"), None);
+        app.modifiers = ModifiersState::default();
+        for letter in ["r", "s"] {
+            app.handle_search_key(&character(letter), Some(letter));
+        }
+        let hits = app
+            .search
+            .as_ref()
+            .expect("the panel is open")
+            .hits()
+            .to_vec();
+        assert_eq!(hits.len(), 1, "only the Rust file is left");
+        assert_eq!(hits[0].path, file);
+
+        // The replacement is written and confirmed: the file that is not of
+        // the kind that is wanted is left alone.
+        app.handle_search_key(&named(NamedKey::Tab), None);
+        app.handle_search_key(&named(NamedKey::Tab), None);
+        app.handle_search_key(&named(NamedKey::Tab), None);
+        for letter in ["p", "i", "n"] {
+            app.handle_search_key(&character(letter), Some(letter));
+        }
+        app.handle_search_key(&named(NamedKey::Enter), None);
+        assert!(app.replace_review.is_some(), "the replacement is shown first");
+        for _ in 0..4 {
+            app.handle_search_key(&named(NamedKey::Enter), None);
+        }
+        assert!(app.replace_review.is_none());
+        assert_eq!(
+            app.editor().text(),
+            "the pin is here\n",
+            "the file that was wanted is changed"
+        );
+        assert_eq!(
+            fs::read_to_string(&other).unwrap(),
+            "a needle here\n",
+            "the file of another kind is left alone"
         );
     }
 
@@ -26860,16 +26958,40 @@ mod tests {
     /// An editor whose extensions live in a folder of their own.
     ///
     /// The folder of the user is not touched: the checks of this crate write
-    /// in a folder of their own.
+    /// in a folder of their own. The settings are in a file of their own for
+    /// the same reason — a check that writes a setting must not write into the
+    /// settings of the person who runs it.
     fn an_editor_with_its_own_extension_folder(name: &str) -> (NativeApplication, PathBuf) {
         let directory = scratch_dir(name);
         let folder = directory.join("extensions");
         fs::create_dir_all(&folder).expect("the folder is made");
-        let mut app = NativeApplication::new(None).expect("the application starts");
+        let mut app = an_editor_with_settings_in(directory.join("settings.json"));
         app.extension_folder = Some(folder.clone());
         app.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![folder.clone()]);
         (app, folder)
+    }
+
+    /// An editor whose settings are in a file of their own.
+    ///
+    /// The file of the person who runs the tests is not touched: a check that
+    /// writes a setting must not write into the settings of the person. It
+    /// also must not **read** them: a check that says what happens when a
+    /// setting is not there would otherwise be told about the settings of
+    /// whoever runs the checks.
+    fn an_editor_with_its_own_settings(name: &str) -> (NativeApplication, PathBuf) {
+        let directory = scratch_dir(name);
+        let path = directory.join("settings.json");
+        let app = an_editor_with_settings_in(path.clone());
+        (app, path)
+    }
+
+    /// An editor whose settings are in the file that is named.
+    fn an_editor_with_settings_in(path: PathBuf) -> NativeApplication {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.settings_path = Some(path.clone());
+        app.user_settings = UserSettings::read(Some(path));
+        app
     }
 
     #[test]

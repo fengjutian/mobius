@@ -61,11 +61,11 @@ const TOGGLE_GAP: f32 = 6.0;
 
 /// The keys the panel takes.
 pub const HINT: &str =
-    "↑↓ 选结果 · Enter 打开 · Alt+G 折叠 · Alt+C 大小写 · Alt+W 全词 · Alt+R 正则 · Alt+P 路径";
+    "↑↓ 选结果 · Enter 打开 · Alt+G 折叠 · Alt+C 大小写 · Alt+W 全词 · Alt+R 正则 · Alt+P 路径 · Alt+T 类型";
 
 /// The keys the panel takes, when it replaces as well as finds.
 pub const REPLACE_HINT: &str =
-    "↑↓ 选结果 · Alt+G 折叠 · Alt+C 大小写 · Alt+W 全词 · Alt+R 正则 · Alt+P 路径 · 替换栏 Enter 预览";
+    "↑↓ 选结果 · Alt+G 折叠 · Alt+C 大小写 · Alt+W 全词 · Alt+R 正则 · Alt+P 路径 · Alt+T 类型 · 替换栏 Enter 预览";
 
 /// Where the focus of the panel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +135,15 @@ pub struct SearchPanel {
     /// on the search itself: changing the filter does not make the editor
     /// walk the project all over again.
     all_hits: Vec<SearchHit>,
+    /// Whether a search has been made.
+    ///
+    /// The status of the panel is only talked about after a search: before
+    /// that the panel says what is to be done, not what was found.
+    searched: bool,
+    /// Whether the last search stopped because there were too many places.
+    truncated: bool,
+    /// The error of the last search, if it had one.
+    search_error: Option<String>,
     /// The roots of the project that is searched.
     ///
     /// A workspace can name more than one folder, and the search looks in all
@@ -199,6 +208,9 @@ impl SearchPanel {
             type_filter: RenameBox::message("类型"),
             show_type: false,
             all_hits: Vec::new(),
+            searched: false,
+            truncated: false,
+            search_error: None,
             roots,
             index: SharedIndex::default(),
             hits: Vec::new(),
@@ -228,6 +240,15 @@ impl SearchPanel {
     /// Whether the panel replaces as well as finds.
     pub fn is_replacing(&self) -> bool {
         self.replacing
+    }
+
+    /// Whether a search has been made.
+    ///
+    /// The places that are shown are only about the search that was made: the
+    /// window keeps them when the panel is closed, and it does not throw
+    /// away the places of another kind of search.
+    pub fn has_searched(&self) -> bool {
+        self.searched
     }
 
     /// Whether the case of the letters counts.
@@ -275,17 +296,17 @@ impl SearchPanel {
     /// The rules that are in force are said out loud: a search that finds
     /// less than the person expects is because of a rule they did not see.
     fn rules_of(&self) -> String {
-        let mut rules = Vec::new();
+        let mut rules: Vec<String> = Vec::new();
         if self.case_sensitive {
-            rules.push("区分大小写");
+            rules.push("区分大小写".to_owned());
         }
         if self.whole_word {
-            rules.push("全字");
+            rules.push("全字".to_owned());
         }
         if self.regex {
-            rules.push("正则");
+            rules.push("正则".to_owned());
         }
-        let kinds = self.type_filter.text().trim();
+        let kinds = self.wanted_kinds();
         if !kinds.is_empty() {
             rules.push(format!("类型 {kinds}"));
         }
@@ -301,7 +322,7 @@ impl SearchPanel {
     /// person who changes the kinds of file does not make the editor walk the
     /// project all over again.
     fn filter_the_hits(&mut self) {
-        let wanted = self.type_filter.text().trim().to_owned();
+        let wanted = self.wanted_kinds();
         self.hits = self
             .all_hits
             .iter()
@@ -309,6 +330,22 @@ impl SearchPanel {
             .cloned()
             .collect();
         self.selected = 0;
+        if self.searched {
+            // The number of places that are shown changed: the person is told
+            // how many are left, or that there are none.
+            self.tell_what_was_found();
+        }
+    }
+
+    /// The kinds of file that are kept, if the box of them is shown.
+    ///
+    /// A box that is hidden keeps nothing: the filter is only in force while
+    /// the person can see it.
+    fn wanted_kinds(&self) -> String {
+        if !self.show_type {
+            return String::new();
+        }
+        self.type_filter.text().trim().to_owned()
     }
 
     /// Puts the kinds of file on the places that were found.
@@ -348,8 +385,12 @@ impl SearchPanel {
         match self.focus {
             SearchFocus::Replace => self.replace.type_text(text),
             SearchFocus::Path => self.path.type_text(text),
+            SearchFocus::Type => self.type_filter.type_text(text),
             _ => self.box_.type_text(text),
         }
+        // The kinds of file are written one letter at a time: the list of the
+        // places follows the letters as they are written.
+        self.filter_the_hits_if_the_kinds_are_being_written();
     }
 
     /// The box that has the focus.
@@ -499,6 +540,10 @@ impl SearchPanel {
         self.answers = Some(answers);
         self.running = true;
         self.hits.clear();
+        // The places of the last search are gone: they are of another text,
+        // and a person who filters them would see places that do not match.
+        self.all_hits.clear();
+        self.searched = false;
         self.selected = 0;
         true
     }
@@ -520,19 +565,35 @@ impl SearchPanel {
         self.running = false;
         self.hits = results.hits;
         self.all_hits = self.hits.clone();
+        self.searched = true;
+        self.truncated = results.truncated;
+        self.search_error = results.error;
         self.filter_the_hits();
         self.selected = 0;
+        true
+    }
+
+    /// Says what the last search found.
+    ///
+    /// The kinds of file are said out loud too: a search that finds less than
+    /// the person expects is because of a rule they did not see.
+    fn tell_what_was_found(&mut self) {
         let rules = self.rules_of();
-        self.status = if let Some(error) = results.error {
-            format!("正则表达式无效：{}", error.lines().last().unwrap_or(&error))
-        } else if results.truncated {
+        self.status = if let Some(error) = &self.search_error {
+            format!("正则表达式无效：{}", error.lines().last().unwrap_or(error))
+        } else if self.truncated {
             format!("找到 {} 处（太多了，只看前面这些）{rules}", self.hits.len())
         } else if self.hits.is_empty() {
             format!("没有找到{rules}")
         } else {
-            format!("在 {} 个文件里找到 {} 处{rules}", results.files, self.hits.len())
+            // The files are the ones the places that are shown are in: the
+            // kinds of file may have taken some of them out.
+            let mut files: std::collections::HashSet<&Path> = std::collections::HashSet::new();
+            for hit in &self.hits {
+                files.insert(hit.path.as_path());
+            }
+            format!("在 {} 个文件里找到 {} 处{rules}", files.len(), self.hits.len())
         };
-        true
     }
 
     /// Gives a key to the panel.
@@ -631,6 +692,14 @@ impl SearchPanel {
                             // looks at now.
                             self.focus = SearchFocus::Results;
                         }
+                        SearchCommand::None
+                    }
+                    SearchFocus::Type => {
+                        // The kinds of file are a filter on the places that
+                        // were found: the search is not made again, the list
+                        // is filtered and the person looks at it.
+                        self.filter_the_hits();
+                        self.focus = SearchFocus::Results;
                         SearchCommand::None
                     }
                     SearchFocus::Results => {
@@ -736,35 +805,71 @@ pub fn draw_background(scene: &mut FrameScene, viewport: Rect, theme: &Palette) 
 /// How much room the boxes of the search take in the side bar.
 ///
 /// The box the text is looked for in is always there; the box the replacement
-/// is written in is there when the panel replaces as well as finds.
+/// is written in is there when the panel replaces as well as finds, and the
+/// boxes of the path and of the kinds of file are there when they are shown.
 const SIDEBAR_FIELD_HEIGHT: f32 = 28.0;
 const SIDEBAR_FIELD_INSET: f32 = 8.0;
 
 pub fn sidebar_boxes_height(panel: &SearchPanel) -> f32 {
-    2.0 * SIDEBAR_FIELD_INSET + SIDEBAR_FIELD_HEIGHT
-        + if panel.is_replacing() { BOX_GAP + SIDEBAR_FIELD_HEIGHT } else { 0.0 }
+    2.0 * SIDEBAR_FIELD_INSET
+        + SIDEBAR_FIELD_HEIGHT * panel.sidebar_field_count() as f32
+        + BOX_GAP * (panel.sidebar_field_count().saturating_sub(1)) as f32
 }
 
 impl SearchPanel {
     pub fn press_sidebar_field(&mut self, area: Rect, point: Point) -> bool {
         let focus = sidebar_fields(self, area)
+            .into_iter()
             .find(|(_, _, bounds)| bounds.contains(point))
             .map(|(focus, _, _)| focus);
         let Some(focus) = focus else { return false; };
         self.focus = focus;
         true
     }
+
+    /// How many boxes the panel has in the side bar.
+    fn sidebar_field_count(&self) -> usize {
+        1 + usize::from(self.replacing) + usize::from(self.show_path) + usize::from(self.show_type)
+    }
 }
 
-fn sidebar_fields(panel: &SearchPanel, area: Rect) -> impl Iterator<Item = (SearchFocus, &str, Rect)> {
+fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &str, Rect)> {
     let width = (area.size.width - 2.0 * SIDEBAR_FIELD_INSET).max(1.0);
     let x = area.origin.x + SIDEBAR_FIELD_INSET;
-    let y = area.origin.y + SIDEBAR_FIELD_INSET;
-    [
-        (SearchFocus::Input, panel.needle(), Rect::new(x, y, width, SIDEBAR_FIELD_HEIGHT)),
-        (SearchFocus::Replace, panel.replacement(),
-            Rect::new(x, y + SIDEBAR_FIELD_HEIGHT + BOX_GAP, width, SIDEBAR_FIELD_HEIGHT)),
-    ].into_iter().take(if panel.is_replacing() { 2 } else { 1 })
+    // The boxes that are there: the one the text is looked for in is always
+    // there, the others are there when they are shown.
+    let boxes: Vec<(SearchFocus, &str)> = {
+        let mut boxes = vec![(SearchFocus::Input, panel.needle())];
+        if panel.is_replacing() {
+            boxes.push((SearchFocus::Replace, panel.replacement()));
+        }
+        if panel.show_path {
+            boxes.push((SearchFocus::Path, panel.path.text()));
+        }
+        if panel.show_type {
+            boxes.push((SearchFocus::Type, panel.type_filter.text()));
+        }
+        boxes
+    };
+    boxes
+        .into_iter()
+        .enumerate()
+        .map(|(index, (focus, text))| {
+            let y = area.origin.y + SIDEBAR_FIELD_INSET + index as f32 * (SIDEBAR_FIELD_HEIGHT + BOX_GAP);
+            (focus, text, Rect::new(x, y, width, SIDEBAR_FIELD_HEIGHT))
+        })
+        .collect()
+}
+
+/// The words that stand in for a box that has nothing written in it.
+fn placeholder_of(focus: SearchFocus) -> &'static str {
+    match focus {
+        SearchFocus::Input => "搜索项目",
+        SearchFocus::Replace => "替换为",
+        SearchFocus::Path => "路径包含",
+        SearchFocus::Type => "类型（rs,md）",
+        SearchFocus::Results => "",
+    }
 }
 
 /// Draws the boxes of the search at the top of the side bar.
@@ -793,7 +898,7 @@ pub fn draw_sidebar_boxes(
         let field = Rect::new(bounds.origin.x + 8.0, bounds.origin.y + 5.0,
             (bounds.size.width - 16.0).max(0.0), 18.0);
         let Some(field_clip) = field.intersection(clip) else { continue; };
-        let placeholder = if focus == SearchFocus::Input { "搜索项目" } else { "替换为" };
+        let placeholder = placeholder_of(focus);
         let advance = measurer.measure(text, 13.0).width;
         let offset = (advance + 1.0 - field.size.width).max(0.0);
         scene.push_text(
@@ -1045,11 +1150,14 @@ pub fn draw_panel(
     let room = REPLACE_ROOM
         * (u8::from(panel.is_replacing()) + u8::from(panel.show_path) + u8::from(panel.show_type))
             as f32;
+    // The boxes stand one under the other: each of them takes a room of its
+    // own, and the list of the places starts under the last one.
+    let mut next_top = REPLACE_TOP;
     if panel.is_replacing() {
         draw_box(
             scene,
             viewport,
-            Rect::new(BOX_LEFT, REPLACE_TOP, width, BOX_HEIGHT),
+            Rect::new(BOX_LEFT, next_top, width, BOX_HEIGHT),
             BoxText {
                 label: &panel.replace_field().title(),
                 text: panel.replacement(),
@@ -1058,21 +1166,32 @@ pub fn draw_panel(
             measurer,
             theme,
         );
+        next_top += REPLACE_ROOM;
     }
     if panel.show_path {
         draw_box(
             scene,
             viewport,
-            Rect::new(
-                BOX_LEFT,
-                REPLACE_TOP + if panel.is_replacing() { REPLACE_ROOM } else { 0.0 },
-                width,
-                BOX_HEIGHT,
-            ),
+            Rect::new(BOX_LEFT, next_top, width, BOX_HEIGHT),
             BoxText {
                 label: "路径（逗号分隔，! 排除）",
                 text: panel.path.text(),
                 focused: panel.focus() == SearchFocus::Path,
+            },
+            measurer,
+            theme,
+        );
+        next_top += REPLACE_ROOM;
+    }
+    if panel.show_type {
+        draw_box(
+            scene,
+            viewport,
+            Rect::new(BOX_LEFT, next_top, width, BOX_HEIGHT),
+            BoxText {
+                label: "类型（逗号分隔，如 rs,md）",
+                text: panel.type_filter.text(),
+                focused: panel.focus() == SearchFocus::Type,
             },
             measurer,
             theme,
@@ -1619,5 +1738,131 @@ mod tests {
             }
             other => panic!("the enter key did not open the place: {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_alt_t_key_shows_the_box_of_the_kinds_of_file() {
+        let mut panel = SearchPanel::new(vec![PathBuf::from("C:\\project")], "needle");
+
+        panel.handle_key(&character("t"), None, false, true);
+
+        assert_eq!(panel.focus(), SearchFocus::Type);
+        assert!(!panel.has_searched(), "nothing was searched for yet");
+    }
+
+    #[test]
+    fn the_kinds_of_file_take_the_places_of_the_other_files_out() {
+        let root = scratch("search-panel-filters-by-kind");
+        fs::write(root.join("main.rs"), "the needle is here\n").unwrap();
+        fs::write(root.join("notes.md"), "the needle is there\n").unwrap();
+        fs::write(root.join("plain.txt"), "the needle is everywhere\n").unwrap();
+
+        let mut panel = SearchPanel::new(vec![root.clone()], "needle");
+        panel.start_search();
+        wait_for_the_search(&mut panel);
+        assert_eq!(panel.hits().len(), 3, "every file is searched at first");
+
+        // The box of the kinds of file is shown, and the Rust files are kept.
+        panel.handle_key(&character("t"), None, false, true);
+        panel.type_text("rs");
+        assert_eq!(panel.focus(), SearchFocus::Type);
+        assert_eq!(panel.hits().len(), 1, "only the Rust file is left");
+        assert_eq!(panel.hits()[0].path, root.join("main.rs"));
+        assert!(
+            panel.status().contains("类型 rs"),
+            "the panel says: {}",
+            panel.status()
+        );
+    }
+
+    #[test]
+    fn the_kinds_of_file_keep_the_places_of_several_kinds() {
+        let root = scratch("search-panel-keeps-several-kinds");
+        fs::write(root.join("main.rs"), "needle\n").unwrap();
+        fs::write(root.join("notes.md"), "needle\n").unwrap();
+        fs::write(root.join("plain.txt"), "needle\n").unwrap();
+
+        let mut panel = SearchPanel::new(vec![root.clone()], "needle");
+        panel.start_search();
+        wait_for_the_search(&mut panel);
+
+        panel.handle_key(&character("t"), None, false, true);
+        panel.type_text("rs,md");
+        assert_eq!(panel.hits().len(), 2, "the Rust file and the Markdown file are left");
+    }
+
+    #[test]
+    fn the_box_of_the_kinds_of_file_is_hidden_when_it_is_turned_off() {
+        let root = scratch("search-panel-hides-the-kinds");
+        fs::write(root.join("main.rs"), "needle\n").unwrap();
+        fs::write(root.join("plain.txt"), "needle\n").unwrap();
+
+        let mut panel = SearchPanel::new(vec![root.clone()], "needle");
+        panel.start_search();
+        wait_for_the_search(&mut panel);
+
+        panel.handle_key(&character("t"), None, false, true);
+        panel.type_text("rs");
+        assert_eq!(panel.hits().len(), 1);
+
+        // The box is turned off: the filter is off with it, and the places
+        // of every file are shown again.
+        panel.handle_key(&character("t"), None, false, true);
+        assert_eq!(panel.focus(), SearchFocus::Input);
+        assert_eq!(panel.hits().len(), 2, "the filter is not in force any more");
+    }
+
+    #[test]
+    fn the_places_of_a_file_without_an_ending_are_kept_when_nothing_is_asked_for() {
+        let hit = SearchHit {
+            path: PathBuf::from("Makefile"),
+            line: 1,
+            text: "needle".to_owned(),
+        };
+        assert!(keeps_the_kind("", &hit), "no kind is asked for, every file is kept");
+        assert!(!keeps_the_kind("rs", &hit), "a file without an ending is not a Rust file");
+    }
+
+    #[test]
+    fn the_box_of_the_kinds_of_file_is_in_the_side_bar() {
+        use codeweaver_render::TextShaper;
+        use crate::editor_view::ShaperMeasurer;
+
+        let mut panel = SearchPanel::new(vec![PathBuf::from("C:\\project")], "needle");
+        panel.handle_key(&character("t"), None, false, true);
+        panel.type_text("rs");
+
+        let mut scene = FrameScene::default();
+        let mut shaper = TextShaper::new();
+        let mut measurer = ShaperMeasurer::new(&mut shaper, TextFamily::SansSerif);
+        let theme = crate::theme::builtin::registry().default_theme().palette;
+        let area = Rect::new(48.0, 58.0, 220.0, 600.0);
+        let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
+        draw_sidebar_boxes(&mut scene, viewport, &panel, area, &mut measurer, &theme);
+
+        assert!(
+            scene.glyph_runs.iter().any(|run| run.text.contains("rs")),
+            "the kinds of file are written in a box of their own"
+        );
+        // The box of the kinds of file is under the box of the text.
+        assert!(
+            sidebar_boxes_height(&panel) > SIDEBAR_FIELD_HEIGHT + 2.0 * SIDEBAR_FIELD_INSET,
+            "there is room for two boxes"
+        );
+    }
+
+    #[test]
+    fn the_box_of_the_kinds_of_file_can_be_pressed_in_the_side_bar() {
+        let mut panel = SearchPanel::new(vec![PathBuf::from("C:\\project")], "needle");
+        panel.handle_key(&character("t"), None, false, true);
+
+        let area = Rect::new(48.0, 58.0, 220.0, 600.0);
+        // The second box is the one of the kinds of file.
+        let point = Point {
+            x: 60.0,
+            y: area.origin.y + SIDEBAR_FIELD_INSET + SIDEBAR_FIELD_HEIGHT + BOX_GAP + 4.0,
+        };
+        assert!(panel.press_sidebar_field(area, point));
+        assert_eq!(panel.focus(), SearchFocus::Type);
     }
 }
