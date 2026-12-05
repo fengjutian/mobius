@@ -167,11 +167,16 @@ impl Folds {
     }
 
     /// Whether there is any fold.
+    ///
+    /// Only the tests ask: the editor asks a fold's own question instead of
+    /// whether there are any.
+    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.folds.is_empty()
     }
 
     /// The number of folds.
+    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.folds.len()
     }

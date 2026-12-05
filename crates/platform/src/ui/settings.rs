@@ -1464,6 +1464,7 @@ mod tests {
             max_bytes: 1_000_000,
             trim_trailing_whitespace: false,
             format_on_save: false,
+            format_on_type: true,
             color_theme: "Dark 2026".to_owned(),
             auto_save: "off".to_owned(),
             auto_save_delay: 1000.0,

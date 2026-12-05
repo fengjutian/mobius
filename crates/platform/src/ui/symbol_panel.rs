@@ -68,6 +68,10 @@ pub enum PlaceStyle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     /// The panel looks for the symbols of the project itself.
+    ///
+    /// The language server is asked first today; the variant names the
+    /// panel's own index, so that the two sources stay distinguishable.
+    #[allow(dead_code)]
     Project,
     /// The language server is asked for the symbols of the workspace.
     Server,
@@ -125,12 +129,31 @@ impl SymbolPanel {
     /// A panel that looks for the symbols itself, and maybe asks the server
     /// too.
     fn looking_in(roots: Vec<PathBuf>, server: bool) -> Self {
+        Self::looking_with(roots, server, None)
+    }
+
+    /// A panel that looks in the given folders, with an index that is already
+    /// there.
+    ///
+    /// The index is **refreshed** instead of being built again: only the
+    /// files that changed are read, and the files that did not change are
+    /// left alone.
+    pub fn with_index(roots: Vec<PathBuf>, index: SymbolIndex) -> Self {
+        Self::looking_with(roots, false, Some(index))
+    }
+
+    /// A panel that looks in the given folders, with or without an index that
+    /// is already there.
+    fn looking_with(roots: Vec<PathBuf>, server: bool, index: Option<SymbolIndex>) -> Self {
         let (sender, answers) = channel();
         let where_ = roots.clone();
         // The thread is left to finish on its own: the panel may be gone by
         // then, and the answer is dropped then.
         std::thread::spawn(move || {
-            let index = index_in(&where_, IndexOptions::default());
+            let index = match index {
+                Some(index) => index.refresh_in(&where_, IndexOptions::default()),
+                None => index_in(&where_, IndexOptions::default()),
+            };
             let _ = sender.send(index);
         });
         SymbolPanel {
@@ -251,6 +274,14 @@ impl SymbolPanel {
             .iter()
             .filter_map(|place| self.index.entries.get(*place))
             .collect()
+    }
+
+    /// The index the panel is holding.
+    ///
+    /// The window keeps it: the next look for symbols reads only the files
+    /// that changed.
+    pub fn index(&self) -> &SymbolIndex {
+        &self.index
     }
 
     /// Which symbol is picked.

@@ -236,6 +236,10 @@ impl WindowLayout {
     /// of the window; a window that is split to the right is two columns with
     /// a line between them; a window that is split downwards has one column
     /// under the other.
+    ///
+    /// Only the tests ask for it: the editor asks [`Self::with_agent`] with
+    /// the state of its own panel.
+    #[cfg(test)]
     pub fn of(size: Size, bottom: f32, sidebar_open: bool, shape: &Shape) -> Self {
         Self::with_agent(size, bottom, sidebar_open, shape, true)
     }
@@ -246,6 +250,10 @@ impl WindowLayout {
     /// give to a panel that says "not configured" at the start of every run.
     /// A window whose agent panel is closed gives that third to the text, and
     /// the panel is opened only when the person opens it.
+    ///
+    /// Only the tests ask for it directly: the window asks for its layout
+    /// with the widths the person gave the panels.
+    #[cfg(test)]
     pub fn with_agent(
         size: Size,
         bottom: f32,
@@ -264,6 +272,8 @@ impl WindowLayout {
         )
     }
 
+    /// The layout of a window with the widths of its panels given.
+    #[cfg(test)]
     pub fn with_panel_widths(
         size: Size,
         bottom: f32,

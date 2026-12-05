@@ -106,6 +106,7 @@ use codeweaver_text::{Bias, TextOffset};
 use codeweaver_ui::TextMeasurer;
 use codeweaver_workspace::{
     ChangeDetector, Document, ExternalChange, FileForest, SearchHit, SymbolEntry, Workspace,
+    index::SymbolIndex,
 };
 use codeweaver_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
 use code_action::ActionPopup;
@@ -993,6 +994,12 @@ pub struct NativeApplication {
     search_index: search::SharedIndex,
     /// The panel that lists the symbols of the project, when it is open.
     symbol_panel: Option<SymbolPanel>,
+    /// The index of the symbols of the project.
+    ///
+    /// It is kept between the looks for symbols: the files that did not
+    /// change are not read again, and the index is written down so that the
+    /// next start of the editor does not begin from nothing.
+    symbol_index: Option<SymbolIndex>,
     /// The Ctrl+P file picker.
     quick_open: Option<QuickOpen>,
     /// The text that was in the box the last time.
@@ -1326,8 +1333,6 @@ impl NativeApplication {
         // differently from the others.
         let settings_path = zoom::user_path();
         let user_settings = UserSettings::read(settings_path.clone());
-        let zoom = zoom::from_settings(&user_settings);
-        let settings_errors = user_settings.errors().to_vec();
         // How the editor treats the files that are too big to be treated like
         // the others.
         let large_file_policy = large_file::LargeFilePolicy::from_json(&{
@@ -1429,7 +1434,23 @@ impl NativeApplication {
         // The size of the text the person chose is remembered in a file of the
         // user, next to the file of the keys.
         let zoom = zoom::from_settings(&user_settings);
-        let settings_errors = user_settings.errors().to_vec();
+        let mut settings_errors = user_settings.errors().to_vec();
+        // The index of the symbols of the project, if it was there the last
+        // time the editor was closed.
+        //
+        // A file that cannot be read is a file that is thrown away: the index
+        // is a cache, and a cache that cannot be read is made again when it
+        // is needed. The reason is said all the same.
+        let symbol_index = settings_path.as_ref().and_then(|path| {
+            let path = path.with_file_name("symbol-index.txt");
+            match SymbolIndex::load_from(&path) {
+                Ok(index) => Some(index),
+                Err(error) => {
+                    settings_errors.push(format!("符号索引 {} 读不出来：{error}", path.display()));
+                    None
+                }
+            }
+        });
         // The way the files are saved.
         let trim_trailing_whitespace = user_settings
             .flag(settings::TRIM_TRAILING_WHITESPACE)
@@ -1668,6 +1689,7 @@ impl NativeApplication {
             search: None,
             search_index: search::SharedIndex::default(),
             symbol_panel: None,
+            symbol_index,
             quick_open: None,
             search_needle: String::new(),
             search_hits: Vec::new(),
@@ -9395,6 +9417,10 @@ impl NativeApplication {
 
     /// The status line: the open file, whether it changed, and the last
     /// message.
+    ///
+    /// Only the tests read it back: the window draws the status line instead
+    /// of asking for the string.
+    #[allow(dead_code)]
     fn status_line(&self) -> String {
         let mut status = match self.panes[front_tab(&self.groups)].document.as_ref() {
             Some(document) => {
@@ -13650,6 +13676,11 @@ impl NativeApplication {
             .is_some_and(|server| server.supports_workspace_symbols());
         self.symbol_panel = Some(if from_the_server {
             SymbolPanel::from_the_server(roots.clone())
+        } else if let Some(index) = self.symbol_index.take() {
+            // The index of the last look is still there: it is refreshed
+            // instead of being built again, and only the files that changed
+            // are read.
+            SymbolPanel::with_index(roots, index)
         } else {
             SymbolPanel::new(roots)
         });
@@ -13749,9 +13780,42 @@ impl NativeApplication {
         };
         let arrived = panel.pump();
         if arrived {
-            self.status = Some(panel.status().to_owned());
+            // The index is cloned before the panel is let go: keeping it
+            // needs the whole application, and the panel is still borrowed.
+            let status = panel.status().to_owned();
+            let index = panel.index().clone();
+            self.status = Some(status);
+            // The index is kept and written down: the next look for symbols
+            // reads only the files that changed, and the next start of the
+            // editor does not begin from nothing.
+            self.remember_the_symbol_index(index);
         }
         arrived
+    }
+
+    /// Keeps the index of the symbols and writes it down.
+    ///
+    /// The index is worth more than one look: the files that did not change
+    /// are not read again. A file that cannot be written is not a reason to
+    /// lose the index: it stays in the memory until the editor is closed.
+    fn remember_the_symbol_index(&mut self, index: SymbolIndex) {
+        if let Some(path) = self.the_path_of_the_symbol_index()
+            && let Err(error) = index.save_to(&path)
+        {
+            self.status = Some(format!("符号索引没有写下来：{error}"));
+        }
+        self.symbol_index = Some(index);
+    }
+
+    /// The file the index of the symbols is written to.
+    ///
+    /// It is next to the file of the settings of the person: the index is
+    /// theirs, and it is only worth something if it is there again the next
+    /// time the editor starts.
+    fn the_path_of_the_symbol_index(&self) -> Option<PathBuf> {
+        self.settings_path
+            .as_ref()
+            .map(|path| path.with_file_name("symbol-index.txt"))
     }
 
     /// The folders the search looks in.
@@ -14984,7 +15048,6 @@ impl ApplicationHandler for NativeApplication {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let height = self.window_size(window.scale_factor()).height;
                 if let Some(area) = self.document_preview_area(self.window_size(window.scale_factor())) {
                     if self.command_of_the_key(&event.logical_key.as_ref()).as_deref() == Some("editor.documentPreview") {
                         self.document_preview = None;

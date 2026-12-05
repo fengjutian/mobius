@@ -96,7 +96,8 @@ pub struct Task {
     /// The standard input of the task, when the task takes input.
     ///
     /// A terminal is a task whose input is a pipe: what the person types
-    /// goes into it.
+    /// goes into it. The tests are what reads it back today.
+    #[allow(dead_code)]
     input: Arc<Mutex<Option<ChildStdin>>>,
 }
 
@@ -117,7 +118,9 @@ impl Task {
     /// Starts a program that takes input, and watches what it says.
     ///
     /// The standard input of the program is a pipe: what the person types
-    /// goes into it. This is what a terminal is.
+    /// goes into it. This is what a terminal is; the tests are what starts a
+    /// task this way today.
+    #[allow(dead_code)]
     pub fn start_with_input(
         program: &str,
         args: &[String],
@@ -216,7 +219,8 @@ impl Task {
     /// Writes a line into the task.
     ///
     /// The task says nothing about it: a program that reads its input is
-    /// the one that says something.
+    /// the one that says something. The tests are what writes today.
+    #[allow(dead_code)]
     pub fn write_input(&self, text: &str) -> Result<(), String> {
         let mut guard = self.input.lock().expect("the input lock is not poisoned");
         let Some(input) = guard.as_mut() else {
@@ -231,7 +235,9 @@ impl Task {
     /// Puts a line into what the task has said.
     ///
     /// A shell that reads its input from a pipe echoes nothing: the editor
-    /// says the line itself, so that the panel shows what was typed.
+    /// says the line itself, so that the panel shows what was typed. The
+    /// tests are what calls it today.
+    #[allow(dead_code)]
     pub fn echo(&self, line: &str) {
         let mut output = self.output.lock().expect("the output lock is not poisoned");
         output.lines.push(line.to_owned());

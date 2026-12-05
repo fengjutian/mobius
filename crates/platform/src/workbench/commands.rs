@@ -295,6 +295,10 @@ impl Command {
     /// The condition is written the way VS Code writes it:
     /// `editorTextFocus && !editorReadonly`. A condition that cannot be read
     /// is **said to be wrong**, so that the person can fix it.
+    ///
+    /// Only the registry's tests ask for it today: the commands of the editor
+    /// are given their conditions where they are written.
+    #[allow(dead_code)]
     pub fn when_clause(mut self, text: &str) -> Result<Self, String> {
         self.when = When::Clause(parse_clause(text)?);
         Ok(self)
