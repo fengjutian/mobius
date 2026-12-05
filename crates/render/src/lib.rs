@@ -1,4 +1,5 @@
 mod frame_stats;
+mod gpu;
 mod images;
 mod scene;
 
@@ -10,6 +11,7 @@ use glyphon::{
     SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
 pub use frame_stats::{FrameStats, report_line};
+pub use gpu::GpuContext;
 pub use images::{ImageLayer, TextureRegistry};
 pub use scene::{
     srgb_to_linear, Color, FrameScene, GlyphRun, ImageId, ImageQuad, Point, Quad, Rect, Size,
@@ -74,11 +76,16 @@ struct TextState {
 
 /// Owns all GPU resources for one window and consumes immutable `FrameScene`s.
 pub struct Renderer {
-    _instance: wgpu::Instance,
-    surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    /// The device, queue and surface of this window.
+    ///
+    /// The context is shared by everything that draws: the registry of the
+    /// pictures, the text atlas and the frame timing all use the same device,
+    /// so the memory they take can be accounted for together.
+    gpu: GpuContext,
     config: wgpu::SurfaceConfiguration,
+    /// The present modes this surface offers, so a mode can be checked before
+    /// it is asked for.
+    present_modes: Vec<wgpu::PresentMode>,
     size: PhysicalSize<u32>,
     rect_pipeline: wgpu::RenderPipeline,
     quad_buffer: wgpu::Buffer,
@@ -135,8 +142,7 @@ impl MeasuredText {
 /// Measures text the way the renderer draws it.
 ///
 /// Measuring needs the font system and the shaping, but no GPU. Keeping that
-/// apart from the renderer means the measurements can be taken on their own —
-/// by the benchmarks, and by anything that only needs to know where the
+/// apart from the renderer means the measurements can be taken on their own �?/// by the benchmarks, and by anything that only needs to know where the
 /// characters of a run of text are.
 ///
 /// Shaping a line is the most expensive thing the editor does: a line of
@@ -408,7 +414,7 @@ fn is_han(ch: char) -> bool {
 fn common_han_glyphs_use_the_preferred_family_in_mixed_text() {
     let mut shaper = TextShaper::new();
     let Some(name) = shaper.han_family else { return };
-    let text = "A当前状态0已经包含";
+    let text = "A当前状�?已经包含";
     let shaped = shape_text(
         &mut shaper.font_system, text, 14.0, 22.0, TextFamily::Monospace,
         Some(name), None, None,
@@ -532,32 +538,41 @@ impl Renderer {
     pub fn textures_mut(&mut self) -> &mut TextureRegistry {
         self.images.registry_mut()
     }
+
+    /// The mode the window presents with.
+    pub fn present_mode(&self) -> wgpu::PresentMode {
+        self.config.present_mode
+    }
+
+    /// Changes how the window presents, if the surface offers the mode.
+    ///
+    /// What the user feels is decided here more than anywhere else: waiting
+    /// for the screen adds up to a frame of delay, showing the newest frame
+    /// as soon as it exists does not.
+    pub fn set_present_mode(&mut self, mode: wgpu::PresentMode) -> bool {
+        if !self.present_modes.contains(&mode) {
+            return false;
+        }
+        if self.config.present_mode == mode {
+            return true;
+        }
+        self.config.present_mode = mode;
+        self.config.desired_maximum_frame_latency = if mode == wgpu::PresentMode::Fifo {
+            2
+        } else {
+            1
+        };
+        self.gpu.surface.configure(&self.gpu.device, &self.config);
+        true
+    }
 }
 
 impl Renderer {
     pub async fn new(window: Arc<Window>) -> Result<Self, RendererError> {
         let size = window.inner_size();
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let surface = instance.create_surface(window)?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: Some(&surface),
-            })
-            .await
-            .map_err(|_| RendererError::AdapterNotFound)?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("codeweaver-device"),
-                required_features: required_features(&adapter),
-                required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::Performance,
-                trace: wgpu::Trace::Off,
-            })
-            .await?;
+        let gpu = GpuContext::new(window).await?;
 
-        let capabilities = surface.get_capabilities(&adapter);
+        let capabilities = gpu.surface.get_capabilities(&gpu.adapter);
         // The surface of the window keeps the sRGB encoding, so the hardware
         // turns what goes into it into the colour of the screen: the colours
         // that go in are the linear ones (see `Color::to_linear`), and what
@@ -569,31 +584,49 @@ impl Renderer {
             .find(wgpu::TextureFormat::is_srgb)
             .or_else(|| capabilities.formats.first().copied())
             .ok_or(RendererError::SurfaceFormatNotFound)?;
+        let present = present_mode(&capabilities);
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             width: size.width.max(1),
             height: size.height.max(1),
-            present_mode: wgpu::PresentMode::Fifo,
+            present_mode: present,
             alpha_mode: capabilities.alpha_modes[0],
             view_formats: vec![],
-            desired_maximum_frame_latency: 2,
+            // Two frames are what a window that is drawn only when something
+            // changed wants: one in flight, one being shown. A mode that does
+            // not wait for the screen gets one, so a keystroke is not queued
+            // behind a frame that will never be seen.
+            desired_maximum_frame_latency: if present == wgpu::PresentMode::Fifo {
+                2
+            } else {
+                1
+            },
         };
-        surface.configure(&device, &config);
+        gpu.surface.configure(&gpu.device, &config);
 
-        let rect_pipeline = create_rect_pipeline(&device, format);
+        let rect_pipeline = create_rect_pipeline(&gpu.device, format);
         let quad_capacity = 64;
-        let quad_buffer = create_quad_buffer(&device, quad_capacity);
-        let overlay_quad_buffer = create_quad_buffer(&device, quad_capacity);
-        let cache = Cache::new(&device);
-        let mut atlas = TextAtlas::new(&device, &queue, &cache, format);
-        let viewport = Viewport::new(&device, &cache);
-        let renderer =
-            TextRenderer::new(&mut atlas, &device, wgpu::MultisampleState::default(), None);
+        let quad_buffer = create_quad_buffer(&gpu.device, quad_capacity);
+        let overlay_quad_buffer = create_quad_buffer(&gpu.device, quad_capacity);
+        let cache = Cache::new(&gpu.device);
+        let mut atlas = TextAtlas::new(&gpu.device, &gpu.queue, &cache, format);
+        let viewport = Viewport::new(&gpu.device, &cache);
+        let renderer = TextRenderer::new(
+            &mut atlas,
+            &gpu.device,
+            wgpu::MultisampleState::default(),
+            None,
+        );
         // The letters of the overlay are drawn in another round, so they need
         // a renderer of their own. The atlas is shared: the letters of both
         // rounds live in the same texture.
-        let overlay = TextRenderer::new(&mut atlas, &device, wgpu::MultisampleState::default(), None);
+        let overlay = TextRenderer::new(
+            &mut atlas,
+            &gpu.device,
+            wgpu::MultisampleState::default(),
+            None,
+        );
         let text = TextState {
             shaper: TextShaper::new(),
             swash_cache: SwashCache::new(),
@@ -603,15 +636,13 @@ impl Renderer {
             overlay,
         };
 
-        let frame_stats = FrameStats::new(&device, &queue);
-        let images = ImageLayer::new(&device, format);
+        let frame_stats = FrameStats::new(&gpu.device, &gpu.queue);
+        let images = ImageLayer::new(&gpu.device, format);
 
         Ok(Self {
-            _instance: instance,
-            surface,
-            device,
-            queue,
+            gpu,
             config,
+            present_modes: capabilities.present_modes.clone(),
             size,
             rect_pipeline,
             quad_buffer,
@@ -644,7 +675,7 @@ impl Renderer {
         self.size = size;
         self.config.width = size.width;
         self.config.height = size.height;
-        self.surface.configure(&self.device, &self.config);
+        self.gpu.surface.configure(&self.gpu.device, &self.config);
     }
 
     pub fn logical_size(&self, scale_factor: f64) -> Size {
@@ -682,33 +713,33 @@ impl Renderer {
         let quad_count = instances.len() as u32;
         let overlay_quad_count = overlay_instances.len() as u32;
         upload_quads(
-            &self.device,
-            &self.queue,
+            &self.gpu.device,
+            &self.gpu.queue,
             instances,
             &mut self.quad_buffer,
             &mut self.quad_capacity,
         );
         upload_quads(
-            &self.device,
-            &self.queue,
+            &self.gpu.device,
+            &self.gpu.queue,
             overlay_instances,
             &mut self.overlay_quad_buffer,
             &mut self.overlay_quad_capacity,
         );
         self.prepare_text(scene, scale)?;
         self.images.prepare(
-            &self.device,
-            &self.queue,
+            &self.gpu.device,
+            &self.gpu.queue,
             &scene.images,
             scale,
             (self.size.width, self.size.height),
         );
 
-        let output = match self.surface.get_current_texture() {
+        let output = match self.gpu.surface.get_current_texture() {
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 // The swap chain can become invalid even at the same size.
-                self.surface.configure(&self.device, &self.config);
-                self.surface.get_current_texture()?
+                self.gpu.surface.configure(&self.gpu.device, &self.config);
+                self.gpu.surface.get_current_texture()?
             }
             result => result?,
         };
@@ -769,10 +800,10 @@ impl Renderer {
         if let Some(stats) = &self.frame_stats {
             stats.encode(&mut encoder);
         }
-        self.queue.submit([encoder.finish()]);
+        self.gpu.queue.submit([encoder.finish()]);
         output.present();
         if let Some(stats) = &mut self.frame_stats {
-            stats.after_submit(&self.device);
+            stats.after_submit(&self.gpu.device);
         }
         self.text.atlas.trim();
         Ok(())
@@ -780,7 +811,7 @@ impl Renderer {
 
     fn prepare_text(&mut self, scene: &FrameScene, scale: f32) -> Result<(), RendererError> {
         self.text.viewport.update(
-            &self.queue,
+            &self.gpu.queue,
             Resolution {
                 width: self.size.width,
                 height: self.size.height,
@@ -875,8 +906,8 @@ impl Renderer {
             })
             .collect();
         renderer.prepare(
-            &self.device,
-            &self.queue,
+            &self.gpu.device,
+            &self.gpu.queue,
             font_system,
             atlas,
             viewport,
@@ -887,8 +918,8 @@ impl Renderer {
         // the atlas is written to, and a texture that is written to cannot be
         // read in the same pass.
         overlay.prepare(
-            &self.device,
-            &self.queue,
+            &self.gpu.device,
+            &self.gpu.queue,
             font_system,
             atlas,
             viewport,
@@ -987,6 +1018,38 @@ fn quad_instance(
     })
 }
 
+/// The environment variable that asks for a present mode.
+pub const PRESENT_MODE_VARIABLE: &str = "CODEWEAVER_PRESENT_MODE";
+
+/// The present mode a run asked for, or the one that waits for the screen.
+///
+/// `fifo` tears nothing and locks a frame to the refresh; `mailbox` shows the
+/// newest frame without waiting for the screen; `immediate` may tear but never
+/// queues. The waiting mode is the default, and a mode the surface does not
+/// offer is not used: asking for it would fail to configure the surface.
+fn present_mode(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::PresentMode {
+    let asked = std::env::var(PRESENT_MODE_VARIABLE).ok();
+    let wanted = asked
+        .as_deref()
+        .and_then(parse_present_mode)
+        .unwrap_or(wgpu::PresentMode::Fifo);
+    if capabilities.present_modes.contains(&wanted) {
+        wanted
+    } else {
+        wgpu::PresentMode::Fifo
+    }
+}
+
+/// The present mode a name stands for.
+fn parse_present_mode(name: &str) -> Option<wgpu::PresentMode> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "fifo" => Some(wgpu::PresentMode::Fifo),
+        "mailbox" => Some(wgpu::PresentMode::Mailbox),
+        "immediate" => Some(wgpu::PresentMode::Immediate),
+        _ => None,
+    }
+}
+
 /// The device features this run asks for.
 ///
 /// Frame timing is the only optional one: it needs `TIMESTAMP_QUERY`, and the
@@ -1061,6 +1124,21 @@ mod tests {
     use super::*;
 
     const FONT_SIZE: f32 = 16.0;
+
+    #[test]
+    fn a_present_mode_is_named_in_any_case() {
+        assert_eq!(parse_present_mode("FIFO"), Some(wgpu::PresentMode::Fifo));
+        assert_eq!(
+            parse_present_mode(" mailbox "),
+            Some(wgpu::PresentMode::Mailbox)
+        );
+        assert_eq!(
+            parse_present_mode("immediate"),
+            Some(wgpu::PresentMode::Immediate)
+        );
+        // A name that is not a mode is not silently turned into one.
+        assert_eq!(parse_present_mode("vsync"), None);
+    }
 
     /// The way the hardware turns a linear colour back into the colour of the
     /// screen.
@@ -1175,8 +1253,8 @@ mod tests {
     #[test]
     fn the_bytes_of_one_character_share_its_start_offset() {
         let mut shaper = TextShaper::new();
-        let measured = shaper.measure("中", FONT_SIZE, TextFamily::Monospace);
-        // "中" is three bytes.
+        let measured = shaper.measure("�?, FONT_SIZE, TextFamily::Monospace);
+        // "�? is three bytes.
         assert_eq!(measured.boundaries.len(), 4);
         assert_eq!(measured.boundaries[0], 0.0);
         assert_eq!(measured.boundaries[1], 0.0);

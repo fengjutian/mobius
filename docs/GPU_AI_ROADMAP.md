@@ -150,5 +150,6 @@ CODEWEAVER_FRAME_STATS=<path>
   证明上传的像素确实到达目标纹理；
 - 阶段 2 的第一块：纹理配额与冷淘汰已落地（默认 512 MB，`CODEWEAVER_TEXTURE_BUDGET_MB`
   可改；画面正在用的图不会被回收，放不下就拒绝上传并交给调用方决定）；
-- 未完成：`GpuContext`、三层队列、字形与模型的配额、设备丢失恢复、多 surface、
-  `PresentMode` 可配置。
+- 呈现模式可配置（`CODEWEAVER_PRESENT_MODE=fifo|mailbox|immediate`，默认 `fifo`；
+  surface 不支持的档位不会被采用），`Renderer::set_present_mode` 可在运行时切换；
+- 未完成：`GpuContext`、三层队列、字形与模型的配额、设备丢失恢复、多 surface。
