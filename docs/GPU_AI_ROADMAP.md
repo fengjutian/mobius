@@ -152,4 +152,6 @@ CODEWEAVER_FRAME_STATS=<path>
   可改；画面正在用的图不会被回收，放不下就拒绝上传并交给调用方决定）；
 - 呈现模式可配置（`CODEWEAVER_PRESENT_MODE=fifo|mailbox|immediate`，默认 `fifo`；
   surface 不支持的档位不会被采用），`Renderer::set_present_mode` 可在运行时切换；
-- 未完成：`GpuContext`、三层队列、字形与模型的配额、设备丢失恢复、多 surface。
+- `GpuContext` 已落地：`Instance`/`Adapter`/`Device`/`Queue` 归进程所有，`Renderer` 只借；
+  多 surface 与 AI 共用设备的接口位置已经就位（尚无第二个使用者）；
+- 未完成：三层队列、字形与模型的配额、设备丢失恢复、多 surface。

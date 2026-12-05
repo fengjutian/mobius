@@ -19,15 +19,15 @@ use crate::RendererError;
 
 /// The instance, adapter, device and queue the editor runs on.
 pub struct GpuContext {
-    instance: wgpu::Instance,
-    adapter: wgpu::Adapter,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(crate) instance: wgpu::Instance,
+    pub(crate) adapter: wgpu::Adapter,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
     /// The surface of the window the context was made for.
     ///
     /// Later windows can make their own surface from [`Self::instance`]; this
     /// one is kept because the adapter had to be compatible with it.
-    surface: wgpu::Surface<'static>,
+    pub(crate) surface: wgpu::Surface<'static>,
 }
 
 impl GpuContext {
@@ -105,7 +105,8 @@ impl GpuContext {
 /// the support is checked here and not assumed.
 fn required_features(adapter: &wgpu::Adapter) -> wgpu::Features {
     let mut features = wgpu::Features::empty();
-    if crate::frame_stats::requested() && adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY)
+    if crate::frame_stats::requested()
+        && adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY)
     {
         features |= wgpu::Features::TIMESTAMP_QUERY;
     }

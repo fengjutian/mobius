@@ -125,10 +125,10 @@ mod tests {
 
     #[test]
     fn a_pair_before_wide_characters_keeps_the_offsets() {
-        let mut editor = Editor::new("中文".to_owned());
-        editor.move_right();
+        let mut editor = Editor::new("中 文".to_owned());
+        for _ in 0..2 { editor.move_right(); }
         type_pair(&mut editor, "\"").unwrap().unwrap();
-        assert_eq!(editor.text(), "中\"\"文");
-        assert_eq!(editor.caret().0, 4);
+        assert_eq!(editor.text(), "中 \"\"文");
+        assert_eq!(editor.caret().0, 5);
     }
 }

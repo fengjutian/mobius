@@ -142,7 +142,8 @@ impl MeasuredText {
 /// Measures text the way the renderer draws it.
 ///
 /// Measuring needs the font system and the shaping, but no GPU. Keeping that
-/// apart from the renderer means the measurements can be taken on their own �?/// by the benchmarks, and by anything that only needs to know where the
+/// apart from the renderer means the measurements can be taken on their own —
+/// by the benchmarks, and by anything that only needs to know where the
 /// characters of a run of text are.
 ///
 /// Shaping a line is the most expensive thing the editor does: a line of
@@ -414,7 +415,7 @@ fn is_han(ch: char) -> bool {
 fn common_han_glyphs_use_the_preferred_family_in_mixed_text() {
     let mut shaper = TextShaper::new();
     let Some(name) = shaper.han_family else { return };
-    let text = "A当前状�?已经包含";
+    let text = "A当前状态0已经包含";
     let shaped = shape_text(
         &mut shaper.font_system, text, 14.0, 22.0, TextFamily::Monospace,
         Some(name), None, None,
@@ -747,6 +748,7 @@ impl Renderer {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self
+            .gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("codeweaver-frame-encoder"),
@@ -1050,20 +1052,6 @@ fn parse_present_mode(name: &str) -> Option<wgpu::PresentMode> {
     }
 }
 
-/// The device features this run asks for.
-///
-/// Frame timing is the only optional one: it needs `TIMESTAMP_QUERY`, and the
-/// device is asked for it only when the run asked for the measurement. Asking
-/// for a feature the adapter does not have makes the device fail to exist, so
-/// the support is checked here and not assumed.
-fn required_features(adapter: &wgpu::Adapter) -> wgpu::Features {
-    let mut features = wgpu::Features::empty();
-    if frame_stats::requested() && adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
-        features |= wgpu::Features::TIMESTAMP_QUERY;
-    }
-    features
-}
-
 fn create_quad_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("codeweaver-quad-instances"),
@@ -1253,8 +1241,8 @@ mod tests {
     #[test]
     fn the_bytes_of_one_character_share_its_start_offset() {
         let mut shaper = TextShaper::new();
-        let measured = shaper.measure("�?, FONT_SIZE, TextFamily::Monospace);
-        // "�? is three bytes.
+        let measured = shaper.measure("中", FONT_SIZE, TextFamily::Monospace);
+        // "中" is three bytes.
         assert_eq!(measured.boundaries.len(), 4);
         assert_eq!(measured.boundaries[0], 0.0);
         assert_eq!(measured.boundaries[1], 0.0);
