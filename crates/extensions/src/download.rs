@@ -15,6 +15,16 @@ pub fn install_from_url(
     folder: &Path,
     known: &[Installed],
 ) -> Result<Installed, String> {
+    let package = download_to_a_file(url)?;
+    install_from_zip(&package, folder, known)
+}
+
+/// Downloads a package into a file of its own.
+///
+/// The file is **temporary**: it is gone when the value is dropped, so a
+/// package that was downloaded for an upgrade does not stay behind on the
+/// disk of the person.
+pub fn download_to_a_file(url: &str) -> Result<tempfile::TempPath, String> {
     let url = Url::parse(url).map_err(|error| format!("无效的扩展下载地址：{error}"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err("扩展下载地址必须是 HTTP 或 HTTPS URL".into());
@@ -55,8 +65,7 @@ pub fn install_from_url(
         }
         Ok(())
     })?;
-    let package = package.into_temp_path();
-    install_from_zip(&package, folder, known)
+    Ok(package.into_temp_path())
 }
 
 #[cfg(test)]

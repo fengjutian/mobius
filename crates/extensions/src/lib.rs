@@ -40,11 +40,11 @@ pub use manifest::{
     Contribution, Loaded as LoadedManifest, Manifest, MenuContribution, SIDEBAR_CONTAINER,
     VIEW_TITLE_MENU, ViewContribution, parse, read,
 };
-pub use package::install_from_zip;
+pub use package::{install_from_zip, unpack_into};
 pub use registry::{
     Entry as RegistryEntry, Index as RegistryIndex, install_from_registry, load as load_registry,
     load_from_file as load_registry_from_file, load_from_url as load_registry_from_url,
-    parse as parse_registry,
+    parse as parse_registry, upgrade_from_registry,
 };
 pub use store::{
     Loaded as LoadedStore, Store, forget_source, read as read_store, user_path, write as write_store,

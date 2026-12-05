@@ -44,7 +44,8 @@ use http_client::{AsyncBody, HttpClient as _, HttpRequestExt as _, RedirectPolic
 use crate::Installed;
 use crate::compat::Version;
 use crate::download::install_from_url;
-use crate::install::check_the_id;
+use crate::install::{check_the_id, is_in};
+use crate::package;
 use crate::store;
 
 /// How much of an index is read at most.
@@ -353,4 +354,286 @@ pub fn install_from_registry(
     store::write(store_path, &loaded.store)
         .map_err(|reason| format!("扩展 {id} 已经装好了，但它的来源记不下来：{reason}"))?;
     Ok(installed)
+}
+
+/// The extension `id` of the market at `source`, brought up to date.
+///
+/// The rules of an upgrade are three, and every one of them is said out loud:
+///
+/// * **Only a newer version is taken.** The market may hold the version that
+///   is installed already, or an older one: neither of them is an upgrade,
+///   and neither of them is a downgrade.
+/// * **The old version is only taken away when the new one is there.** The
+///   package is downloaded and taken out *beside* the extension that is
+///   installed; a download that fails, or a package that breaks, leaves the
+///   extension that was there alone.
+/// * **Only an extension of the user is upgraded.** An extension of the
+///   project is the person's own source code, and the editor does not
+///   write over it.
+pub fn upgrade_from_registry(
+    source: &str,
+    id: &str,
+    folder: &Path,
+    installed: &Installed,
+    store_path: &Path,
+) -> Result<Installed, String> {
+    let index = load(source)?;
+    let Some(entry) = index.find(id) else {
+        return Err(format!("市场 {source} 里没有扩展 {id}"));
+    };
+    if installed.manifest.id() != id {
+        return Err(format!(
+            "装着的扩展是 {}，不是 {id}",
+            installed.manifest.id()
+        ));
+    }
+
+    // The version of the market has to be **newer** than the one that is
+    // installed. An older one is a downgrade, and this editor does not do
+    // them.
+    let new_version = Version::parse(&entry.version)
+        .map_err(|reason| format!("市场里 {id} 的版本读不出来：{reason}"))?;
+    let old_version = Version::parse(&installed.manifest.version)
+        .map_err(|reason| format!("装着的 {id} 的版本读不出来：{reason}"))?;
+    if new_version <= old_version {
+        return Err(format!(
+            "市场里的 {id} 是 {new_version}，装着的已经是 {old_version}：没有更新的可以升"
+        ));
+    }
+
+    // An extension of the project is the person's own source code: the
+    // editor does not write over it.
+    if !is_in(&installed.folder, folder) {
+        return Err(format!(
+            "扩展 {id} 在 {}，不在你的扩展目录里：那是工程里的扩展，升不了",
+            installed.folder.display()
+        ));
+    }
+
+    // The new version is taken out **beside** the old one, on the same disk:
+    // the old one is only moved away when the new one is ready.
+    let scratch = tempfile::tempdir_in(folder)
+        .map_err(|error| format!("{} 里建不出临时文件夹：{error}", folder.display()))?;
+    let package = crate::download::download_to_a_file(&entry.download_url)?;
+    let new_folder = scratch.path().join("new");
+    let manifest = package::unpack_into(&package, &new_folder)
+        .map_err(|reason| format!("扩展 {id} 的新版本解不出来：{reason}"))?;
+    if manifest.id() != id {
+        return Err(format!("包里的是扩展 {}，不是 {id}", manifest.id()));
+    }
+
+    // The old one is put aside, the new one takes its place, and the old one
+    // is taken away with the temporary folder.
+    let old_folder = scratch.path().join("old");
+    std::fs::rename(&installed.folder, &old_folder).map_err(|error| {
+        format!(
+            "扩展 {id} 的旧版本挪不开（文件正在被用？）：{error}"
+        )
+    })?;
+    if let Err(error) = std::fs::rename(&new_folder, &installed.folder) {
+        // The new one does not go in: the old one goes back where it was, so
+        // that a failed upgrade leaves the extension as it was.
+        let _ = std::fs::rename(&old_folder, &installed.folder);
+        return Err(format!("扩展 {id} 的新版本放不进去：{error}"));
+    }
+
+    // The extension is there now: the market it came from is written down
+    // after that, and not before.
+    let mut loaded = store::read(store_path);
+    loaded.store.record_source(id, source);
+    store::write(store_path, &loaded.store)
+        .map_err(|reason| format!("扩展 {id} 升好了，但它的来源记不下来：{reason}"))?;
+    Ok(Installed {
+        folder: installed.folder.clone(),
+        manifest,
+        enabled: installed.enabled,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discovery::FILE_NAME;
+    use crate::testing::scratch_dir;
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::net::TcpListener;
+
+    /// A package with an extension of that version in it.
+    fn a_package(version: &str) -> Vec<u8> {
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        archive
+            .start_file(FILE_NAME, zip::write::SimpleFileOptions::default())
+            .expect("the manifest starts");
+        std::io::Write::write_all(
+            &mut archive,
+            format!(
+                r#"{{ "name": "one", "version": "{version}", "engines": {{ "codeweaver": ">=0.10.0" }} }}"#
+            )
+            .as_bytes(),
+        )
+        .expect("the manifest is written");
+        archive
+            .start_file("main.js", zip::write::SimpleFileOptions::default())
+            .expect("the program starts");
+        std::io::Write::write_all(&mut archive, b"// the new one\n").expect("the program is written");
+        archive.finish().expect("the package is finished").into_inner()
+    }
+
+    /// A server that gives the package out once.
+    fn a_server(bytes: Vec<u8>) -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("the server listens");
+        let address = listener.local_addr().expect("the server has an address");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("the server is asked for");
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("the server waits");
+            let mut reader = BufReader::new(&mut stream);
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).expect("the request is read"), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .expect("the answer is written");
+            stream.write_all(&bytes).expect("the package is sent");
+        });
+        (format!("http://{address}/one.zip"), server)
+    }
+
+    /// A market that holds the extension with that version.
+    fn a_market(name: &str, version: &str, url: &str) -> String {
+        let path = scratch_dir(name).join("index.json");
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{ "extensions": [ {{ "id": "one", "name": "one", "version": "{version}", "downloadUrl": "{url}" }} ] }}"#
+            ),
+        )
+        .expect("the market is written");
+        path.display().to_string()
+    }
+
+    /// The extension, as it is installed.
+    fn an_installed(folder: &Path) -> Installed {
+        let target = folder.join("one");
+        std::fs::create_dir_all(&target).expect("the folder is made");
+        std::fs::write(
+            target.join(FILE_NAME),
+            r#"{ "name": "one", "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#,
+        )
+        .expect("the manifest is written");
+        std::fs::write(target.join("main.js"), "// the old one\n").expect("the program is written");
+        Installed {
+            folder: target,
+            manifest: crate::manifest::parse(
+                r#"{ "name": "one", "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#,
+            )
+            .manifest
+            .expect("the manifest is read"),
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn an_extension_is_brought_up_to_date() {
+        let folder = scratch_dir("extensions-upgrade");
+        let installed = an_installed(&folder);
+        let store_path = folder.join("extensions.json");
+        let (url, server) = a_server(a_package("2.0.0"));
+        let market = a_market("extensions-upgrade-market", "2.0.0", &url);
+
+        let upgraded = upgrade_from_registry(&market, "one", &folder, &installed, &store_path)
+            .expect("the extension is upgraded");
+        assert_eq!(upgraded.manifest.version, "2.0.0");
+        assert_eq!(upgraded.folder, installed.folder);
+        // The new program is there, and the old one is gone.
+        let program = installed.folder.join("main.js");
+        assert_eq!(
+            std::fs::read_to_string(&program).expect("the program is there"),
+            "// the new one\n"
+        );
+        // The market it came from is written down.
+        let store = crate::store::read(&store_path);
+        assert_eq!(store.store.source_of("one"), Some(market.as_str()));
+        server.join().expect("the server is done");
+    }
+
+    #[test]
+    fn a_version_that_is_not_newer_is_not_an_upgrade() {
+        let folder = scratch_dir("extensions-upgrade-same");
+        let installed = an_installed(&folder);
+        let store_path = folder.join("extensions.json");
+        let (url, server) = a_server(a_package("1.0.0"));
+        let market = a_market("extensions-upgrade-same-market", "1.0.0", &url);
+
+        let said = upgrade_from_registry(&market, "one", &folder, &installed, &store_path)
+            .expect_err("it is the same version");
+        assert!(said.contains("没有更新的可以升"), "got {said}");
+        // The extension that was there is still there.
+        assert!(installed.folder.join(FILE_NAME).is_file());
+        server.join().expect("the server is done");
+    }
+
+    #[test]
+    fn an_older_version_is_not_installed_over_a_newer_one() {
+        let folder = scratch_dir("extensions-upgrade-older");
+        let installed = an_installed(&folder);
+        let store_path = folder.join("extensions.json");
+        let (url, server) = a_server(a_package("0.9.0"));
+        let market = a_market("extensions-upgrade-older-market", "0.9.0", &url);
+
+        let said = upgrade_from_registry(&market, "one", &folder, &installed, &store_path)
+            .expect_err("it is older");
+        assert!(said.contains("没有更新的可以升"), "got {said}");
+        assert!(installed.folder.join(FILE_NAME).is_file());
+        server.join().expect("the server is done");
+    }
+
+    #[test]
+    fn a_download_that_fails_leaves_the_extension_alone() {
+        let folder = scratch_dir("extensions-upgrade-failed");
+        let installed = an_installed(&folder);
+        let store_path = folder.join("extensions.json");
+        // The address is one where nothing listens: the download fails.
+        let market = a_market(
+            "extensions-upgrade-failed-market",
+            "2.0.0",
+            "http://127.0.0.1:1/one.zip",
+        );
+
+        let said = upgrade_from_registry(&market, "one", &folder, &installed, &store_path)
+            .expect_err("the download fails");
+        assert!(!said.is_empty(), "the reason is said");
+        // The extension that was there is still there, with the old program.
+        assert!(installed.folder.join(FILE_NAME).is_file());
+        assert_eq!(
+            std::fs::read_to_string(installed.folder.join("main.js")).expect("the program is there"),
+            "// the old one\n"
+        );
+    }
+
+    #[test]
+    fn an_extension_of_the_project_is_not_upgraded() {
+        let folder = scratch_dir("extensions-upgrade-project");
+        let installed = an_installed(&folder);
+        let store_path = folder.join("extensions.json");
+        let (url, server) = a_server(a_package("2.0.0"));
+        let market = a_market("extensions-upgrade-project-market", "2.0.0", &url);
+
+        // The extension is not in the folder of the user: it is the person's
+        // own source code.
+        let elsewhere = scratch_dir("extensions-upgrade-project-elsewhere");
+        let said = upgrade_from_registry(&market, "one", &elsewhere, &installed, &store_path)
+            .expect_err("it is not the user's");
+        assert!(said.contains("工程里的扩展"), "got {said}");
+        assert!(installed.folder.join(FILE_NAME).is_file());
+        server.join().expect("the server is done");
+    }
 }

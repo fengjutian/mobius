@@ -41,25 +41,8 @@ pub fn install_from_zip(
     folder: &Path,
     known: &[Installed],
 ) -> Result<Installed, String> {
-    let file =
-        File::open(package).map_err(|error| format!("{} 打不开：{error}", package.display()))?;
-    let mut archive = ZipArchive::new(file)
-        .map_err(|error| format!("{} 不是能读的 zip 包：{error}", package.display()))?;
-
-    let (index, prefix) = where_the_manifest_is(&mut archive)?;
-    let text = read_the_manifest(&mut archive, index)?;
-    // The reasons are the ones the manifest gave: they say which field is
-    // wrong, and a person who wrote the manifest is the one who can fix it.
-    let loaded = manifest::parse(&text);
-    let Some(manifest) = loaded.manifest else {
-        return Err(loaded.errors.join("；"));
-    };
-
+    let (mut archive, manifest, prefix) = the_extension_in(package)?;
     let id = manifest.id();
-    // The id is the name of the folder that is going to be written, and it
-    // comes out of a file that somebody else wrote: it is checked before it
-    // is used.
-    install::check_the_id(&id)?;
     install::check_not_installed(&id, folder, known)?;
 
     let target = folder.join(&id);
@@ -74,6 +57,55 @@ pub fn install_from_zip(
         manifest,
         enabled: true,
     })
+}
+
+/// The extension in the package at `package`, taken out into `target`.
+///
+/// This is the **other half** of the installing: the extension is not put
+/// where the extensions of the user live, but where the caller says. It is
+/// what an upgrade needs: the new version is taken out beside the old one,
+/// and the old one is only taken away when the new one is there.
+///
+/// The manifest of the package is read before anything is written, and a
+/// package that breaks half way through leaves **nothing behind** in
+/// `target`.
+pub fn unpack_into(package: &Path, target: &Path) -> Result<manifest::Manifest, String> {
+    let (mut archive, manifest, prefix) = the_extension_in(package)?;
+    if let Err(said) = unpack(&mut archive, &prefix, target) {
+        let _ = std::fs::remove_dir_all(target);
+        return Err(said);
+    }
+    Ok(manifest)
+}
+
+/// The extension that is in the package, and the archive it is in.
+///
+/// The manifest is read and checked **before** anything is written: an
+/// extension whose manifest cannot be read is not taken out of the package,
+/// and the reason it could not be read is what is said.
+fn the_extension_in(
+    package: &Path,
+) -> Result<(ZipArchive<File>, manifest::Manifest, String), String> {
+    let file =
+        File::open(package).map_err(|error| format!("{} 打不开：{error}", package.display()))?;
+    let mut archive = ZipArchive::new(file)
+        .map_err(|error| format!("{} 不是能读的 zip 包：{error}", package.display()))?;
+
+    let (index, prefix) = where_the_manifest_is(&mut archive)?;
+    let text = read_the_manifest(&mut archive, index)?;
+    // The reasons are the ones the manifest gave: they say which field is
+    // wrong, and a person who wrote the manifest is the one who can fix it.
+    let loaded = manifest::parse(&text);
+    let Some(manifest) = loaded.manifest else {
+        return Err(loaded.errors.join("；"));
+    };
+
+    // The id is the name of the folder that is going to be written, and it
+    // comes out of a file that somebody else wrote: it is checked before it
+    // is used.
+    let id = manifest.id();
+    install::check_the_id(&id)?;
+    Ok((archive, manifest, prefix))
 }
 
 /// Where the manifest of the package is, and what has to be taken with it.
