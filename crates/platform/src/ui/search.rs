@@ -77,6 +77,8 @@ pub enum SearchFocus {
     /// The text that replaces what was found is being written.
     Replace,
     Path,
+    /// The kinds of file that are looked for are being written.
+    Type,
 }
 
 /// What the panel wants the window to do.
@@ -119,6 +121,20 @@ pub struct SearchPanel {
     regex: bool,
     show_path: bool,
     path: RenameBox,
+    /// The kinds of file that are looked for.
+    ///
+    /// The filter is the ending of the files, separated by commas: `rs,md`
+    /// keeps the Rust files and the Markdown files. The places of the other
+    /// kinds of file are not shown, and they are not replaced either.
+    type_filter: RenameBox,
+    /// Whether the box of the kinds of file is shown.
+    show_type: bool,
+    /// The places the text was found, before the kinds of file are looked at.
+    ///
+    /// The filter of the kinds of file is put on the list that is shown, not
+    /// on the search itself: changing the filter does not make the editor
+    /// walk the project all over again.
+    all_hits: Vec<SearchHit>,
     /// The roots of the project that is searched.
     ///
     /// A workspace can name more than one folder, and the search looks in all
@@ -180,6 +196,9 @@ impl SearchPanel {
             regex: false,
             show_path: false,
             path: RenameBox::message("路径包含"),
+            type_filter: RenameBox::message("类型"),
+            show_type: false,
+            all_hits: Vec::new(),
             roots,
             index: SharedIndex::default(),
             hits: Vec::new(),
@@ -266,10 +285,40 @@ impl SearchPanel {
         if self.regex {
             rules.push("正则");
         }
+        let kinds = self.type_filter.text().trim();
+        if !kinds.is_empty() {
+            rules.push(format!("类型 {kinds}"));
+        }
         if rules.is_empty() {
             return String::new();
         }
         format!("（{}）", rules.join(" · "))
+    }
+
+    /// Keeps the places that are in a file of a kind the person wants.
+    ///
+    /// The filter is put on the list that is shown, not on the search: a
+    /// person who changes the kinds of file does not make the editor walk the
+    /// project all over again.
+    fn filter_the_hits(&mut self) {
+        let wanted = self.type_filter.text().trim().to_owned();
+        self.hits = self
+            .all_hits
+            .iter()
+            .filter(|hit| keeps_the_kind(&wanted, hit))
+            .cloned()
+            .collect();
+        self.selected = 0;
+    }
+
+    /// Puts the kinds of file on the places that were found.
+    ///
+    /// Nothing happens unless the box of the kinds of file is the one being
+    /// written in: the list of the places is not touched by anything else.
+    fn filter_the_hits_if_the_kinds_are_being_written(&mut self) {
+        if self.focus == SearchFocus::Type {
+            self.filter_the_hits();
+        }
     }
 
     /// The keys the panel takes, said at the bottom of it.
@@ -308,6 +357,7 @@ impl SearchPanel {
         match self.focus {
             SearchFocus::Replace => &mut self.replace,
             SearchFocus::Path => &mut self.path,
+            SearchFocus::Type => &mut self.type_filter,
             _ => &mut self.box_,
         }
     }
@@ -469,6 +519,8 @@ impl SearchPanel {
         };
         self.running = false;
         self.hits = results.hits;
+        self.all_hits = self.hits.clone();
+        self.filter_the_hits();
         self.selected = 0;
         let rules = self.rules_of();
         self.status = if let Some(error) = results.error {
@@ -517,6 +569,12 @@ impl SearchPanel {
                     if !self.show_path {
                         self.look_again();
                     }
+                } else if letter.eq_ignore_ascii_case(&'t') {
+                    // The kinds of file are a filter on the places that were
+                    // found: they are put on the list, not on the search.
+                    self.show_type = !self.show_type;
+                    self.focus = if self.show_type { SearchFocus::Type } else { SearchFocus::Input };
+                    self.filter_the_hits();
                 }
             }
             return SearchCommand::None;
@@ -531,12 +589,29 @@ impl SearchPanel {
                             SearchFocus::Replace
                         } else if self.show_path {
                             SearchFocus::Path
+                        } else if self.show_type {
+                            SearchFocus::Type
                         } else {
                             SearchFocus::Input
                         }
                     }
-                    SearchFocus::Replace if self.show_path => SearchFocus::Path,
-                    SearchFocus::Replace | SearchFocus::Path => SearchFocus::Input,
+                    SearchFocus::Replace => {
+                        if self.show_path {
+                            SearchFocus::Path
+                        } else if self.show_type {
+                            SearchFocus::Type
+                        } else {
+                            SearchFocus::Input
+                        }
+                    }
+                    SearchFocus::Path => {
+                        if self.show_type {
+                            SearchFocus::Type
+                        } else {
+                            SearchFocus::Input
+                        }
+                    }
+                    SearchFocus::Type => SearchFocus::Input,
                 };
                 return SearchCommand::None;
             }
@@ -600,6 +675,7 @@ impl SearchPanel {
                     self.focus = SearchFocus::Input;
                 }
                 self.focused().handle_key(key, text, control);
+                self.filter_the_hits_if_the_kinds_are_being_written();
                 return SearchCommand::None;
             }
             Key::Character(character) if !control => {
@@ -619,13 +695,37 @@ impl SearchPanel {
                     }
                     self.focused().type_text(character);
                 }
+                self.filter_the_hits_if_the_kinds_are_being_written();
                 return SearchCommand::None;
             }
             _ => {}
         }
         self.focused().handle_key(key, text, control);
+        self.filter_the_hits_if_the_kinds_are_being_written();
         SearchCommand::None
     }
+}
+
+/// Whether a place is in a file of a kind the person wants.
+///
+/// The kinds are the endings of the files, separated by commas: `rs,md`
+/// keeps the Rust files and the Markdown files. A file without an ending is
+/// kept when the list does not say anything about it.
+fn keeps_the_kind(wanted: &str, hit: &SearchHit) -> bool {
+    let wanted = wanted.trim();
+    if wanted.is_empty() {
+        return true;
+    }
+    let ending = hit
+        .path
+        .extension()
+        .and_then(|ending| ending.to_str())
+        .unwrap_or_default();
+    wanted
+        .split(',')
+        .map(|kind| kind.trim().trim_start_matches('.'))
+        .filter(|kind| !kind.is_empty())
+        .any(|kind| kind.eq_ignore_ascii_case(ending))
 }
 
 /// The ground the panel of the search stands on.
@@ -942,7 +1042,9 @@ pub fn draw_panel(
 
     // The box the replacement is written in, when the panel replaces as well
     // as finds.
-    let room = REPLACE_ROOM * (u8::from(panel.is_replacing()) + u8::from(panel.show_path)) as f32;
+    let room = REPLACE_ROOM
+        * (u8::from(panel.is_replacing()) + u8::from(panel.show_path) + u8::from(panel.show_type))
+            as f32;
     if panel.is_replacing() {
         draw_box(
             scene,
