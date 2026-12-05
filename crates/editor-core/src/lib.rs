@@ -249,6 +249,75 @@ impl Editor {
         self.replace_ranges(ranges, text)
     }
 
+    /// The text that is selected.
+    ///
+    /// Nothing is selected: `None`. More than one selection: the texts are
+    /// joined with a line break, the way the clipboard of a system wants it.
+    pub fn selected_text(&self) -> Option<String> {
+        let mut parts: Vec<String> = Vec::new();
+        for selection in &self.selections {
+            let range = selection.range(&self.buffer);
+            if range.is_empty() {
+                continue;
+            }
+            parts.push(self.buffer.slice(range));
+        }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join("\n"))
+        }
+    }
+
+    /// Takes the selected text out of the document.
+    ///
+    /// The text goes away in one step: one undo brings all of it back.
+    pub fn delete_selections(&mut self) -> Result<(), ApplyError> {
+        let ranges = self
+            .selections
+            .iter()
+            .map(|selection| selection.range(&self.buffer))
+            .collect();
+        self.replace_ranges(ranges, "")
+    }
+
+    /// Puts `text` where the selections are.
+    ///
+    /// One selection: the whole text goes in there. More than one: the text
+    /// is split into lines and the lines are given out one by one, the way
+    /// the other editors do it. The lines that are left over go into the
+    /// last selection, and a selection that has no line of its own keeps
+    /// the text it had.
+    ///
+    /// The text goes in as one step: one undo takes it out again.
+    pub fn paste_text(&mut self, text: &str) -> Result<(), ApplyError> {
+        let ranges: Vec<Range<TextOffset>> = self
+            .selections
+            .iter()
+            .map(|selection| selection.range(&self.buffer))
+            .collect();
+        if ranges.len() <= 1 {
+            return self.replace_ranges(ranges, text);
+        }
+        let lines: Vec<&str> = text.split('\n').collect();
+        let mut edits: Vec<(Range<TextOffset>, String)> = Vec::new();
+        for (index, range) in ranges.iter().enumerate() {
+            let Some(line) = lines.get(index).copied() else {
+                // There is no line for this selection: it keeps what it has.
+                continue;
+            };
+            edits.push((range.clone(), line.to_owned()));
+        }
+        // The lines that are left over go into the last selection.
+        if lines.len() > ranges.len() {
+            let rest = lines[ranges.len() - 1..].join("\n");
+            if let Some(last) = edits.last_mut() {
+                last.1 = rest;
+            }
+        }
+        self.replace_edits(edits)
+    }
+
     /// Deletes the selection, or the character before the caret, at every
     /// caret.
     pub fn backspace(&mut self) -> Result<(), ApplyError> {
@@ -1266,5 +1335,79 @@ mod tests {
             .undo_external(entry.inverse, &entry.carets_from)
             .expect("the rollback goes through");
         assert_eq!(editor.text(), "hello");
+    }
+
+    #[test]
+    fn the_selected_text_is_the_text_of_the_selection() {
+        let mut editor = Editor::new("one two three");
+        editor.select_range(TextOffset(4), TextOffset(7));
+        assert_eq!(editor.selected_text().as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn a_caret_without_a_selection_has_no_text() {
+        let editor = Editor::new("one two");
+        assert_eq!(editor.selected_text(), None);
+    }
+
+    #[test]
+    fn several_selections_are_joined_with_a_line_break() {
+        let mut editor = Editor::new("one two three");
+        editor.set_selection_ranges(&[TextOffset(0)..TextOffset(3), TextOffset(8)..TextOffset(13)]);
+        assert_eq!(editor.selected_text().as_deref(), Some("one\nthree"));
+    }
+
+    #[test]
+    fn deleting_the_selection_takes_the_text_out_in_one_step() {
+        let mut editor = Editor::new("one two");
+        editor.select_range(TextOffset(4), TextOffset(7));
+        editor.delete_selections().expect("the text goes away");
+        assert_eq!(editor.text(), "one ");
+
+        editor.undo().expect("the text comes back");
+        assert_eq!(editor.text(), "one two");
+    }
+
+    #[test]
+    fn pasting_puts_the_text_where_the_selection_was() {
+        let mut editor = Editor::new("one two");
+        editor.select_range(TextOffset(4), TextOffset(7));
+        editor.paste_text("three").expect("the text goes in");
+        assert_eq!(editor.text(), "one three");
+
+        editor.undo().expect("the text goes out again");
+        assert_eq!(editor.text(), "one two");
+    }
+
+    #[test]
+    fn pasting_at_several_carets_gives_out_the_lines_one_by_one() {
+        let mut editor = Editor::new("ab");
+        editor.set_selection_ranges(&[TextOffset(0)..TextOffset(0), TextOffset(2)..TextOffset(2)]);
+        editor
+            .paste_text("first\nsecond")
+            .expect("the text goes in");
+        assert_eq!(editor.text(), "firstabsecond");
+    }
+
+    #[test]
+    fn the_lines_that_are_left_over_go_into_the_last_selection() {
+        let mut editor = Editor::new("ab");
+        editor.set_selection_ranges(&[TextOffset(0)..TextOffset(0), TextOffset(2)..TextOffset(2)]);
+        editor
+            .paste_text("1\n2\n3")
+            .expect("the text goes in");
+        assert_eq!(editor.text(), "1ab2\n3");
+    }
+
+    #[test]
+    fn a_selection_without_a_line_of_its_own_keeps_its_text() {
+        let mut editor = Editor::new("a b c");
+        editor.set_selection_ranges(&[
+            TextOffset(0)..TextOffset(1),
+            TextOffset(2)..TextOffset(3),
+            TextOffset(4)..TextOffset(5),
+        ]);
+        editor.paste_text("X\nY").expect("the text goes in");
+        assert_eq!(editor.text(), "X Y c");
     }
 }

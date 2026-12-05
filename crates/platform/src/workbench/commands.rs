@@ -513,6 +513,11 @@ pub fn default_registry() -> CommandRegistry {
         command("explorer.copyPath", "资源管理器：复制路径", "文件", "ctrl+alt+shift+p", When::Always),
         command("explorer.reveal", "资源管理器：定位当前文件", "文件", "alt+shift+e", When::HasFile),
         command("editor.format", "格式化文档", "编辑", "alt+shift+f", When::HasFile),
+        // The three commands of the clipboard. The keys are the ones that
+        // every program on the machine already uses, so the hands know them.
+        command("editor.copy", "复制", "编辑", "ctrl+c", When::Always),
+        command("editor.cut", "剪切", "编辑", "ctrl+x", When::Always),
+        command("editor.paste", "粘贴", "编辑", "ctrl+v", When::Always),
         command("editor.documentPreview", "打开文档预览", "视图", "ctrl+shift+v", When::HasFile),
         command("editor.rename", "重命名", "编辑", "f2", When::HasNameAtCaret),
         command("editor.codeAction", "代码操作", "编辑", "alt+enter", When::HasFile),

@@ -6,6 +6,7 @@
 #[path = "editor/breadcrumbs.rs"] mod breadcrumbs;
 #[path = "editor/code_action.rs"] mod code_action;
 #[path = "services/code_lens.rs"] mod code_lens;
+#[path = "services/clipboard.rs"] mod clipboard;
 #[path = "ui/command.rs"] mod command;
 #[path = "ui/command_palette.rs"] mod command_palette;
 #[path = "ui/bottom_panel.rs"] mod bottom_panel;
@@ -13208,6 +13209,9 @@ impl NativeApplication {
             "explorer.rename" => self.open_explorer_edit("rename"),
             "explorer.delete" => self.open_explorer_edit("delete"),
             "editor.format" => self.request_format(),
+            "editor.copy" => self.copy_the_selection(),
+            "editor.cut" => self.cut_the_selection(),
+            "editor.paste" => self.paste_the_clipboard(),
             "editor.documentPreview" => {
                 if self.document_preview.take().is_some() {
                     return true;
@@ -14274,6 +14278,98 @@ impl NativeApplication {
             return Ok(());
         }
         self.panes[front_tab(&self.groups)].editor.redo()
+    }
+
+    /// Puts the selection into the clipboard of the system.
+    ///
+    /// The clipboard of the system is the one of Windows: the text can be
+    /// pasted into another program too.
+    fn copy_the_selection(&mut self) {
+        let pane = &self.panes[front_tab(&self.groups)];
+        let Some(text) = pane.editor.selected_text() else {
+            self.status = Some("没有选中任何内容".to_owned());
+            return;
+        };
+        match clipboard::set_text(&text) {
+            Ok(()) => self.status = Some(format!("复制了 {} 个字", text.chars().count())),
+            Err(reason) => self.status = Some(format!("复制不了：{reason}")),
+        }
+    }
+
+    /// Puts the selection into the clipboard and takes it out of the text.
+    ///
+    /// The text goes away in **one** step: one `Ctrl+Z` brings it back.
+    fn cut_the_selection(&mut self) {
+        if self.refuse_the_change_to_a_read_only_file() {
+            return;
+        }
+        let pane = &self.panes[front_tab(&self.groups)];
+        let Some(text) = pane.editor.selected_text() else {
+            self.status = Some("没有选中任何内容".to_owned());
+            return;
+        };
+        if let Err(reason) = clipboard::set_text(&text) {
+            // The text stays where it is: the clipboard did not take it, so
+            // taking it away would lose it.
+            self.status = Some(format!("剪切不了：{reason}"));
+            return;
+        }
+        let previous_caret = self.panes[front_tab(&self.groups)].editor.caret().0;
+        let previous_version = self.panes[front_tab(&self.groups)].editor.buffer().version();
+        let pane = &mut self.panes[front_tab(&self.groups)];
+        if let Err(error) = pane.editor.delete_selections() {
+            self.status = Some(format!("剪切不了：{error}"));
+            return;
+        }
+        self.after_the_text_changed(previous_caret, previous_version);
+        self.status = Some(format!("剪切了 {} 个字", text.chars().count()));
+    }
+
+    /// Puts the text of the clipboard of the system where the selections are.
+    fn paste_the_clipboard(&mut self) {
+        let text = match clipboard::text() {
+            Ok(Some(text)) => text,
+            Ok(None) => {
+                self.status = Some("剪贴板里没有文字".to_owned());
+                return;
+            }
+            Err(reason) => {
+                self.status = Some(format!("读不到剪贴板：{reason}"));
+                return;
+            }
+        };
+        if self.refuse_the_change_to_a_read_only_file() {
+            return;
+        }
+        // Windows writes the line breaks of the clipboard the way Windows
+        // writes them; the text of the document uses one line break.
+        let text = text.replace("\r\n", "\n");
+        let previous_caret = self.panes[front_tab(&self.groups)].editor.caret().0;
+        let previous_version = self.panes[front_tab(&self.groups)].editor.buffer().version();
+        let pane = &mut self.panes[front_tab(&self.groups)];
+        if let Err(error) = pane.editor.paste_text(&text) {
+            self.status = Some(format!("粘贴不了：{error}"));
+            return;
+        }
+        self.after_the_text_changed(previous_caret, previous_version);
+        self.status = Some(format!("粘贴了 {} 个字", text.chars().count()));
+    }
+
+    /// The things that have to happen after the text of the document in front
+    /// has changed.
+    ///
+    /// The server hears about the new text, the tab says that it has changes
+    /// that are not on disk, and the caret is brought back on screen.
+    fn after_the_text_changed(&mut self, previous_caret: usize, previous_version: u64) {
+        let scale_factor = self
+            .window
+            .as_ref()
+            .map(|window| window.scale_factor())
+            .unwrap_or(1.0);
+        self.rebuild_layout(scale_factor);
+        self.keep_changed_editor_input_visible(scale_factor, previous_caret, previous_version);
+        self.tell_server_about_the_change();
+        self.sync_dirty_flags();
     }
 
     fn open_pane_for_search_path(&self, path: &Path) -> Option<usize> {
@@ -20073,6 +20169,88 @@ mod tests {
         // Ctrl+H replaces as well as finds.
         assert!(app.handle_find_key(&character("h")));
         assert!(app.find.as_ref().expect("the find bar is open").replacing());
+    }
+
+    /// The clipboard of the system belongs to the whole machine, so the
+    /// checks that use it wait for each other.
+    fn the_clipboard_of_the_machine() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    #[test]
+    fn the_copy_key_puts_the_selection_into_the_clipboard() {
+        let _guard = the_clipboard_of_the_machine();
+        let mut app = app_with_body("one two three");
+        app.pane_mut().editor.select_range(TextOffset(4), TextOffset(7));
+        app.modifiers = ModifiersState::CONTROL;
+        assert!(app.run_the_command_of_the_key(&character("c")));
+        assert_eq!(
+            clipboard::text().expect("the clipboard answers").as_deref(),
+            Some("two")
+        );
+        // The text of the document is not changed by copying it.
+        assert_eq!(app.editor().text(), "one two three");
+    }
+
+    #[test]
+    fn the_copy_key_without_a_selection_says_so() {
+        let mut app = app_with_body("one two");
+        app.modifiers = ModifiersState::CONTROL;
+        assert!(app.run_the_command_of_the_key(&character("c")));
+        assert!(
+            app.status
+                .as_ref()
+                .expect("the editor said something")
+                .contains("没有选中"),
+            "the editor has to say that there is nothing to copy"
+        );
+    }
+
+    #[test]
+    fn the_paste_key_puts_the_text_of_the_clipboard_into_the_document() {
+        let _guard = the_clipboard_of_the_machine();
+        clipboard::set_text("pasted").expect("the text goes into the clipboard");
+        let mut app = app_with_body("one ");
+        app.pane_mut().editor.set_carets(&[TextOffset(4)]);
+        app.modifiers = ModifiersState::CONTROL;
+        assert!(app.run_the_command_of_the_key(&character("v")));
+        assert_eq!(app.editor().text(), "one pasted");
+    }
+
+    #[test]
+    fn the_paste_key_with_an_empty_clipboard_leaves_the_document_alone() {
+        let _guard = the_clipboard_of_the_machine();
+        clipboard::set_text("").expect("the clipboard is emptied");
+        let mut app = app_with_body("one ");
+        app.modifiers = ModifiersState::CONTROL;
+        assert!(app.run_the_command_of_the_key(&character("v")));
+        assert_eq!(app.editor().text(), "one ");
+    }
+
+    #[test]
+    fn the_cut_key_takes_the_text_out_and_keeps_it_in_the_clipboard() {
+        let _guard = the_clipboard_of_the_machine();
+        let mut app = app_with_body("one two");
+        app.pane_mut().editor.select_range(TextOffset(4), TextOffset(7));
+        app.modifiers = ModifiersState::CONTROL;
+        assert!(app.run_the_command_of_the_key(&character("x")));
+        assert_eq!(app.editor().text(), "one ");
+        assert_eq!(
+            clipboard::text().expect("the clipboard answers").as_deref(),
+            Some("two")
+        );
+        // One undo brings the text back.
+        app.pane_mut().editor.undo().expect("the text comes back");
+        assert_eq!(app.editor().text(), "one two");
+    }
+
+    #[test]
+    fn the_clipboard_keys_need_the_control_key() {
+        let mut app = app_with_body("one two");
+        assert!(!app.run_the_command_of_the_key(&character("c")));
+        assert!(!app.run_the_command_of_the_key(&character("v")));
+        assert!(!app.run_the_command_of_the_key(&character("x")));
     }
 
     #[test]

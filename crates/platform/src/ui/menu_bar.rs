@@ -95,6 +95,10 @@ pub const MENUS: [Menu; 7] = [
     Menu {
         title: "Edit",
         entries: &[
+            Entry::run("复制", "editor.copy"),
+            Entry::run("剪切", "editor.cut"),
+            Entry::run("粘贴", "editor.paste"),
+            Entry::separator(),
             Entry::run("在文件中查找", "editor.find"),
             Entry::run("在工程中替换", "search.replaceInFiles"),
             Entry::separator(),
