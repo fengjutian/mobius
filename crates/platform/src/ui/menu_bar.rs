@@ -64,7 +64,7 @@ pub struct Menu {
 /// what the editor can really do: the keys that are written next to a thing
 /// are the keys of its command, and a thing that cannot be used now is
 /// written dim.
-pub const MENUS: [Menu; 7] = [
+pub const MENUS: [Menu; 8] = [
     Menu {
         title: "File",
         entries: &[
@@ -78,6 +78,7 @@ pub const MENUS: [Menu; 7] = [
             Entry::run("保存文件", "workbench.save"),
             Entry::run("保存全部", "workbench.saveAll"),
             Entry::run("保存工作区", "workspace.save"),
+    Entry::run("把窗口存成图片", "window.exportPicture"),
             Entry::separator(),
             Entry::run("关闭标签页", "workbench.closeTab"),
             Entry::run("关闭已保存的标签页", "workbench.closeSaved"),
@@ -181,6 +182,23 @@ pub const MENUS: [Menu; 7] = [
             Entry::run("运行命令…", "terminal.runCommand"),
             Entry::separator(),
             Entry::run("运行构建任务", "task.build"),
+            Entry::separator(),
+            Entry::run("终端失败怎么办", "terminal.suggestFix"),
+        ],
+    },
+    Menu {
+        title: "AI",
+        entries: &[
+            Entry::run("解释选中的代码", "editor.explainSelection"),
+            Entry::separator(),
+            Entry::run("审查工作区的改动", "git.reviewChanges"),
+            Entry::run("写提交信息", "git.generateCommitMessage"),
+            Entry::separator(),
+            Entry::run("归因这次停住", "debug.explainStop"),
+            Entry::run("终端失败怎么办", "terminal.suggestFix"),
+            Entry::separator(),
+            Entry::run("聚焦 AI 对话输入框", "agent.startTurn"),
+            Entry::run("显示或收起 Agent 面板", "view.agentPanel"),
         ],
     },
 ];

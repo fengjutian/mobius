@@ -25,6 +25,16 @@ use std::path::PathBuf;
 /// The environment variable that turns the measurement on and names its file.
 pub const PATH_VARIABLE: &str = "CODEWEAVER_FRAME_STATS";
 
+/// The environment variable that says how long a frame may take.
+///
+/// It is the interval of the screen: a frame that takes longer than that
+/// misses its slot, and the screen shows the next one instead. A machine
+/// with a 120 Hz screen says so.
+pub const INTERVAL_VARIABLE: &str = "CODEWEAVER_FRAME_INTERVAL_MS";
+
+/// The interval of the screen, in milliseconds, when nobody says otherwise.
+pub const DEFAULT_INTERVAL_MS: f32 = 16.667;
+
 /// How many frames one report line covers.
 const WINDOW: usize = 120;
 
@@ -57,14 +67,31 @@ pub fn percentile(samples: &mut [f32], p: f32) -> f32 {
 ///
 /// The samples are sorted in place; an empty window has no percentile, and
 /// says so with zeros rather than a missing line.
-pub fn report_line(frames: u64, samples: &mut [f32]) -> String {
+///
+/// `late` is the number of frames that took longer than the interval of the
+/// screen: those are the frames that missed their slot, and the gate counts
+/// them.
+pub fn report_line(frames: u64, samples: &mut [f32], late: u64, adapter: &str) -> String {
     if samples.is_empty() {
-        return format!("frames={frames} gpu_ms p50=0.000 p95=0.000 max=0.000");
+        return format!(
+            "frames={frames} gpu_ms p50=0.000 p95=0.000 max=0.000 late={late} adapter={adapter}"
+        );
     }
     let p50 = percentile(samples, 0.50);
     let p95 = percentile(samples, 0.95);
     let max = samples[samples.len() - 1];
-    format!("frames={frames} gpu_ms p50={p50:.3} p95={p95:.3} max={max:.3}")
+    format!(
+        "frames={frames} gpu_ms p50={p50:.3} p95={p95:.3} max={max:.3} late={late} adapter={adapter}"
+    )
+}
+
+/// The interval of the screen, in milliseconds.
+pub fn interval_ms() -> f32 {
+    std::env::var(INTERVAL_VARIABLE)
+        .ok()
+        .and_then(|value| value.trim().parse::<f32>().ok())
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(DEFAULT_INTERVAL_MS)
 }
 
 /// The two timestamps of one render pass.
@@ -159,18 +186,30 @@ pub struct FrameStats {
     timer: GpuTimer,
     samples: VecDeque<f32>,
     frames: u64,
+    /// The frames of this window that took longer than the screen's interval.
+    late: u64,
+    /// The interval of the screen, in milliseconds.
+    interval: f32,
+    /// The adapter the run was made on.
+    ///
+    /// The numbers of a software adapter say nothing about the hardware, so
+    /// the gate is told which one it is looking at.
+    adapter: String,
     path: PathBuf,
 }
 
 impl FrameStats {
     /// Starts measuring, if the run asked for it and the device can do it.
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, adapter: &str) -> Option<Self> {
         let path = path()?;
         let timer = GpuTimer::new(device, queue)?;
         Some(Self {
             timer,
             samples: VecDeque::with_capacity(CAPACITY),
             frames: 0,
+            late: 0,
+            interval: interval_ms(),
+            adapter: adapter.to_owned(),
             path,
         })
     }
@@ -198,9 +237,16 @@ impl FrameStats {
                 self.samples.pop_front();
             }
             self.samples.push_back(ms);
+            // A frame that took longer than the interval of the screen missed
+            // its slot: the screen showed the next one instead. Those are the
+            // frames the red line of the roadmap counts.
+            if ms > self.interval {
+                self.late += 1;
+            }
         }
         if self.frames.is_multiple_of(WINDOW as u64) {
             self.write_report();
+            self.late = 0;
         }
         gpu_ms
     }
@@ -210,8 +256,16 @@ impl FrameStats {
             return;
         }
         let mut samples: Vec<f32> = self.samples.iter().copied().collect();
-        let line = report_line(WINDOW as u64, &mut samples);
+        let line = report_line(WINDOW as u64, &mut samples, self.late, &self.adapter);
         use std::io::Write;
+        // The folder of the file is made if it is not there: the file is named
+        // by an environment variable, and a name that points into a folder
+        // that does not exist should not quietly measure nothing.
+        if let Some(folder) = self.path.parent()
+            && !folder.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(folder);
+        }
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -250,8 +304,18 @@ mod tests {
     #[test]
     fn the_line_says_the_window_and_the_percentiles() {
         let mut sorted = [0.2, 0.4, 0.6, 0.8, 1.0];
-        let line = report_line(120, &mut sorted);
-        assert_eq!(line, "frames=120 gpu_ms p50=0.600 p95=1.000 max=1.000");
+        let line = report_line(120, &mut sorted, 0, "high-performance");
+        assert_eq!(
+            line,
+            "frames=120 gpu_ms p50=0.600 p95=1.000 max=1.000 late=0 adapter=high-performance"
+        );
+    }
+
+    #[test]
+    fn the_line_says_how_many_frames_missed_their_slot() {
+        let mut sorted = [0.2, 0.4];
+        let line = report_line(120, &mut sorted, 3, "high-performance");
+        assert!(line.contains("late=3"), "got {line}");
     }
 
     #[test]
@@ -260,8 +324,8 @@ mod tests {
         // read one; the line must still be a line, and not a panic.
         let mut sorted: [f32; 0] = [];
         assert_eq!(
-            report_line(120, &mut sorted),
-            "frames=120 gpu_ms p50=0.000 p95=0.000 max=0.000"
+            report_line(120, &mut sorted, 0, "high-performance"),
+            "frames=120 gpu_ms p50=0.000 p95=0.000 max=0.000 late=0 adapter=high-performance"
         );
     }
 }

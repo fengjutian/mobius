@@ -109,6 +109,31 @@ device → 重新创建管线与图集 → 请求一次全量重绘。
   把回归绑在特定硬件上。
 - 新增 `GpuContext`、配额表、取消令牌、设备丢失重建四块代码，是这份 ADR 的主要成本。
 
+## 落地（2026-12-05）
+
+这份 ADR 的六条决策各自落在哪里：
+
+| 决策 | 落点 |
+|---|---|
+| §1 一个进程一个 `GpuContext` | `crates/render/src/gpu.rs`：`GpuContext` 持有 `Instance`/`Adapter`/`Device`/`Queue`；`Renderer` 只借 |
+| §2 三层队列 | `crates/render/src/schedule.rs`；提交方入口是 `crates/platform/src/services/gpu_gate.rs` 的 `GpuGate`（行内补全走交互层，语义索引走背景层） |
+| §3 显存四类配额 | `crates/render/src/budget.rs`：`Use::{Glyphs, Images, Model, Scratch}` + `Quotas` + `Ledger`；4 GB 设备的表就是 §3 那张，设备更大按比例放大 |
+| §4 adapter 显式化 | `AdapterChoice::{HighPerformance, LowPower, Software}` + `CODEWEAVER_ADAPTER`，不再写死 `HighPerformance` |
+| §5 设备丢失可恢复 | 设备丢失回调 → 丢弃整个 renderer → 重建 device/管线/图集 → 请求全量重绘 |
+| §6 GPU 计时成为产品的一部分 | `crates/render/src/frame_stats.rs` 写报告，`crates/render/src/gate.rs` 判门禁，CI 读它 |
+
+两处实现上的偏差，值得写下来：
+
+- **字形配额不是靠「数图集占了多少字节」卡住的。** glyphon 的公开 `TextAtlas` 不暴露
+  图集尺寸（`size` / `num_channels` / `max_texture_dimension_2d` 都在 `pub(crate)` 的
+  `InnerAtlas` 上），所以编辑器无法记账。改用的办法是**降低设备的
+  `max_texture_dimension_2d`**：wgpu-core 把 `required_limits` 直接当成设备的 limits，
+  于是图集在物理上长不过配额。配额因此是「设备能给的」而不是「编辑器猜的」。
+- **帧统计门禁有第三种答案：「未验证」。** §6 说的「CI 需要一条没有显卡也能跑的路径」
+  落地后，软件适配器跑出来的数字判为**未验证**而不是通过或失败——它说明不了硬件。
+  门禁因此有三种状态：通过、不通过、**未验证**（`Verdict::measured`）。把「没量到」
+  判成「不通过」会让 CI 变成永远红的噪声；判成「通过」则是撒谎。
+
 ## 被否决的方案
 
 - **每个功能各建一套 device**：显存无法统一记账，管线无法共享，第二次建窗口要重编所有

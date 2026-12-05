@@ -70,6 +70,9 @@ impl ContextItem {
             PieceKind::NearbyFile => format!("邻近文件 · {}", self.piece.path),
             PieceKind::GitState => "git 状态".to_owned(),
             PieceKind::TerminalTail => "终端尾部".to_owned(),
+            // The material of a question says what it is: the reason of the
+            // piece is the name of the thing that is asked about.
+            PieceKind::Material => self.piece.reason.clone(),
         }
     }
 
@@ -596,6 +599,25 @@ impl AgentPanel {
             })
             .collect();
         self.snapshot = Some(snapshot);
+    }
+
+    /// Adds pieces to the context the user may choose from.
+    ///
+    /// The material of a question goes in here: it is shown in the panel like
+    /// the rest of the context, it is sent unless the person says otherwise,
+    /// and it travels with the question it belongs to.
+    pub fn add_context(&mut self, pieces: Vec<Piece>) {
+        for piece in pieces {
+            let id = the_id_of(&piece);
+            if self.context.iter().any(|item| item.id == id) {
+                continue;
+            }
+            self.context.push(ContextItem {
+                id,
+                piece,
+                selected: true,
+            });
+        }
     }
 
     /// What the context of the last snapshot was, in a line a person reads.

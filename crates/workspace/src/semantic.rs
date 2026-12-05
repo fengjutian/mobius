@@ -122,7 +122,29 @@ impl SemanticIndex {
     pub fn build(roots: &[PathBuf], backend: &dyn EmbeddingBackend) -> Self {
         let mut index = Self::new(backend);
         index.roots = roots.to_vec();
-        index.read_the_files(roots, backend, true);
+        index.read_the_files(roots, backend, true, None);
+        index
+    }
+
+    /// Builds the index of the project, asking before every file whether the
+    /// work may go now.
+    ///
+    /// The gate is the scheduler of the device: the background layer has a
+    /// share of the frame, and an index of a whole project must not take it.
+    /// The gate is asked before every file, so the work is cut into pieces
+    /// that fit between the frames.
+    ///
+    /// A gate that says no ends the building: the files that were not read
+    /// are read by the next [`SemanticIndex::refresh`], and an index that is
+    /// a little behind is better than a frame that is late.
+    pub fn build_with_gate(
+        roots: &[PathBuf],
+        backend: &dyn EmbeddingBackend,
+        gate: &mut dyn FnMut() -> bool,
+    ) -> Self {
+        let mut index = Self::new(backend);
+        index.roots = roots.to_vec();
+        index.read_the_files(roots, backend, true, Some(gate));
         index
     }
 
@@ -136,6 +158,20 @@ impl SemanticIndex {
         roots: &[PathBuf],
         backend: &dyn EmbeddingBackend,
     ) -> SemanticChanges {
+        self.refresh_with_gate(roots, backend, &mut || true)
+    }
+
+    /// Reads the files that changed and leaves the rest alone, asking before
+    /// every file whether the work may go now.
+    ///
+    /// The gate is the scheduler of the device: the background layer has a
+    /// share of the frame, and the files that changed must not take it.
+    pub fn refresh_with_gate(
+        &mut self,
+        roots: &[PathBuf],
+        backend: &dyn EmbeddingBackend,
+        gate: &mut dyn FnMut() -> bool,
+    ) -> SemanticChanges {
         // An index of another model is of no use here: the vectors of one
         // model cannot be compared with the question of another.
         let other_model = backend.dimensions() > 0 && self.dimensions != backend.dimensions();
@@ -143,14 +179,14 @@ impl SemanticIndex {
             // An index of another project is of no use here.
             *self = Self::new(backend);
             self.roots = roots.to_vec();
-            self.read_the_files(roots, backend, true);
+            self.read_the_files(roots, backend, true, Some(gate));
             return SemanticChanges {
                 read: self.files.len(),
                 kept: 0,
                 chunks: self.chunks(),
             };
         }
-        self.read_the_files(roots, backend, false)
+        self.read_the_files(roots, backend, false, Some(gate))
     }
 
     /// The places that are nearest to the vector.
@@ -369,6 +405,7 @@ impl SemanticIndex {
         roots: &[PathBuf],
         backend: &dyn EmbeddingBackend,
         all: bool,
+        mut gate: Option<&mut dyn FnMut() -> bool>,
     ) -> SemanticChanges {
         let worktree = Worktree::default();
         let mut changes = SemanticChanges::default();
@@ -391,6 +428,14 @@ impl SemanticIndex {
             self.files.remove(&path);
         }
         for (path, (len, modified)) in wanted {
+            // The device is asked before every file: the background layer
+            // has a share of the frame, and a file that is read and turned
+            // into vectors is a piece of work.
+            if let Some(gate) = gate.as_deref_mut()
+                && !gate()
+            {
+                break;
+            }
             let known = self.files.get(&path);
             let unchanged =
                 known.is_some_and(|entry| entry.len == len && entry.modified == modified);

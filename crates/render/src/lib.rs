@@ -1,21 +1,26 @@
+mod budget;
 mod codicons;
 mod frame_stats;
+mod gate;
 mod gpu;
 mod images;
 mod scene;
 mod schedule;
 
-use std::{borrow::Cow, collections::HashMap, sync::Arc};
+use std::sync::{Arc, Mutex};
+use std::{borrow::Cow, collections::HashMap};
 
 use bytemuck::{Pod, Zeroable};
 use glyphon::{
     Attrs, Buffer, Cache, Color as TextColor, Family, FontSystem, Metrics, Resolution, Shaping,
     SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
+pub use budget::{Degradation, Ledger, Quotas, Use};
 pub use codicons::{codepoint_of as icon_codepoint, how_many_glyphs as icon_count};
 pub use codicons::the_names as icon_names;
 pub use frame_stats::{FrameStats, report_line};
-pub use gpu::GpuContext;
+pub use gate::{Limits, Verdict, judge as judge_the_frame_stats, judge_file};
+pub use gpu::{AdapterChoice, GpuContext};
 pub use images::{ImageLayer, TextureError, TextureRegistry};
 pub use scene::{
     srgb_to_linear, Color, FrameScene, GlyphRun, ImageId, ImageQuad, Point, Quad, Rect, Size,
@@ -47,6 +52,9 @@ pub enum RendererError {
     RequestDevice(#[from] wgpu::RequestDeviceError),
     #[error("the surface does not expose a supported texture format")]
     SurfaceFormatNotFound,
+    /// The window has no size yet, so there is nothing to draw into.
+    #[error("the window has no size yet")]
+    NoSurface,
     #[error("failed to acquire the next surface texture: {0}")]
     Surface(#[from] wgpu::SurfaceError),
     #[error("failed to prepare the text atlas: {0}")]
@@ -117,12 +125,50 @@ pub struct Renderer {
     /// The pictures of the window and the textures they name.
     images: ImageLayer,
     /// What may go on the device this frame.
-    scheduler: GpuScheduler,
+    scheduler: Arc<Mutex<GpuScheduler>>,
     /// The GPU timing of this run, when `CODEWEAVER_FRAME_STATS` asked for it.
     ///
     /// The measurement waits for the GPU to finish a frame, so it is off by
     /// default: a frame must not wait.
     frame_stats: Option<FrameStats>,
+    /// The targets a frame may be drawn into, besides the surface of the
+    /// window.
+    ///
+    /// A target is a texture on the same device: the pixels of a frame that
+    /// nobody is looking at yet (a picture that is about to be put in the
+    /// window, a frame of a preview) do not need a surface of their own, but
+    /// they do need the device.
+    targets: Vec<OffscreenTarget>,
+    /// The bytes the pictures took the last time they were counted.
+    picture_bytes: u64,
+}
+
+/// A texture a frame may be drawn into, besides the surface of the window.
+///
+/// The target lives on the device of the window, so a frame that is drawn
+/// into it uses the same pipelines, the same atlas of the glyphs and the same
+/// memory as a frame that is drawn into the window.
+pub struct OffscreenTarget {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    size: PhysicalSize<u32>,
+}
+
+impl OffscreenTarget {
+    /// The size of the target, in physical pixels.
+    pub fn size(&self) -> PhysicalSize<u32> {
+        self.size
+    }
+
+    /// The texture of the target, for the code that reads the pixels back.
+    pub fn texture(&self) -> &wgpu::Texture {
+        &self.texture
+    }
+
+    /// The view of the target, for the code that draws into it.
+    pub fn view(&self) -> &wgpu::TextureView {
+        &self.view
+    }
 }
 
 /// The measured shape of a run of text.
@@ -586,8 +632,45 @@ impl Renderer {
     /// The interactive and background layers of the editor ask this before
     /// they submit: an answer that can wait a frame is worth less than a
     /// frame that arrives on time.
-    pub fn scheduler(&self) -> &GpuScheduler {
-        &self.scheduler
+    ///
+    /// The scheduler is **shared**: the window draws on the device, and the
+    /// work of the AI (the completion of a line, the index of a project) is
+    /// asked about on threads of its own. One scheduler, so that the shares
+    /// of the three layers are the shares of one device.
+    pub fn scheduler(&self) -> Arc<Mutex<GpuScheduler>> {
+        Arc::clone(&self.scheduler)
+    }
+
+    /// Asks whether a piece of work may go now.
+    ///
+    /// The submitter is the one that owns the work: the editor asks the
+    /// scheduler, the scheduler says yes or no, and the owner does the work
+    /// or waits for the next frame
+    /// ([ADR-0012](../../docs/adr/0012-gpu-resource-model.md) §2).
+    pub fn ask(&self, layer: Layer, cost_ms: f32) -> Decision {
+        self.lock_the_scheduler().try_submit(layer, cost_ms)
+    }
+
+    /// The scheduler, with the lock on it.
+    fn lock_the_scheduler(&self) -> std::sync::MutexGuard<'_, GpuScheduler> {
+        self.scheduler
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// The memory of the device, split by what it is used for.
+    pub fn ledger(&self) -> &Ledger {
+        self.gpu.ledger()
+    }
+
+    /// The quotas of the device.
+    pub fn quotas(&self) -> Quotas {
+        self.gpu.quotas()
+    }
+
+    /// The degradations that happened: a use of the memory that did not fit.
+    pub fn degradations(&mut self) -> Vec<crate::budget::Degradation> {
+        self.gpu.ledger_mut().take_degradations()
     }
 
     /// Changes how the window presents, if the surface offers the mode.
@@ -696,9 +779,9 @@ impl Renderer {
             overlay,
         };
 
-        let frame_stats = FrameStats::new(&gpu.device, &gpu.queue);
-        let images = ImageLayer::new(&gpu.device, format);
-        let scheduler = GpuScheduler::new(Budget::from_env());
+        let frame_stats = FrameStats::new(&gpu.device, &gpu.queue, gpu.choice().name());
+        let images = ImageLayer::with_limit(&gpu.device, format, gpu.quotas().images);
+        let scheduler = Arc::new(Mutex::new(GpuScheduler::new(Budget::from_env())));
 
         Ok(Self {
             gpu,
@@ -717,6 +800,8 @@ impl Renderer {
             images,
             scheduler,
             frame_stats,
+            targets: Vec::new(),
+            picture_bytes: 0,
         })
     }
 
@@ -758,8 +843,115 @@ impl Renderer {
             return Err(RendererError::DeviceLost { reason });
         }
         // A new frame: every layer gets its share of the device again.
-        self.scheduler.begin_frame();
+        self.lock_the_scheduler().begin_frame();
         let scale = scale_factor as f32;
+        let counts = self.prepare_the_frame(scene, scale)?;
+
+        let output = match self.gpu.surface.get_current_texture() {
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                // The swap chain can become invalid even at the same size.
+                self.gpu.surface.configure(&self.gpu.device, &self.config);
+                self.gpu.surface.get_current_texture()?
+            }
+            result => result?,
+        };
+        let view = output
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.draw_into(scene, counts, &view)?;
+        output.present();
+        self.after_the_frame();
+        Ok(())
+    }
+
+    /// Draws a frame into a texture of the device, without showing it.
+    ///
+    /// The frame is the frame of the window: the same scene, the same size,
+    /// the same atlas of the glyphs. What is different is where the pixels
+    /// go — into a texture that the caller may read back, upload into the
+    /// registry of the pictures or keep for later — and that nobody waits
+    /// for a screen to turn around.
+    ///
+    /// This is the **second target** of the device. The surface of the window
+    /// is the first one; the AI and the pictures need a place of their own
+    /// that does not fight the window for the swap chain.
+    pub fn render_to_texture(
+        &mut self,
+        scene: &FrameScene,
+        scale_factor: f64,
+    ) -> Result<(), RendererError> {
+        if self.size.width == 0 || self.size.height == 0 {
+            return Err(RendererError::NoSurface);
+        }
+        if let Some(reason) = self.gpu.device_lost() {
+            return Err(RendererError::DeviceLost { reason });
+        }
+        self.lock_the_scheduler().begin_frame();
+        let scale = scale_factor as f32;
+        let counts = self.prepare_the_frame(scene, scale)?;
+        // The view is copied out of the target: the target belongs to the
+        // renderer, and the borrow of it must not last into the drawing.
+        let view = self.target_for_the_frame().view().clone();
+        self.draw_into(scene, counts, &view)?;
+        self.after_the_frame();
+        Ok(())
+    }
+
+    /// The target a frame that is not shown is drawn into.
+    ///
+    /// The target is made once and kept: a texture that is made again for
+    /// every frame would cost a new allocation every frame, and the memory
+    /// of the target is part of the budget of the device.
+    fn target_for_the_frame(&mut self) -> &OffscreenTarget {
+        let size = self.size;
+        let format = self.config.format;
+        if self.targets.is_empty() {
+            let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("codeweaver-offscreen"),
+                size: wgpu::Extent3d {
+                    width: size.width,
+                    height: size.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.targets.push(OffscreenTarget {
+                texture,
+                view,
+                size,
+            });
+        }
+        self.targets.first().expect("the target was just made")
+    }
+
+    /// The target of the frames that are not shown, when there is one.
+    pub fn offscreen_target(&self) -> Option<&OffscreenTarget> {
+        self.targets.first()
+    }
+
+    /// The device of the window.
+    pub fn device(&self) -> &wgpu::Device {
+        &self.gpu.device
+    }
+
+    /// The queue of the window.
+    pub fn queue(&self) -> &wgpu::Queue {
+        &self.gpu.queue
+    }
+
+    /// Everything a frame needs before it is drawn: the rectangles, the text
+    /// and the pictures.
+    fn prepare_the_frame(
+        &mut self,
+        scene: &FrameScene,
+        scale: f32,
+    ) -> Result<(u32, u32), RendererError> {
         let instances = &mut self.quad_instances;
         instances.clear();
         instances.reserve(scene.quads.len() + 1);
@@ -804,18 +996,17 @@ impl Renderer {
             scale,
             (self.size.width, self.size.height),
         );
+        Ok((quad_count, overlay_quad_count))
+    }
 
-        let output = match self.gpu.surface.get_current_texture() {
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                // The swap chain can become invalid even at the same size.
-                self.gpu.surface.configure(&self.gpu.device, &self.config);
-                self.gpu.surface.get_current_texture()?
-            }
-            result => result?,
-        };
-        let view = output
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+    /// Draws the prepared frame into the view it is given.
+    fn draw_into(
+        &mut self,
+        scene: &FrameScene,
+        counts: (u32, u32),
+        view: &wgpu::TextureView,
+    ) -> Result<(), RendererError> {
+        let (quad_count, overlay_quad_count) = counts;
         let mut encoder = self
             .gpu
             .device
@@ -830,7 +1021,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("codeweaver-scene-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(scene.clear.into()),
@@ -872,7 +1063,11 @@ impl Renderer {
             stats.encode(&mut encoder);
         }
         self.gpu.queue.submit([encoder.finish()]);
-        output.present();
+        Ok(())
+    }
+
+    /// What is done after a frame has gone out.
+    fn after_the_frame(&mut self) {
         let gpu_ms = self
             .frame_stats
             .as_mut()
@@ -881,10 +1076,33 @@ impl Renderer {
             // The frame's own share is charged to the real-time layer. It is
             // never deferred — a frame that is late is a stutter — but going
             // over the budget is counted for the regression checks.
-            self.scheduler.try_submit(Layer::Realtime, gpu_ms);
+            self.lock_the_scheduler().try_submit(Layer::Realtime, gpu_ms);
         }
         self.text.atlas.trim();
-        Ok(())
+        self.count_the_pictures();
+    }
+
+    /// Counts the pictures against the quota of the pictures.
+    ///
+    /// The registry of the pictures holds the truth about how much memory they
+    /// take; the ledger holds the truth about how much of the device there
+    /// is. The two are told the difference, so that the ledger knows what the
+    /// window is holding.
+    fn count_the_pictures(&mut self) {
+        let used = self.images.registry().used_bytes();
+        let counted = self.picture_bytes;
+        if used == counted {
+            return;
+        }
+        if used > counted {
+            let _ = self
+                .gpu
+                .ledger_mut()
+                .charge(Use::Images, used - counted, "the pictures");
+        } else {
+            self.gpu.ledger_mut().release(Use::Images, counted - used);
+        }
+        self.picture_bytes = used;
     }
 
     fn prepare_text(&mut self, scene: &FrameScene, scale: f32) -> Result<(), RendererError> {

@@ -519,6 +519,7 @@ pub fn default_registry() -> CommandRegistry {
         command("editor.cut", "剪切", "编辑", "ctrl+x", When::Always),
         command("editor.paste", "粘贴", "编辑", "ctrl+v", When::Always),
         command("editor.documentPreview", "打开文档预览", "视图", "ctrl+shift+v", When::HasFile),
+        command("window.exportPicture", "把窗口存成图片", "文件", "ctrl+alt+shift+s", When::Always),
         command("editor.rename", "重命名", "编辑", "f2", When::HasNameAtCaret),
         command("editor.codeAction", "代码操作", "编辑", "alt+enter", When::HasFile),
         command("editor.gotoDefinition", "转到定义", "导航", "f12", When::HasFile),
@@ -579,6 +580,19 @@ pub fn default_registry() -> CommandRegistry {
         command("agent.startTurn", "聚焦 AI 对话输入框", "AI", "ctrl+m", When::Always),
         command("agent.showHistory", "查看 Agent 执行历史", "AI", "ctrl+alt+y", When::Always),
         command("view.agentPanel", "显示或收起 Agent 面板", "视图", "ctrl+shift+m", When::Always),
+        // The five questions the editor asks the agent about the place. They
+        // are one action with five kinds of material.
+        //
+        // The keys of these five are the ones that are free everywhere: the
+        // plain Ctrl+Alt+<letter> are nearly all taken (K and J settle a
+        // conflict, A and N and Q and 0 decide about a proposed change, C
+        // walks the context in and out, X cuts in the explorer), so the ones
+        // that need a letter of their own take Shift as well.
+        command("editor.explainSelection", "解释选中的代码", "AI", "ctrl+alt+d", When::HasFile),
+        command("git.reviewChanges", "审查工作区的改动", "AI", "ctrl+alt+w", When::HasRepository),
+        command("git.generateCommitMessage", "写提交信息", "AI", "ctrl+alt+shift+m", When::HasRepository),
+        command("debug.explainStop", "归因这次停住", "AI", "ctrl+alt+i", When::Always),
+        command("terminal.suggestFix", "终端失败怎么办", "AI", "ctrl+alt+shift+t", When::Always),
         // The four commands of the extensions: browse the markets, install
         // one, take one away, and read the folders of the extensions again.
         command("extension.market", "浏览扩展市场…", "扩展", "ctrl+alt+m", When::Always),

@@ -32,7 +32,17 @@ use codeweaver_editor_core::Editor;
 use codeweaver_inference::completion::{
     CompletionBackend, CompletionRequest, backend_from_env, budget_from_env, trim_to_the_block,
 };
+use codeweaver_render::Layer;
 use codeweaver_text::{Buffer, BufferVersion, TextOffset};
+
+use super::gpu_gate::GpuGate;
+
+/// The GPU time of drawing one line of ghost text, in milliseconds.
+///
+/// It is the work the editor does when the answer becomes something the
+/// person can see: the text is shaped and drawn. The number is the measured
+/// cost of one line, and it is what the interactive layer is charged.
+pub const GHOST_TEXT_COST_MS: f32 = 0.2;
 
 /// How many lines before the caret go into the question.
 ///
@@ -117,6 +127,14 @@ pub struct Inline {
     pending: Option<(usize, Instant)>,
     /// How long the editor waits for an answer.
     budget: Duration,
+    /// The door between the completion and the device.
+    ///
+    /// Drawing the ghost text is work of the interactive layer, and the layer
+    /// has a share of the frame. When the frame has no room, the answer waits
+    /// for the next one instead of making the frame late.
+    gate: GpuGate,
+    /// The answer that came and could not be shown yet.
+    waiting: Option<Answer>,
 }
 
 impl Default for Inline {
@@ -145,7 +163,18 @@ impl Inline {
             asked: None,
             pending: None,
             budget: budget_from_env(),
+            gate: GpuGate::open(),
+            waiting: None,
         }
+    }
+
+    /// Puts the door of the device in.
+    ///
+    /// The completion asks the scheduler of the device whether the frame has
+    /// room for the ghost text; the answer that comes when it does not is
+    /// kept and offered on a later frame.
+    pub fn set_gate(&mut self, gate: GpuGate) {
+        self.gate = gate;
     }
 
     /// Notes that the text has changed, so that the model is asked about it.
@@ -245,6 +274,17 @@ impl Inline {
             self.pending = None;
             changed |= self.ask(tab, editor);
         }
+        // An answer that came when the frame had no room for it is offered
+        // again now: the ghost text is work of the interactive layer, and the
+        // layer has a share of the frame.
+        if let Some(answer) = self.waiting.take() {
+            if !self.gate.allows(Layer::Interactive, GHOST_TEXT_COST_MS) {
+                self.waiting = Some(answer);
+                return changed;
+            }
+            changed |= self.offer(answer, editor);
+            return changed;
+        }
         let Some(answers) = self.answer.as_ref() else {
             return changed;
         };
@@ -259,6 +299,18 @@ impl Inline {
                 return changed;
             }
         };
+        if !self.gate.allows(Layer::Interactive, GHOST_TEXT_COST_MS) {
+            // The frame is full: the answer is kept and offered on a later
+            // frame. The answer is not thrown away — it is worth less than
+            // the frame it would make late, and that is all.
+            self.waiting = Some(answer);
+            return changed;
+        }
+        changed | self.offer(answer, editor)
+    }
+
+    /// Offers the answer of the model, when it is still worth something.
+    fn offer(&mut self, answer: Answer, editor: &Editor) -> bool {
         let buffer = editor.buffer();
         let caret = editor.caret().0;
         match answer.text {

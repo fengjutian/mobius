@@ -29,6 +29,9 @@
 #[path = "services/extension_icons.rs"] mod extension_icons;
 #[path = "services/extension_net.rs"] mod extension_net;
 #[path = "services/extension_process.rs"] mod extension_process;
+#[path = "services/ai_ask.rs"] mod ai_ask;
+#[path = "services/gpu_gate.rs"] mod gpu_gate;
+#[path = "services/screenshot.rs"] mod screenshot;
 #[path = "ui/file_icons.rs"] pub mod file_icons;
 #[path = "editor/find.rs"] pub mod find;
 #[path = "ui/folder_picker.rs"] mod folder_picker;
@@ -1184,6 +1187,28 @@ pub struct NativeApplication {
     /// It is `None` when no model is named: the editor does not write code
     /// on its own, and it does not pretend to.
     inline: inline::Inline,
+    /// The door between the work of the AI and the device.
+    ///
+    /// The completion of a line and the index of a project are work of the
+    /// interactive and the background layers: they ask the scheduler of the
+    /// device whether they may go, and the scheduler says no when the frame
+    /// has no room for them.
+    gpu_gate: gpu_gate::GpuGate,
+    /// The picture of the window that is asked for.
+    ///
+    /// The picture is taken from the frame that is on the screen: the editor
+    /// draws the frame into a texture of its own, reads the pixels back and
+    /// writes them as a PNG.
+    export_picture: Option<std::path::PathBuf>,
+    /// The material of the question that is being asked.
+    ///
+    /// The material is a piece of the context of the request: it is shown in
+    /// the panel of the agent, and it travels with the question.
+    pending_material: Vec<codeweaver_context::Piece>,
+    /// The command that was last run in the terminal.
+    terminal_last_command: String,
+    /// The command that is being typed in the terminal.
+    terminal_command: String,
 }
 
 /// A change that conflicts with what the buffer holds.
@@ -1811,6 +1836,11 @@ impl NativeApplication {
             activity_focus: false,
             agent_panel_open: false,
             inline: inline::Inline::new(),
+    gpu_gate: gpu_gate::GpuGate::open(),
+    export_picture: None,
+    pending_material: Vec::new(),
+    terminal_last_command: String::new(),
+    terminal_command: String::new(),
         };
 
         // The path of the file that is on screen is worked out once here and
@@ -1879,6 +1909,15 @@ impl NativeApplication {
         if let Some(log) = self.dev_log.as_ref() {
             log.write(line);
         }
+    }
+
+    /// Says to the person that the thing cannot be done.
+    ///
+    /// The log is not enough: a question that cannot be asked has to be
+    /// refused on the screen, or the editor looks like it did nothing.
+    fn refuse(&mut self, message: &str) {
+        self.status = Some(message.to_owned());
+        self.note(message);
     }
 
     /// Writes the status into the log, when the status has changed.
@@ -6450,9 +6489,9 @@ impl NativeApplication {
     /// budget before they are offered. The file that is open is read around
     /// the caret and not from the top to the bottom.
     pub fn refresh_agent_context(&mut self) {
-        let Some(session) = self.agent.as_mut() else {
+        if self.agent.is_none() {
             return;
-        };
+        }
         let front = front_tab(&self.groups);
         let mut files: Vec<(String, &Editor, bool)> = Vec::new();
         if let Some(pane) = self.panes.get(front)
@@ -6510,7 +6549,16 @@ impl NativeApplication {
             &diagnostics,
             &codeweaver_context::BudgetPolicy::default(),
         );
+        let material = self.pending_material.clone();
+        let Some(session) = self.agent.as_mut() else {
+            return;
+        };
         session.panel_mut().set_context(snapshot);
+        // The material of the question that is being asked is part of the
+        // context: it is shown in the panel and it travels with the question.
+        if !material.is_empty() {
+            session.panel_mut().add_context(material);
+        }
     }
 
     /// Chooses or unchooses one piece of context.
@@ -10950,6 +10998,9 @@ impl NativeApplication {
         };
         match session.start_prompt_with_context(prompt, &context) {
             Ok(()) => {
+                // The material has gone out with the question: it is not
+                // added to the next one.
+                self.pending_material.clear();
                 self.agent_error = None;
                 true
             }
@@ -10959,6 +11010,193 @@ impl NativeApplication {
                 false
             }
         }
+    }
+
+    /// Asks the agent one question about something of the editor.
+    ///
+    /// This is the **one action** of the five features: the selection, the
+    /// changes, the commit message, the debug stop and the terminal all ask
+    /// their question this way, and the answer lands in the panel of the
+    /// agent. The material of the question travels with it as a piece of the
+    /// context, so that the model can tell the request from the material.
+    fn ask_the_agent_about(&mut self, question: ai_ask::Question) -> bool {
+        self.agent_panel_open = true;
+        self.pending_material = question.pieces();
+        let asked = self.start_agent_turn_with_prompt(question.question.clone());
+        if !asked {
+            // The agent is not there yet: the question waits for it, and the
+            // material waits with it.
+            let said = self
+                .agent_error
+                .clone()
+                .unwrap_or_else(|| "agent 正在启动…".to_owned());
+            self.status = Some(format!("{}：{said}", question.title));
+        }
+        asked
+    }
+
+    /// Asks the agent to explain the code that is selected.
+    ///
+    /// A person who asks "what is this" means the selection, and when there
+    /// is no selection the line under the caret.
+    fn ask_about_the_selection(&mut self) {
+        let front = front_tab(&self.groups);
+        let Some(pane) = self.panes.get(front) else {
+            self.refuse("没有文件可以问");
+            return;
+        };
+        let buffer = pane.editor.buffer();
+        let range = pane.editor.selection().range(buffer);
+        let text = if range.is_empty() {
+            let line = buffer.line_of_offset(pane.editor.caret().0);
+            let from = buffer.line_range(line).start;
+            let to = buffer.line_range(line).end;
+            buffer.slice(from..to)
+        } else {
+            buffer.slice(range)
+        };
+        if text.trim().is_empty() {
+            self.refuse("先选中一段代码，或者把光标放在一行上");
+            return;
+        }
+        let document = pane.document.as_ref();
+        let path = document
+            .map(|document| document.display_path())
+            .unwrap_or_else(|| "未保存的文件".to_owned());
+        let language = document
+            .and_then(|document| self.the_language_of(document.path()))
+            .map(|language| language_label(Some(language)))
+            .unwrap_or("纯文本")
+            .to_owned();
+        let question = ai_ask::about_the_selection(&path, &text, &language);
+        self.ask_the_agent_about(question);
+    }
+
+    /// Asks the agent to look at the changes of the working tree.
+    fn ask_about_the_changes(&mut self) {
+        let Some(diff) = self.the_diff_of_the_working_tree() else {
+            self.refuse("这个工程里没有改动");
+            return;
+        };
+        let question = ai_ask::about_the_changes(&diff);
+        self.ask_the_agent_about(question);
+    }
+
+    /// Asks the agent to write the message of the commit.
+    ///
+    /// The staged changes are the ones that are committed, so they are the
+    /// ones the message is about; when nothing is staged, the changes of the
+    /// working tree are.
+    fn ask_for_the_commit_message(&mut self) {
+        let Some(diff) = self.the_diff_for_the_commit_message() else {
+            self.refuse("没有可以提交的东西");
+            return;
+        };
+        let question = ai_ask::about_the_commit_message(&diff);
+        self.ask_the_agent_about(question);
+    }
+
+    /// Asks the agent why the program stopped where it stopped.
+    fn ask_about_the_debug_stop(&mut self) {
+        let Some(debug) = self.debug.as_ref() else {
+            self.refuse("现在没有调试会话");
+            return;
+        };
+        if debug.state != debug::DebugState::Stopped {
+            self.refuse("程序没有停住");
+            return;
+        }
+        let place = debug.frame.clone().unwrap_or_else(|| debug.program.clone());
+        let frames: Vec<String> = debug
+            .frames
+            .iter()
+            .take(20)
+            .map(|frame| {
+                let file = frame
+                    .source
+                    .as_ref()
+                    .and_then(|source| source.path.as_ref())
+                    .map(|path| {
+                        std::path::Path::new(path)
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| path.clone())
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "#{} {} at {}{}",
+                    frame.id,
+                    frame.name,
+                    file,
+                    frame
+                        .line
+                        .map(|line| format!(":{line}"))
+                        .unwrap_or_default()
+                )
+            })
+            .collect();
+        let output = ai_ask::the_tail(&debug.output, ai_ask::DEBUG_OUTPUT_LINES);
+        let question = ai_ask::about_the_debug_stop(&place, &frames, &output);
+        self.ask_the_agent_about(question);
+    }
+
+    /// Asks the agent what to do about the terminal.
+    fn ask_about_the_terminal(&mut self) {
+        let output = ai_ask::the_tail(&self.terminal_output.lines, ai_ask::TERMINAL_LINES);
+        if output.is_empty() && self.terminal_last_command.trim().is_empty() {
+            self.refuse("终端里还没有东西");
+            return;
+        }
+        let question = ai_ask::about_the_terminal(&self.terminal_last_command, &output);
+        self.ask_the_agent_about(question);
+    }
+
+    /// The root of the repository the editor is in.
+    fn the_root_of_the_repository(&self) -> Option<std::path::PathBuf> {
+        let front = front_tab(&self.groups);
+        let path = self
+            .panes
+            .get(front)
+            .and_then(|pane| pane.document.as_ref())
+            .map(|document| document.path().to_path_buf())?;
+        git::repository_root(&path)
+    }
+
+    /// The changes of the working tree, as one piece of text.
+    fn the_diff_of_the_working_tree(&self) -> Option<String> {
+        let root = self.the_root_of_the_repository()?;
+        let status = git::status(&root).ok()?;
+        let mut diff = String::new();
+        for entry in &status.entries {
+            if let Ok(text) = git::diff(&root, &entry.path, false) {
+                diff.push_str(&text);
+            }
+        }
+        (!diff.trim().is_empty()).then_some(diff)
+    }
+
+    /// The changes that the commit is about.
+    ///
+    /// The staged changes are the ones that are committed. When nothing is
+    /// staged, the changes of the working tree are what the person is about
+    /// to stage.
+    fn the_diff_for_the_commit_message(&self) -> Option<String> {
+        let root = self.the_root_of_the_repository()?;
+        let status = git::status(&root).ok()?;
+        let mut staged = String::new();
+        let mut unstaged = String::new();
+        for entry in &status.entries {
+            let text = git::diff(&root, &entry.path, entry.staged).unwrap_or_default();
+            if entry.staged {
+                staged.push_str(&text);
+            } else {
+                unstaged.push_str(&text);
+            }
+        }
+        if !staged.trim().is_empty() {
+            return Some(staged);
+        }
+        (!unstaged.trim().is_empty()).then_some(unstaged)
     }
 
     /// The context the user chose to send with the question.
@@ -11192,6 +11430,11 @@ impl NativeApplication {
         self.renderer = None;
         match pollster::block_on(Renderer::new(window.clone())) {
             Ok(renderer) => {
+                // The gate of the AI is the scheduler of the new device: the
+                // work of the completion and the index ask the device that is
+                // there now, not the one that was lost.
+                self.gpu_gate = gpu_gate::GpuGate::of(renderer.scheduler());
+                self.inline.set_gate(self.gpu_gate.clone());
                 self.renderer = Some(renderer);
                 self.status = Some(if reason.is_empty() {
                     "显卡设备丢了，已经重新建好".to_owned()
@@ -11297,6 +11540,12 @@ impl NativeApplication {
         if self.front_window.is_none() {
             self.window = Some(window.clone());
             self.renderer = self.windows[index].renderer.take();
+            // The gate of the AI is the scheduler of the device of the window
+            // that is in front.
+            if let Some(renderer) = self.renderer.as_ref() {
+                self.gpu_gate = gpu_gate::GpuGate::of(renderer.scheduler());
+                self.inline.set_gate(self.gpu_gate.clone());
+            }
             self.front_window = Some(index);
         } else {
             self.bring_the_window_to_the_front(index);
@@ -13868,6 +14117,12 @@ impl NativeApplication {
                     self.note("文档预览支持 JSON、YAML 和 Markdown");
                 }
             }
+            "window.exportPicture" => self.ask_for_the_picture_of_the_window(),
+            "editor.explainSelection" => self.ask_about_the_selection(),
+            "git.reviewChanges" => self.ask_about_the_changes(),
+            "git.generateCommitMessage" => self.ask_for_the_commit_message(),
+            "debug.explainStop" => self.ask_about_the_debug_stop(),
+            "terminal.suggestFix" => self.ask_about_the_terminal(),
             "editor.rename" => self.open_rename_box(),
             "editor.codeAction" => self.request_code_action(),
             "editor.gotoDefinition" => self.request_navigation(NavigationRequest::Definition),
@@ -14228,6 +14483,18 @@ impl NativeApplication {
     }
 
     fn write_terminal_input(&mut self, bytes: &str) {
+        // The command that is being typed is written down: the question about
+        // the terminal has to know what was run.
+        if bytes == "\r" {
+            let command = std::mem::take(&mut self.terminal_command);
+            if !command.trim().is_empty() {
+                self.terminal_last_command = command;
+            }
+        } else if bytes == "\x7f" {
+            self.terminal_command.pop();
+        } else {
+            self.terminal_command.push_str(bytes);
+        }
         if let Some(terminal) = self.terminal_task.as_ref()
             && let Err(error) = terminal.write_input(bytes)
         {
@@ -14347,6 +14614,9 @@ impl NativeApplication {
         // in the background: it takes a vector for every block of every file
         // of the project.
         panel.share_the_semantic_index(Arc::clone(&self.semantic_index));
+        // The door of the device: the index is background work, and it asks
+        // the scheduler before it reads another file.
+        panel.set_gate(self.gpu_gate.clone());
         self.search = Some(panel);
         self.start_the_semantic_index();
         self.status = Some(if replacing {
@@ -14354,6 +14624,32 @@ impl NativeApplication {
         } else {
             format!("{where_}写要找的文字，回车开始找")
         });
+    }
+
+    /// Asks for the picture of the window.
+    ///
+    /// The picture is taken from the frame that is on the screen: the editor
+    /// draws the frame into a texture of its own — the second target of the
+    /// device — reads the pixels back and writes them as a PNG. The file goes
+    /// to the folder of the data of the editor, because a picture of the
+    /// window is not part of a project.
+    fn ask_for_the_picture_of_the_window(&mut self) {
+        let name = self
+            .the_roots_to_search()
+            .first()
+            .and_then(|root| {
+                root.file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+            })
+            .unwrap_or_default();
+        let Some(path) = screenshot::the_path_of_the_next_picture(&name) else {
+            self.note("这台机器没有地方放图片");
+            return;
+        };
+        self.export_picture = Some(path);
+        // The picture is taken from the next frame: the frame that is on the
+        // screen is the one that is wanted.
+        self.ask_the_windows_to_be_drawn();
     }
 
     /// Starts the work of making the index of the project in vectors.
@@ -14369,6 +14665,10 @@ impl NativeApplication {
             return;
         }
         let shared = Arc::clone(&self.semantic_index);
+        // The index is background work: the thread asks the scheduler of the
+        // device before it reads another file, and waits when the frame has
+        // no room for it.
+        let gate = self.gpu_gate.clone();
         std::thread::spawn(move || {
             let backend = codeweaver_inference::the_backend();
             let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
@@ -14379,17 +14679,26 @@ impl NativeApplication {
                 .as_ref()
                 .map(|index| {
                     index.roots() != roots.as_slice()
-                        || (backend.dimensions() > 0
-                            && index.dimensions() != backend.dimensions())
+                        || (backend.dimensions() > 0 && index.dimensions() != backend.dimensions())
                 })
                 .unwrap_or(true);
+            let mut ask = || {
+                gate.wait_for(
+                    codeweaver_render::Layer::Background,
+                    crate::search::INDEX_FILE_COST_MS,
+                );
+                true
+            };
             if stale {
-                *shared = Some(codeweaver_workspace::semantic::SemanticIndex::build(
-                    &roots,
-                    backend.as_ref(),
-                ));
+                *shared = Some(
+                    codeweaver_workspace::semantic::SemanticIndex::build_with_gate(
+                        &roots,
+                        backend.as_ref(),
+                        &mut ask,
+                    ),
+                );
             } else if let Some(index) = shared.as_mut() {
-                index.refresh(&roots, backend.as_ref());
+                index.refresh_with_gate(&roots, backend.as_ref(), &mut ask);
             }
         });
     }
@@ -16790,6 +17099,22 @@ impl ApplicationHandler for NativeApplication {
                     }
                     Err(error) => {
                         tracing::error!("frame rendering failed: {error}");
+                    }
+                }
+                // The picture of the window, when it was asked for: the frame
+                // that is on the screen is drawn into a texture of its own,
+                // read back and written as a PNG.
+                if let Some(path) = self.export_picture.take() {
+                    match screenshot::save(renderer, &scene, scale_factor, &path) {
+                        Ok(()) => {
+                            let said = format!("窗口已经存成 {}", path.display());
+                            tracing::info!("{said}");
+                            self.status = Some(said);
+                        }
+                        Err(error) => {
+                            tracing::error!("the picture of the window was not written: {error}");
+                            self.status = Some(format!("窗口存不成图片：{error}"));
+                        }
                     }
                 }
             }
@@ -29867,6 +30192,183 @@ mod tests {
             app.the_actions_of_the_title_bar().is_empty(),
             "the button of an extension that is off is gone"
         );
+    }
+
+    /// The material that the question of the editor carries.
+    ///
+    /// The five questions of the roadmap all ask the agent one thing, and the
+    /// thing they ask about travels with the question as a piece of the
+    /// context of its own kind.
+    fn the_material(app: &NativeApplication) -> Vec<codeweaver_context::Piece> {
+        app.pending_material.clone()
+    }
+
+    #[test]
+    fn the_selection_is_explained_with_the_code_that_was_asked_about() {
+        let path = scratch("ask-selection.rs");
+        fs::write(&path, "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
+
+        let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
+        // The line of the print is selected.
+        app.editor_mut()
+            .select_range(TextOffset(12), TextOffset(31));
+
+        app.ask_about_the_selection();
+
+        assert!(app.agent_panel_open, "the panel of the agent opens itself");
+        let material = the_material(&app);
+        assert_eq!(material.len(), 1, "the question carries one piece");
+        assert_eq!(material[0].kind, codeweaver_context::PieceKind::Material);
+        assert_eq!(material[0].text.trim(), "println!(\"hi\");");
+    }
+
+    #[test]
+    fn the_line_under_the_caret_is_explained_when_nothing_is_selected() {
+        let path = scratch("ask-caret-line.rs");
+        fs::write(&path, "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
+
+        let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
+        // The caret is on the second line, and nothing is selected.
+        app.editor_mut()
+            .select_range(TextOffset(14), TextOffset(14));
+
+        app.ask_about_the_selection();
+
+        let material = the_material(&app);
+        assert_eq!(material.len(), 1, "the question carries one piece");
+        assert!(
+            material[0].text.contains("println!"),
+            "the line under the caret is the material: {}",
+            material[0].text
+        );
+    }
+
+    #[test]
+    fn the_changes_of_the_working_tree_are_reviewed() {
+        let Some((_, file)) = git_project("ask-changes") else {
+            return;
+        };
+        fs::write(&file, "the second line\n").expect("the file is changed");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.ask_about_the_changes();
+
+        let material = the_material(&app);
+        assert_eq!(material.len(), 1, "the question carries one piece");
+        assert_eq!(material[0].kind, codeweaver_context::PieceKind::Material);
+        assert!(
+            material[0].text.contains("the second line"),
+            "the difference is the material: {}",
+            material[0].text
+        );
+    }
+
+    #[test]
+    fn the_commit_message_is_written_about_the_staged_changes() {
+        let Some((directory, file)) = git_project("ask-commit") else {
+            return;
+        };
+        fs::write(&file, "the second line\n").expect("the file is changed");
+        git::run(&directory, &["add", "notes.txt"]).expect("the change is staged");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.ask_for_the_commit_message();
+
+        let material = the_material(&app);
+        assert_eq!(material.len(), 1, "the question carries one piece");
+        assert!(
+            material[0].text.contains("the second line"),
+            "the staged change is the material: {}",
+            material[0].text
+        );
+    }
+
+    #[test]
+    fn the_commit_message_falls_back_to_the_changes_that_are_not_staged() {
+        let Some((_, file)) = git_project("ask-commit-unstaged") else {
+            return;
+        };
+        fs::write(&file, "the second line\n").expect("the file is changed");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.ask_for_the_commit_message();
+
+        let material = the_material(&app);
+        assert_eq!(material.len(), 1, "the question carries one piece");
+        assert!(
+            material[0].text.contains("the second line"),
+            "the change of the working tree is the material: {}",
+            material[0].text
+        );
+    }
+
+    #[test]
+    fn a_debug_stop_without_a_session_says_so() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.ask_about_the_debug_stop();
+
+        let status = app.status.clone().expect("the editor says something");
+        assert!(status.contains("没有调试会话"), "got {status}");
+        assert!(
+            the_material(&app).is_empty(),
+            "there is nothing to ask about"
+        );
+    }
+
+    #[test]
+    fn the_terminal_question_carries_the_command_that_was_run() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.write_terminal_input("cargo build");
+        app.write_terminal_input("\r");
+
+        app.ask_about_the_terminal();
+
+        let material = the_material(&app);
+        assert_eq!(material.len(), 1, "the question carries one piece");
+        assert!(
+            material[0].text.contains("cargo build"),
+            "the command that was run is the material: {}",
+            material[0].text
+        );
+    }
+
+    #[test]
+    fn the_five_questions_have_their_own_commands() {
+        let registry = crate::commands::default_registry();
+        for (id, key) in [
+            ("editor.explainSelection", "Ctrl+Alt+D"),
+            ("git.reviewChanges", "Ctrl+Alt+W"),
+            ("git.generateCommitMessage", "Ctrl+Alt+Shift+M"),
+            ("debug.explainStop", "Ctrl+Alt+I"),
+            ("terminal.suggestFix", "Ctrl+Alt+Shift+T"),
+        ] {
+            let command = registry
+                .get(id)
+                .unwrap_or_else(|| panic!("the command {id} is there"));
+            assert_eq!(command.key_text().as_deref(), Some(key), "the key of {id}");
+        }
+    }
+
+    #[test]
+    fn the_menu_of_the_ai_offers_the_five_questions() {
+        let menu = crate::menu_bar::MENUS
+            .iter()
+            .find(|menu| menu.title == "AI")
+            .expect("there is a menu of the AI");
+        let commands: Vec<&str> = menu
+            .entries
+            .iter()
+            .filter_map(|entry| entry.command)
+            .collect();
+        for id in [
+            "editor.explainSelection",
+            "git.reviewChanges",
+            "git.generateCommitMessage",
+            "debug.explainStop",
+            "terminal.suggestFix",
+        ] {
+            assert!(commands.contains(&id), "the menu offers {id}: {commands:?}");
+        }
     }
 }
 

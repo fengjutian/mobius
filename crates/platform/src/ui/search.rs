@@ -17,7 +17,7 @@ use std::{
     },
 };
 
-use codeweaver_render::{FrameScene, Point, Rect, Size, TextFamily, TextStyle};
+use codeweaver_render::{FrameScene, Layer, Point, Rect, Size, TextFamily, TextStyle};
 use codeweaver_ui::TextMeasurer;
 use codeweaver_workspace::search::{SearchHit, SearchIndex, SearchOptions, SearchResults};
 use codeweaver_workspace::semantic::SemanticIndex;
@@ -25,6 +25,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use crate::rename::RenameBox;
 use crate::key_letter;
+use crate::gpu_gate::GpuGate;
 use crate::theme::Palette;
 
 /// The index of the files of the project, shared with the window.
@@ -43,6 +44,13 @@ pub type SharedSemanticIndex = Arc<Mutex<Option<SemanticIndex>>>;
 
 /// The place of the box, from the left of the window.
 const BOX_LEFT: f32 = 16.0;
+
+/// The GPU time of reading one file and turning it into vectors, in
+/// milliseconds.
+///
+/// It is what the background layer is charged for every file of the project
+/// that the index reads.
+pub const INDEX_FILE_COST_MS: f32 = 1.0;
 /// The place of the box, from the top of the window.
 const BOX_TOP: f32 = 16.0;
 /// The width of the box.
@@ -194,6 +202,12 @@ pub struct SearchPanel {
     running: bool,
     /// Where the answer of the thread comes in.
     answers: Option<Receiver<SearchResults>>,
+    /// The door between the index and the device.
+    ///
+    /// The index of the project is background work: it asks the scheduler of
+    /// the device whether it may read another file, and it waits when the
+    /// frame has no room.
+    gate: GpuGate,
 }
 
 impl SearchPanel {
@@ -242,6 +256,7 @@ impl SearchPanel {
             roots,
             index: SharedIndex::default(),
             semantic_index: SharedSemanticIndex::default(),
+            gate: GpuGate::open(),
             hits: Vec::new(),
             collapsed: Default::default(),
             selected: 0,
@@ -482,6 +497,15 @@ impl SearchPanel {
         self.semantic_index = index;
     }
 
+    /// Puts the door of the device in.
+    ///
+    /// The index of the project is background work: it asks the scheduler
+    /// before it reads another file, and it waits when the frame has no room
+    /// for it.
+    pub fn set_gate(&mut self, gate: GpuGate) {
+        self.gate = gate;
+    }
+
     /// The places the text was found.
     pub fn hits(&self) -> &[SearchHit] {
         &self.hits
@@ -620,6 +644,10 @@ impl SearchPanel {
         let shared = Arc::clone(&self.semantic_index);
         let (sender, answers) = channel();
         let backend = codeweaver_inference::the_backend();
+        // The index of the project is background work: the thread asks the
+        // scheduler of the device before it reads another file, and waits
+        // when the frame has no room for it.
+        let gate = self.gate.clone();
         self.semantic_backend = backend.name().to_owned();
         self.status = format!("正在按意思找 {needle}…");
         std::thread::spawn(move || {
@@ -636,12 +664,20 @@ impl SearchPanel {
                                 && index.dimensions() != backend.dimensions())
                     })
                     .unwrap_or(true);
+                let mut ask = || {
+                    gate.wait_for(Layer::Background, INDEX_FILE_COST_MS);
+                    true
+                };
                 if stale {
-                    *shared = Some(SemanticIndex::build(&roots, backend.as_ref()));
+                    *shared = Some(SemanticIndex::build_with_gate(
+                        &roots,
+                        backend.as_ref(),
+                        &mut ask,
+                    ));
                 }
                 let index = shared.as_mut().expect("the index is there");
                 // The files that did not change are not read again.
-                index.refresh(&roots, backend.as_ref());
+                index.refresh_with_gate(&roots, backend.as_ref(), &mut ask);
                 let mut results = SearchResults {
                     files: index.files(),
                     ..SearchResults::default()

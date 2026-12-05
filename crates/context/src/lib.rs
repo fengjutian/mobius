@@ -51,6 +51,14 @@ pub enum PieceKind {
     GitState,
     /// The tail of the terminal.
     TerminalTail,
+    /// The material of a question.
+    ///
+    /// The features that ask the model something about the place — the
+    /// selection, the changes, the commit message, the debug stop, the
+    /// terminal — all send their material in a piece of this kind. It is one
+    /// kind for all of them, so that a new feature does not bring a new
+    /// vocabulary with it.
+    Material,
 }
 
 impl PieceKind {
@@ -64,6 +72,7 @@ impl PieceKind {
             PieceKind::NearbyFile => "nearby-file",
             PieceKind::GitState => "git-state",
             PieceKind::TerminalTail => "terminal-tail",
+            PieceKind::Material => "material",
         }
     }
 
@@ -75,6 +84,10 @@ impl PieceKind {
             PieceKind::Diagnostics | PieceKind::TerminalTail => Category::Diagnostics,
             PieceKind::NearbyFile => Category::Nearby,
             PieceKind::GitState => Category::History,
+            // The material of a question is the question: it is what the
+            // person is asking about, and it is paid from the share of the
+            // structure.
+            PieceKind::Material => Category::Structure,
         }
     }
 }

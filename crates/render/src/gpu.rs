@@ -16,6 +16,65 @@ use std::sync::{Arc, Mutex};
 use winit::window::Window;
 
 use crate::RendererError;
+use crate::budget::{Ledger, Quotas, Use, atlas_side_for};
+
+/// The variable that says which adapter the editor asks for.
+pub const ADAPTER_VARIABLE: &str = "CODEWEAVER_ADAPTER";
+
+/// Which adapter the editor asks for.
+///
+/// [ADR-0012](../../docs/adr/0012-gpu-resource-model.md) §4 says the choice
+/// must be made by a policy and not left to the driver: on a machine with two
+/// cards, `HighPerformance` may land on either one, and a model that was
+/// meant for the good card ends up on the integrated one.
+///
+/// The **software** adapter is the one CI needs: a runner has no card, and a
+/// path that only works with a card is a path that cannot be checked by
+/// everybody.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AdapterChoice {
+    /// The card that is meant to be fast.
+    #[default]
+    HighPerformance,
+    /// The card that saves power.
+    LowPower,
+    /// The adapter that is the driver itself: no card needed.
+    Software,
+}
+
+impl AdapterChoice {
+    /// The choice this run was asked for.
+    pub fn from_env() -> Self {
+        let Ok(value) = std::env::var(ADAPTER_VARIABLE) else {
+            return AdapterChoice::default();
+        };
+        match value.trim().to_ascii_lowercase().as_str() {
+            "software" | "fallback" | "cpu" => AdapterChoice::Software,
+            "low-power" | "lowpower" | "integrated" => AdapterChoice::LowPower,
+            _ => AdapterChoice::HighPerformance,
+        }
+    }
+
+    /// The name of the choice, for the log.
+    pub fn name(self) -> &'static str {
+        match self {
+            AdapterChoice::HighPerformance => "high-performance",
+            AdapterChoice::LowPower => "low-power",
+            AdapterChoice::Software => "software",
+        }
+    }
+
+    fn power_preference(self) -> wgpu::PowerPreference {
+        match self {
+            AdapterChoice::HighPerformance => wgpu::PowerPreference::HighPerformance,
+            AdapterChoice::LowPower | AdapterChoice::Software => wgpu::PowerPreference::LowPower,
+        }
+    }
+
+    fn fallback(self) -> bool {
+        matches!(self, AdapterChoice::Software)
+    }
+}
 
 /// What the device said when it was lost.
 ///
@@ -65,26 +124,45 @@ pub struct GpuContext {
     /// then — the buffers, the textures, the pipelines — and the editor has
     /// to make them again.
     pub(crate) device_lost: DeviceLoss,
+    /// The memory of the device, split by what it is used for.
+    ///
+    /// The ledger belongs to the context and not to the window: the atlas of
+    /// the glyphs, the pictures and the model all live on the same device, so
+    /// they are accounted for together
+    /// ([ADR-0012](../../docs/adr/0012-gpu-resource-model.md) §3).
+    pub(crate) ledger: Ledger,
+    /// The adapter that was asked for, so that the log can say it.
+    pub(crate) choice: AdapterChoice,
 }
 
 impl GpuContext {
     /// Makes the device, choosing an adapter that can draw on `window`.
     pub async fn new(window: Arc<Window>) -> Result<Self, RendererError> {
+        Self::with_choice(window, AdapterChoice::from_env()).await
+    }
+
+    /// Makes the device, choosing the adapter the caller asks for.
+    pub async fn with_choice(
+        window: Arc<Window>,
+        choice: AdapterChoice,
+    ) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let surface = instance.create_surface(window)?;
+        let surface = instance.create_surface(window.clone())?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
+                power_preference: choice.power_preference(),
+                force_fallback_adapter: choice.fallback(),
                 compatible_surface: Some(&surface),
             })
             .await
             .map_err(|_| RendererError::AdapterNotFound)?;
+        let quotas = Quotas::from_env();
+        let limits = limits_for(&quotas, window.inner_size());
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("codeweaver-device"),
                 required_features: required_features(&adapter),
-                required_limits: wgpu::Limits::default(),
+                required_limits: limits,
                 memory_hints: wgpu::MemoryHints::Performance,
                 trace: wgpu::Trace::Off,
             })
@@ -97,6 +175,12 @@ impl GpuContext {
         device.set_device_lost_callback(move |reason, message| {
             said.remember(format!("{reason:?}: {message}"));
         });
+        let mut ledger = Ledger::new(quotas);
+        // The room of the atlas of the glyphs and the room of the model are
+        // kept: the atlas grows until it reaches the quota, and the model is
+        // in another process, so neither of them is the editor's to hand out.
+        ledger.reserve(Use::Glyphs, quotas.glyphs);
+        ledger.reserve(Use::Model, quotas.model);
         Ok(Self {
             instance,
             adapter,
@@ -104,7 +188,47 @@ impl GpuContext {
             queue,
             surface,
             device_lost,
+            ledger,
+            choice,
         })
+    }
+
+    /// Another surface on the same device.
+    ///
+    /// A second window shares the device of the first one: the pipelines, the
+    /// shaders and the atlas of the glyphs are the same, and the memory of the
+    /// two is accounted for together. The adapter is asked whether it can
+    /// present to the new surface — a device that cannot present to a window
+    /// is not a device this editor can use.
+    pub fn another_surface(
+        &self,
+        window: Arc<Window>,
+    ) -> Result<wgpu::Surface<'static>, RendererError> {
+        let surface = self.instance.create_surface(window)?;
+        if !self.adapter.is_surface_supported(&surface) {
+            return Err(RendererError::AdapterNotFound);
+        }
+        Ok(surface)
+    }
+
+    /// The memory of the device, split by what it is used for.
+    pub fn ledger(&self) -> &Ledger {
+        &self.ledger
+    }
+
+    /// The memory of the device, split by what it is used for.
+    pub fn ledger_mut(&mut self) -> &mut Ledger {
+        &mut self.ledger
+    }
+
+    /// The quotas of the device.
+    pub fn quotas(&self) -> Quotas {
+        self.ledger.quotas()
+    }
+
+    /// The adapter that was asked for.
+    pub fn choice(&self) -> AdapterChoice {
+        self.choice
     }
 
     /// Whether the device was lost, and what it said about it.
@@ -164,9 +288,42 @@ fn required_features(adapter: &wgpu::Adapter) -> wgpu::Features {
     features
 }
 
+/// The limits the device is asked for.
+///
+/// The one that matters is the size of a texture: the atlas of the glyphs
+/// grows until it reaches the limit of the device, so the limit is what keeps
+/// the atlas inside the quota of the glyphs. A window that is bigger than the
+/// quota allows wins over the quota — a window that cannot be drawn is worse
+/// than an atlas that is a little too big — and the log says so.
+fn limits_for(quotas: &Quotas, window: winit::dpi::PhysicalSize<u32>) -> wgpu::Limits {
+    let mut limits = wgpu::Limits::default();
+    // The atlas is two textures: the colours and the masks.
+    let by_quota = atlas_side_for(quotas.glyphs, 5);
+    let by_window = window.width.max(window.height).max(1).next_power_of_two();
+    limits.max_texture_dimension_2d = limits.max_texture_dimension_2d.min(by_quota.max(by_window));
+    limits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_choice_of_the_adapter_is_made_by_the_run_and_not_by_the_driver() {
+        // The default is the card that is meant to be fast: a machine with two
+        // cards must not leave the choice to the driver.
+        assert_eq!(AdapterChoice::default(), AdapterChoice::HighPerformance);
+        assert_eq!(AdapterChoice::HighPerformance.name(), "high-performance");
+    }
+
+    #[test]
+    fn the_software_adapter_is_asked_for_by_its_name() {
+        assert!(
+            AdapterChoice::Software.fallback(),
+            "the software adapter is the fallback of the driver"
+        );
+        assert!(!AdapterChoice::HighPerformance.fallback());
+    }
 
     #[test]
     fn a_device_that_is_working_is_not_lost() {

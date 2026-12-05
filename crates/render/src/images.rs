@@ -73,17 +73,6 @@ pub enum TextureError {
     },
 }
 
-/// The default budget for pictures, in mebibytes.
-///
-/// It is the "images and video frames" quota of
-/// [ADR-0012](../../docs/adr/0012-gpu-resource-model.md). A machine with more
-/// memory raises it with `CODEWEAVER_TEXTURE_BUDGET_MB`; a machine with less
-/// lowers it the same way.
-const DEFAULT_BUDGET_MB: u64 = 512;
-
-/// The variable that overrides the budget.
-pub const BUDGET_VARIABLE: &str = "CODEWEAVER_TEXTURE_BUDGET_MB";
-
 /// How many frames a picture has to go unused before it may be given back.
 ///
 /// Two frames, because a picture that was drawn in the last frame is very
@@ -106,7 +95,17 @@ pub struct TextureRegistry {
 }
 
 impl TextureRegistry {
+    /// A registry with the default budget.
     pub fn new(device: &wgpu::Device) -> Self {
+        Self::with_limit(device, budget())
+    }
+
+    /// A registry with the budget the caller was given.
+    ///
+    /// The budget comes from the ledger of the device
+    /// ([ADR-0012](../../docs/adr/0012-gpu-resource-model.md) §3), so the
+    /// pictures and the glyphs are counted against the same memory.
+    pub fn with_limit(device: &wgpu::Device, limit: u64) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("codeweaver-image-layout"),
             entries: &[
@@ -144,7 +143,7 @@ impl TextureRegistry {
             layout,
             sampler,
             used: 0,
-            limit: budget(),
+            limit,
             frame: 0,
         }
     }
@@ -357,12 +356,13 @@ fn evictions_to_make_room(
 }
 
 /// The budget the run was asked for, in bytes.
+///
+/// The budget of the pictures is one of the four quotas of the device
+/// ([ADR-0012](../../docs/adr/0012-gpu-resource-model.md) §3), so the pictures
+/// and the glyphs are counted against the same memory. The variable that
+/// names it wins over the table.
 fn budget() -> u64 {
-    let default = DEFAULT_BUDGET_MB * 1024 * 1024;
-    std::env::var(BUDGET_VARIABLE)
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .map_or(default, |megabytes| megabytes.saturating_mul(1024 * 1024))
+    crate::budget::Quotas::from_env().images
 }
 
 /// The pipeline, the instance buffer and the textures of one window.
@@ -377,7 +377,12 @@ pub struct ImageLayer {
 
 impl ImageLayer {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let registry = TextureRegistry::new(device);
+        Self::with_limit(device, format, budget())
+    }
+
+    /// A layer whose pictures may take `limit` bytes.
+    pub fn with_limit(device: &wgpu::Device, format: wgpu::TextureFormat, limit: u64) -> Self {
+        let registry = TextureRegistry::with_limit(device, limit);
         let pipeline = build_pipeline(device, format, &registry.layout);
         let capacity = 16;
         Self {

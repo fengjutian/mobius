@@ -261,3 +261,76 @@ CODEWEAVER_FRAME_STATS=<path>
   现在只有「有没有配 URL」这一个分支；**没有模型时的界面没有专门入口**，
   只有环境变量这一条路。
 
+**2026-12-05（阶段 2 的第二块 · 阶段 3 的第四、五块）**
+
+这一轮把「GPU 韧性 4 项」和「AI 铺开 ④⑤」一起做完了。两组都遵守同一条纪律：
+**不新增一套机制，只把已经有的那套接上**。
+
+### 阶段 2 的第二块：韧性
+
+- **显存配额四类已落地**（`crates/render/src/budget.rs`）：`Use::{Glyphs, Images, Model, Scratch}`、
+  `Quotas`、`Ledger`（`charge` / `release` / `reserve` / `degrade` / `take_degradations`）、
+  `Degradation`。4 GB 设备的基准表就是 ADR-0012 §3 写的那张（字形 256 MB、
+  图像 1 GB、模型 2 GB、临时 512 MB），设备显存更大时按比例放大
+  （`CODEWEAVER_GPU_MEMORY_MB` 覆盖总显存，四类各自还有
+  `CODEWEAVER_GLYPH_BUDGET_MB` / `CODEWEAVER_TEXTURE_BUDGET_MB` /
+  `CODEWEAVER_MODEL_VRAM_MB` / `CODEWEAVER_SCRATCH_BUDGET_MB`）；
+  **纹理预算的默认值从 512 MB 改成 1 GB**，为了和这张表对齐；
+- **字形配额靠设备的纹理维度上限卡住**：glyphon 的公开 API 不暴露图集尺寸，所以不猜——
+  降低设备的 `max_texture_dimension_2d`（wgpu 把 `required_limits` 当成设备 limits），
+  图集就长不过配额。字形与模型两类在账本里是**预留**（模型在别的进程里跑，
+  编辑器只保证不占它的显存）；
+- **多 surface 有了第二个使用者**：`GpuContext::another_surface(window)`（同一个 instance、
+  先验 `adapter.is_surface_supported`）与 `Renderer::render_to_texture()`（离屏 target）。
+  渲染管线拆成 `prepare_the_frame()` / `draw_into()` / `after_the_frame()`，所以同一帧
+  既能画进窗口，也能画进离屏纹理。第二个使用者选的是**「把窗口存成图片」**
+  （`window.exportPicture`，Ctrl+Alt+Shift+S）：离屏渲染 → 读回 → 去掉 256 字节行填充 →
+  上下翻转 → PNG，落在 `%APPDATA%/CodeWeaver/shots/`；
+- **AI 提交方接进了三层调度**（`crates/platform/src/services/gpu_gate.rs`）：
+  调度器从 `Renderer` 私有变成 `Arc<Mutex<GpuScheduler>>` 共享，后台线程也能问同一台设备；
+  行内补全走交互层（`GHOST_TEXT_COST_MS = 0.2`），语义索引走背景层
+  （每个文件 1 ms，`build_with_gate` / `refresh_with_gate`）；
+  答案回来了但这一帧交互层没位置时，**不丢答案**，留到下一帧再显示（`offer()`）；
+- **帧统计有了门禁**（`crates/render/src/gate.rs`）：报告行多了 `late=`（错过时隙的帧数，
+  时隙由 `CODEWEAVER_FRAME_INTERVAL_MS` 定，默认 16.667 ms）和 `adapter=`；
+  门禁的判据是路线图 §1 那三条红线里的两条——p95 ≤ 2 ms、掉帧率 ≤ 0.001
+  （`CODEWEAVER_GATE_P95_MS` / `CODEWEAVER_GATE_LATE_RATE` 可覆盖）；
+- **门禁有三种答案，不是一种**：通过 / 不通过 / **未验证**。软件适配器跑出来的数字判为
+  「未验证」——它说明不了硬件，但**不能让它说明不了的东西变成「不通过」**。
+  `crates/render/src/bin/frame-stats-gate.rs` 是门禁的可执行程序，`tools/frame-stats-check.ps1`
+  是它的薄封装（文件不在 → 未验证 → 退出码 0）；
+- **CI 有了软件适配器的路径**：`.github/workflows/window-regression.yml` 里加
+  `CODEWEAVER_ADAPTER: software` 与 `CODEWEAVER_FRAME_STATS`，并多一步「帧统计的门禁」。
+  adapter 的选择是显式的（`AdapterChoice::{HighPerformance, LowPower, Software}` +
+  `CODEWEAVER_ADAPTER`），不再写死 `HighPerformance`。
+
+### 阶段 3 的第四、五块：AI 铺开 ④⑤
+
+- **五个功能都落地了**：选区解释、变更审查、生成提交信息、调试归因、终端建议。
+  它们**共用一个动作**（问 agent 一次，答案落在 agent 面板）和**一种材料**
+  （`PieceKind::Material`，走 `pending_material` 进上下文，发送成功后清空）；
+- **形状是照着 VS Code 的 inline chat 做的**：那是「一个表面 + 多种材料」——
+  `/explain`、审查改动、终端命令失败怎么办，都是同一个表面换材料；
+  上下文 = 当前文件 + 选区 + 语言。终端建议专门针对「命令失败了怎么办」，
+  这一点也照抄了；
+- 命令与键位：`editor.explainSelection`（Ctrl+Alt+D）、`git.reviewChanges`（Ctrl+Alt+W）、
+  `git.generateCommitMessage`（Ctrl+Alt+Shift+M）、`debug.explainStop`（Ctrl+Alt+I）、
+  `terminal.suggestFix`（Ctrl+Alt+Shift+T）；菜单条上多了一个「AI」菜单。
+  键位是全仓没被占用的那些——Ctrl+Alt 的字母几乎都被占了（K/J 是冲突里取哪一方，
+  A/N/Q/0 是对 agent 提出的改动拍板，C 是上下走上下文，Shift+X 是资源管理器里剪切），
+  所以要独占一个字母的那几条再加 Shift；
+- **材料是真的**：选区解释带的是选中的代码（没选区就带光标那一行），变更审查带的是
+  工作区的 diff，提交信息**优先带暂存区的 diff**（没有暂存才退回工作区），
+  调试归因带停住的位置 + 20 条调用栈 + 20 行输出，终端建议带跑过的命令 + 40 行输出；
+- **问不出来的时候要说出来**：没有选区、没有改动、没有调试会话、终端里没东西——
+  这四种情况在状态栏上说明白（`refuse()`），不是只在 dev log 里留一句。
+
+- 未完成（这一轮没做的）：**显存打满 95% 不崩**这条验收没有实测（没有做故障注入）；
+  **「后台层满载时实时层 p95 仍 ≤ 2 ms」没有实测**（门禁现在只判 p95 与掉帧率，
+  没有后台层压测脚本）；**帧统计门禁在 CI 里目前判的是「未验证」**——
+  软件适配器跑不出硬件的数字，这是设计如此，但意味着红线还没有被真正卡住；
+  ADR-0012 §5 说的「设备丢失重建」已有（上一轮），但**重建后显存账本没有复位**；
+  阶段 3 剩下的 `InferenceRouter`、补全流式、真 tokenizer、ADR-0014 的增量失效、
+  语义索引落盘的自动位置、没有模型时的界面入口，仍然没做。
+
+

@@ -113,6 +113,22 @@ jobs:
           # The endpoint of the agent is found through this: the mock imports
           # the real server from it, and the check reads it from there too.
           CODEWEAVER_REPO_ROOT: ${{ github.workspace }}/parent
+          # The numbers of the frames are written while the checks run, and
+          # the gate reads them after. The file is a diagnostic, so it goes
+          # to the folder of the logs.
+          CODEWEAVER_FRAME_STATS: ${{ github.workspace }}/.dev-logs/frame-stats.txt
+          # A runner has no card: the software adapter is the path that works
+          # without one. The numbers of the software adapter say nothing about
+          # the hardware, so the gate says "not verified" here — on a machine
+          # with a card (a self-hosted runner, a developer) the same gate
+          # judges the numbers.
+          CODEWEAVER_ADAPTER: software
+
+      - name: The gate of the frame statistics
+        run: pwsh -File tools/frame-stats-check.ps1 -Path .dev-logs/frame-stats.txt
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
       - name: Keep the report
         if: always()
