@@ -719,7 +719,11 @@ impl Client {
     /// and end while the program runs, and the list of the last time is a
     /// list of the past.
     pub fn threads(&self) -> Result<(), DapError> {
-        self.request("threads", json!({}), Some(Pending::Threads(self.threads_sender())))
+        self.request(
+            "threads",
+            json!({}),
+            Some(Pending::Threads(self.threads_sender())),
+        )
     }
 
     /// Asks for the groups of variables of a frame.
@@ -1483,8 +1487,10 @@ mod tests {
     fn an_event_of_a_thread_without_a_thread_is_nothing() {
         // The event says something about a thread that cannot be named:
         // there is no thread to keep, and nothing to show either.
-        assert!(parse(r#"{"seq":13,"type":"event","event":"thread","body":{"reason":"started"}}"#)
-            .is_none());
+        assert!(
+            parse(r#"{"seq":13,"type":"event","event":"thread","body":{"reason":"started"}}"#)
+                .is_none()
+        );
     }
 
     #[test]
@@ -1507,7 +1513,10 @@ mod tests {
     fn a_body_without_the_threads_is_an_error_and_not_an_empty_list() {
         let body = json!({ "totalThreads": 0 });
         let threads: Result<Vec<Thread>, DapError> = read_list(&body, "threads");
-        assert!(threads.is_err(), "the wrong shape must not look like an empty list");
+        assert!(
+            threads.is_err(),
+            "the wrong shape must not look like an empty list"
+        );
     }
 
     #[test]
@@ -1532,7 +1541,10 @@ mod tests {
     fn a_body_without_the_parts_is_an_error_and_not_an_empty_list() {
         let body = json!({ "variablesReference": 300 });
         let parts: Result<Vec<Variable>, DapError> = read_list(&body, "variables");
-        assert!(parts.is_err(), "the wrong shape must not look like an empty list");
+        assert!(
+            parts.is_err(),
+            "the wrong shape must not look like an empty list"
+        );
     }
 
     #[test]
@@ -1548,7 +1560,10 @@ mod tests {
     fn an_answer_that_is_not_a_worth_is_an_error_and_not_an_empty_one() {
         let body = json!({ "value": 7 });
         let answer: Result<SetVariableResult, DapError> = read_one(&body);
-        assert!(answer.is_err(), "the wrong shape must not look like an empty worth");
+        assert!(
+            answer.is_err(),
+            "the wrong shape must not look like an empty worth"
+        );
     }
 
     #[test]

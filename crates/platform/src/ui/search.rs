@@ -11,18 +11,27 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc::{channel, Receiver},
+    sync::{
+        mpsc::{channel, Receiver},
+        Arc, Mutex,
+    },
 };
 
 use codeweaver_render::{FrameScene, Point, Rect, Size, TextFamily, TextStyle};
 use codeweaver_ui::TextMeasurer;
-use codeweaver_workspace::search::{search_worktree, SearchHit, SearchOptions, SearchResults};
-use codeweaver_workspace::worktree::Worktree;
+use codeweaver_workspace::search::{SearchHit, SearchIndex, SearchOptions, SearchResults};
 use winit::keyboard::{Key, NamedKey};
 
 use crate::rename::RenameBox;
 use crate::key_letter;
 use crate::theme::Palette;
+
+/// The index of the files of the project, shared with the window.
+///
+/// The window holds one of these and every panel of the search gets it: an
+/// index that is made for one search is thrown away with the panel, and the
+/// next search would read every file of the project all over again.
+pub type SharedIndex = Arc<Mutex<Option<SearchIndex>>>;
 
 /// The place of the box, from the left of the window.
 const BOX_LEFT: f32 = 16.0;
@@ -115,7 +124,12 @@ pub struct SearchPanel {
     /// A workspace can name more than one folder, and the search looks in all
     /// of them.
     roots: Vec<PathBuf>,
-    pub(crate) worktree: Worktree,
+    /// The index of the files of the project.
+    ///
+    /// It is shared with the window: an index is worth more than one search.
+    /// The second search of the same project reads the files that changed and
+    /// leaves the others alone.
+    index: SharedIndex,
     /// The places the text was found.
     hits: Vec<SearchHit>,
     collapsed: std::collections::HashSet<PathBuf>,
@@ -167,7 +181,7 @@ impl SearchPanel {
             show_path: false,
             path: RenameBox::message("路径包含"),
             roots,
-            worktree: Worktree::default(),
+            index: SharedIndex::default(),
             hits: Vec::new(),
             collapsed: Default::default(),
             selected: 0,
@@ -311,6 +325,14 @@ impl SearchPanel {
             .map(|root| root.as_path())
     }
 
+    /// Shares the index of the files with the window.
+    ///
+    /// The index is worth more than one search: the second search of the same
+    /// project reads the files that changed and leaves the others alone.
+    pub fn share_the_index(&mut self, index: SharedIndex) {
+        self.index = index;
+    }
+
     /// The places the text was found.
     pub fn hits(&self) -> &[SearchHit] {
         &self.hits
@@ -393,7 +415,7 @@ impl SearchPanel {
             return false;
         }
         let roots = self.roots.clone();
-        let worktree = self.worktree.clone();
+        let shared = Arc::clone(&self.index);
         let (sender, answers) = channel();
         self.status = format!("正在找 {needle}…");
         // The thread is left to finish on its own: the panel may be gone by
@@ -406,7 +428,22 @@ impl SearchPanel {
             ..SearchOptions::default()
         };
         std::thread::spawn(move || {
-            let results = search_worktree(&worktree, &roots, &needle, options);
+            let results = {
+                let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
+                // An index of another project is of no use here: the project
+                // the panel searches is the one the index is made of.
+                let stale = shared
+                    .as_ref()
+                    .map(|index| index.roots() != roots.as_slice())
+                    .unwrap_or(true);
+                if stale {
+                    *shared = Some(SearchIndex::build_in(&roots));
+                }
+                let index = shared.as_mut().expect("the index is there");
+                // The files that did not change are not read again.
+                index.refresh();
+                index.search(&needle, options)
+            };
             let _ = sender.send(results);
         });
         self.answers = Some(answers);

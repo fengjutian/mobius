@@ -226,7 +226,7 @@ impl SymbolIndex {
                 found.push(SymbolMatch { place, score });
             }
         }
-        found.sort_by(|left, right| right.score.cmp(&left.score));
+        found.sort_by_key(|found| std::cmp::Reverse(found.score));
         found
     }
 
@@ -258,27 +258,28 @@ impl SymbolIndex {
                 modified: metadata.modified().ok(),
                 skipped: false,
             };
-            if let Some(previous) = self.file_states.get(path) {
-                if previous.len == state.len && previous.modified == state.modified {
-                    // The file has not changed: what was found in it is
-                    // still there.
-                    if previous.skipped {
-                        index.skipped += 1;
-                    } else {
-                        index.files += 1;
-                        if let Some(entries) = known.get(path) {
-                            for entry in entries {
-                                index.entries.push((*entry).clone());
-                            }
+            if let Some(previous) = self.file_states.get(path)
+                && previous.len == state.len
+                && previous.modified == state.modified
+            {
+                // The file has not changed: what was found in it is
+                // still there.
+                if previous.skipped {
+                    index.skipped += 1;
+                } else {
+                    index.files += 1;
+                    if let Some(entries) = known.get(path) {
+                        for entry in entries {
+                            index.entries.push((*entry).clone());
                         }
                     }
-                    index.file_states.insert(path.to_path_buf(), *previous);
-                    if index.entries.len() >= options.max_symbols {
-                        index.truncated = true;
-                        return false;
-                    }
-                    return true;
                 }
+                index.file_states.insert(path.to_path_buf(), *previous);
+                if index.entries.len() >= options.max_symbols {
+                    index.truncated = true;
+                    return false;
+                }
+                return true;
             }
             // The file is new, or it has changed: it is read again.
             match symbols_of(path, metadata, &mut scanners) {
@@ -624,10 +625,10 @@ fn symbols_of(
 }
 
 /// The scanner of a language, built once for the whole project.
-fn scanner_for<'a>(
+fn scanner_for(
     language: Language,
-    scanners: &'a mut Vec<(Language, SymbolScanner)>,
-) -> &'a mut SymbolScanner {
+    scanners: &mut Vec<(Language, SymbolScanner)>,
+) -> &mut SymbolScanner {
     let position = scanners.iter().position(|(known, _)| *known == language);
     match position {
         Some(position) => &mut scanners[position].1,
@@ -664,9 +665,9 @@ fn score_of(name: &str, query: &str) -> Option<u32> {
     let mut previous: Option<usize> = None;
     for letter in &wanted {
         let folded_letter = folded(*letter);
-        let Some(found) = letters[at..].iter().position(|it| folded(*it) == folded_letter) else {
-            return None;
-        };
+        let found = letters[at..]
+            .iter()
+            .position(|it| folded(*it) == folded_letter)?;
         let place = at + found;
         at = place + 1;
         score += SCORE_LETTER;
@@ -799,7 +800,7 @@ fn hex_of(text: &str) -> String {
 
 /// The bytes of a hex number.
 fn unhex(path: &Path, text: &str) -> Result<Vec<u8>, IndexError> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return Err(damaged(path, "a name in it is not written in full bytes"));
     }
     let raw = text.as_bytes();
@@ -1156,10 +1157,11 @@ mod tests {
         let folder = scratch_project("index-refresh-untouched");
         write(&folder, "a.rs", "fn alpha() {}\n");
         write(&folder, "b.rs", "fn beta() {}\n");
-        let index = index_in(&[folder.clone()], IndexOptions::default());
+        let roots = [folder.clone()];
+        let index = index_in(&roots, IndexOptions::default());
         assert_eq!(index.read, 2);
 
-        let again = index.refresh_in(&[folder], IndexOptions::default());
+        let again = index.refresh_in(&roots, IndexOptions::default());
         assert_eq!(again.read, 0, "nothing changed, so nothing was read");
         assert_eq!(again.files, 2);
         assert_eq!(names_of(&again), names_of(&index));
@@ -1170,10 +1172,11 @@ mod tests {
         let folder = scratch_project("index-refresh-changed");
         write(&folder, "a.rs", "fn alpha() {}\n");
         write(&folder, "b.rs", "fn beta() {}\n");
-        let index = index_in(&[folder.clone()], IndexOptions::default());
+        let roots = [folder.clone()];
+        let index = index_in(&roots, IndexOptions::default());
 
         write(&folder, "b.rs", "fn gamma_is_a_longer_name() {}\n");
-        let again = index.refresh_in(&[folder], IndexOptions::default());
+        let again = index.refresh_in(&roots, IndexOptions::default());
         assert_eq!(again.read, 1, "only the file that changed was read");
         let names = names_of(&again);
         assert!(names.contains(&"gamma_is_a_longer_name"), "{names:?}");
@@ -1184,10 +1187,11 @@ mod tests {
     fn a_file_that_was_added_is_in_the_index_again() {
         let folder = scratch_project("index-refresh-added");
         write(&folder, "a.rs", "fn alpha() {}\n");
-        let index = index_in(&[folder.clone()], IndexOptions::default());
+        let roots = [folder.clone()];
+        let index = index_in(&roots, IndexOptions::default());
 
         write(&folder, "b.rs", "fn beta_is_new() {}\n");
-        let again = index.refresh_in(&[folder], IndexOptions::default());
+        let again = index.refresh_in(&roots, IndexOptions::default());
         assert_eq!(again.read, 1);
         let names = names_of(&again);
         assert!(names.contains(&"beta_is_new"), "{names:?}");
@@ -1198,10 +1202,11 @@ mod tests {
         let folder = scratch_project("index-refresh-deleted");
         write(&folder, "a.rs", "fn alpha() {}\n");
         write(&folder, "b.rs", "fn beta_is_gone() {}\n");
-        let index = index_in(&[folder.clone()], IndexOptions::default());
+        let roots = [folder.clone()];
+        let index = index_in(&roots, IndexOptions::default());
 
         std::fs::remove_file(folder.join("b.rs")).expect("the file is removed");
-        let again = index.refresh_in(&[folder], IndexOptions::default());
+        let again = index.refresh_in(&roots, IndexOptions::default());
         assert_eq!(again.read, 0);
         let names = names_of(&again);
         assert!(!names.contains(&"beta_is_gone"), "{names:?}");
@@ -1228,13 +1233,14 @@ mod tests {
         let folder = scratch_project("index-save-refresh");
         write(&folder, "a.rs", "fn alpha() {}\n");
         write(&folder, "b.rs", "fn beta() {}\n");
-        let index = index_in(&[folder.clone()], IndexOptions::default());
+        let roots = [folder.clone()];
+        let index = index_in(&roots, IndexOptions::default());
         let file = scratch_project("index-save-refresh-file").join("symbols.txt");
         index.save_to(&file).expect("the index is written");
 
         let read = SymbolIndex::load_from(&file).expect("the index is read back");
         write(&folder, "b.rs", "fn gamma_is_a_longer_name() {}\n");
-        let again = read.refresh_in(&[folder], IndexOptions::default());
+        let again = read.refresh_in(&roots, IndexOptions::default());
         assert_eq!(again.read, 1, "only the file that changed was read");
         let names = names_of(&again);
         assert!(names.contains(&"gamma_is_a_longer_name"), "{names:?}");

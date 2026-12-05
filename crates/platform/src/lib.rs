@@ -985,6 +985,12 @@ pub struct NativeApplication {
     terminal_has_focus: bool,
     /// The panel that finds text in the files of the project, when it is open.
     search: Option<SearchPanel>,
+    /// The index of the files of the project.
+    ///
+    /// It is shared with the panel of the search: an index that is made for
+    /// one search is thrown away with the panel, and the next search would
+    /// read every file of the project all over again.
+    search_index: search::SharedIndex,
     /// The panel that lists the symbols of the project, when it is open.
     symbol_panel: Option<SymbolPanel>,
     /// The Ctrl+P file picker.
@@ -1660,6 +1666,7 @@ impl NativeApplication {
             command_history: Vec::new(),
             terminal_has_focus: false,
             search: None,
+            search_index: search::SharedIndex::default(),
             symbol_panel: None,
             quick_open: None,
             search_needle: String::new(),
@@ -13554,7 +13561,10 @@ impl NativeApplication {
         } else {
             SearchPanel::new(roots, &needle)
         };
-        panel.worktree = self.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
+        // The index of the files is shared with the window: a search that is
+        // started again reads the files that changed and leaves the rest
+        // alone.
+        panel.share_the_index(Arc::clone(&self.search_index));
         self.search = Some(panel);
         self.status = Some(if replacing {
             format!("{where_}写要找的文字，回车开始找；Tab 换到替换那一栏")

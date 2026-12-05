@@ -590,7 +590,9 @@ fn the_parts_of_a_variable_are_known() {
         .expect("a variable with parts");
     let reference = parent.variables_reference;
 
-    client.children(2, reference).expect("the request goes through");
+    client
+        .children(2, reference)
+        .expect("the request goes through");
     let answer = wait_for(|| {
         let mut answers = client.drain_children();
         (!answers.is_empty()).then(|| answers.remove(0))

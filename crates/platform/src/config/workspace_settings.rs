@@ -188,6 +188,9 @@ pub struct Resolved {
     pub auto_save_delay: Option<u64>,
     /// Which theme the workspace says the editor is drawn with.
     pub color_theme: Option<String>,
+}
+
+impl Resolved {
     /// The settings the workspace has fixed.
     ///
     /// These are the settings the person cannot change here: the workspace
