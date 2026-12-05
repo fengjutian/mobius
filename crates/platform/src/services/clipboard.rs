@@ -162,12 +162,25 @@ mod windows_clipboard {
     }
 }
 
+/// The clipboard of the system belongs to the whole machine, so the checks
+/// that use it wait for each other.
+///
+/// The tests of the crate run in threads of their own, and the clipboard of
+/// the machine is one place: two checks that write to it would read each
+/// other's text.
+#[cfg(test)]
+pub(crate) fn the_clipboard_of_the_machine() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_text_comes_back_where_it_went() {
+        let _guard = the_clipboard_of_the_machine();
         set_text("hello 中文").expect("the text goes in");
         assert_eq!(
             text().expect("the clipboard answers").as_deref(),
@@ -177,6 +190,7 @@ mod tests {
 
     #[test]
     fn an_empty_text_is_still_text() {
+        let _guard = the_clipboard_of_the_machine();
         set_text("").expect("the text goes in");
         assert_eq!(text().expect("the clipboard answers").as_deref(), Some(""));
     }

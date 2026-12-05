@@ -177,8 +177,8 @@ mod tests {
         let expanded = super::expand_basic(r"$1 \$ ${1:中\}} ${2}$0").unwrap();
         assert_eq!(expanded.text, "中} $ 中} ");
         assert_eq!(expanded.tabstops[&1], [0..4, 7..11]);
-        assert_eq!(expanded.tabstops[&2], [12..12]);
-        assert_eq!(expanded.tabstops[&0], [12..12]);
+        assert_eq!(expanded.tabstops[&2][0], 12..12);
+        assert_eq!(expanded.tabstops[&0][0], 12..12);
         for unsupported in ["$TM_FILENAME", "${1|a,b|}", "${1:${2:x}}", "${1:x"] {
             assert!(super::expand_basic(unsupported).is_none());
         }

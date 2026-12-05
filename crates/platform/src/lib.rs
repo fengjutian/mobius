@@ -7,6 +7,7 @@
 #[path = "editor/code_action.rs"] mod code_action;
 #[path = "services/code_lens.rs"] mod code_lens;
 #[path = "services/clipboard.rs"] mod clipboard;
+#[path = "services/crash_report.rs"] pub mod crash_report;
 #[path = "ui/command.rs"] mod command;
 #[path = "ui/command_palette.rs"] mod command_palette;
 #[path = "ui/bottom_panel.rs"] mod bottom_panel;
@@ -742,6 +743,12 @@ pub struct NativeApplication {
     /// while the person looks for a folder.
     folder_picker: Option<folder_picker::Pending>,
     recent_projects: Vec<PathBuf>,
+    /// What the editor was doing the last time it was asked.
+    ///
+    /// The report of a crash says it, so the state is kept here as well: the
+    /// line is only handed over when it changed, so the editor does not
+    /// write the same line again and again.
+    last_remembered_state: String,
     /// The workspace that is open, when there is one.
     ///
     /// A workspace is a file that names the folders of a project. While one is
@@ -1637,6 +1644,7 @@ impl NativeApplication {
             folder_opened_explicitly: false,
             folder_picker: None,
             recent_projects: Vec::new(),
+            last_remembered_state: String::new(),
             open_workspace: None,
             extensions: Vec::new(),
             extension_folder: None,
@@ -2850,6 +2858,42 @@ impl NativeApplication {
                 self.tabs.mark_dirty(id, dirty);
             }
         }
+        self.remember_what_the_editor_is_doing();
+    }
+
+    /// Remembers what the editor is doing, for the report of a crash.
+    ///
+    /// The report says it, so the person does not have to remember it: the
+    /// file that was open, the workspace that was open.
+    fn remember_what_the_editor_is_doing(&mut self) {
+        let front = self.panes[front_tab(&self.groups)]
+            .document
+            .as_ref()
+            .map(|document| document.path().display().to_string())
+            .unwrap_or_else(|| "没有打开的文件".to_owned());
+        let workspace = self
+            .open_workspace
+            .as_ref()
+            .map(|workspace| workspace.name.clone())
+            .unwrap_or_else(|| "没有工作区".to_owned());
+        let line = format!("在看的文件：{front}；工作区：{workspace}");
+        if line != self.last_remembered_state {
+            self.last_remembered_state = line.clone();
+            crash_report::set_state(line);
+        }
+    }
+
+    /// Tells the person that the editor fell over the last time it ran.
+    ///
+    /// The report of the fall is on the machine; the person is told where it
+    /// is, because a report nobody knows about is a report that is never
+    /// read.
+    pub fn tell_about_the_last_crash(&mut self) {
+        let Some(path) = crash_report::newest() else {
+            return;
+        };
+        self.status = Some(format!("上一次编辑器崩了，报告在 {}", path.display()));
+        self.note(&format!("上一次崩溃的报告：{}", path.display()));
     }
 
     /// Writes the buffer of a tab back to its file.
@@ -20174,8 +20218,7 @@ mod tests {
     /// The clipboard of the system belongs to the whole machine, so the
     /// checks that use it wait for each other.
     fn the_clipboard_of_the_machine() -> std::sync::MutexGuard<'static, ()> {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|error| error.into_inner())
+        clipboard::the_clipboard_of_the_machine()
     }
 
     #[test]

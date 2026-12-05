@@ -24,6 +24,8 @@ GPUI 的单向状态更新、帧调度和组件化思想，但不依赖 GPUI，�
 - 基于 `ropey` 的大文件文本模型：不可变 Snapshot、版本化 Transaction、逆事务；
 - `Anchor` 稳定位置引用（带 bias 语义），跨编辑不失效；
 - Selection、Unicode 光标移动、撤销和重做；
+- 复制、剪切、粘贴：`Ctrl+C` / `Ctrl+X` / `Ctrl+V` 走的是 Windows 的系统剪贴板，
+  复制出来的字能粘到别的程序里；多光标粘贴按行分发，一次撤销整体回退；
 - ACP 客户端：JSON-RPC 2.0 over stdio，接入 CodeWeaver 的 agent endpoint；
 - Agent 面板：流式回复、工具调用、权限审批、取消；
 - 文件打开与保存：`workspace` 服务层，保存时拒绝覆盖外部改动；

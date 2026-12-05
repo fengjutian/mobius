@@ -45,6 +45,9 @@ use codeweaver_platform::{dev_log_path, extension_host::HostProgram, HighlightPo
 /// development mode and `warn` otherwise: `RUST_LOG=wgpu=info` adds the
 /// words of one library without the rest).
 fn main() -> Result<()> {
+    // The hook of the panic is installed before anything else: a window that
+    // falls over leaves a report behind, so the person can tell what happened.
+    codeweaver_platform::crash_report::install();
     let mut args = std::env::args_os().skip(1).peekable();
     if args.peek().is_some_and(|arg| arg == "--install-extension") {
         args.next();
@@ -77,6 +80,8 @@ fn main() -> Result<()> {
     // The work that was not saved the last time is put back into the
     // editor: a crash does not throw it away.
     application.restore_the_hot_exit();
+    // The report of the last fall, when there is one, is said out loud.
+    application.tell_about_the_last_crash();
     // What the agent did in the runs before this one is read back: the
     // endpoint may be gone, but what it did is still there to be read.
     application.resume_the_agent_history();

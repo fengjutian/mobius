@@ -1,0 +1,282 @@
+﻿cargo :     Checking codeweaver-platform v0.12.0 (D:\github\DocuFlowAI\editor\crates\platform)
+所在位置 行:1 字符: 82
++ ...  $env:TEMP; cargo clippy --manifest-path 'D:\github\DocuFlowAI\editor ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Checking co...rates\platform):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+error: manual implementation of `.is_multiple_of()`
+   --> crates\platform\src\services\agent.rs:226:5
+    |
+226 |     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    |     ^^^^^^^^^^^^^ help: replace with: `year.is_multiple_of(4)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_is_mult
+iple_of
+    = note: `-D clippy::manual-is-multiple-of` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_is_multiple_of)]`
+
+error: manual implementation of `.is_multiple_of()`
+   --> crates\platform\src\services\agent.rs:226:23
+    |
+226 |     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    |                       ^^^^^^^^^^^^^^^ help: replace with: `!year.is_multiple_of(100)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_is_mult
+iple_of
+
+error: manual implementation of `.is_multiple_of()`
+   --> crates\platform\src\services\agent.rs:226:42
+    |
+226 |     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    |                                          ^^^^^^^^^^^^^^^ help: replace with: `year.is_multiple_of(400)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_is_mult
+iple_of
+
+error: this expression creates a reference which is immediately dereferenced by the compiler
+  --> crates\platform\src\ui\command_palette.rs:97:43
+   |
+97 |                 command.title = translate(&translator.t(&i18n::command_key(&command.id)), &command.title);
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `tr
+anslator.t(&i18n::command_key(&command.id))`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_borrow
+   = note: `-D clippy::needless-borrow` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::needless_borrow)]`
+
+error: this expression creates a reference which is immediately dereferenced by the compiler
+  --> crates\platform\src\ui\command_palette.rs:99:31
+   |
+99 |                     translate(&translator.t(&i18n::category_key(&command.category)), &command.category);
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `transla
+tor.t(&i18n::category_key(&command.category))`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_borrow
+
+error: manual `!RangeInclusive::contains` implementation
+    --> crates\platform\src\services\debug.rs:1117:34
+     |
+1117 |     if !panel.contains(point) || x < STACK_LEFT || x > STACK_LEFT + STACK_WIDTH {
+     |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: use: `!(STACK_LEFT..=STACK
+_LEFT + STACK_WIDTH).contains(&x)`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_range_
+contains
+     = note: `-D clippy::manual-range-contains` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::manual_range_contains)]`
+
+error: this function has too many arguments (10/7)
+   --> crates\platform\src\workbench\layout.rs:300:5
+    |
+300 | /     pub fn custom(
+301 | |         size: Size,
+302 | |         bottom: f32,
+303 | |         sidebar_open: bool,
+...   |
+310 | |         centered: bool,
+311 | |     ) -> Self {
+    | |_____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#too_many_argum
+ents
+    = note: `-D clippy::too-many-arguments` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::too_many_arguments)]`
+
+error: using `clone` on type `TextStyle` which implements the `Copy` trait
+   --> crates\platform\src\ui\document_preview.rs:247:27
+    |
+247 |                         ..style.clone()
+    |                           ^^^^^^^^^^^^^ help: try removing the `clone` call: `style`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#clone_on_copy
+    = note: `-D clippy::clone-on-copy` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::clone_on_copy)]`
+
+error: manually reimplementing `div_ceil`
+   --> crates\platform\src\ui\menu_bar.rs:390:22
+    |
+390 |         let middle = (low + high + 1) / 2;
+    |                      ^^^^^^^^^^^^^^^^^^^^ help: consider using `.div_ceil()`: `(low + high).div_ceil(2)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_div_cei
+l
+    = note: `-D clippy::manual-div-ceil` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_div_ceil)]`
+
+error: using `Option.and_then(|x| Some(y))`, which is more succinctly expressed as `map(|x| y)`
+   --> crates\platform\src\workbench\agent_history.rs:222:17
+    |
+222 |       let usage = value.get("usage").and_then(|usage| {
+    |  _________________^
+223 | |         let number = |name: &str| usage.get(name).and_then(Value::as_u64);
+224 | |         Some(Usage {
+225 | |             input: number("input"),
+...   |
+228 | |         })
+229 | |     });
+    | |______^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#bind_instead_o
+f_map
+    = note: `-D clippy::bind-instead-of-map` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::bind_instead_of_map)]`
+help: use `map` instead
+    |
+222 ~     let usage = value.get("usage").map(|usage| {
+223 |         let number = |name: &str| usage.get(name).and_then(Value::as_u64);
+224 ~         Usage {
+225 +             input: number("input"),
+226 +             output: number("output"),
+227 +             total: number("total"),
+228 +         }
+    |
+
+error: field assignment outside of initializer for an instance created with Default::default()
+   --> crates\platform\src\ui\symbol_panel.rs:191:9
+    |
+191 |         index.entries = entries;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: consider initializing the variable with `codeweaver_workspace::SymbolIndex { entries: entries, ..Default::default
+() }` and removing relevant reassignments
+   --> crates\platform\src\ui\symbol_panel.rs:190:9
+    |
+190 |         let mut index = SymbolIndex::default();
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#field_reassign
+_with_default
+    = note: `-D clippy::field-reassign-with-default` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::field_reassign_with_default)]`
+
+error: casting to the same type is unnecessary (`isize` -> `isize`)
+    --> crates\platform\src\lib.rs:4400:52
+     |
+4400 |             RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as isize),
+     |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `handle.hwnd.get()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#unnecessary_c
+ast
+     = note: `-D clippy::unnecessary-cast` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::unnecessary_cast)]`
+
+error: this boolean expression can be simplified
+    --> crates\platform\src\lib.rs:6513:16
+     |
+6513 |             if !self.completion_request.as_ref().is_some_and(|(pending, _)| *pending == id) {
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `self.com
+pletion_request.as_ref().is_none_or(|(pending, _)| *pending != id)`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#nonminimal_bo
+ol
+     = note: `-D clippy::nonminimal-bool` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::nonminimal_bool)]`
+
+error: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates\platform\src\lib.rs:9297:56
+     |
+9297 |                 .is_some_and(|document| lsp::same_file(&document.path(), &path))
+     |                                                        ^^^^^^^^^^^^^^^^ help: change this to: `document.path()`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#needless_borr
+ow
+
+error: using `contains()` instead of `iter().any()` is more efficient
+    --> crates\platform\src\lib.rs:9486:12
+     |
+9486 |         if self.completion_asked.iter().any(|asked| *asked == item.label) {
+     |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: try: `self.completion_asked.cont
+ains(&item.label)`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#manual_contai
+ns
+     = note: `-D clippy::manual-contains` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::manual_contains)]`
+
+error: consider using `sort_by_key`
+     --> crates\platform\src\lib.rs:10215:9
+      |
+10215 |         groups.sort_by(|(left, _), (right, _)| left.cmp(right));
+      |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      |
+      = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#unnecessary_
+sort_by
+      = note: `-D clippy::unnecessary-sort-by` implied by `-D warnings`
+      = help: to override `-D warnings` add `#[allow(clippy::unnecessary_sort_by)]`
+help: try
+      |
+10215 -         groups.sort_by(|(left, _), (right, _)| left.cmp(right));
+10215 +         groups.sort_by_key(|(left, _)| *left);
+      |
+
+error: unnecessary closure used with `bool::then`
+     --> crates\platform\src\lib.rs:10619:30
+      |
+10619 |             .with_fullscreen(self.fullscreen.then(|| Fullscreen::Borderless(None)))
+      |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      |
+      = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#unnecessary_
+lazy_evaluations
+      = note: `-D clippy::unnecessary-lazy-evaluations` implied by `-D warnings`
+      = help: to override `-D warnings` add `#[allow(clippy::unnecessary_lazy_evaluations)]`
+help: use `then_some` instead
+      |
+10619 -             .with_fullscreen(self.fullscreen.then(|| Fullscreen::Borderless(None)))
+10619 +             .with_fullscreen(self.fullscreen.then_some(Fullscreen::Borderless(None)))
+      |
+
+error: unnecessary closure used with `bool::then`
+     --> crates\platform\src\lib.rs:13277:43
+      |
+13277 |                     window.set_fullscreen(self.fullscreen.then(|| Fullscreen::Borderless(None)));
+      |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      |
+      = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#unnecessary_
+lazy_evaluations
+help: use `then_some` instead
+      |
+13277 -                     window.set_fullscreen(self.fullscreen.then(|| Fullscreen::Borderless(None)));
+13277 +                     window.set_fullscreen(self.fullscreen.then_some(Fullscreen::Borderless(None)));
+      |
+
+error: could not compile `codeweaver-platform` (lib) due to 18 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: items after a test module
+     --> crates\platform\src\lib.rs:18846:1
+      |
+18846 |   mod tests {
+      |   ^^^^^^^^^
+...
+28235 | / fn fill_the_window_with_the_color_of_the_editor(
+28236 | |     window: &winit::window::Window,
+28237 | |     color: codeweaver_render::Color,
+28238 | | ) {
+      | |_^
+      |
+      = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#items_after_
+test_module
+      = note: `-D clippy::items-after-test-module` implied by `-D warnings`
+      = help: to override `-D warnings` add `#[allow(clippy::items_after_test_module)]`
+      = help: move the items to before the test module was defined
+
+error: this `to_owned` call clones the `Cow<'_, str>` itself and does not cause its contents to become owned
+     --> crates\platform\src\lib.rs:22117:21
+      |
+22117 |             "path": file.to_string_lossy().to_owned(),
+      |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      |
+      = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.96.0/index.html#suspicious_t
+o_owned
+      = note: `-D clippy::suspicious-to-owned` implied by `-D warnings`
+      = help: to override `-D warnings` add `#[allow(clippy::suspicious_to_owned)]`
+help: depending on intent, either make the `Cow` an `Owned` variant
+      |
+22117 |             "path": file.to_string_lossy().into_owned(),
+      |                                            ++
+help: or clone the `Cow` itself
+      |
+22117 -             "path": file.to_string_lossy().to_owned(),
+22117 +             "path": file.to_string_lossy().clone(),
+      |
+
+error: could not compile `codeweaver-platform` (lib test) due to 20 previous errors
