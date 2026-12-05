@@ -153,6 +153,45 @@ fn bench_anchor(megabytes: usize) -> Vec<Measurement> {
     vec![resolve, update]
 }
 
+/// Measures the reads an edit needs while the caret moves.
+///
+/// These are the calls `Enter` and pair insertion make on every keystroke, so
+/// they must stay independent of the document size. Measuring them next to
+/// `read/*/full` is what makes a regression to "copy the whole prefix" show up
+/// in the report instead of only in a profile.
+fn bench_caret(megabytes: usize) -> Vec<Measurement> {
+    let text = source_file(megabytes);
+    let buffer = Buffer::new(text.as_str());
+    let caret = TextOffset(text.len() / 2);
+    let prefix = measure(format!("caret/{megabytes}mb/line_prefix"), 200, || {
+        std::hint::black_box(buffer.line_prefix(caret));
+    });
+    let line = measure(format!("caret/{megabytes}mb/line_text_at"), 200, || {
+        std::hint::black_box(buffer.line_text_at(caret));
+    });
+    let before = measure(format!("caret/{megabytes}mb/char_before"), 1000, || {
+        std::hint::black_box(buffer.char_before(caret));
+    });
+    let after = measure(format!("caret/{megabytes}mb/char_after"), 1000, || {
+        std::hint::black_box(buffer.char_after(caret));
+    });
+    vec![prefix, line, before, after]
+}
+
+/// Measures what taking a snapshot costs.
+///
+/// The snapshot shares the rope, so it must not appear in the report with the
+/// cost of `read/*/full`.
+fn bench_snapshot(megabytes: usize) -> Measurement {
+    let text = source_file(megabytes);
+    let buffer = Buffer::new(text.as_str());
+    measure(format!("snapshot/{megabytes}mb"), 1000, || {
+        let snapshot = buffer.snapshot();
+        std::hint::black_box(snapshot.version());
+        std::hint::black_box(snapshot.len());
+    })
+}
+
 fn main() {
     let mut measurements: Vec<Measurement> = Vec::new();
 
@@ -161,6 +200,8 @@ fn main() {
         measurements.extend(bench_insert(megabytes));
         measurements.extend(bench_read(megabytes));
         measurements.extend(bench_anchor(megabytes));
+        measurements.extend(bench_caret(megabytes));
+        measurements.push(bench_snapshot(megabytes));
     }
 
     println!(

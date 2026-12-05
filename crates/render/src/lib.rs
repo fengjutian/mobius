@@ -1,3 +1,5 @@
+mod frame_stats;
+mod images;
 mod scene;
 
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
@@ -7,8 +9,11 @@ use glyphon::{
     Attrs, Buffer, Cache, Color as TextColor, Family, FontSystem, Metrics, Resolution, Shaping,
     SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
+pub use frame_stats::{FrameStats, report_line};
+pub use images::{ImageLayer, TextureRegistry};
 pub use scene::{
-    srgb_to_linear, Color, FrameScene, GlyphRun, Point, Quad, Rect, Size, TextFamily, TextStyle,
+    srgb_to_linear, Color, FrameScene, GlyphRun, ImageId, ImageQuad, Point, Quad, Rect, Size,
+    TextFamily, TextStyle,
 };
 use thiserror::Error;
 use winit::{dpi::PhysicalSize, window::Window};
@@ -91,6 +96,13 @@ pub struct Renderer {
     /// to know which of the two it is talking to.
     linear_colors: bool,
     text: TextState,
+    /// The pictures of the window and the textures they name.
+    images: ImageLayer,
+    /// The GPU timing of this run, when `CODEWEAVER_FRAME_STATS` asked for it.
+    ///
+    /// The measurement waits for the GPU to finish a frame, so it is off by
+    /// default: a frame must not wait.
+    frame_stats: Option<FrameStats>,
 }
 
 /// The measured shape of a run of text.
@@ -512,6 +524,14 @@ impl Renderer {
     pub fn measure_text(&mut self, text: &str, font_size: f32, family: TextFamily) -> MeasuredText {
         self.text.shaper.measure(text, font_size, family)
     }
+
+    /// The textures the window can draw.
+    ///
+    /// A picture is uploaded here once and named by the scenes that show it;
+    /// the registry owns the GPU memory and gives it back on `remove`.
+    pub fn textures_mut(&mut self) -> &mut TextureRegistry {
+        self.images.registry_mut()
+    }
 }
 
 impl Renderer {
@@ -530,7 +550,7 @@ impl Renderer {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("codeweaver-device"),
-                required_features: wgpu::Features::empty(),
+                required_features: required_features(&adapter),
                 required_limits: wgpu::Limits::default(),
                 memory_hints: wgpu::MemoryHints::Performance,
                 trace: wgpu::Trace::Off,
@@ -583,6 +603,9 @@ impl Renderer {
             overlay,
         };
 
+        let frame_stats = FrameStats::new(&device, &queue);
+        let images = ImageLayer::new(&device, format);
+
         Ok(Self {
             _instance: instance,
             surface,
@@ -599,6 +622,8 @@ impl Renderer {
             overlay_quad_instances: Vec::new(),
             linear_colors: format.is_srgb(),
             text,
+            images,
+            frame_stats,
         })
     }
 
@@ -671,6 +696,13 @@ impl Renderer {
             &mut self.overlay_quad_capacity,
         );
         self.prepare_text(scene, scale)?;
+        self.images.prepare(
+            &self.device,
+            &self.queue,
+            &scene.images,
+            scale,
+            (self.size.width, self.size.height),
+        );
 
         let output = match self.surface.get_current_texture() {
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -688,6 +720,10 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("codeweaver-frame-encoder"),
             });
+        // The pass carries the two timestamps when the run asked for frame
+        // timing. They are written by the GPU, so they do not cost the frame
+        // anything beyond the queries themselves.
+        let timestamp_writes = self.frame_stats.as_ref().map(|stats| stats.writes());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("codeweaver-scene-pass"),
@@ -700,7 +736,7 @@ impl Renderer {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes,
                 occlusion_query_set: None,
             });
             if quad_count != 0 {
@@ -708,6 +744,10 @@ impl Renderer {
                 pass.set_vertex_buffer(0, self.quad_buffer.slice(..));
                 pass.draw(0..6, 0..quad_count);
             }
+            // The pictures sit between the rectangles and the text: a preview
+            // is under the chrome that frames it, and under the words that
+            // name it.
+            self.images.draw(&mut pass);
             self.text
                 .renderer
                 .render(&self.text.atlas, &self.text.viewport, &mut pass)?;
@@ -724,8 +764,16 @@ impl Renderer {
                 .overlay
                 .render(&self.text.atlas, &self.text.viewport, &mut pass)?;
         }
+        // The resolve of the pass's timestamps goes out with the pass: a
+        // timestamp is only readable on the queue that wrote it.
+        if let Some(stats) = &self.frame_stats {
+            stats.encode(&mut encoder);
+        }
         self.queue.submit([encoder.finish()]);
         output.present();
+        if let Some(stats) = &mut self.frame_stats {
+            stats.after_submit(&self.device);
+        }
         self.text.atlas.trim();
         Ok(())
     }
@@ -937,6 +985,20 @@ fn quad_instance(
         viewport: viewport_size,
         _padding: [0.0; 2],
     })
+}
+
+/// The device features this run asks for.
+///
+/// Frame timing is the only optional one: it needs `TIMESTAMP_QUERY`, and the
+/// device is asked for it only when the run asked for the measurement. Asking
+/// for a feature the adapter does not have makes the device fail to exist, so
+/// the support is checked here and not assumed.
+fn required_features(adapter: &wgpu::Adapter) -> wgpu::Features {
+    let mut features = wgpu::Features::empty();
+    if frame_stats::requested() && adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+        features |= wgpu::Features::TIMESTAMP_QUERY;
+    }
+    features
 }
 
 fn create_quad_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {

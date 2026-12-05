@@ -65,7 +65,7 @@ trait，由 `platform` 用 `Renderer::measure_text` 实现并注入。换行只�
 `text` crate 是文本的真相源，详见 [ADR-0001](adr/0001-rope-and-anchor.md)。
 
 - `Buffer` 内部是 `ropey::Rope`，对外以字节偏移为坐标系；
-- `BufferSnapshot` 是一次不可变视图，持有文本拷贝，编辑器后续的修改不影响它；
+- `BufferSnapshot` 是一次不可变视图，共享 rope（O(1)），编辑器后续的修改不影响它；
 - `Transaction` 带 `base_version`，过期版本写入被拒绝；
 - `Anchor` 是跨编辑稳定的位置引用，配合 `Bias` 表达插入方向。
 
@@ -77,7 +77,9 @@ trait，由 `platform` 用 `Renderer::measure_text` 实现并注入。换行只�
 | `Buffer::replay` | 撤销/重做历史回放 | 跳过，因为逆事务的坐标空间属于编辑之后的状态 |
 
 `Buffer::text()` 会物化整份文本，大文件下不能每帧调用；只读局部用
-`Buffer::slice`，只读版本号用 `Buffer::version()`。
+`Buffer::slice`，只读版本号用 `Buffer::version()`。按键路径读光标附近的内容
+用 `line_prefix` / `char_before` / `char_after`，不要用会复制整个前缀或后缀的
+`text_before_caret` / `text_after_caret`。
 
 ## Agent 接入
 
@@ -108,6 +110,28 @@ UI 层负责状态、布局、命中测试、焦点和无障碍树；渲染层�
 资源缓存和提交。当前矩形通过实例缓冲批量提交，裁剪由每个图元携带；文字由
 cosmic-text shaping，并通过 glyphon 的 GPU atlas 缓存字形。该边界使 UI 测试不依赖
 GPU，也使渲染 benchmark 可以使用合成场景。
+
+## GPU 与 AI 资源
+
+GPU 不再只服务于渲染：交互层推理、背景索引、视频解码都要用同一块设备与同一段帧预算。
+
+- 一个进程一个 `GpuContext`（`Instance`/`Adapter`/`Device`/`Queue`），窗口与离屏 target
+  都是它的使用者；`Renderer` 不拥有设备；
+- 提交按实时 / 交互 / 背景三层调度，单次提交不超过 4 ms；
+- 显存按字形图集、图像、模型、临时缓冲配额管理，超额降级并上报，不允许直接 OOM；
+- 推理后端本地与远程同一接口，路由集中在 `InferenceRouter`，重负载出进程；
+- 上下文由 `ContextSnapshot` 构建，带版本、可缓存、带隐私标记。
+
+约束细节见 [ADR-0012](adr/0012-gpu-resource-model.md)、
+[ADR-0013](adr/0013-inference-backend.md)、[ADR-0014](adr/0014-context-builder.md)，
+执行顺序与验收数字见 [GPU 与 AI 路线图](GPU_AI_ROADMAP.md)。
+
+禁止事项：
+
+- 渲染层或 AI 功能各自创建 `Device`；
+- 调用点直接决定用本地还是远程后端；
+- 把整份 `Buffer` 或整个仓库交给模型侧；
+- 单次 GPU 提交超过 4 ms 而不切块。
 
 ## 输入法边界
 

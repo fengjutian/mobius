@@ -123,6 +123,23 @@ pub struct Quad {
     pub clip: Rect,
 }
 
+/// The name a texture is known by in a [`FrameScene`].
+///
+/// The scene does not own the texture: it names one, and the renderer's
+/// texture registry says what that name means. A scene is therefore cheap to
+/// build and to throw away, and the GPU resources live as long as the caller
+/// keeps them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ImageId(pub u64);
+
+/// A picture drawn into the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImageQuad {
+    pub bounds: Rect,
+    pub clip: Rect,
+    pub id: ImageId,
+}
+
 /// The family a run of text is drawn in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TextFamily {
@@ -160,6 +177,12 @@ pub struct TextStyle {
 pub struct FrameScene {
     pub clear: Color,
     pub quads: Vec<Quad>,
+    /// The pictures drawn under the text of the window.
+    ///
+    /// They are drawn after the rectangles and before the text, which is the
+    /// layer a preview of a picture, a video frame or a 3D viewport belongs
+    /// to. The textures they name live in the renderer's registry, not here.
+    pub images: Vec<ImageQuad>,
     pub glyph_runs: Vec<GlyphRun>,
     /// The things that are drawn over the text of the window.
     ///
@@ -180,6 +203,7 @@ impl Default for FrameScene {
         Self {
             clear: Color::rgb(0.047, 0.055, 0.071),
             quads: Vec::new(),
+            images: Vec::new(),
             glyph_runs: Vec::new(),
             overlay_quads: Vec::new(),
             overlay_glyph_runs: Vec::new(),
@@ -195,6 +219,13 @@ impl FrameScene {
                 color,
                 clip,
             });
+        }
+    }
+
+    /// Draws a picture from the renderer's texture registry.
+    pub fn push_image(&mut self, bounds: Rect, clip: Rect, id: ImageId) {
+        if bounds.intersection(clip).is_some() {
+            self.images.push(ImageQuad { bounds, clip, id });
         }
     }
 

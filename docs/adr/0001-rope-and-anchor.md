@@ -85,8 +85,12 @@ patch、格式化）如果基于过期的文本视图会被拒绝，这是防止
 - 上层任何「保存一个位置，以后再用」的逻辑都必须改用 `Anchor`；裸
   `TextOffset` 只允许作为一次性计算的中间值。
 - `Buffer::text()` 会物化整份文本，大文件下不可用于每帧调用；只读部分内容
-  用 `Buffer::slice`。`editor-core` 因此提供 `version()` 供每帧读取版本号，
-  避免此前 `snapshot()` 每帧拷贝全文的问题。
+  用 `Buffer::slice`。`snapshot()` 共享 rope（O(1)），不再复制全文；需要全文时
+  才调 `text()`。
+- 按键路径不得调用 `text_before_caret` / `text_after_caret`——它们按文档长度
+  复制。光标附近的读取用 `line_prefix` / `char_before` / `char_after`，
+  复杂度只与行长相干，不随文件大小变化。`crates/text/benches/text_model.rs`
+  的 `caret/*` 与 `snapshot/*` 用例就是这条约束的门禁。
 - `Buffer` 现在持有锚点表，长生命周期的锚点需要调用 `release_anchor` 释放，
   否则表会持续增长。
 

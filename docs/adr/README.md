@@ -24,6 +24,11 @@
 | [ADR-0009](0009-syntax-highlighting.md) | 语法高亮用 tree-sitter，查询自带，解析增量 | 已接受 |
 | [ADR-0010](0010-language-server.md) | 语言服务器走 LSP，自建轻客户端，诊断与补全先落地 | 已接受 |
 | [ADR-0011](0011-logging.md) | 日志用 `tracing`，落点仍是自建的开发日志，`log` 记录经桥接汇入 | 已接受 |
+| [ADR-0012](0012-gpu-resource-model.md) | GPU 是共享资源：单设备、三层队列、显存配额、设备丢失恢复 | 已接受 |
+| [ADR-0013](0013-inference-backend.md) | 推理后端是一个接口，本地/远程按任务路由，重负载出进程 | 已接受 |
+| [ADR-0014](0014-context-builder.md) | 上下文由快照构建，前缀稳定以便复用 KV cache | 已接受 |
+
+GPU 与 AI 的执行顺序、验收数字与红线见 [路线图](../GPU_AI_ROADMAP.md)。
 
 ## 待补
 

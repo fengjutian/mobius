@@ -372,10 +372,13 @@ fn measure(
         for _ in 0..SAMPLES {
             let (encoder, timed) = rig.encode(device, pipeline, case.quads, true);
             queue.submit([encoder.finish()]);
-            if timed {
-                if let Some(ms) = read_timestamps(device, queue, &rig.readback) {
-                    samples.push(ms);
-                }
+            let sample = if timed {
+                read_timestamps(device, queue, &rig.readback)
+            } else {
+                None
+            };
+            if let Some(ms) = sample {
+                samples.push(ms);
             }
         }
         // A device that cannot map its timestamps still has the rest of the
