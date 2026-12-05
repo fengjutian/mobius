@@ -426,9 +426,7 @@ pub fn upgrade_from_registry(
     // is taken away with the temporary folder.
     let old_folder = scratch.path().join("old");
     std::fs::rename(&installed.folder, &old_folder).map_err(|error| {
-        format!(
-            "扩展 {id} 的旧版本挪不开（文件正在被用？）：{error}"
-        )
+        format!("扩展 {id} 的旧版本挪不开（文件正在被用？）：{error}")
     })?;
     if let Err(error) = std::fs::rename(&new_folder, &installed.folder) {
         // The new one does not go in: the old one goes back where it was, so

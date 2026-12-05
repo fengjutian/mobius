@@ -144,7 +144,8 @@ fn the_characters_of_the_glyphs(font: &[u8]) -> Option<HashMap<usize, char>> {
         let record = at + 4 + index * 8;
         let platform = u16::from_be_bytes(font.get(record..record + 2)?.try_into().ok()?);
         let encoding = u16::from_be_bytes(font.get(record + 2..record + 4)?.try_into().ok()?);
-        let offset = u32::from_be_bytes(font.get(record + 4..record + 8)?.try_into().ok()?) as usize;
+        let offset =
+            u32::from_be_bytes(font.get(record + 4..record + 8)?.try_into().ok()?) as usize;
         let sub = at + offset;
         // Only the format this editor knows how to read is of any use.
         let format = u16::from_be_bytes(font.get(sub..sub + 2)?.try_into().ok()?);
@@ -157,7 +158,11 @@ fn the_characters_of_the_glyphs(font: &[u8]) -> Option<HashMap<usize, char>> {
             (0, _) => 1,
             _ => 0,
         };
-        if chosen.as_ref().map(|(_, best)| score > *best).unwrap_or(true) {
+        if chosen
+            .as_ref()
+            .map(|(_, best)| score > *best)
+            .unwrap_or(true)
+        {
             chosen = Some((sub, score));
         }
     }
@@ -175,10 +180,26 @@ fn the_characters_of_the_glyphs(font: &[u8]) -> Option<HashMap<usize, char>> {
 
     let mut characters: HashMap<usize, char> = HashMap::new();
     for segment in 0..segments {
-        let end = u16::from_be_bytes(font.get(ends_at + segment * 2..ends_at + segment * 2 + 2)?.try_into().ok()?) as u32;
-        let start = u16::from_be_bytes(font.get(starts_at + segment * 2..starts_at + segment * 2 + 2)?.try_into().ok()?) as u32;
-        let delta = u16::from_be_bytes(font.get(deltas_at + segment * 2..deltas_at + segment * 2 + 2)?.try_into().ok()?) as i32;
-        let range = u16::from_be_bytes(font.get(ranges_at + segment * 2..ranges_at + segment * 2 + 2)?.try_into().ok()?) as usize;
+        let end = u16::from_be_bytes(
+            font.get(ends_at + segment * 2..ends_at + segment * 2 + 2)?
+                .try_into()
+                .ok()?,
+        ) as u32;
+        let start = u16::from_be_bytes(
+            font.get(starts_at + segment * 2..starts_at + segment * 2 + 2)?
+                .try_into()
+                .ok()?,
+        ) as u32;
+        let delta = u16::from_be_bytes(
+            font.get(deltas_at + segment * 2..deltas_at + segment * 2 + 2)?
+                .try_into()
+                .ok()?,
+        ) as i32;
+        let range = u16::from_be_bytes(
+            font.get(ranges_at + segment * 2..ranges_at + segment * 2 + 2)?
+                .try_into()
+                .ok()?,
+        ) as usize;
         if start > end {
             continue;
         }

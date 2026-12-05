@@ -10738,6 +10738,68 @@ impl NativeApplication {
         self.renderer = self.windows[index].renderer.take();
         self.window = self.windows[index].handle.clone();
         self.front_window = Some(index);
+        // A window that comes to the front may have lost its device while it
+        // was in the back: the renderer of that window is rebuilt now, so
+        // that the person does not look at a window that draws nothing.
+        if self.renderer_of_the_front_window_is_lost() {
+            self.rebuild_the_renderer();
+        }
+    }
+
+    /// Whether the renderer of the window in front lost its device.
+    fn renderer_of_the_front_window_is_lost(&self) -> bool {
+        self.renderer
+            .as_ref()
+            .is_some_and(codeweaver_render::Renderer::device_is_lost)
+    }
+
+    /// Makes a new renderer for the window in front, because the device of the
+    /// old one was lost.
+    ///
+    /// The device is lost when the driver gives it up: a crash of the graphics
+    /// driver, a switch of the graphics card, a laptop that changes its mind
+    /// about which card to use. Everything on the device is gone then — the
+    /// buffers, the textures, the pipelines — and there is nothing to do with
+    /// the old renderer but let it go.
+    ///
+    /// **The work of the person is not on the device**: the text, the undo
+    /// history and the files that were not saved live in the editor itself,
+    /// so a device that is lost costs the window its pictures and nothing
+    /// else.
+    ///
+    /// It says whether the window has to be drawn again.
+    fn rebuild_the_renderer(&mut self) -> bool {
+        let Some(window) = self.window.clone() else {
+            return false;
+        };
+        let reason = self
+            .renderer
+            .as_ref()
+            .and_then(codeweaver_render::Renderer::device_lost_reason)
+            .unwrap_or_default();
+        // The old renderer is let go first: everything on the device is gone,
+        // and holding on to it holds on to a device that answers nothing.
+        self.renderer = None;
+        match pollster::block_on(Renderer::new(window.clone())) {
+            Ok(renderer) => {
+                self.renderer = Some(renderer);
+                self.status = Some(if reason.is_empty() {
+                    "显卡设备丢了，已经重新建好".to_owned()
+                } else {
+                    format!("显卡设备丢了，已经重新建好：{reason}")
+                });
+                tracing::error!("the GPU device was lost and was rebuilt: {reason}");
+                true
+            }
+            Err(error) => {
+                // The device could not be made again: the window has nothing
+                // to draw with, and the person is told so rather than left
+                // looking at a window that will never come back.
+                self.status = Some(format!("显卡设备丢了，重新建不好：{error}"));
+                tracing::error!("the GPU device was lost and could not be rebuilt: {error}");
+                false
+            }
+        }
     }
 
     /// Asks every window to be drawn again.
@@ -15061,6 +15123,15 @@ impl ApplicationHandler for NativeApplication {
         // The work that is not saved is written to a backup every few
         // seconds, so that a crash does not throw it away.
         self.pump_hot_exit();
+        // The device of the window in front may have been lost: the driver
+        // gives it up when it crashes, when the graphics card changes, or
+        // when a laptop changes its mind about which card to use. The window
+        // is drawn with a new device then — the text of the person is not on
+        // the device, so nothing of theirs is lost.
+        if self.renderer_of_the_front_window_is_lost() {
+            self.rebuild_the_renderer();
+            self.ask_the_windows_to_be_drawn();
+        }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
             std::time::Instant::now() + Duration::from_millis(100),
         ));
@@ -19103,6 +19174,23 @@ mod tests {
         let app = NativeApplication::new(None).expect("the application starts");
         assert_eq!(app.editor().text(), "");
         assert!(app.status_line().contains("untitled"));
+    }
+
+    #[test]
+    fn a_window_without_a_renderer_has_not_lost_its_device() {
+        // The check that decides whether the renderer is made again asks the
+        // renderer first: a window that has no renderer at all has no device
+        // to lose.
+        let app = NativeApplication::new(None).expect("the application starts");
+        assert!(!app.renderer_of_the_front_window_is_lost());
+    }
+
+    #[test]
+    fn a_renderer_cannot_be_made_again_without_a_window() {
+        // There is no window to draw on, so there is no renderer to make: the
+        // editor says nothing and carries on.
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        assert!(!app.rebuild_the_renderer());
     }
 
     /// An application with a laid out body, for the checks that need one.

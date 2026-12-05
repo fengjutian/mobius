@@ -11,11 +11,40 @@
 //! chosen to be compatible with it: a device that cannot present to the window
 //! it was made for is not a device this editor can use.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use winit::window::Window;
 
 use crate::RendererError;
+
+/// What the device said when it was lost.
+///
+/// The reason is written down **once**: the callback of the device may be
+/// called again, and the first reason is the one that says what happened.
+/// A device that is working has no reason at all, and that is how the editor
+/// knows that there is nothing to rebuild.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DeviceLoss {
+    reason: Arc<Mutex<Option<String>>>,
+}
+
+impl DeviceLoss {
+    /// Writes down why the device was lost.
+    pub(crate) fn remember(&self, reason: String) {
+        let mut said = self.reason.lock().unwrap_or_else(|error| error.into_inner());
+        if said.is_none() {
+            *said = Some(reason);
+        }
+    }
+
+    /// Whether the device was lost, and what it said about it.
+    pub(crate) fn reason(&self) -> Option<String> {
+        self.reason
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+}
 
 /// The instance, adapter, device and queue the editor runs on.
 pub struct GpuContext {
@@ -28,6 +57,14 @@ pub struct GpuContext {
     /// Later windows can make their own surface from [`Self::instance`]; this
     /// one is kept because the adapter had to be compatible with it.
     pub(crate) surface: wgpu::Surface<'static>,
+    /// What the device said when it was lost.
+    ///
+    /// The device is lost when the driver gives it up: a crash of the
+    /// graphics driver, a switch of the graphics card, a laptop that changes
+    /// its mind about which card to use. Everything on the device is gone
+    /// then — the buffers, the textures, the pipelines — and the editor has
+    /// to make them again.
+    pub(crate) device_lost: DeviceLoss,
 }
 
 impl GpuContext {
@@ -52,13 +89,27 @@ impl GpuContext {
                 trace: wgpu::Trace::Off,
             })
             .await?;
+        // The device is asked to say when it is lost: the callback is the
+        // only way to hear about it, and hearing about it is the beginning
+        // of putting the editor back together.
+        let device_lost = DeviceLoss::default();
+        let said = device_lost.clone();
+        device.set_device_lost_callback(move |reason, message| {
+            said.remember(format!("{reason:?}: {message}"));
+        });
         Ok(Self {
             instance,
             adapter,
             device,
             queue,
             surface,
+            device_lost,
         })
+    }
+
+    /// Whether the device was lost, and what it said about it.
+    pub fn device_lost(&self) -> Option<String> {
+        self.device_lost.reason()
     }
 
     pub fn instance(&self) -> &wgpu::Instance {
@@ -111,4 +162,46 @@ fn required_features(adapter: &wgpu::Adapter) -> wgpu::Features {
         features |= wgpu::Features::TIMESTAMP_QUERY;
     }
     features
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_that_is_working_is_not_lost() {
+        let loss = DeviceLoss::default();
+        assert_eq!(loss.reason(), None);
+    }
+
+    #[test]
+    fn a_device_that_is_lost_says_why() {
+        let loss = DeviceLoss::default();
+        loss.remember("Unknown: the driver gave up".to_owned());
+        assert_eq!(
+            loss.reason().as_deref(),
+            Some("Unknown: the driver gave up"),
+            "the reason is said out loud"
+        );
+    }
+
+    #[test]
+    fn the_first_reason_is_the_one_that_counts() {
+        // The callback of the device may be called again: the first reason is
+        // the one that says what happened.
+        let loss = DeviceLoss::default();
+        loss.remember("first".to_owned());
+        loss.remember("second".to_owned());
+        assert_eq!(loss.reason().as_deref(), Some("first"));
+    }
+
+    #[test]
+    fn the_loss_is_seen_by_everyone_who_holds_it() {
+        // The callback and the renderer hold the same thing: what the
+        // callback writes is what the renderer reads.
+        let loss = DeviceLoss::default();
+        let other = loss.clone();
+        loss.remember("the device is gone".to_owned());
+        assert_eq!(other.reason().as_deref(), Some("the device is gone"));
+    }
 }

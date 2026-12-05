@@ -53,6 +53,12 @@ pub enum RendererError {
     PrepareText(#[from] glyphon::PrepareError),
     #[error("failed to render text from the atlas: {0}")]
     RenderText(#[from] glyphon::RenderError),
+    /// The device was lost: the driver gave it up.
+    ///
+    /// Everything on the device is gone — the buffers, the textures, the
+    /// pipelines. The editor has to make a new device and draw again.
+    #[error("the GPU device was lost: {reason}")]
+    DeviceLost { reason: String },
 }
 
 #[repr(C)]
@@ -582,6 +588,20 @@ impl Renderer {
         self.gpu.surface.configure(&self.gpu.device, &self.config);
         true
     }
+
+    /// Whether the device was lost, and what it said about it.
+    ///
+    /// The device is lost when the driver gives it up. Everything on it is
+    /// gone then, and the editor cannot draw anything with it: the caller has
+    /// to make a new device and draw again.
+    pub fn device_is_lost(&self) -> bool {
+        self.gpu.device_lost().is_some()
+    }
+
+    /// Why the device was lost, when it was.
+    pub fn device_lost_reason(&self) -> Option<String> {
+        self.gpu.device_lost()
+    }
 }
 
 impl Renderer {
@@ -707,6 +727,12 @@ impl Renderer {
     pub fn render(&mut self, scene: &FrameScene, scale_factor: f64) -> Result<(), RendererError> {
         if self.size.width == 0 || self.size.height == 0 {
             return Ok(());
+        }
+        // A device that was lost cannot draw anything: every resource on it is
+        // gone. Saying so is better than drawing into a device that answers
+        // nothing — the caller has to make a new one.
+        if let Some(reason) = self.gpu.device_lost() {
+            return Err(RendererError::DeviceLost { reason });
         }
         // A new frame: every layer gets its share of the device again.
         self.scheduler.begin_frame();
