@@ -75,7 +75,12 @@ fn main() {
     // A 4x4 picture of one colour: big enough that linear sampling cannot land
     // between two texels, small enough that the test is one pixel.
     let pixels: Vec<u8> = UPLOADED.iter().copied().cycle().take(4 * 4 * 4).collect();
-    let id = layer.registry_mut().insert(&device, &queue, 4, 4, &pixels);
+    let inserted = layer
+        .registry_mut()
+        .insert(&device, &queue, 4, 4, &pixels)
+        .expect("a 4x4 picture fits in the budget");
+    assert!(inserted.evicted.is_empty());
+    let id = inserted.id;
 
     let mut scene = FrameScene::default();
     let window = Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32);

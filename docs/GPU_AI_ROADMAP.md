@@ -148,5 +148,7 @@ CODEWEAVER_FRAME_STATS=<path>
 - 阶段 1：`FrameScene.images[]`、`TextureRegistry`、图像图层已落地，
   离屏验证（`cargo run -p codeweaver-render --example image_probe --release`）
   证明上传的像素确实到达目标纹理；
-- 未完成：`GpuContext`、三层队列、显存配额、设备丢失恢复、多 surface、
+- 阶段 2 的第一块：纹理配额与冷淘汰已落地（默认 512 MB，`CODEWEAVER_TEXTURE_BUDGET_MB`
+  可改；画面正在用的图不会被回收，放不下就拒绝上传并交给调用方决定）；
+- 未完成：`GpuContext`、三层队列、字形与模型的配额、设备丢失恢复、多 surface、
   `PresentMode` 可配置。

@@ -45,7 +45,51 @@ struct Picture {
     /// Held so the texture outlives the view the bind group points at.
     _texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,
+    /// How much memory the texture takes, in bytes.
+    bytes: u64,
+    /// The frame this picture was last drawn in.
+    last_used: u64,
 }
+
+/// What one upload cost, and what it had to give up.
+pub struct Inserted {
+    pub id: ImageId,
+    /// The pictures that were given back to make room. A caller that still
+    /// holds one of these names knows its picture is gone, and can say so.
+    pub evicted: Vec<ImageId>,
+}
+
+/// Why a picture could not be uploaded.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TextureError {
+    /// The pictures that are not in use this frame were not enough.
+    OverBudget {
+        /// The bytes the new picture needs.
+        requested: u64,
+        /// The bytes the registry already holds.
+        used: u64,
+        /// The bytes the registry may hold.
+        limit: u64,
+    },
+}
+
+/// The default budget for pictures, in mebibytes.
+///
+/// It is the "images and video frames" quota of
+/// [ADR-0012](../../docs/adr/0012-gpu-resource-model.md). A machine with more
+/// memory raises it with `CODEWEAVER_TEXTURE_BUDGET_MB`; a machine with less
+/// lowers it the same way.
+const DEFAULT_BUDGET_MB: u64 = 512;
+
+/// The variable that overrides the budget.
+pub const BUDGET_VARIABLE: &str = "CODEWEAVER_TEXTURE_BUDGET_MB";
+
+/// How many frames a picture has to go unused before it may be given back.
+///
+/// Two frames, because a picture that was drawn in the last frame is very
+/// likely to be drawn in this one: evicting it would make a preview flicker
+/// while it is being looked at.
+const COLD_FRAMES: u64 = 2;
 
 /// The textures a window can draw, named by [`ImageId`].
 pub struct TextureRegistry {
@@ -53,6 +97,12 @@ pub struct TextureRegistry {
     pictures: HashMap<ImageId, Picture>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    /// The bytes the pictures take.
+    used: u64,
+    /// The bytes they may take.
+    limit: u64,
+    /// The frame the layer is drawing.
+    frame: u64,
 }
 
 impl TextureRegistry {
@@ -93,6 +143,9 @@ impl TextureRegistry {
             pictures: HashMap::new(),
             layout,
             sampler,
+            used: 0,
+            limit: budget(),
+            frame: 0,
         }
     }
 
@@ -101,6 +154,10 @@ impl TextureRegistry {
     /// `rgba` is `width * height * 4` bytes in the colour of the screen. The
     /// caller owns the size: a mismatch is a programming error, and it is
     /// reported as one rather than drawn as a stretched or truncated picture.
+    ///
+    /// The registry has a budget, and a picture that does not fit gives back
+    /// the ones that have not been drawn for a while. A picture that is on
+    /// screen is never one of them.
     pub fn insert(
         &mut self,
         device: &wgpu::Device,
@@ -108,7 +165,7 @@ impl TextureRegistry {
         width: u32,
         height: u32,
         rgba: &[u8],
-    ) -> ImageId {
+    ) -> Result<Inserted, TextureError> {
         let expected = width as usize * height as usize * 4;
         assert_eq!(
             rgba.len(),
@@ -116,6 +173,8 @@ impl TextureRegistry {
             "a {width}x{height} picture is {expected} bytes of RGBA, not {}",
             rgba.len()
         );
+        let bytes = expected as u64;
+        let evicted = self.make_room(bytes)?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("codeweaver-image"),
             size: wgpu::Extent3d {
@@ -166,19 +225,94 @@ impl TextureRegistry {
         });
         let id = ImageId(self.next);
         self.next += 1;
+        self.used += bytes;
         self.pictures.insert(
             id,
             Picture {
                 _texture: texture,
                 bind_group,
+                bytes,
+                last_used: self.frame,
             },
         );
-        id
+        Ok(Inserted { id, evicted })
+    }
+
+    /// Gives back the pictures that have not been drawn for a while, until
+    /// `needed` more bytes fit.
+    ///
+    /// A picture that is on screen is never given back: its name is in the
+    /// scene the layer is about to draw, and dropping it would blank a preview
+    /// the user is looking at. When the cold pictures are not enough, the
+    /// upload is refused instead — the caller knows what it can live without,
+    /// and the registry does not.
+    fn make_room(&mut self, needed: u64) -> Result<Vec<ImageId>, TextureError> {
+        if self.used + needed <= self.limit {
+            return Ok(Vec::new());
+        }
+        let candidates: Vec<(ImageId, u64, u64)> = self
+            .pictures
+            .iter()
+            .filter(|(_, picture)| picture.last_used + COLD_FRAMES <= self.frame)
+            .map(|(id, picture)| (*id, picture.bytes, picture.last_used))
+            .collect();
+        let chosen = evictions_to_make_room(candidates, needed, self.used, self.limit).ok_or(
+            TextureError::OverBudget {
+                requested: needed,
+                used: self.used,
+                limit: self.limit,
+            },
+        )?;
+        for id in &chosen {
+            if let Some(picture) = self.pictures.remove(id) {
+                self.used -= picture.bytes;
+            }
+        }
+        Ok(chosen)
+    }
+
+    /// Starts a frame: the pictures drawn from here on are the ones in use.
+    pub fn begin_frame(&mut self) {
+        self.frame += 1;
+    }
+
+    /// Says a picture was drawn this frame, so it is not given back yet.
+    pub fn touch(&mut self, id: ImageId) {
+        if let Some(picture) = self.pictures.get_mut(&id) {
+            picture.last_used = self.frame;
+        }
+    }
+
+    /// Whether the registry knows this name.
+    pub fn contains(&self, id: ImageId) -> bool {
+        self.pictures.contains_key(&id)
+    }
+
+    /// The bytes the pictures take.
+    pub fn used_bytes(&self) -> u64 {
+        self.used
+    }
+
+    /// The bytes the pictures may take.
+    pub fn limit_bytes(&self) -> u64 {
+        self.limit
+    }
+
+    /// Changes the budget. Taking it below what is used does not drop
+    /// anything: the next upload makes the room.
+    pub fn set_limit(&mut self, bytes: u64) {
+        self.limit = bytes;
     }
 
     /// Forgets a picture and gives its memory back.
     pub fn remove(&mut self, id: ImageId) -> bool {
-        self.pictures.remove(&id).is_some()
+        match self.pictures.remove(&id) {
+            Some(picture) => {
+                self.used -= picture.bytes;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -192,6 +326,43 @@ impl TextureRegistry {
     fn bind_group(&self, id: ImageId) -> Option<&wgpu::BindGroup> {
         self.pictures.get(&id).map(|picture| &picture.bind_group)
     }
+}
+
+/// The pictures to give back so that `needed` more bytes fit.
+///
+/// The coldest picture goes first. An empty list means nothing has to go;
+/// `None` means even giving back all of them would not be enough, and the
+/// upload should be refused rather than drawn with less than it asked for.
+fn evictions_to_make_room(
+    mut candidates: Vec<(ImageId, u64, u64)>,
+    needed: u64,
+    used: u64,
+    limit: u64,
+) -> Option<Vec<ImageId>> {
+    candidates.sort_by_key(|(id, _, last_used)| (*last_used, *id));
+    let mut freed = 0;
+    let mut chosen = Vec::new();
+    for (id, bytes, _) in candidates {
+        if used + needed <= limit + freed {
+            break;
+        }
+        freed += bytes;
+        chosen.push(id);
+    }
+    if used + needed <= limit + freed {
+        Some(chosen)
+    } else {
+        None
+    }
+}
+
+/// The budget the run was asked for, in bytes.
+fn budget() -> u64 {
+    let default = DEFAULT_BUDGET_MB * 1024 * 1024;
+    std::env::var(BUDGET_VARIABLE)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map_or(default, |megabytes| megabytes.saturating_mul(1024 * 1024))
 }
 
 /// The pipeline, the instance buffer and the textures of one window.
@@ -244,13 +415,17 @@ impl ImageLayer {
         self.commands.clear();
         self.instances.reserve(images.len());
         self.commands.reserve(images.len());
+        self.registry.begin_frame();
         for image in images {
-            if self.registry.bind_group(image.id).is_none() {
+            if !self.registry.contains(image.id) {
                 continue;
             }
             let Some(bounds) = clip_to_viewport(image, scale, viewport) else {
                 continue;
             };
+            // A picture the scene is drawing is in use: it must not be given
+            // back by an upload that happens later in this same frame.
+            self.registry.touch(image.id);
             self.commands.push(image.id);
             self.instances.push(bounds);
         }
@@ -398,5 +573,29 @@ mod tests {
         // The clip is the window, also in physical pixels.
         assert_eq!(instance.clip, [0.0, 0.0, 100.0, 100.0]);
         assert_eq!(instance.viewport, [100.0, 100.0]);
+    }
+
+    #[test]
+    fn nothing_is_given_back_when_the_picture_fits() {
+        let chosen = evictions_to_make_room(vec![(ImageId(1), 100, 0)], 100, 0, 1_000);
+        assert_eq!(chosen, Some(Vec::new()));
+    }
+
+    #[test]
+    fn the_coldest_picture_goes_first() {
+        // 800 bytes are used and 400 more are needed, so 200 have to go; the
+        // picture that was drawn longest ago is enough on its own.
+        let candidates = vec![(ImageId(2), 400, 5), (ImageId(1), 400, 3)];
+        let chosen = evictions_to_make_room(candidates, 400, 800, 1_000)
+            .expect("the coldest picture is enough");
+        assert_eq!(chosen, vec![ImageId(1)]);
+    }
+
+    #[test]
+    fn an_upload_that_cannot_fit_is_refused() {
+        // Even giving back the only cold picture leaves the registry over its
+        // budget by 100 bytes.
+        let candidates = vec![(ImageId(1), 100, 0)];
+        assert_eq!(evictions_to_make_room(candidates, 500, 700, 1_000), None);
     }
 }
