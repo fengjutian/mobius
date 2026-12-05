@@ -570,15 +570,19 @@ mod tests {
         let folder = scratch_dir("extensions-upgrade-same");
         let installed = an_installed(&folder);
         let store_path = folder.join("extensions.json");
-        let (url, server) = a_server(a_package("1.0.0"));
-        let market = a_market("extensions-upgrade-same-market", "1.0.0", &url);
+        // The version is looked at before anything is downloaded, so the
+        // address is never asked for.
+        let market = a_market(
+            "extensions-upgrade-same-market",
+            "1.0.0",
+            "http://127.0.0.1:1/one.zip",
+        );
 
         let said = upgrade_from_registry(&market, "one", &folder, &installed, &store_path)
             .expect_err("it is the same version");
         assert!(said.contains("没有更新的可以升"), "got {said}");
         // The extension that was there is still there.
         assert!(installed.folder.join(FILE_NAME).is_file());
-        server.join().expect("the server is done");
     }
 
     #[test]
@@ -586,14 +590,16 @@ mod tests {
         let folder = scratch_dir("extensions-upgrade-older");
         let installed = an_installed(&folder);
         let store_path = folder.join("extensions.json");
-        let (url, server) = a_server(a_package("0.9.0"));
-        let market = a_market("extensions-upgrade-older-market", "0.9.0", &url);
+        let market = a_market(
+            "extensions-upgrade-older-market",
+            "0.9.0",
+            "http://127.0.0.1:1/one.zip",
+        );
 
         let said = upgrade_from_registry(&market, "one", &folder, &installed, &store_path)
             .expect_err("it is older");
         assert!(said.contains("没有更新的可以升"), "got {said}");
         assert!(installed.folder.join(FILE_NAME).is_file());
-        server.join().expect("the server is done");
     }
 
     #[test]
@@ -624,8 +630,11 @@ mod tests {
         let folder = scratch_dir("extensions-upgrade-project");
         let installed = an_installed(&folder);
         let store_path = folder.join("extensions.json");
-        let (url, server) = a_server(a_package("2.0.0"));
-        let market = a_market("extensions-upgrade-project-market", "2.0.0", &url);
+        let market = a_market(
+            "extensions-upgrade-project-market",
+            "2.0.0",
+            "http://127.0.0.1:1/one.zip",
+        );
 
         // The extension is not in the folder of the user: it is the person's
         // own source code.
@@ -634,6 +643,5 @@ mod tests {
             .expect_err("it is not the user's");
         assert!(said.contains("工程里的扩展"), "got {said}");
         assert!(installed.folder.join(FILE_NAME).is_file());
-        server.join().expect("the server is done");
     }
 }

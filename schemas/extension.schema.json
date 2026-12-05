@@ -36,6 +36,12 @@
       "not": { "pattern": "^([A-Za-z]:|[\\\\/])" },
       "description": "扩展的程序，在扩展文件夹里面的相对路径。绝对路径会让整个清单不用。没有这一项的扩展只有清单、没有程序：它会被读进来、列出来，并且说自己还起不来。"
     },
+    "icon": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "扩展自己的图标，写的是**编辑器图标字体里的字形名**（比如 \"beaker\"、\"rocket\"、\"gear\"）。它画在扩展的视图旁边（活动栏上）。字体里没有这个名字不是错：编辑器会明说，然后画扩展的图标。写图片路径（比如 \"./icon.png\"）现在还不支持。"
+    },
     "engines": {
       "type": "object",
       "required": ["codeweaver"],

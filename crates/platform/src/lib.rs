@@ -401,6 +401,12 @@ struct StartingAgent {
 struct InstallingExtension {
     /// The id of the extension that is being installed.
     id: String,
+    /// Whether it is being **upgraded** rather than installed.
+    ///
+    /// The two go the same way — a download on a thread of its own — but they
+    /// are not the same thing: an upgrade takes the extension that is there
+    /// and puts another one in its place.
+    upgrade: bool,
     /// The extension that was installed and the market it came from, or the
     /// reason it could not be installed.
     result: Receiver<std::result::Result<(String, String), String>>,
@@ -3775,7 +3781,11 @@ impl NativeApplication {
             }
             let _ = sender.send(Err(said));
         });
-        self.installing_extension = Some(InstallingExtension { id: shown.clone(), result });
+        self.installing_extension = Some(InstallingExtension {
+            id: shown.clone(),
+            upgrade: false,
+            result,
+        });
         self.status = Some(format!("正在从市场装扩展 {shown}…"));
         true
     }
@@ -3796,15 +3806,27 @@ impl NativeApplication {
                         if let Some(box_) = self.market_box.as_mut() {
                             box_.mark_installed(&installing.id);
                         }
-                        self.status = Some(format!(
-                            "扩展 {} 从市场 {market} 装好了：{place}{}",
-                            installing.id,
-                            self.extension_host_note()
-                        ));
+                        if installing.upgrade {
+                            self.status = Some(format!(
+                                "扩展 {} 从市场 {market} 升好了：{place}{}",
+                                installing.id,
+                                self.extension_host_note()
+                            ));
+                        } else {
+                            self.status = Some(format!(
+                                "扩展 {} 从市场 {market} 装好了：{place}{}",
+                                installing.id,
+                                self.extension_host_note()
+                            ));
+                        }
                     }
                     Err(reason) => {
                         if let Some(box_) = self.market_box.as_mut() {
-                            box_.mark_not_installing(&installing.id);
+                            if installing.upgrade {
+                                box_.mark_not_upgrading(&installing.id);
+                            } else {
+                                box_.mark_not_installing(&installing.id);
+                            }
                         }
                         self.status = Some(reason);
                     }
@@ -3816,11 +3838,20 @@ impl NativeApplication {
             // anything.
             Err(TryRecvError::Disconnected) => {
                 let id = installing.id.clone();
+                let upgrade = installing.upgrade;
                 self.installing_extension = None;
                 if let Some(box_) = self.market_box.as_mut() {
-                    box_.mark_not_installing(&id);
+                    if upgrade {
+                        box_.mark_not_upgrading(&id);
+                    } else {
+                        box_.mark_not_installing(&id);
+                    }
                 }
-                self.status = Some("装扩展的线程没了，没有装成".to_owned());
+                self.status = Some(if upgrade {
+                    "升扩展的线程没了，没有升成".to_owned()
+                } else {
+                    "装扩展的线程没了，没有装成".to_owned()
+                });
                 true
             }
         }
@@ -3869,8 +3900,76 @@ impl NativeApplication {
             };
             let _ = sender.send(Err(said));
         });
-        self.installing_extension = Some(InstallingExtension { id: shown.clone(), result });
+        self.installing_extension = Some(InstallingExtension {
+            id: shown.clone(),
+            upgrade: false,
+            result,
+        });
         self.status = Some(format!("正在从市场 {said_market} 装扩展 {shown}…"));
+        true
+    }
+
+    /// Brings the extension of that id up to date, out of one market.
+    ///
+    /// The market is the one the extension was picked in, and not the first
+    /// one that happens to have it: a person who picks an extension in a
+    /// market means that market.
+    ///
+    /// The work happens on a thread of its own, like the installing: a
+    /// market may be behind a network, and a window that waits for a
+    /// download is a window that does not answer.
+    fn upgrade_the_extension_of_a_market(&mut self, market: &str, id: &str) -> bool {
+        // One at a time: the answer of the first one would be lost if the
+        // second one took its place.
+        if let Some(going) = self.installing_extension.as_ref() {
+            self.status = Some(format!("扩展 {} 正在装，等它装完", going.id));
+            return false;
+        }
+        let Some(folder) = self.the_extension_folder() else {
+            self.status = Some("找不到你的扩展目录，升不了扩展".to_owned());
+            return false;
+        };
+        let Some(store_path) = self.extension_store_path.clone().or_else(extensions::user_path)
+        else {
+            self.status = Some("找不到扩展的开关文件，升不了扩展".to_owned());
+            return false;
+        };
+        let Some(installed) = self
+            .extensions
+            .iter()
+            .find(|one| one.manifest.id() == id)
+            .cloned()
+        else {
+            self.status = Some(format!("没有装着的扩展 {id}，升不了"));
+            return false;
+        };
+        let market = market.to_owned();
+        let id = id.to_owned();
+        let shown = id.clone();
+        let said_market = market.clone();
+        let (sender, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let said = match extensions::upgrade_from_registry(
+                &market,
+                &id,
+                &folder,
+                &installed,
+                &store_path,
+            ) {
+                Ok(installed) => {
+                    let _ = sender.send(Ok((market.clone(), installed.folder.display().to_string())));
+                    return;
+                }
+                Err(reason) => reason,
+            };
+            let _ = sender.send(Err(said));
+        });
+        self.installing_extension = Some(InstallingExtension {
+            id: shown.clone(),
+            upgrade: true,
+            result,
+        });
+        self.status = Some(format!("正在从市场 {said_market} 升扩展 {shown}…"));
         true
     }
 
@@ -3937,11 +4036,6 @@ impl NativeApplication {
         match loading.result.try_recv() {
             Ok(Ok((entries, said))) => {
                 self.loading_market = None;
-                let installed: Vec<String> = self
-                    .extensions
-                    .iter()
-                    .map(|one| one.manifest.id())
-                    .collect();
                 let items: Vec<MarketItem> = entries
                     .iter()
                     .map(|(market, entry)| {
@@ -3955,10 +4049,28 @@ impl NativeApplication {
                         // The categories of the market are what the list is
                         // sorted by when a person asks for one of them.
                         item.categories = entry.categories.clone();
-                        item.state = if installed.contains(&entry.id) {
-                            MarketState::Installed
-                        } else {
-                            MarketState::NotInstalled
+                        // The version that is installed already, when there is
+                        // one: it is what the version of the market is
+                        // compared with.
+                        let installed = self
+                            .extensions
+                            .iter()
+                            .find(|one| one.manifest.id() == entry.id);
+                        item.installed_version =
+                            installed.map(|one| one.manifest.version.clone());
+                        item.state = match &item.installed_version {
+                            None => MarketState::NotInstalled,
+                            Some(version) => {
+                                // The market has a **newer** one: the
+                                // extension may be brought up to date.
+                                match (
+                                    extensions::parse_version(&entry.version),
+                                    extensions::parse_version(version),
+                                ) {
+                                    (Ok(new), Ok(old)) if new > old => MarketState::Upgradable,
+                                    _ => MarketState::Installed,
+                                }
+                            }
                         };
                         item
                     })
@@ -4260,10 +4372,22 @@ impl NativeApplication {
                     MarketState::Installing => {
                         self.status = Some(format!("扩展 {} 正在装", item.name));
                     }
+                    MarketState::Upgrading => {
+                        self.status = Some(format!("扩展 {} 正在升级", item.name));
+                    }
                     MarketState::NotInstalled => {
                         box_.mark_installing(&item.id);
                         if !self.install_the_extension_of_a_market(&item.market, &item.id) {
                             box_.mark_not_installing(&item.id);
+                        }
+                    }
+                    MarketState::Upgradable => {
+                        // The extension is there, and the market has a newer
+                        // one: the new one is brought in, and the old one is
+                        // only taken away when it is there.
+                        box_.mark_upgrading(&item.id);
+                        if !self.upgrade_the_extension_of_a_market(&item.market, &item.id) {
+                            box_.mark_not_upgrading(&item.id);
                         }
                     }
                 }
@@ -18147,12 +18271,19 @@ fn push_market_box(
             MarketState::NotInstalled => "还没装",
             MarketState::Installing => "正在装…",
             MarketState::Installed => "装好了",
+            MarketState::Upgradable => "可升级",
+            MarketState::Upgrading => "正在升级…",
         };
-        let mut detail = format!(
-            "{} · {} · {state}",
-            item.version,
-            short_market(&item.market)
-        );
+        // The version that is installed and the version of the market are
+        // written next to each other: a person has to see what the upgrade
+        // brings before they do it.
+        let version = match (&item.installed_version, item.state) {
+            (Some(old), MarketState::Upgradable | MarketState::Upgrading) => {
+                format!("{old} → {}", item.version)
+            }
+            _ => item.version.clone(),
+        };
+        let mut detail = format!("{version} · {} · {state}", short_market(&item.market));
         // The categories the market says it is in: a person who is looking
         // for one of them has to see where this one stands.
         if !item.categories.is_empty() {
@@ -19177,9 +19308,111 @@ mod tests {
         );
     }
 
+    /// A package with an extension of that version in it.
+    fn a_package_of_a_version(_key: &str, version: &str) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, content) in [
+            (
+                "my-tool/extension.json",
+                format!(
+                    r#"{{ "name": "my-tool", "displayName": "My Tool", "version": "{version}",
+                         "engines": {{ "codeweaver": ">=0.10.0" }}, "main": "./main.js" }}"#
+                ),
+            ),
+            ("my-tool/main.js", format!("// the {version} one\n")),
+        ] {
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            writer
+                .start_file(name, options)
+                .expect("the entry starts");
+            std::io::Write::write_all(&mut writer, content.as_bytes())
+                .expect("the entry is written");
+        }
+        writer
+            .finish()
+            .expect("the package is finished")
+            .into_inner()
+            .to_vec()
+    }
+
     #[test]
-    fn writing_in_the_market_narrows_the_list_down() {
-        let mut app = an_editor_with_a_market("market-filter");
+    fn an_extension_of_the_market_is_brought_up_to_date() {
+        // The extension that is installed is the old one.
+        let (mut app, folder) =
+            an_editor_with_its_own_extension_folder("extension-market-upgrade");
+        let installed = folder.join("my-tool");
+        fs::create_dir_all(&installed).expect("the folder is made");
+        fs::write(
+            installed.join("extension.json"),
+            r#"{ "name": "my-tool", "displayName": "My Tool", "version": "1.0.0",
+                 "engines": { "codeweaver": ">=0.10.0" }, "main": "./main.js" }"#,
+        )
+        .expect("the manifest is written");
+        fs::write(installed.join("main.js"), "// the 1.0.0 one\n").expect("the program is written");
+        app.load_extensions_from(vec![folder.clone()]);
+        assert_eq!(app.extensions.len(), 1, "the extension is installed");
+
+        // The market has a newer one.
+        let bytes = a_package_of_a_version("market-upgrade", "2.0.0");
+        let (url, server) = serve_once(bytes);
+        let directory = crate::testing::scratch_dir("market-upgrade-market");
+        let market = directory.join("market.json");
+        fs::write(
+            &market,
+            format!(
+                r#"{{ "extensions": [ {{ "id": "my-tool", "name": "my-tool",
+                     "version": "2.0.0", "displayName": "My Tool",
+                     "downloadUrl": "{url}" }} ] }}"#
+            ),
+        )
+        .expect("the market is written");
+        let _ = app.user_settings.set(
+            EXTENSION_MARKETPLACES,
+            serde_json::json!([market.display().to_string()]),
+        );
+
+        // The market is read: the extension is there, and it may be
+        // brought up to date.
+        assert!(app.run_named_command("extension.market"));
+        wait_for_the_market(&mut app);
+        let box_ = app.market_box.as_ref().expect("the box lists the market");
+        assert_eq!(box_.items().len(), 1);
+        assert_eq!(box_.items()[0].state, MarketState::Upgradable);
+        assert_eq!(
+            box_.items()[0].installed_version.as_deref(),
+            Some("1.0.0"),
+            "the version that is installed is said"
+        );
+
+        // The picked extension is brought up to date.
+        app.handle_extension_box_key(&named(NamedKey::Enter), None);
+        assert!(
+            app.installing_extension.is_some(),
+            "the upgrade is on its way"
+        );
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while app.installing_extension.is_some() && Instant::now() < deadline {
+            app.pump_extension_install();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        server.join().expect("the server stops");
+        assert!(app.installing_extension.is_none(), "the upgrade is done");
+
+        // The new version is the one that is installed now.
+        assert_eq!(app.extensions.len(), 1, "the extension is still there");
+        assert_eq!(app.extensions[0].manifest.version, "2.0.0");
+        assert_eq!(
+            fs::read_to_string(installed.join("main.js")).expect("the program is there"),
+            "// the 2.0.0 one\n",
+            "the new program is in place"
+        );
+        let said = app.status.clone().expect("the editor says what it did");
+        assert!(said.contains("升好了"), "got {said}");
+    }
+
+    #[test]
+    fn writing_in_the_market_narrows_the_list_down() {        let mut app = an_editor_with_a_market("market-filter");
         assert!(app.run_named_command("extension.market"));
         wait_for_the_market(&mut app);
 

@@ -172,6 +172,40 @@ fn a_field_that_is_not_known_is_ignored() {
 }
 
 #[test]
+fn the_icon_of_an_extension_is_the_name_of_a_glyph() {
+    // The icon is a **name**, not a picture: the editor draws the glyphs of
+    // its own icon font, and the name says which one.
+    let loaded = codeweaver_extensions::parse(
+        r#"{
+            "name": "one",
+            "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "icon": "beaker"
+        }"#,
+    );
+    assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+    let manifest = loaded.manifest.expect("the manifest is whole");
+    assert_eq!(manifest.icon.as_deref(), Some("beaker"));
+}
+
+#[test]
+fn an_icon_that_is_not_a_name_says_exactly_what_is_wrong() {
+    let loaded = codeweaver_extensions::parse(
+        r#"{
+            "name": "one",
+            "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "icon": 42
+        }"#,
+    );
+    assert_eq!(loaded.manifest, None);
+    assert_eq!(
+        loaded.errors,
+        vec!["扩展 one 的 icon 不是图标的名字".to_owned()]
+    );
+}
+
+#[test]
 fn a_version_is_three_numbers_and_nothing_else() {
     assert_eq!(
         parse_version("1.2.3").expect("it is a version").to_string(),

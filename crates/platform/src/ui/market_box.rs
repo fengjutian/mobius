@@ -19,6 +19,14 @@ pub enum MarketState {
     Installing,
     /// It is in the editor.
     Installed,
+    /// It is in the editor, and the market has a **newer** one.
+    ///
+    /// The person may bring the new one in: that is an upgrade, and it does
+    /// not take the extension away first — the new one is put in place only
+    /// when it is there.
+    Upgradable,
+    /// It is being upgraded: the download is on its way.
+    Upgrading,
 }
 
 /// One extension of a market, as the box shows it.
@@ -30,6 +38,12 @@ pub struct MarketItem {
     pub name: String,
     /// The version it says about itself.
     pub version: String,
+    /// The version that is installed already, when it is.
+    ///
+    /// It is what the person compares the version of the market with: the
+    /// two are written next to each other, so that it is said what the
+    /// upgrade brings.
+    pub installed_version: Option<String>,
     /// What it is for, when the market says.
     pub description: String,
     /// The market it comes from.
@@ -50,6 +64,7 @@ impl MarketItem {
             id: id.to_owned(),
             name: name.to_owned(),
             version: version.to_owned(),
+            installed_version: None,
             description: String::new(),
             market: market.to_owned(),
             categories: Vec::new(),
@@ -239,9 +254,42 @@ impl MarketBox {
         match self.items.iter_mut().find(|item| item.id == id) {
             Some(item) => {
                 item.state = MarketState::Installed;
+                // The version that is installed is the version of the market:
+                // that is the one that was just put in.
+                item.installed_version = Some(item.version.clone());
                 true
             }
             None => false,
+        }
+    }
+
+    /// Says that the extension is being upgraded.
+    ///
+    /// It says whether that changed anything: an extension that cannot be
+    /// upgraded is left alone.
+    pub fn mark_upgrading(&mut self, id: &str) -> bool {
+        match self.items.iter_mut().find(|item| item.id == id) {
+            Some(item) if item.state == MarketState::Upgradable => {
+                item.state = MarketState::Upgrading;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Says that the upgrade did not happen.
+    ///
+    /// A download that failed has to be tried again, so the extension goes
+    /// back to being one that may be upgraded.
+    ///
+    /// It says whether that changed anything.
+    pub fn mark_not_upgrading(&mut self, id: &str) -> bool {
+        match self.items.iter_mut().find(|item| item.id == id) {
+            Some(item) if item.state == MarketState::Upgrading => {
+                item.state = MarketState::Upgradable;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -355,6 +403,41 @@ mod tests {
             !box_.mark_installing("codeweaver.one"),
             "an extension that is there is not installed again"
         );
+    }
+
+    #[test]
+    fn an_extension_that_is_installed_knows_what_version_it_is() {
+        let mut box_ = a_box();
+        assert!(box_.mark_installed("codeweaver.one"));
+        assert_eq!(box_.visible()[0].state, MarketState::Installed);
+        assert_eq!(
+            box_.visible()[0].installed_version.as_deref(),
+            Some("1.0.0"),
+            "the version that is installed is the one of the market"
+        );
+    }
+
+    #[test]
+    fn an_extension_that_may_be_upgraded_is_upgraded() {
+        let mut box_ = a_box();
+        box_.items[0].installed_version = Some("1.0.0".to_owned());
+        box_.items[0].state = MarketState::Upgradable;
+
+        assert!(box_.mark_upgrading("codeweaver.one"));
+        assert_eq!(box_.visible()[0].state, MarketState::Upgrading);
+        // An upgrade that failed may be tried again.
+        assert!(box_.mark_not_upgrading("codeweaver.one"));
+        assert_eq!(box_.visible()[0].state, MarketState::Upgradable);
+    }
+
+    #[test]
+    fn an_extension_that_is_not_upgradable_is_not_upgraded() {
+        let mut box_ = a_box();
+        assert!(
+            !box_.mark_upgrading("codeweaver.one"),
+            "an extension that is not there cannot be upgraded"
+        );
+        assert_eq!(box_.visible()[0].state, MarketState::NotInstalled);
     }
 
     #[test]
