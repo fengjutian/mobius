@@ -22,6 +22,8 @@
 //!
 //! [ADR-0013]: ../../../docs/adr/0013-inference-backend.md
 
+pub mod completion;
+
 use std::{fmt, sync::Arc};
 
 use http_client::{AsyncBody, HttpClient, Json};

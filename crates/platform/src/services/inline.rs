@@ -1,0 +1,472 @@
+//! The suggestion that stands at the caret.
+//!
+//! This is the part of the inline completion that belongs to the editor and
+//! not to the model: when the model is asked, what is asked, when the answer
+//! is thrown away, and what the keys do with the text that is on offer.
+//!
+//! The rules are the ones the editors that have this feature agree on:
+//!
+//! - the model is asked on a thread of its own, and the window never waits
+//!   for it;
+//! - the answer that comes after the budget of the editor is thrown away, and
+//!   so is the answer about a text that has moved on since;
+//! - the answer is a *suggestion*: it is drawn as ghost text at the caret,
+//!   and it is only put into the document when a key says so;
+//! - nothing happens when there is no model: the editor does not write code
+//!   on its own, and it does not pretend to.
+//!
+//! The model itself is somewhere else: [ADR-0013] says that the place where
+//! the model runs is not the business of the caller.
+//!
+//! [ADR-0013]: ../../../docs/adr/0013-inference-backend.md
+
+use std::{
+    sync::{
+        mpsc::{channel, Receiver, TryRecvError},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
+
+use codeweaver_editor_core::Editor;
+use codeweaver_inference::completion::{
+    backend_from_env, budget_from_env, trim_to_the_block, CompletionBackend, CompletionError,
+    CompletionRequest,
+};
+use codeweaver_text::{Buffer, BufferVersion, TextOffset};
+
+/// How many lines before the caret go into the question.
+///
+/// The window is kept small on purpose: the model reads the whole prefix
+/// again when the text before it has changed, and a long prefix is a long
+/// wait.
+pub const PREFIX_LINES: usize = 40;
+
+/// How many lines after the caret go into the question.
+///
+/// The model has to know what is after the caret, or it writes what is
+/// already written.
+pub const SUFFIX_LINES: usize = 20;
+
+/// How many lines the answer may have.
+pub const MAX_LINES: usize = 20;
+
+/// How many characters may be on the line after the caret.
+///
+/// When there is more of the line after the caret than this, the person is
+/// changing what is written and not writing what comes next.
+pub const MAX_AFTER: usize = 8;
+
+/// How many tokens the answer may have.
+pub const MAX_TOKENS: usize = 64;
+
+/// The suggestion that is on offer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+    /// The text that is on offer.
+    pub text: String,
+    /// The offset of the caret when the question was asked.
+    pub offset: usize,
+    /// The version of the text when the question was asked.
+    pub version: BufferVersion,
+    /// Which tab of the window it belongs to.
+    pub tab: usize,
+}
+
+/// The answer of the model, with the place it was asked about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Answer {
+    /// What the model said.
+    text: Result<String, String>,
+    /// The offset of the caret when it was asked.
+    offset: usize,
+    /// The version of the text when it was asked.
+    version: BufferVersion,
+    /// Which tab of the window it was asked in.
+    tab: usize,
+    /// When the question was asked.
+    asked_at: Instant,
+}
+
+/// The inline completion of the editor.
+///
+/// The model is asked on a thread of its own: the window keeps drawing
+/// while the model thinks. The answer that comes late, or that is about a
+/// text that has moved on, is thrown away.
+pub struct Inline {
+    /// The model that answers. There is none when no model was named.
+    backend: Option<Arc<dyn CompletionBackend>>,
+    /// The answer that is on its way.
+    answer: Option<Receiver<Answer>>,
+    /// The suggestion that is on offer.
+    suggestion: Option<Suggestion>,
+    /// The text the last question was about.
+    ///
+    /// The same text is not asked about twice: the answer would be the same
+    /// answer.
+    asked: Option<String>,
+    /// How long the editor waits for an answer.
+    budget: Duration,
+}
+
+impl Default for Inline {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Inline {
+    /// Makes the inline completion of the editor.
+    pub fn new() -> Self {
+        Self {
+            backend: backend_from_env().ok(),
+            answer: None,
+            suggestion: None,
+            asked: None,
+            budget: budget_from_env(),
+        }
+    }
+
+    /// Whether there is a model to ask.
+    pub fn is_ready(&self) -> bool {
+        self.backend.is_some()
+    }
+
+    /// The name of the model that answers.
+    pub fn backend_name(&self) -> Option<&str> {
+        self.backend.as_ref().map(|backend| backend.name())
+    }
+
+    /// How long the editor waits for an answer.
+    pub fn budget(&self) -> Duration {
+        self.budget
+    }
+
+    /// Asks the model what could come next at the caret.
+    ///
+    /// The question is asked on a thread of its own: the window keeps
+    /// drawing while the model thinks. Returns whether the question was
+    /// asked.
+    pub fn ask(&mut self, tab: usize, editor: &Editor) -> bool {
+        let Some(backend) = self.backend.clone() else {
+            return false;
+        };
+        let buffer = editor.buffer();
+        let caret = editor.caret().0;
+        // A selection is not a place where something comes next: the person
+        // is changing what is written.
+        if editor
+            .selections()
+            .iter()
+            .any(|selection| !selection.range(buffer).is_empty())
+        {
+            return false;
+        }
+        let Some(question) = question_of(buffer, caret) else {
+            return false;
+        };
+        if self.asked.as_deref() == Some(question.prefix.as_str()) {
+            return false;
+        }
+        let request = CompletionRequest {
+            prefix: question.prefix.clone(),
+            suffix: question.suffix.clone(),
+            max_tokens: MAX_TOKENS,
+            deadline: self.budget,
+        };
+        let indent = question.indent;
+        let version = buffer.version();
+        let offset = caret;
+        let asked_at = Instant::now();
+        let (sender, answers) = channel();
+        // The thread is left to finish on its own: the window may be gone by
+        // then, and the answer is dropped then.
+        std::thread::spawn(move || {
+            let text = match backend.complete(&request) {
+                Ok(completion) => {
+                    Ok(trim_to_the_block(&completion.text, indent, MAX_LINES))
+                }
+                Err(error) => Err(error.to_string()),
+            };
+            let _ = sender.send(Answer {
+                text,
+                offset,
+                version,
+                tab,
+                asked_at,
+            });
+        });
+        self.answer = Some(answers);
+        self.asked = Some(question.prefix);
+        // The suggestion that was on offer is about a text that has changed.
+        self.suggestion = None;
+        true
+    }
+
+    /// Collects the answer of the model, if it has come.
+    ///
+    /// Returns whether something changed, so that the window knows that it
+    /// has to draw again.
+    pub fn poll(&mut self, editor: &Editor) -> bool {
+        let Some(answers) = self.answer.as_ref() else {
+            return false;
+        };
+        let answer = match answers.try_recv() {
+            Ok(answer) => {
+                self.answer = None;
+                answer
+            }
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                self.answer = None;
+                return false;
+            }
+        };
+        let buffer = editor.buffer();
+        let caret = editor.caret().0;
+        match answer.text {
+            Ok(text) => {
+                // The answer is of no use when it is late: the person has
+                // moved on, and the text it was written for is gone.
+                if answer.asked_at.elapsed() > self.budget {
+                    return true;
+                }
+                // The answer is of no use when the text has moved on since
+                // the question, or when the caret is somewhere else.
+                if answer.version != buffer.version() || answer.offset != caret {
+                    return true;
+                }
+                if text.trim().is_empty() {
+                    return true;
+                }
+                self.suggestion = Some(Suggestion {
+                    text,
+                    offset: answer.offset,
+                    version: answer.version,
+                    tab: answer.tab,
+                });
+            }
+            Err(error) => {
+                // A model that cannot be reached is not the business of the
+                // person who is typing: the editor says nothing.
+                tracing::warn!("the model did not answer: {error}");
+            }
+        }
+        true
+    }
+
+    /// The suggestion that is on offer.
+    pub fn suggestion(&self) -> Option<&Suggestion> {
+        self.suggestion.as_ref()
+    }
+
+    /// The text of the suggestion that is on offer.
+    pub fn suggestion_text(&self) -> Option<&str> {
+        self.suggestion.as_ref().map(|suggestion| suggestion.text.as_str())
+    }
+
+    /// Whether the suggestion belongs to the tab that is on screen.
+    pub fn is_for(&self, tab: usize) -> bool {
+        self.suggestion
+            .as_ref()
+            .is_some_and(|suggestion| suggestion.tab == tab)
+    }
+
+    /// The text of the suggestion that is on offer, when it still belongs to
+    /// the text that is there now.
+    ///
+    /// A suggestion that is about another text is of no use: it would stand
+    /// at a place where it does not belong.
+    pub fn ghost_text(&self, editor: &Editor) -> Option<&str> {
+        let suggestion = self.suggestion.as_ref()?;
+        if suggestion.offset != editor.caret().0 {
+            return None;
+        }
+        if suggestion.version != editor.buffer().version() {
+            return None;
+        }
+        Some(suggestion.text.as_str())
+    }
+
+    /// Puts the suggestion into the text.
+    pub fn accept(&mut self, editor: &mut Editor) -> bool {
+        self.take(editor, |text| text.to_owned())
+    }
+
+    /// Puts the first line of the suggestion into the text.
+    pub fn accept_first_line(&mut self, editor: &mut Editor) -> bool {
+        self.take(editor, |text| {
+            text.lines()
+                .next()
+                .unwrap_or_default()
+                .trim_end()
+                .to_owned()
+        })
+    }
+
+    /// Puts the next word of the suggestion into the text.
+    pub fn accept_next_word(&mut self, editor: &mut Editor) -> bool {
+        self.take(editor, next_word_of)
+    }
+
+    /// Throws the suggestion away.
+    pub fn dismiss(&mut self) {
+        self.suggestion = None;
+    }
+
+    /// Takes the suggestion into the text, and takes the part of it that the
+    /// key asks for.
+    fn take(&mut self, editor: &mut Editor, pick: impl Fn(&str) -> String) -> bool {
+        let Some(suggestion) = self.suggestion.take() else {
+            return false;
+        };
+        if suggestion.offset != editor.caret().0 {
+            return false;
+        }
+        let text = pick(&suggestion.text);
+        if text.is_empty() {
+            return false;
+        }
+        editor.insert(&text).is_ok()
+    }
+}
+
+/// The question about the place of the caret.
+///
+/// The question is the text before the caret and the text after it. There is
+/// no question when there is a lot of text after the caret on its own line:
+/// the person is changing what is written there, not writing what comes
+/// next.
+fn question_of(buffer: &Buffer, caret: usize) -> Option<Question> {
+    let caret = caret.min(buffer.len().0);
+    let line = buffer.line_of_offset(caret);
+    let range = buffer.line_range(line);
+    let after = buffer.slice(TextOffset(caret)..range.end);
+    if after.chars().count() > MAX_AFTER {
+        return None;
+    }
+    let before = buffer.slice(range.start..TextOffset(caret));
+    let indent = before
+        .chars()
+        .take_while(|character| *character == ' ' || *character == '\t')
+        .count();
+    let first = line.saturating_sub(PREFIX_LINES);
+    let last = (line + SUFFIX_LINES).min(buffer.line_count().saturating_sub(1));
+    let prefix = buffer.slice(buffer.line_range(first).start..TextOffset(caret));
+    let suffix = buffer.slice(TextOffset(caret)..buffer.line_range(last).end);
+    Some(Question {
+        prefix,
+        suffix,
+        indent,
+    })
+}
+
+/// The question that is asked.
+struct Question {
+    /// The text before the caret.
+    prefix: String,
+    /// The text after the caret.
+    suffix: String,
+    /// How many characters of white space the line of the caret begins with.
+    indent: usize,
+}
+
+/// The word that comes first in the text.
+///
+/// The word is the run of letters and digits that the text begins with. The
+/// white space before it is of no use: it is in the text already, or it
+/// belongs to the line the caret is on. A text that begins with something
+/// else — a bracket, a point — has that first character taken, so that the
+/// key always does something.
+fn next_word_of(text: &str) -> String {
+    let trimmed = text.trim_start();
+    let mut end = 0;
+    for (index, character) in trimmed.char_indices() {
+        if !character.is_alphanumeric() && character != '_' {
+            break;
+        }
+        end = index + character.len_utf8();
+    }
+    if end == 0 {
+        let first = trimmed.chars().next().map(|c| c.len_utf8()).unwrap_or(0);
+        return trimmed[..first].to_owned();
+    }
+    trimmed[..end].to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn editor_of(text: &str) -> Editor {
+        let mut editor = Editor::new(text);
+        editor.set_carets(&[TextOffset(text.len())]);
+        editor
+    }
+
+    #[test]
+    fn the_question_is_the_text_around_the_caret() {
+        let buffer = Buffer::new("fn main() {\n    let value = 1;\n}\n");
+        let caret = 22;
+        let question = question_of(&buffer, caret).expect("there is a question");
+        assert_eq!(question.prefix, "fn main() {\n    let value");
+        assert_eq!(question.suffix, " = 1;\n}");
+        assert_eq!(question.indent, 4);
+    }
+
+    #[test]
+    fn there_is_no_question_when_the_line_is_full_after_the_caret() {
+        let buffer = Buffer::new("let value = something long;\n");
+        // The caret is in front of "something long;": there is more of the
+        // line after it than the rule allows.
+        assert!(question_of(&buffer, 12).is_none());
+    }
+
+    #[test]
+    fn the_question_holds_a_few_lines_only() {
+        let mut text = String::new();
+        for index in 0..100 {
+            text.push_str(&format!("line {index}\n"));
+        }
+        let buffer = Buffer::new(&text);
+        let caret = text.len() - 1;
+        let question = question_of(&buffer, caret).expect("there is a question");
+        let lines = question.prefix.lines().count();
+        assert!(lines <= PREFIX_LINES + 1, "the prefix is not too long: {lines}");
+    }
+
+    #[test]
+    fn the_next_word_is_the_word_that_comes_first() {
+        assert_eq!(next_word_of("value = 1;"), "value");
+        assert_eq!(next_word_of("value"), "value");
+    }
+
+    #[test]
+    fn a_text_that_begins_with_no_word_gives_its_first_character() {
+        assert_eq!(next_word_of("= 1;"), "=");
+    }
+
+    #[test]
+    fn the_next_word_skips_the_white_space_before_it() {
+        assert_eq!(next_word_of("  value"), "value");
+    }
+
+    #[test]
+    fn there_is_no_model_when_none_is_named() {
+        // The machine of the test may have a model; the editor is only
+        // checked when there is none.
+        let inline = Inline::new();
+        if !inline.is_ready() {
+            let mut editor = editor_of("let value = 1;\n");
+            assert!(!inline.ask(0, &editor));
+            assert!(inline.suggestion_text().is_none());
+        }
+    }
+
+    #[test]
+    fn a_suggestion_that_is_thrown_away_is_not_on_offer() {
+        let mut inline = Inline::new();
+        inline.dismiss();
+        assert!(inline.suggestion_text().is_none());
+    }
+}

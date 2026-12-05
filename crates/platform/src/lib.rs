@@ -35,6 +35,7 @@
 #[path = "config/hot_exit.rs"] mod hot_exit;
 #[path = "ui/icons.rs"] mod icons;
 #[path = "i18n.rs"] pub mod i18n;
+#[path = "services/inline.rs"] mod inline;
 #[path = "workbench/input.rs"] mod input;
 #[path = "config/keybindings.rs"] mod keybindings;
 #[path = "config/when.rs"] pub mod when;
@@ -1138,6 +1139,11 @@ pub struct NativeApplication {
     /// text does not get. `Ctrl+Shift+M` opens it, and a turn of the agent
     /// opens it on its own.
     agent_panel_open: bool,
+    /// The suggestion the model offers at the caret.
+    ///
+    /// It is `None` when no model is named: the editor does not write code
+    /// on its own, and it does not pretend to.
+    inline: inline::Inline,
 }
 
 /// A change that conflicts with what the buffer holds.
@@ -1747,6 +1753,7 @@ impl NativeApplication {
             window_made_at: None,
             activity_focus: false,
             agent_panel_open: false,
+            inline: inline::Inline::new(),
         };
 
         // The path of the file that is on screen is worked out once here and
@@ -6722,6 +6729,10 @@ impl NativeApplication {
             if let Some(popup) = CompletionPopup::new(items, start) {
                 self.completion = Some(popup);
                 self.completion_origin = Some(origin);
+                // The list of the server and the suggestion of the model are
+                // two answers to the same question: only one of them is on
+                // screen at a time.
+                self.inline.dismiss();
                 // The list is a new one: the items of the old one were asked
                 // about, and these are not.
                 self.completion_asked.clear();
@@ -8096,12 +8107,83 @@ impl NativeApplication {
             }
         }
 
+        // The suggestion at the caret takes the tab key and the escape key.
+        if self.handle_inline_key(key) {
+            return true;
+        }
+
         // Ctrl+Space asks the server what could come next.
         if self.modifiers.control_key() && is_space(key) {
             self.request_completion();
             return true;
         }
         false
+    }
+
+    /// Handles the keys that the suggestion at the caret takes.
+    ///
+    /// The tab key takes the whole suggestion, shift+tab takes the first
+    /// line of it, ctrl+right takes the next word of it, and the escape key
+    /// throws it away. The keys do nothing when there is no suggestion.
+    fn handle_inline_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+        let tab = front_tab(&self.groups);
+        if !self.inline.is_for(tab) {
+            return false;
+        }
+        // The list of the language server and the places of a snippet take
+        // the tab key before the suggestion does: they are of the person who
+        // is typing, and the suggestion is only a guess.
+        if self.completion.is_some() || self.snippet.is_some() {
+            return false;
+        }
+        let backwards = self.modifiers.shift_key();
+        match key {
+            Key::Named(NamedKey::Tab) => {
+                let editor = &mut self.panes[tab].editor;
+                let taken = if backwards {
+                    self.inline.accept_first_line(editor)
+                } else {
+                    self.inline.accept(editor)
+                };
+                if taken {
+                    self.status = Some("已接受行内补全".to_owned());
+                }
+                taken
+            }
+            Key::Named(NamedKey::Escape) => {
+                self.inline.dismiss();
+                true
+            }
+            Key::Named(NamedKey::ArrowRight) if self.modifiers.control_key() => {
+                let editor = &mut self.panes[tab].editor;
+                self.inline.accept_next_word(editor)
+            }
+            _ => false,
+        }
+    }
+
+    /// Asks the model what could come next at the caret.
+    ///
+    /// The question is asked on a thread of its own: the window keeps
+    /// drawing while the model thinks, and the answer that comes late is
+    /// thrown away.
+    fn ask_for_inline_completion(&mut self) {
+        if !self.inline.is_ready() {
+            return;
+        }
+        let tab = front_tab(&self.groups);
+        let editor = &self.panes[tab].editor;
+        self.inline.ask(tab, editor);
+    }
+
+    /// Collects the answer of the model, if it has come.
+    ///
+    /// The model talks on a thread of its own, so its answer is collected
+    /// once per frame — the same way the answer of the language server is.
+    /// Returns whether something the user can see changed.
+    fn pump_inline(&mut self) -> bool {
+        let editor = &self.panes[front_tab(&self.groups)].editor;
+        self.inline.poll(editor)
     }
 
     /// Asks the server what could come next at the caret.
@@ -15943,6 +16025,12 @@ impl ApplicationHandler for NativeApplication {
                     self.format_on_type(text);
                     self.signature_help_on_type(text);
                 }
+                // The model is asked what could come next at the caret. The
+                // question goes to a thread of its own, so the window keeps
+                // drawing while the model thinks.
+                if typed.is_some() {
+                    self.ask_for_inline_completion();
+                }
                 window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
@@ -15959,6 +16047,11 @@ impl ApplicationHandler for NativeApplication {
                 // The language server answers on its own thread, so its
                 // answers are collected the same way.
                 if self.pump_lsp() {
+                    window.request_redraw();
+                }
+                // The model of the line completion answers on its own thread
+                // as well.
+                if self.pump_inline() {
                     window.request_redraw();
                 }
                 // The task talks on a thread of its own as well.
@@ -16073,6 +16166,12 @@ impl ApplicationHandler for NativeApplication {
                 let columns = self.columns_of_the_window();
                 let completion_is_current = self.completion.is_some()
                     && self.completion_origin == self.completion_target();
+                // The suggestion of the model belongs to the file that is on
+                // screen: it is worked out before the panes are borrowed.
+                let ghost = self
+                    .inline
+                    .ghost_text(&self.panes[front_tab(&self.groups)].editor)
+                    .map(str::to_owned);
                 let Some(renderer) = self.renderer.as_mut() else {
                     return;
                 };
@@ -16130,6 +16229,7 @@ impl ApplicationHandler for NativeApplication {
                         rename: self.rename_box.as_ref(),
         rename_preview: self.rename_preview.as_ref(),
                         completion: self.completion.as_ref().filter(|_| completion_is_current),
+                        ghost: ghost.as_deref(),
                         hover: self.hover.as_deref(),
                         signature_help: self.signature_help.text(),
                         actions: self.actions.as_ref(),
@@ -16437,6 +16537,8 @@ struct Chrome<'a> {
     rename_preview: Option<&'a RenamePreview>,
     /// The list of completions, when it is open.
     completion: Option<&'a CompletionPopup>,
+    /// The text the model offers at the caret, when there is one.
+    ghost: Option<&'a str>,
     /// The language-server hover shown beside the caret.
     hover: Option<&'a str>,
     /// The tip of the call the caret is in, shown beside the caret.
@@ -16657,6 +16759,7 @@ fn push_the_text_of_a_column(
     breakpoints: &[BreakpointMark],
     input: &TextInputState,
     git_marks: Option<&std::collections::BTreeMap<usize, git::LineChange>>,
+    ghost: Option<&str>,
     measurer: &mut RendererMeasurer,
     theme: &theme::Palette,
 ) {
@@ -16755,6 +16858,7 @@ fn push_the_text_of_a_column(
             annotations: annotations.as_slice(),
             occurrences: occurrences.as_slice(),
             bracket: matching.as_ref().cloned(),
+            ghost,
         },
         measurer,
         theme,
@@ -17099,6 +17203,13 @@ fn build_scene(
                 &column.breakpoints,
                 input,
                 git_marks,
+                // The suggestion of the model stands at the caret of the
+                // column that has the keyboard.
+                if index == active_column {
+                    chrome.ghost
+                } else {
+                    None
+                },
                 &mut measurer,
                 theme,
             );

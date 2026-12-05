@@ -107,6 +107,12 @@ pub struct BodyOverlay<'a> {
     pub occurrences: &'a [Range<usize>],
     /// The bracket that goes with the one next to the caret.
     pub bracket: Option<Range<usize>>,
+    /// The text the model offers at the caret.
+    ///
+    /// It is drawn as ghost text: the suggestion stands at the caret in a
+    /// quiet colour, and it is only put into the document when a key says
+    /// so.
+    pub ghost: Option<&'a str>,
 }
 
 /// The presentation state of the editor body.
@@ -833,6 +839,14 @@ impl EditorView {
             );
         }
 
+        // The text the model offers at the caret stands there as ghost text:
+        // it is not in the document, and it is only put in when a key says
+        // so. It is drawn over the text that is there, the way the editors
+        // that have this feature draw it.
+        if let Some(ghost) = overlay.ghost {
+            self.push_the_ghost(scene, editor, ghost, body, clip, theme);
+        }
+
         for selection in editor.selections() {
             let caret = selection.head(editor.buffer()).0;
             if let Some((x, y)) = self.point_of(caret) {
@@ -934,6 +948,53 @@ impl EditorView {
                 body,
                 clip,
                 theme.window.editor_foreground,
+                font_size,
+                line_height,
+            );
+        }
+    }
+
+    /// Draws the text the model offers at the caret.
+    ///
+    /// The first line of it stands at the caret, because it is the rest of
+    /// the line the caret is on. The lines after it stand on the lines
+    /// below, each of them with the white space it begins with: the text of
+    /// the model is drawn as it is.
+    fn push_the_ghost(
+        &self,
+        scene: &mut FrameScene,
+        editor: &Editor,
+        ghost: &str,
+        body: Rect,
+        clip: Rect,
+        theme: &Palette,
+    ) {
+        let Some((x, y)) = self.point_of(editor.caret().0) else {
+            return;
+        };
+        let font_size = self.zoom.font_size();
+        let line_height = self.zoom.line_height();
+        for (index, line) in ghost.lines().enumerate() {
+            let top = body.origin.y + y + index as f32 * line_height;
+            if top + line_height > body.max_y() {
+                break;
+            }
+            // The first line is the rest of the line of the caret: it stands
+            // at the caret. The lines after it are lines of their own, and
+            // they stand at the left of the text.
+            let left = if index == 0 {
+                body.origin.x + x
+            } else {
+                body.origin.x
+            };
+            push_text(
+                scene,
+                line,
+                left,
+                top,
+                body,
+                clip,
+                theme.window.text_ghost,
                 font_size,
                 line_height,
             );
