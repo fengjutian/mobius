@@ -777,6 +777,24 @@ mod tests {
     }
 
     #[test]
+    fn the_letter_of_a_changed_file_is_written_next_to_it() {
+        let mut badges = BTreeMap::new();
+        badges.insert(PathBuf::from("src/main.rs"), "M".to_owned());
+
+        let rows = tree_rows(&nodes(), panel(), &badges);
+
+        assert_eq!(rows[1].detail, "M", "the file that changed says so");
+        assert_eq!(rows[0].detail, "", "the folder says nothing of its own");
+    }
+
+    #[test]
+    fn a_file_that_git_does_not_know_has_no_letter() {
+        let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
+
+        assert_eq!(rows[1].detail, "");
+    }
+
+    #[test]
     fn the_buttons_of_the_title_bar_come_from_the_right() {
         let mut measurer = MonospaceMeasurer::new(8.0);
         let actions = vec![an_action("一", "one.go"), an_action("二", "two.go")];

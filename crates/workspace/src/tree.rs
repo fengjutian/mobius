@@ -1278,7 +1278,7 @@ mod tests {
 
     #[test]
     fn a_forest_opens_the_folders_of_the_root_that_is_named() {
-        let (first, inner) = folder_with_a_folder_in_it("forest-open-one");
+        let (first, _inner) = folder_with_a_folder_in_it("forest-open-one");
         let second = scratch("forest-open-other");
         let mut forest = FileForest::many(vec![
             ("甲".to_owned(), first.clone()),

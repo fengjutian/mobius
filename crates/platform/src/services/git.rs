@@ -2110,4 +2110,68 @@ mod tests {
         let column_right = 16.0 + REMOTE_NAME_WIDTH + 4.0 + (LIST_WIDTH - REMOTE_NAME_WIDTH - 8.0);
         assert_eq!(run.clip.max_x(), column_right);
     }
+
+    #[test]
+    fn the_letters_next_to_the_files_that_changed() {
+        let root = Path::new("work");
+        let status = GitStatus {
+            entries: vec![
+                GitEntry {
+                    path: Path::new("src").join("main.rs").to_string_lossy().into_owned(),
+                    state: "M".to_owned(),
+                    staged: false,
+                },
+                GitEntry {
+                    path: "notes.md".to_owned(),
+                    state: "??".to_owned(),
+                    staged: false,
+                },
+            ],
+        };
+
+        let badges = badges(root, &status);
+
+        assert_eq!(
+            badges.get(&root.join("src").join("main.rs")).map(String::as_str),
+            Some("M"),
+            "the file that changed has the letter of the change"
+        );
+        assert_eq!(
+            badges.get(&root.join("src")).map(String::as_str),
+            Some("M"),
+            "the folder that holds it has the letter too"
+        );
+        assert_eq!(
+            badges.get(&root.join("notes.md")).map(String::as_str),
+            Some("U"),
+            "a file that is not under version control has U, the letter VS Code gives it"
+        );
+    }
+
+    #[test]
+    fn the_most_important_change_of_a_folder_is_the_one_that_is_shown() {
+        let root = Path::new("work");
+        let status = GitStatus {
+            entries: vec![
+                GitEntry {
+                    path: "new.md".to_owned(),
+                    state: "??".to_owned(),
+                    staged: false,
+                },
+                GitEntry {
+                    path: "gone.rs".to_owned(),
+                    state: "D".to_owned(),
+                    staged: false,
+                },
+            ],
+        };
+
+        let badges = badges(root, &status);
+
+        assert_eq!(
+            badges.get(root).map(String::as_str),
+            Some("D"),
+            "the deletion is more important than the new file"
+        );
+    }
 }

@@ -7,9 +7,10 @@
 //! built its own `Instance`, `Adapter` and `Device`, so nothing could be
 //! accounted for together.
 //!
-//! The surface of the first window lives here too, because the adapter was
-//! chosen to be compatible with it: a device that cannot present to the window
-//! it was made for is not a device this editor can use.
+//! The surface of a window is **not** here: every window has one, and the
+//! renderer of that window owns it. The context is asked for the surface, and
+//! it checks that the adapter can present to it: a device that cannot present
+//! to the window it was made for is not a device this editor can use.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -112,11 +113,6 @@ pub struct GpuContext {
     pub(crate) adapter: wgpu::Adapter,
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
-    /// The surface of the window the context was made for.
-    ///
-    /// Later windows can make their own surface from [`Self::instance`]; this
-    /// one is kept because the adapter had to be compatible with it.
-    pub(crate) surface: wgpu::Surface<'static>,
     /// What the device said when it was lost.
     ///
     /// The device is lost when the driver gives it up: a crash of the
@@ -129,9 +125,10 @@ pub struct GpuContext {
     ///
     /// The ledger belongs to the context and not to the window: the atlas of
     /// the glyphs, the pictures and the model all live on the same device, so
-    /// they are accounted for together
+    /// they are accounted for together. It is behind a lock because more than
+    /// one window charges to it.
     /// ([ADR-0012](../../docs/adr/0012-gpu-resource-model.md) §3).
-    pub(crate) ledger: Ledger,
+    pub(crate) ledger: Mutex<Ledger>,
     /// The adapter that was asked for, so that the log can say it.
     pub(crate) choice: AdapterChoice,
     /// Whether the device was destroyed on purpose.
@@ -155,12 +152,15 @@ impl GpuContext {
         choice: AdapterChoice,
     ) -> Result<Self, RendererError> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let surface = instance.create_surface(window.clone())?;
+        // The surface is made and dropped here: the adapter only has to be
+        // compatible with the window, and the surface of the window is made
+        // again by the renderer that draws into it.
+        let candidate = instance.create_surface(window.clone())?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: choice.power_preference(),
                 force_fallback_adapter: choice.fallback(),
-                compatible_surface: Some(&surface),
+                compatible_surface: Some(&candidate),
             })
             .await
             .map_err(|_| RendererError::AdapterNotFound)?;
@@ -174,9 +174,8 @@ impl GpuContext {
             adapter,
             device,
             queue,
-            surface,
             device_lost,
-            ledger,
+            ledger: Mutex::new(ledger),
             choice,
             destroyed: AtomicBool::new(false),
         })
@@ -184,12 +183,13 @@ impl GpuContext {
 
     /// Another surface on the same device.
     ///
-    /// A second window shares the device of the first one: the pipelines, the
-    /// shaders and the atlas of the glyphs are the same, and the memory of the
-    /// two is accounted for together. The adapter is asked whether it can
-    /// present to the new surface — a device that cannot present to a window
-    /// is not a device this editor can use.
-    pub fn another_surface(
+    /// Every window has a surface of its own, and every surface is made from
+    /// the instance of this context: the pipelines, the shaders and the atlas
+    /// of the glyphs are shared, and the memory of the windows is accounted
+    /// for together. The adapter is asked whether it can present to the new
+    /// surface — a device that cannot present to a window is not a device this
+    /// editor can use.
+    pub fn surface_for(
         &self,
         window: Arc<Window>,
     ) -> Result<wgpu::Surface<'static>, RendererError> {
@@ -201,18 +201,20 @@ impl GpuContext {
     }
 
     /// The memory of the device, split by what it is used for.
-    pub fn ledger(&self) -> &Ledger {
-        &self.ledger
+    pub fn ledger(&self) -> std::sync::MutexGuard<'_, Ledger> {
+        self.ledger
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 
-    /// The memory of the device, split by what it is used for.
-    pub fn ledger_mut(&mut self) -> &mut Ledger {
-        &mut self.ledger
+    /// The memory of the device, to be changed.
+    pub fn ledger_mut(&self) -> std::sync::MutexGuard<'_, Ledger> {
+        self.ledger()
     }
 
     /// The quotas of the device.
     pub fn quotas(&self) -> Quotas {
-        self.ledger.quotas()
+        self.ledger().quotas()
     }
 
     /// The adapter that was asked for.
@@ -239,10 +241,6 @@ impl GpuContext {
 
     pub fn queue(&self) -> &wgpu::Queue {
         &self.queue
-    }
-
-    pub fn surface(&self) -> &wgpu::Surface<'static> {
-        &self.surface
     }
 
     /// What the device calls itself: for the log, not for a decision.

@@ -98,14 +98,16 @@ struct TextState {
     overlay: TextRenderer,
 }
 
-/// Owns all GPU resources for one window and consumes immutable `FrameScene`s.
+/// Owns the resources of one window and consumes immutable `FrameScene`s.
 pub struct Renderer {
-    /// The device, queue and surface of this window.
+    /// The device, queue and memory of the process.
     ///
-    /// The context is shared by everything that draws: the registry of the
-    /// pictures, the text atlas and the frame timing all use the same device,
-    /// so the memory they take can be accounted for together.
-    gpu: GpuContext,
+    /// The context is shared by every window: the pipelines, the text atlas
+    /// and the frame timing all use the same device, so the memory they take
+    /// can be accounted for together.
+    gpu: Arc<GpuContext>,
+    /// The surface of this window, made from the instance of the context.
+    surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     /// The present modes this surface offers, so a mode can be checked before
     /// it is asked for.
@@ -664,7 +666,7 @@ impl Renderer {
     }
 
     /// The memory of the device, split by what it is used for.
-    pub fn ledger(&self) -> &Ledger {
+    pub fn ledger(&self) -> std::sync::MutexGuard<'_, Ledger> {
         self.gpu.ledger()
     }
 
@@ -696,7 +698,7 @@ impl Renderer {
         } else {
             1
         };
-        self.gpu.surface.configure(&self.gpu.device, &self.config);
+        self.surface.configure(&self.gpu.device, &self.config);
         true
     }
 
@@ -748,11 +750,13 @@ impl Renderer {
 }
 
 impl Renderer {
-    pub async fn new(window: Arc<Window>) -> Result<Self, RendererError> {
+    pub async fn new(gpu: Arc<GpuContext>, window: Arc<Window>) -> Result<Self, RendererError> {
         let size = window.inner_size();
-        let gpu = GpuContext::new(window).await?;
+        // The window has its own surface; the device and the memory are the
+        // ones of the context, which every window shares.
+        let surface = gpu.surface_for(window)?;
 
-        let capabilities = gpu.surface.get_capabilities(&gpu.adapter);
+        let capabilities = surface.get_capabilities(&gpu.adapter);
         // The surface of the window keeps the sRGB encoding, so the hardware
         // turns what goes into it into the colour of the screen: the colours
         // that go in are the linear ones (see `Color::to_linear`), and what
@@ -783,7 +787,7 @@ impl Renderer {
                 1
             },
         };
-        gpu.surface.configure(&gpu.device, &config);
+        surface.configure(&gpu.device, &config);
 
         let rect_pipeline = create_rect_pipeline(&gpu.device, format);
         let quad_capacity = 64;
@@ -822,6 +826,7 @@ impl Renderer {
 
         Ok(Self {
             gpu,
+            surface,
             config,
             present_modes: capabilities.present_modes.clone(),
             size,
@@ -859,7 +864,7 @@ impl Renderer {
         self.size = size;
         self.config.width = size.width;
         self.config.height = size.height;
-        self.gpu.surface.configure(&self.gpu.device, &self.config);
+        self.surface.configure(&self.gpu.device, &self.config);
     }
 
     pub fn logical_size(&self, scale_factor: f64) -> Size {
@@ -889,11 +894,11 @@ impl Renderer {
         let scale = scale_factor as f32;
         let counts = self.prepare_the_frame(scene, scale)?;
 
-        let output = match self.gpu.surface.get_current_texture() {
+        let output = match self.surface.get_current_texture() {
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 // The swap chain can become invalid even at the same size.
-                self.gpu.surface.configure(&self.gpu.device, &self.config);
-                self.gpu.surface.get_current_texture()?
+                self.surface.configure(&self.gpu.device, &self.config);
+                self.surface.get_current_texture()?
             }
             result => result?,
         };
