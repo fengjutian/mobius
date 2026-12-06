@@ -242,6 +242,7 @@
   "panel.developer.hint": "↑↓ page · PgUp/PgDn bigger pages · Esc closes",
   "panel.developer.title": "Developer Panel",
   "panel.explorer.collapse_all": "Collapse All",
+  "panel.explorer.filter": "Filter Files",
   "panel.explorer.no_folder": "No Folder Open",
   "panel.explorer.open_prompt": "Open a folder to browse its files.",
   "panel.explorer.open_folder": "Open Folder",

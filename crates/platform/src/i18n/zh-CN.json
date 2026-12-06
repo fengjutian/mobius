@@ -242,6 +242,7 @@
   "panel.developer.hint": "↑↓ 翻页 · PgUp/PgDn 翻大页 · Esc 关掉",
   "panel.developer.title": "开发者面板",
   "panel.explorer.collapse_all": "全部折叠",
+  "panel.explorer.filter": "筛选文件",
   "panel.explorer.no_folder": "未打开文件夹",
   "panel.explorer.open_prompt": "打开文件夹以浏览其中的文件。",
   "panel.explorer.open_folder": "打开文件夹",

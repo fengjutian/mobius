@@ -11939,52 +11939,73 @@ impl NativeApplication {
     /// show says why: an empty panel is a panel that looks broken.
     fn sidebar_rows(&self, panel: Rect) -> Vec<SideBarRow> {
         match &self.layout_state.sidebar.section {
-            Section::Builtin(Activity::Files) => match self.explorer_state.tree.as_ref() {
-                Some(tree) => {
-                    let list = codeweaver_ui::list::ListViewport::new(
-                        tree.nodes().len(), panel.size.height, sidebar::ROW_HEIGHT,
-                    );
-                    let mut rows = sidebar::tree_rows(
+            Section::Builtin(Activity::Files) => {
+                // The box that filters the files stands at the top of the
+                // tree, and the rows of the tree are under it.
+                let panel = if self.explorer_state.explorer_filter.is_some() {
+                    Rect::new(
+                        panel.origin.x,
+                        panel.origin.y + sidebar::FILTER_HEIGHT,
+                        panel.size.width,
+                        (panel.size.height - sidebar::FILTER_HEIGHT).max(1.0),
+                    )
+                } else {
+                    panel
+                };
+                // The filter says what is shown: the tree it made is drawn
+                // instead of the tree of the panel.
+                let tree = self
+                    .explorer_state
+                    .filtered_tree
+                    .as_ref()
+                    .or(self.explorer_state.tree.as_ref());
+                match tree {
+                    Some(tree) => {
+                        let list = codeweaver_ui::list::ListViewport::new(
+                            tree.nodes().len(), panel.size.height, sidebar::ROW_HEIGHT,
+                        );
+                        let mut rows = sidebar::tree_rows(
         &tree.nodes()[list.visible(self.explorer_state.explorer_scroll)],
         panel,
         &self.explorer_state.badges,
     );
-                    for row in &mut rows {
-                        if let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
-                            && self.explorer_state.explorer_selection.iter().any(|picked| picked == path)
-                        {
-                            row.selected = true;
+                        for row in &mut rows {
+                            if let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
+                                && self.explorer_state.explorer_selection.iter().any(|picked| picked == path)
+                            {
+                                row.selected = true;
+                            }
                         }
+                        // The name of a new file or folder is typed in the tree,
+                        // where the entry will stand, the way VS Code asks for it.
+                        self.rows_with_the_name_being_typed(rows, panel)
                     }
-                    // The name of a new file or folder is typed in the tree,
-                    // where the entry will stand, the way VS Code asks for it.
-                    self.rows_with_the_name_being_typed(rows, panel)
+                    None => {
+                        let mut open = sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_folder"), "");
+                        open.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
+                        let mut clone = sidebar::Row::text(self.settings_state.translator.t("command.git.clone"), "");
+                        clone.action = SideBarAction::RunCommand("git.clone".to_owned());
+                        let mut rows = vec![
+                            sidebar::Row::text(self.settings_state.translator.t("panel.explorer.no_folder"), ""),
+                            sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_prompt"), ""),
+                            open,
+                            clone,
+                        ];
+                        if !self.session_state.recent_projects.is_empty() {
+                            rows.push(sidebar::Row::text(self.settings_state.translator.t("panel.explorer.recent"), ""));
+                        }
+                        for path in &self.session_state.recent_projects {
+                            let mut row = sidebar::Row::text(path.display().to_string(), "");
+                            row.action = SideBarAction::OpenFolder(path.clone());
+                            rows.push(row);
+                        }
+                        let inset = 12.0;
+                        let content = Rect::new(panel.origin.x + inset, panel.origin.y + 8.0,
+                            (panel.size.width - 2.0 * inset).max(0.0), (panel.size.height - 8.0).max(0.0));
+                        sidebar::list_rows(content, rows)
+                    }
                 }
-                None => {
-                    let mut open = sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_folder"), "");
-                    open.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
-                    let mut clone = sidebar::Row::text(self.settings_state.translator.t("command.git.clone"), "");
-                    clone.action = SideBarAction::RunCommand("git.clone".to_owned());
-                    let mut rows = vec![
-                        sidebar::Row::text(self.settings_state.translator.t("panel.explorer.no_folder"), ""),
-                        sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_prompt"), ""),
-                        open,
-                        clone,
-                    ];
-                    if !self.session_state.recent_projects.is_empty() {
-                        rows.push(sidebar::Row::text(self.settings_state.translator.t("panel.explorer.recent"), ""));
-                    }
-                    for path in &self.session_state.recent_projects {
-                        let mut row = sidebar::Row::text(path.display().to_string(), "");
-                        row.action = SideBarAction::OpenFolder(path.clone());
-                        rows.push(row);
-                    }
-                    let inset = 12.0;
-                    let content = Rect::new(panel.origin.x + inset, panel.origin.y + 8.0,
-                        (panel.size.width - 2.0 * inset).max(0.0), (panel.size.height - 8.0).max(0.0));
-                    sidebar::list_rows(content, rows)
-                }
-            },
+            }
             Section::Builtin(Activity::Search) => {
                 // The boxes of the search stand at the top of the side bar:
                 // the places that were found are the rows under them.
@@ -19886,6 +19907,7 @@ impl ApplicationHandler for NativeApplication {
                             .as_ref()
                             .filter(|(edit, _)| matches!(edit, ExplorerEdit::Delete(_)))
                             .map(|(_, box_)| box_),
+                        explorer_filter: self.explorer_state.explorer_filter.as_ref(),
                         explorer_menu: self.explorer_state.explorer_menu.as_ref(),
                         tab_menu: self.tabs_state.tab_menu.as_ref(),
                         app_menu: self.tabs_state.app_menu.as_ref(),

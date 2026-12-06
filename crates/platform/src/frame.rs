@@ -108,6 +108,8 @@ pub(crate) struct Chrome<'a> {
     pub(crate) compare: Option<&'a Compare>,
     /// The input or confirmation box of an Explorer file operation.
     pub(crate) explorer_edit: Option<&'a RenameBox>,
+    /// The box that filters the files of the Explorer, when it is open.
+    pub(crate) explorer_filter: Option<&'a RenameBox>,
     /// The context menu of the selected Explorer entry.
     pub(crate) explorer_menu: Option<&'a ExplorerMenu>,
     /// The context menu of an editor tab.
@@ -820,6 +822,23 @@ pub(crate) fn build_scene(
             &mut ui_measurer,
             theme,
         );
+        // The box that filters the files of the tree stands at the top of the
+        // section, under its title: the rows of the tree are under the box.
+        if chrome.sidebar.section == Section::Builtin(Activity::Files)
+            && let Some(filter) = chrome.explorer_filter
+        {
+            let area = sidebar::filter_area(layout.sidebar_content());
+            sidebar::draw_filter(
+                &mut scene,
+                viewport,
+                area,
+                filter.text(),
+                filter.caret(),
+                chrome.translator.t("panel.explorer.filter"),
+                &mut ui_measurer,
+                theme,
+            );
+        }
         // The boxes of the search stand at the top of the side bar, when the
         // search is the section that is picked: a person who wants to replace
         // something has to see the box the replacement is written in.
