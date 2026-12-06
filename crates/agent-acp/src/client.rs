@@ -24,10 +24,11 @@ use std::{
     time::Duration,
 };
 
+use codeweaver_rpc_framing::serialize;
 use serde_json::{Value, json};
 
 use crate::{
-    framing::{FrameReader, Framing, serialize},
+    FrameReader, Framing,
     protocol::{
         InitializeResult, PROTOCOL_VERSION, PermissionOption, PermissionOutcome, PermissionRequest,
         PromptBlock, PromptCompleted, RequestId, SessionCreated, SessionUpdate, StopReason,

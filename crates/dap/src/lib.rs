@@ -23,7 +23,7 @@
 //!   its parts are asked for by, and the parts are asked for with the same
 //!   request as the variables of a group.
 
-pub mod framing;
+pub use codeweaver_rpc_framing as framing;
 pub mod handshake;
 pub mod protocol;
 
@@ -41,7 +41,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::framing::{FrameReader, serialize};
+use crate::framing::{FrameReader, Framing, serialize};
 use crate::handshake::Step;
 use crate::protocol::{
     Breakpoint, BreakpointRequest, Children, CompletionItem, EvaluateResult, LaunchRequest, Scope,
@@ -1009,7 +1009,7 @@ impl Client {
             return Err(DapError::Closed);
         };
         if let Err(error) = stdin
-            .write_all(&serialize(&text))
+            .write_all(&serialize(&text, Framing::ContentLength))
             .and_then(|_| stdin.flush())
         {
             self.pending
@@ -1095,7 +1095,7 @@ fn read_loop(
     running: Arc<AtomicBool>,
 ) {
     let mut reader = BufReader::new(stdout);
-    let mut frames = FrameReader::new();
+    let mut frames = FrameReader::content_length();
     let mut buffer = [0u8; 8192];
     loop {
         let read = match reader.read(&mut buffer) {
@@ -1290,7 +1290,7 @@ fn dispatch(
             if let Ok(text) = serde_json::to_string(&message) {
                 let mut guard = stdin.lock().expect("the stdin lock is not poisoned");
                 if let Some(stdin) = guard.as_mut() {
-                    let _ = stdin.write_all(&serialize(&text));
+                    let _ = stdin.write_all(&serialize(&text, Framing::ContentLength));
                     let _ = stdin.flush();
                 }
             }

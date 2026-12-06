@@ -14,7 +14,7 @@
 //! background too, so a server that takes a second to start does not freeze
 //! the window.
 
-pub mod framing;
+pub use codeweaver_rpc_framing as framing;
 pub mod positions;
 pub mod protocol;
 
@@ -34,7 +34,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
-    framing::{FrameReader, serialize},
+    framing::{FrameReader, Framing, serialize},
     protocol::{
         CodeAction, CodeLens, CompletionItem, CompletionList, CompletionTrigger, Diagnostic,
         DocumentHighlight, DocumentSymbol, Location, Position, Range, SymbolInformation,
@@ -1830,7 +1830,7 @@ fn read_loop(
     errors: Arc<Mutex<Vec<String>>>,
 ) {
     let mut reader = BufReader::new(stdout);
-    let mut frames = FrameReader::new();
+    let mut frames = FrameReader::content_length();
     let mut chunk = [0u8; 8192];
 
     loop {
@@ -2093,7 +2093,7 @@ fn write_frame(stdin: &Arc<Mutex<Option<ChildStdin>>>, message: &Value) -> Resul
     let mut guard = stdin.lock().expect("the stdin lock is not poisoned");
     let stdin = guard.as_mut().ok_or(LspError::Closed)?;
     stdin
-        .write_all(&serialize(&text))
+        .write_all(&serialize(&text, Framing::ContentLength))
         .and_then(|()| stdin.flush())
         .map_err(LspError::Write)
 }

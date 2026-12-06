@@ -1,14 +1,21 @@
-//! ACP framing over stdio.
+//! Framing for the JSON-RPC protocols the editor speaks.
 //!
-//! The agent endpoint speaks newline-delimited JSON, but it also accepts
-//! LSP-style `Content-Length` framing and answers in whatever framing it
-//! detected from the first frame it read. A client therefore only has to
-//! choose one framing and keep using it.
+//! Three clients sit on this module: the agent endpoint over ACP, the language
+//! server over LSP, and the debug adapter over DAP. They do not agree on the
+//! wire format:
 //!
-//! This implementation always *writes* newline-delimited JSON and *reads*
-//! either framing, detecting which one the peer used from its first frame.
-//! That matches the agent endpoint: it detects from what we send, so if we
-//! send ndjson it will answer in ndjson.
+//! - the agent endpoint speaks newline-delimited JSON, and falls back to
+//!   LSP-style `Content-Length` framing when that is what it was sent;
+//! - the language server and the debug adapter only use `Content-Length`.
+//!
+//! What they do agree on is the shape of a frame: a header that says how long
+//! the payload is, and then the payload. A `Content-Length` is in **bytes**,
+//! not characters: a message with Chinese text in it is longer than its
+//! character count.
+//!
+//! A reader is either fixed to one framing, or it detects the framing the
+//! peer used from its first frame. Detection is for the agent endpoint, whose
+//! answer depends on what the client sent.
 
 /// The framing used to encode frames on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,7 +26,11 @@ pub enum Framing {
     ContentLength,
 }
 
-/// A frame decoder that accepts both framings.
+/// A frame decoder.
+///
+/// [`FrameReader::new`] detects the framing from the first frame;
+/// [`FrameReader::content_length`] only reads `Content-Length` frames, which
+/// is what the language server and the debug adapter send.
 #[derive(Debug, Default)]
 pub struct FrameReader {
     buffer: Vec<u8>,
@@ -27,8 +38,18 @@ pub struct FrameReader {
 }
 
 impl FrameReader {
+    /// A reader that detects whether the peer writes one JSON object per line
+    /// or a `Content-Length` frame.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A reader that only accepts `Content-Length` frames.
+    pub fn content_length() -> Self {
+        Self {
+            buffer: Vec::new(),
+            framing: Some(Framing::ContentLength),
+        }
     }
 
     /// The framing detected so far, if any frame has been decoded.
@@ -233,8 +254,7 @@ mod tests {
     fn reads_content_length_frames() {
         let mut reader = FrameReader::new();
         let payload = "{\"a\":1}";
-        let header = format!("Content-Length: {}\r\n\r\n", payload.len());
-        let mut chunk = header.into_bytes();
+        let mut chunk = format!("Content-Length: {}\r\n\r\n", payload.len()).into_bytes();
         chunk.extend_from_slice(payload.as_bytes());
 
         let frames = reader.push(&chunk);
@@ -243,24 +263,32 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_reader_reads_content_length_frames() {
+        let mut reader = FrameReader::content_length();
+        let payload = "{\"a\":1}";
+        let mut chunk = format!("Content-Length: {}\r\n\r\n", payload.len()).into_bytes();
+        chunk.extend_from_slice(payload.as_bytes());
+
+        assert_eq!(reader.push(&chunk), vec![payload.to_string()]);
+        assert_eq!(reader.framing(), Some(Framing::ContentLength));
+    }
+
+    #[test]
     fn counts_content_length_in_bytes_not_characters() {
         let mut reader = FrameReader::new();
         let payload = "{\"text\":\"中文\"}";
         let byte_len = payload.len();
-        let header = format!("Content-Length: {byte_len}\r\n\r\n");
-        let mut chunk = header.into_bytes();
+        let mut chunk = format!("Content-Length: {byte_len}\r\n\r\n").into_bytes();
         chunk.extend_from_slice(payload.as_bytes());
 
-        let frames = reader.push(&chunk);
-        assert_eq!(frames, vec![payload.to_string()]);
+        assert_eq!(reader.push(&chunk), vec![payload.to_string()]);
     }
 
     #[test]
     fn waits_for_the_full_content_length_payload() {
         let mut reader = FrameReader::new();
         let payload = "{\"a\":1}";
-        let header = format!("Content-Length: {}\r\n\r\n", payload.len());
-        let mut chunk = header.into_bytes();
+        let mut chunk = format!("Content-Length: {}\r\n\r\n", payload.len()).into_bytes();
         chunk.extend_from_slice(&payload.as_bytes()[..3]);
 
         assert!(reader.push(&chunk).is_empty());
@@ -278,8 +306,7 @@ mod tests {
         chunk.extend_from_slice(format!("Content-Length: {}\r\n\r\n", payload.len()).as_bytes());
         chunk.extend_from_slice(payload.as_bytes());
 
-        let frames = reader.push(&chunk);
-        assert_eq!(frames, vec![payload.to_string()]);
+        assert_eq!(reader.push(&chunk), vec![payload.to_string()]);
         assert_eq!(reader.framing(), Some(Framing::ContentLength));
     }
 
@@ -289,8 +316,7 @@ mod tests {
         let payload = "{\"a\":1}";
         let chunk = format!("Content-Length: {}\n\n{}", payload.len(), payload);
 
-        let frames = reader.push(chunk.as_bytes());
-        assert_eq!(frames, vec![payload.to_string()]);
+        assert_eq!(reader.push(chunk.as_bytes()), vec![payload.to_string()]);
     }
 
     #[test]
@@ -301,8 +327,7 @@ mod tests {
         chunk.extend_from_slice(format!("Content-Length: {}\r\n\r\n", payload.len()).as_bytes());
         chunk.extend_from_slice(payload.as_bytes());
 
-        let frames = reader.push(&chunk);
-        assert_eq!(frames, vec![payload.to_string()]);
+        assert_eq!(reader.push(&chunk), vec![payload.to_string()]);
     }
 
     #[test]
@@ -327,7 +352,6 @@ mod tests {
 
         // The malformed block is dropped, the framing stays content-length,
         // and the next well-formed frame is still read.
-        let frames = reader.push(&chunk);
-        assert_eq!(frames, vec![payload.to_string()]);
+        assert_eq!(reader.push(&chunk), vec![payload.to_string()]);
     }
 }

@@ -10,11 +10,10 @@
 //! An ACP upgrade therefore cannot leak into the editor core.
 
 mod client;
-mod framing;
 mod protocol;
 
 pub use client::{AcpError, Client, EndpointConfig, SessionEvent};
-pub use framing::{FrameReader, Framing};
+pub use codeweaver_rpc_framing::{FrameReader, Framing};
 pub use protocol::{
     AgentInfo, InitializeResult, MessageChunk, PROTOCOL_VERSION, PermissionOption,
     PermissionOutcome, PermissionRequest, PromptBlock, PromptCompleted, SessionCreated,

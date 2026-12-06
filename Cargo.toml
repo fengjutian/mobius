@@ -17,6 +17,7 @@ members = [
     "crates/platform",
     "crates/render",
     "crates/reqwest-client",
+    "crates/rpc-framing",
     "crates/syntax",
     "crates/text",
     "crates/ui",

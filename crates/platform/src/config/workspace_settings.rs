@@ -290,8 +290,14 @@ pub fn set_the_folder(root: &Path, key: &str, value: &serde_json::Value) -> Resu
     match fs::read_to_string(&path) {
         Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
             Ok(serde_json::Value::Object(map)) => values = map,
-            // The file is not an object of settings: it is left alone.
-            Ok(_) => {}
+            // The file is not an object of settings: it is left alone, and
+            // what is wrong with it is said out loud.
+            Ok(_) => {
+                return Err(format!(
+                    "{} 不是一个装着设置的对象，没有用上",
+                    path.display()
+                ));
+            }
             Err(error) => {
                 return Err(format!("{} 读不出来：{error}", path.display()));
             }
