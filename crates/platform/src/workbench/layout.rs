@@ -297,6 +297,13 @@ impl WindowLayout {
         )
     }
 
+    /// The layout of a window, from the pieces the settings and the last run
+    /// give it.
+    ///
+    /// The arguments are the whole shape of a window: its size, the panel at
+    /// the bottom, the side bar, the columns and the two modes. A record of
+    /// them would only move the same list into another place.
+    #[allow(clippy::too_many_arguments)]
     pub fn custom(
         size: Size,
         bottom: f32,

@@ -88,7 +88,7 @@ impl RelPath {
 
         if result
             .components()
-            .any(|component| component == "" || component == "." || component == "..")
+            .any(|component| component.is_empty() || component == "." || component == "..")
         {
             let mut normalized = RelPathBuf::new();
             for component in result.components() {
@@ -187,12 +187,10 @@ impl RelPath {
         if other.is_empty() {
             return true;
         }
-        if let Some(suffix) = self.0.strip_suffix(&other.0) {
-            if suffix.ends_with('/') {
-                return true;
-            } else if suffix.is_empty() {
-                return true;
-            }
+        if let Some(suffix) = self.0.strip_suffix(&other.0)
+            && (suffix.ends_with('/') || suffix.is_empty())
+        {
+            return true;
         }
         false
     }
@@ -364,6 +362,12 @@ impl fmt::Debug for RelPath {
 impl fmt::Debug for RelPathBuf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl Default for RelPathBuf {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

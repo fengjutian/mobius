@@ -58,7 +58,8 @@
 | 第 6 批 | P2-1 改键落盘（改键写进用户的 keybindings.json） | ✅ 已补 |
 | 第 7 批 | P2-2 context key 补齐（42 个键 + `when` 的 `=~` 正则比较） | ✅ 已补 |
 | 第 8 批 | P2-8 设置作用域（Folder 层 + settings.json 原文入口） | ✅ 已补 |
-| 未动 | P2-4 ～ P2-23 | ⬜ 未做 |
+| 第 9 批 | P2-5 文件树：展开态持久化（session.json）+ Git 角标 | ✅ 已补 |
+| 未动 | P2-4 · P2-9 ～ P2-23（P2-5 还差筛选框与拖拽复制） | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -104,7 +105,7 @@
 | P2-2 | **context key 只有 6 个** | 原来：`lib.rs:14345-14368` 只设 `hasFile/editorTextFocus/editorReadonly/editorHasSelection/hasWorkspace/resourceLangId`；`when` 表达式解析器（`crates/platform/src/config/when.rs`）其实早写好了，等于半空转 | ✅ 42 个 context key（焦点 / 编辑器状态 / 文件 / 工作区 / 仓库 / 机器），名字跟 VS Code 一样；`when` 表达式补上 `=~` 正则比较 | `vs/editor/common/editorContextKeys.ts`（61 处） |
 | P2-3 | **命令面板与快速打开是子串匹配，没有 fuzzy、没有最近使用** | 原来：`crates/platform/src/ui/command_palette.rs:211` 与 `crates/platform/src/ui/quick_open.rs:135` 都用 `contains`；命令顺序是 id 字典序 | ✅ 三个面板共用一个 fuzzy 评分器（`crates/platform/src/fuzzy.rs`，照 VS Code 的逐字加分）；命令面板与快速打开按分数排序，最近用过的命令与文件存进 `recent.json`，空查询时置顶 | `vs/base/common/fuzzyScorer.ts` |
 | P2-4 | **快速打开没有 `>`/`:` 前缀** | `Ctrl+P` 与命令面板是两个独立面板（`lib.rs:15272` vs `14430`），没有「`>` 切命令」「`:` 跳行」 | — | `vs/workbench/browser/parts/editor/editorQuickAccess.ts:16` |
-| P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | 多选 ✅（Ctrl/Shift+单击）、树键盘导航 ✅；**还缺**：筛选框、Git 角标、展开态持久化、拖拽的复制/落点高亮 | `vs/workbench/contrib/files/common/explorerModel.ts` |
+| P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | 多选 ✅（Ctrl/Shift+单击）、树键盘导航 ✅、**展开态持久化** ✅（`session.json` 的 `expanded` 存绝对路径，重开窗口按层展开）、**Git 角标** ✅（M/A/D/R/C/U/! 写进行右侧，目录继承子项里最重要的那个，git 查询放后台线程每 5 秒一次）；**还缺**：筛选框、拖拽的复制/落点高亮 | `vs/workbench/contrib/files/common/explorerModel.ts` |
 | P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | ✅ 树有键盘时 Ctrl+Z 从系统回收站拿回来（只记本次会话） | `vs/workbench/contrib/files/browser/fileActions.ts` |
 | P2-7 | **工作区设置只有字号生效** | 原来：`crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | ✅ 认 10 个键：`editor.fontSize`/`formatOnSave`/`formatOnType`/`files.trimTrailingWhitespace`/`files.autoSave`/`files.autoSaveDelay`/`workbench.colorTheme`/`editor.tabSize`/`editor.insertSpaces`/`editor.detectIndentation`，全部生效 | `vs/workbench/services/configuration/common/configurationModels.ts` |
 | P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
@@ -133,7 +134,7 @@ P0 与 P1 已经全部补完：P1-11（片段同编号占位符联动）也做�
 P2 按原来的分组推进：
 
 **第 2 批（工作台「可配置」名实一致）**
-P2-5 文件树多选与角标。
+P2-5 文件树多选与角标：多选与键盘导航已补，**展开态持久化与 Git 角标这一轮也补上了**，见下面「文件树：展开态与 Git 角标」；这一条还差筛选框与拖拽的复制/落点高亮。
 （P2-3 fuzzy 搜索、P2-1 改键落盘、P2-2 context key 补齐、P2-7 工作区设置、P2-8 设置作用域已补，见上面
 「fuzzy 搜索与最近使用」「改键落盘」「context key 与 when 表达式」与「设置作用域」。）
 
@@ -518,3 +519,25 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
 - **右键菜单**多了三项：复制相对路径（相对项目根）、在文件管理器中显示
   （Windows 用 `explorer /select,`）、在终端中打开（终端从这个路径的目录起，
   已经在跑的终端会先关掉再起）。
+
+### 文件树：展开态与 Git 角标
+
+P2-5 里剩下的两样补上了，做法记在这里，后来的人别当成 bug：
+
+- **展开态记在哪**：树每变一次，就把「当前打开的目录」写进 `session.json` 的 `expanded`
+  字段（`workbench/session.rs` 的 `Session.expanded`），存的是**绝对路径**列表。
+  换了工程旧路径自然失效，不会把别的工程的目录拉进来。
+- **为什么存绝对路径**：相对路径换台机器就没了，绝对路径在同一个工程里一直对。
+  目录名里带空格、带中文都不怕（存的是路径本身，不是拼出来的字符串）。
+- **重开窗口怎么恢复**：树是**懒读**的（没展开的目录根本没读盘），所以不能一把全展开：
+  `FileTree::expand` 先把**祖先目录逐层打开**，再打开自己（`crates/workspace/src/tree.rs`）。
+  多根工作区里每个根各开各的（`FileForest::expand_paths`）：**被点名的那个根**会开，
+  没被点名的保持关闭；根里有路径被点名时，根也跟着开（不然看不见它下面的目录）。
+- **角标**：字母写进行右侧（`Row.detail`，`ui/sidebar.rs` 的 `tree_rows`）。含义照 VS Code：
+  `M` 改过、`A` 新增、`D` 删了、`R` 重命名、`C` 未合并、`U` 未跟踪、`!` 冲突。
+  VS Code 把冲突画成实心圆，我们只有字母可用，用叹号免得跟别的字母混。
+- **目录上的字母**：目录自己不一定改过，但里面的文件改了。目录显示的是**它下面最重要的那个**
+  （`!` > `D` > `M` > `A` > `U` > 其他），一眼扫过去就知道哪里有麻烦。
+- **git 查询不挡窗口**：`git status --porcelain` 放到**后台线程**
+  （`std::thread::spawn` + `mpsc::channel`），每 5 秒问一次，结果到了才画。
+  窗口不等 git，大仓库也不会卡住。

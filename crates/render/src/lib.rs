@@ -500,6 +500,10 @@ fn common_han_glyphs_use_the_preferred_family_in_mixed_text() {
 }
 
 /// Shapes a run of text and works out where its byte boundaries are.
+///
+/// The eight arguments are what a shaping call needs: the font system, the
+/// text, and the style and width it is shaped at.
+#[allow(clippy::too_many_arguments)]
 fn shape_text(
     font_system: &mut FontSystem,
     text: &str,

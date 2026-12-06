@@ -1114,7 +1114,7 @@ pub fn frame_in_panel(
     frames: usize,
 ) -> Option<usize> {
     let x = point.x - panel.origin.x;
-    if !panel.contains(point) || x < STACK_LEFT || x > STACK_LEFT + STACK_WIDTH {
+    if !panel.contains(point) || !(STACK_LEFT..=STACK_LEFT + STACK_WIDTH).contains(&x) {
         return None;
     }
     let bottom = panel.max_y();

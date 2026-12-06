@@ -219,13 +219,13 @@ fn execution_from_json(value: &Value) -> Option<Execution> {
     if prompt.is_empty() && answer.is_empty() {
         return None;
     }
-    let usage = value.get("usage").and_then(|usage| {
+    let usage = value.get("usage").map(|usage| {
         let number = |name: &str| usage.get(name).and_then(Value::as_u64);
-        Some(Usage {
+        Usage {
             input: number("input"),
             output: number("output"),
             total: number("total"),
-        })
+        }
     });
     let timeline = value
         .get("timeline")

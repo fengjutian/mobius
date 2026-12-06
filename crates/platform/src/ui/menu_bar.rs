@@ -422,7 +422,7 @@ fn fitted(measurer: &mut dyn TextMeasurer, label: &str, size: f32, room: f32) ->
     let mut low = 0usize;
     let mut high = characters.len();
     while low < high {
-        let middle = (low + high + 1) / 2;
+        let middle = (low + high).div_ceil(2);
         let candidate: String = characters[..middle].iter().collect();
         if measurer.measure(&candidate, size).width <= room {
             low = middle;

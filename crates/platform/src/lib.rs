@@ -678,6 +678,20 @@ pub struct ExplorerState {
     badges_result: Option<Receiver<std::result::Result<BTreeMap<PathBuf, String>, String>>>,
     /// When git was asked the last time.
     badges_asked_at: Option<Instant>,
+    /// The box that filters the files of the tree, when it is open.
+    ///
+    /// It is open when the person asks for it. What is written in it says
+    /// which files are shown: the tree that is drawn is the one the filter
+    /// made, and the tree of the panel is left alone.
+    explorer_filter: Option<RenameBox>,
+    /// The tree that the filter made.
+    filtered_tree: Option<FileForest>,
+    /// The needle the filtered tree was made for.
+    ///
+    /// The tree is read from the disk again when the needle changes, and not
+    /// for every frame: the tree is drawn on every frame, the disk is not read
+    /// on every frame.
+    filtered_needle: String,
 }
 
 /// 源代码管理：面板、分支、状态与提交框。
@@ -2192,6 +2206,9 @@ impl NativeApplication {
                 badges: BTreeMap::new(),
                 badges_result: None,
                 badges_asked_at: None,
+                explorer_filter: None,
+                filtered_tree: None,
+                filtered_needle: String::new(),
             },
 
             agent_state: AgentState {
@@ -5415,7 +5432,7 @@ impl NativeApplication {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let window = self.window.as_ref()?;
         match window.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as isize),
+            RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
             _ => None,
         }
     }
@@ -8087,7 +8104,7 @@ impl NativeApplication {
         // The completions the server offered, with the ones that do not
         // match the word in front of the caret left out.
         for (id, list) in lists {
-            if !self.language_state.completion_request.as_ref().is_some_and(|(pending, _)| *pending == id) {
+            if self.language_state.completion_request.as_ref().is_none_or(|(pending, _)| *pending != id) {
                 continue;
             }
             let (_, origin) = self.language_state.completion_request.take().expect("matching request");
@@ -11209,7 +11226,7 @@ impl NativeApplication {
         self.panes.iter().position(|pane| {
             pane.document
                 .as_ref()
-                .is_some_and(|document| lsp::same_file(&document.path(), &path))
+                .is_some_and(|document| lsp::same_file(document.path(), &path))
         })
     }
 
@@ -11422,7 +11439,7 @@ impl NativeApplication {
         if item.documentation.is_some() {
             return;
         }
-        if self.language_state.completion_asked.iter().any(|asked| *asked == item.label) {
+        if self.language_state.completion_asked.contains(&item.label) {
             return;
         }
         let Some(uri) = self.uri_of_the_open_file() else {
@@ -12267,7 +12284,7 @@ impl NativeApplication {
             )];
         }
         let mut groups: Vec<_> = kept.iter().collect();
-        groups.sort_by(|(left, _), (right, _)| left.cmp(right));
+        groups.sort_by_key(|(left, _)| *left);
         let mut rows = Vec::new();
         for (uri, diagnostics) in groups {
             let path = codeweaver_lsp::protocol::uri_to_path(uri);
@@ -13148,7 +13165,7 @@ impl NativeApplication {
             .with_title(WINDOW_TITLE)
             .with_window_icon(icon)
             .with_inner_size(LogicalSize::new(1280.0, 800.0))
-            .with_fullscreen(self.layout_state.fullscreen.then(|| Fullscreen::Borderless(None)))
+            .with_fullscreen(self.layout_state.fullscreen.then_some(Fullscreen::Borderless(None)))
             .with_min_inner_size(LogicalSize::new(640.0, 480.0))
             // The window is made out of sight and is shown when it has a
             // picture. The GPU takes a moment to start, and a window that is
@@ -16461,7 +16478,7 @@ impl NativeApplication {
             "view.fullscreen" => {
                 self.layout_state.fullscreen = !self.layout_state.fullscreen;
                 if let Some(window) = &self.window {
-                    window.set_fullscreen(self.layout_state.fullscreen.then(|| Fullscreen::Borderless(None)));
+                    window.set_fullscreen(self.layout_state.fullscreen.then_some(Fullscreen::Borderless(None)));
                 }
                 self.save_session();
             }
@@ -19734,14 +19751,8 @@ impl ApplicationHandler for NativeApplication {
                         problems: &problems,
                         problem_filter: &self.layout_state.problem_filter,
                         focus_bounds,
-                        agent: self.agent_state.agent.as_ref(),
-                        agent_error: self.agent_state.agent_error.as_deref(),
-                        agent_history_text: self.agent_state.agent_history_text.as_deref(),
-                        agent_input: &self.agent_state.agent_input,
-                        agent_input_focused: self.agent_state.agent_input_focused,
+                        agent: &self.agent_state,
                         explorer_focus: self.explorer_state.explorer_focus,
-                        agent_scroll: &self.agent_state.agent_scroll,
-                        agent_scroll_limit: &self.agent_state.agent_scroll_limit,
                         status,
                         sidebar: self.layout_state.sidebar.clone(),
                         sidebar_title,
@@ -20324,6 +20335,45 @@ fn the_roots_of_the_project(path: Option<&Path>) -> Vec<PathBuf> {
             .unwrap_or_default();
     }
     vec![lsp::workspace_root(path)]
+}
+
+/// Fills the window with the color of the editor, before it has a picture.
+///
+/// A window that is on the screen before it has been painted shows the white
+/// of a place that was never filled in. Windows fills such a place with the
+/// brush of the class of the window, so the brush of the class of the editor
+/// is given the color of the editor: the window comes on the screen in the
+/// color it is going to stay in, and the picture that follows is not a change
+/// of color but only the arrival of the parts that were missing.
+#[cfg(windows)]
+fn fill_the_window_with_the_color_of_the_editor(
+    window: &winit::window::Window,
+    color: codeweaver_render::Color,
+) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::Graphics::Gdi::CreateSolidBrush;
+    use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetClassLongPtrW};
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let red = (color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let green = (color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let blue = (color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let brush = unsafe { CreateSolidBrush(COLORREF(red | (green << 8) | (blue << 16))) };
+    if brush.is_invalid() {
+        return;
+    }
+    let hwnd = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
+    unsafe {
+        // The brush belongs to the class of the window, and the class uses
+        // it as long as the window lives, so the brush is not destroyed.
+        let _ = SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush.0 as isize);
+    }
 }
 
 #[cfg(test)]
@@ -24327,7 +24377,7 @@ mod tests {
         // had a hand in.
         fs::create_dir_all(&backups).unwrap();
         let data = serde_json::to_vec(&serde_json::json!({
-            "path": file.to_string_lossy().to_owned(),
+            "path": file.to_string_lossy().into_owned(),
             "text": "the work that was not saved\n",
             "at": 1,
             "mtime": 1,
@@ -32607,45 +32657,6 @@ mod tests {
             index.entries.iter().any(|entry| entry.name == "answer"),
             "the symbol of the project is in it"
         );
-    }
-}
-
-/// Fills the window with the color of the editor, before it has a picture.
-///
-/// A window that is on the screen before it has been painted shows the white
-/// of a place that was never filled in. Windows fills such a place with the
-/// brush of the class of the window, so the brush of the class of the editor
-/// is given the color of the editor: the window comes on the screen in the
-/// color it is going to stay in, and the picture that follows is not a change
-/// of color but only the arrival of the parts that were missing.
-#[cfg(windows)]
-fn fill_the_window_with_the_color_of_the_editor(
-    window: &winit::window::Window,
-    color: codeweaver_render::Color,
-) {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::Foundation::{COLORREF, HWND};
-    use windows::Win32::Graphics::Gdi::CreateSolidBrush;
-    use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetClassLongPtrW};
-
-    let Ok(handle) = window.window_handle() else {
-        return;
-    };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return;
-    };
-    let red = (color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
-    let green = (color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
-    let blue = (color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
-    let brush = unsafe { CreateSolidBrush(COLORREF(red | (green << 8) | (blue << 16))) };
-    if brush.is_invalid() {
-        return;
-    }
-    let hwnd = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
-    unsafe {
-        // The brush belongs to the class of the window, and the class uses
-        // it as long as the window lives, so the brush is not destroyed.
-        let _ = SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush.0 as isize);
     }
 }
 

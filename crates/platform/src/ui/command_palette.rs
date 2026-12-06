@@ -100,9 +100,9 @@ impl CommandPalette {
             .iter()
             .map(|command| {
                 let mut command = command.clone();
-                command.title = translate(&translator.t(&i18n::command_key(&command.id)), &command.title);
+                command.title = translate(translator.t(&i18n::command_key(&command.id)), &command.title);
                 command.category =
-                    translate(&translator.t(&i18n::category_key(&command.category)), &command.category);
+                    translate(translator.t(&i18n::category_key(&command.category)), &command.category);
                 PaletteRow {
                     enabled: command.when.allows_with(context, keys),
                     command,

@@ -93,12 +93,7 @@ impl FileTree {
     }
 
     fn with_worktree(root: PathBuf, worktree: crate::worktree::Worktree) -> Self {
-        let mut ignored: Vec<String> = DEFAULT_IGNORED_NAMES
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect();
-        ignored.push(HIDDEN_MARKER.to_owned());
-        Self::build(root, ignored, worktree)
+        Self::build(root, default_ignored(), worktree)
     }
 
     /// A tree rooted at `root`, with `ignored` as its ignore rules.
@@ -110,6 +105,42 @@ impl FileTree {
     /// entries.
     pub fn with_ignored(root: impl Into<PathBuf>, ignored: Vec<String>) -> Self {
         Self::build(root.into(), ignored, Default::default())
+    }
+
+    /// A tree that shows only the files whose name holds the needle.
+    ///
+    /// The tree is read from the disk, not from what is open: the person is
+    /// looking for a file and does not know where it is. The folders that lead
+    /// to the files that match are shown as well, because a file without the
+    /// folder it is in cannot be opened.
+    ///
+    /// A folder whose own name holds the needle is shown with everything below
+    /// it: that is the folder the person was looking for.
+    pub fn filtered(root: impl Into<PathBuf>, needle: &str) -> Self {
+        let root = root.into();
+        let ignored = default_ignored();
+        let worktree = crate::worktree::Worktree::default();
+        let name = root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| root.to_string_lossy().into_owned());
+        let mut node = TreeNode {
+            name,
+            path: root.clone(),
+            kind: NodeKind::Directory,
+            children: Vec::new(),
+            expanded: true,
+            depth: 0,
+        };
+        node.children = read_the_matches(&worktree, &root, 1, &ignored, needle);
+        let mut tree = FileTree {
+            worktree,
+            root: node,
+            ignored,
+            visible: Vec::new(),
+        };
+        tree.rebuild();
+        tree
     }
 
     /// Builds a tree whose root is expanded and already read.
@@ -358,6 +389,31 @@ impl FileForest {
         forest
     }
 
+    /// A forest that shows only the files whose name holds the needle.
+    ///
+    /// Every root is read on its own, the way [`FileForest::many`] reads them:
+    /// the names of the roots are the ones the workspace file gives.
+    pub fn filtered(folders: Vec<(String, PathBuf)>, needle: &str) -> Self {
+        let trees: Vec<FileTree> = folders
+            .iter()
+            .map(|(_, path)| FileTree::filtered(path.clone(), needle))
+            .collect();
+        let rows = folders
+            .iter()
+            .map(|(name, _)| FolderRow {
+                name: name.clone(),
+                open: true,
+            })
+            .collect();
+        let mut forest = FileForest {
+            trees,
+            folders: rows,
+            visible: Vec::new(),
+        };
+        forest.rebuild();
+        forest
+    }
+
     /// The rows of the forest, in the order they are drawn.
     pub fn nodes(&self) -> &[TreeNode] {
         &self.visible
@@ -471,21 +527,24 @@ impl FileForest {
     /// Opens the directories that are named.
     ///
     /// A folder of the forest is open when its own path is in the list; a
-    /// directory inside it is open when its path is in the list too.
+    /// directory inside it is open when its path is in the list too. A folder
+    /// that holds a directory that is open is open as well: the directories
+    /// below it cannot be seen otherwise.
     pub fn expand_paths(&mut self, paths: &[PathBuf]) {
         for (index, tree) in self.trees.iter_mut().enumerate() {
-            if !self.folders.is_empty() {
-                let open = paths.iter().any(|path| same_path(path, tree.root()));
-                self.folders[index].open = open;
-                if !open {
-                    continue;
-                }
-            }
             let inside: Vec<PathBuf> = paths
                 .iter()
                 .filter(|path| is_inside(tree.root(), path))
                 .cloned()
                 .collect();
+            if !self.folders.is_empty() {
+                let open = !inside.is_empty()
+                    || paths.iter().any(|path| same_path(path, tree.root()));
+                self.folders[index].open = open;
+                if !open {
+                    continue;
+                }
+            }
             tree.expand_paths(&inside);
         }
         self.rebuild();
@@ -527,6 +586,19 @@ impl FileForest {
     }
 }
 
+/// The names that never enter the tree, by default.
+///
+/// The list is the eight directory names above plus the entry that stands for
+/// every name that starts with a dot.
+fn default_ignored() -> Vec<String> {
+    let mut ignored: Vec<String> = DEFAULT_IGNORED_NAMES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    ignored.push(HIDDEN_MARKER.to_owned());
+    ignored
+}
+
 /// Reads the children of a directory, sorted and filtered.
 fn read_children(
     worktree: &crate::worktree::Worktree,
@@ -561,6 +633,96 @@ fn read_children(
     }
     sort_children(&mut children);
     Ok(children)
+}
+
+/// Reads the whole subtree of a directory.
+///
+/// The directories are read as well, and they are open: the person asked for
+/// everything below this folder, and a folder that is not read cannot be
+/// opened.
+fn read_the_subtree(
+    worktree: &crate::worktree::Worktree,
+    directory: &Path,
+    depth: usize,
+    ignored: &[String],
+) -> Vec<TreeNode> {
+    let mut children = read_children(worktree, directory, depth, ignored).unwrap_or_default();
+    for child in &mut children {
+        if child.kind != NodeKind::Directory {
+            continue;
+        }
+        child.children = read_the_subtree(worktree, &child.path, depth + 1, ignored);
+        child.expanded = true;
+    }
+    children
+}
+
+/// Reads the children of a directory that hold what the needle names.
+///
+/// A file is kept when its name holds the needle. A directory is kept when its
+/// own name holds it — then everything below it is kept too — or when it holds
+/// something that was kept: a file without the folder it is in cannot be
+/// opened.
+///
+/// The needle is compared without regard to case, the way the name of a file
+/// is looked for everywhere else.
+fn read_the_matches(
+    worktree: &crate::worktree::Worktree,
+    directory: &Path,
+    depth: usize,
+    ignored: &[String],
+    needle: &str,
+) -> Vec<TreeNode> {
+    let needle = needle.to_lowercase();
+    let mut children = Vec::new();
+    let Ok(entries) = worktree.entries(directory) else {
+        return children;
+    };
+    for entry in entries.iter() {
+        let path = entry.path.clone();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let is_directory = entry.kind.is_dir() || (entry.kind.is_symlink() && path.is_dir());
+        if is_ignored(&name, is_directory, ignored) {
+            continue;
+        }
+        if is_directory {
+            let whole = !needle.is_empty() && name.to_lowercase().contains(&needle);
+            let inside = if whole {
+                read_the_subtree(worktree, &path, depth + 1, ignored)
+            } else {
+                read_the_matches(worktree, &path, depth + 1, ignored, &needle)
+            };
+            if !whole && inside.is_empty() {
+                continue;
+            }
+            children.push(TreeNode {
+                name,
+                path,
+                kind: NodeKind::Directory,
+                children: inside,
+                expanded: true,
+                depth,
+            });
+            continue;
+        }
+        if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
+            continue;
+        }
+        children.push(TreeNode {
+            name,
+            path,
+            kind: NodeKind::File,
+            children: Vec::new(),
+            expanded: false,
+            depth,
+        });
+    }
+    sort_children(&mut children);
+    children
 }
 
 /// The names of the directories that never enter the workspace by default.
@@ -1286,12 +1448,55 @@ mod tests {
         ]);
 
         // Only the first root is named: the second one stays closed.
-        forest.expand_paths(&[first.clone()]);
+        forest.expand_paths(std::slice::from_ref(&first));
 
         assert!(forest.expanded_paths().contains(&first));
         assert!(
             !forest.expanded_paths().contains(&second),
             "the folder that was not named stays closed"
         );
+    }
+
+    #[test]
+    fn the_files_that_match_the_needle_are_shown_with_the_folders_above_them() {
+        let root = scratch("tree-filter-matches");
+        write_file(&root.join("src/main.rs"), "fn main() {}\n");
+        write_file(&root.join("src/notes.md"), "notes\n");
+        write_file(&root.join("README.md"), "#\n");
+
+        let tree = FileTree::filtered(&root, "main");
+
+        // The folder that leads to the file is shown too: a file without the
+        // folder it is in cannot be opened.
+        assert_eq!(names(&tree), vec!["src", "main.rs"]);
+    }
+
+    #[test]
+    fn a_folder_that_matches_the_needle_is_shown_with_everything_below_it() {
+        let root = scratch("tree-filter-folder");
+        write_file(&root.join("src/main.rs"), "fn main() {}\n");
+        write_file(&root.join("src/lib.rs"), "pub fn f() {}\n");
+        write_file(&root.join("README.md"), "#\n");
+
+        let tree = FileTree::filtered(&root, "src");
+
+        assert_eq!(names(&tree), vec!["src", "lib.rs", "main.rs"]);
+    }
+
+    #[test]
+    fn a_forest_that_is_filtered_shows_the_files_of_every_root() {
+        let first = scratch("forest-filter-first");
+        write_file(&first.join("one.rs"), "fn one() {}\n");
+        write_file(&first.join("one.md"), "#\n");
+        let second = scratch("forest-filter-second");
+        write_file(&second.join("two.rs"), "fn two() {}\n");
+
+        let forest = FileForest::filtered(
+            vec![("甲".to_owned(), first), ("乙".to_owned(), second)],
+            "rs",
+        );
+
+        let names: Vec<&str> = forest.nodes().iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(names, vec!["甲", "one.rs", "乙", "two.rs"]);
     }
 }

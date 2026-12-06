@@ -242,7 +242,7 @@ impl Preview {
                         } else {
                             TextFamily::SansSerif
                         },
-                        ..style.clone()
+                        ..style
                     },
                 );
             }

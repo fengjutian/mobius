@@ -187,8 +187,10 @@ impl SymbolPanel {
         place: PlaceStyle,
     ) -> Self {
         let count = entries.len();
-        let mut index = SymbolIndex::default();
-        index.entries = entries;
+        let index = SymbolIndex {
+            entries,
+            ..SymbolIndex::default()
+        };
         let mut panel = SymbolPanel {
             box_: RenameBox::message(title),
             roots,

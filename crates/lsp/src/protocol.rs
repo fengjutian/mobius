@@ -360,6 +360,7 @@ pub struct Location {
 /// showing even when the kind is not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "u8", into = "u8")]
+#[derive(Default)]
 pub enum SymbolKind {
     File,
     Module,
@@ -388,6 +389,7 @@ pub enum SymbolKind {
     Operator,
     TypeParameter,
     /// A kind this editor does not know.
+    #[default]
     Other,
 }
 
@@ -425,11 +427,6 @@ impl From<u8> for SymbolKind {
     }
 }
 
-impl Default for SymbolKind {
-    fn default() -> Self {
-        SymbolKind::Other
-    }
-}
 
 impl From<SymbolKind> for u8 {
     fn from(kind: SymbolKind) -> Self {
@@ -471,6 +468,7 @@ impl From<SymbolKind> for u8 {
 /// Why a place in a document is lit up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "u8", into = "u8")]
+#[derive(Default)]
 pub enum DocumentHighlightKind {
     /// The place the word is written.
     Text,
@@ -479,14 +477,10 @@ pub enum DocumentHighlightKind {
     /// The place the word is written and it is the word itself.
     Write,
     /// A kind this editor does not know.
+    #[default]
     Other,
 }
 
-impl Default for DocumentHighlightKind {
-    fn default() -> Self {
-        DocumentHighlightKind::Other
-    }
-}
 
 impl From<u8> for DocumentHighlightKind {
     fn from(value: u8) -> Self {
@@ -729,7 +723,7 @@ impl CompletionItem {
         {
             item.text_edit = Some(CompletionTextEdit {
                 new_text: item.insert_text().to_owned(),
-                range: range.clone(),
+                range: *range,
             });
         }
         item
@@ -1322,7 +1316,7 @@ fn read_document_symbol(value: &serde_json::Value) -> Result<DocumentSymbol, Str
             name,
             detail: None,
             kind: SymbolKind::from(kind as u8),
-            range: location.range.clone(),
+            range: location.range,
             selection_range: location.range,
             children: Vec::new(),
         });

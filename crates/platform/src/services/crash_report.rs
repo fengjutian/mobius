@@ -39,11 +39,11 @@ fn state_of() -> String {
     let Some(shared) = STATE.get() else {
         return String::new();
     };
-    let state = shared
+    
+    shared
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    state
+        .clone()
 }
 
 /// The place the reports live in.

@@ -20,18 +20,15 @@ pub(crate) struct Chrome<'a> {
     /// side bar is drawn above the files.
     pub(crate) problem_filter: &'a problem_filter::ProblemFilter,
     pub(crate) focus_bounds: Option<Rect>,
-    pub(crate) agent: Option<&'a AgentSession>,
-    pub(crate) agent_error: Option<&'a str>,
-    /// The history of the agent, when the person asked to see it.
-    pub(crate) agent_history_text: Option<&'a str>,
-    /// The question being written in the AI conversation panel.
-    pub(crate) agent_input: &'a RenameBox,
-    /// Whether the AI conversation input owns the keyboard.
-    pub(crate) agent_input_focused: bool,
+    /// The agent, as one piece of state.
+    ///
+    /// The frame builder does not copy the session, the input box and the
+    /// scroll position out of the editor: it draws them from the state the
+    /// window owns, and the accessors below hand them out with the types the
+    /// drawing code was written against.
+    pub(crate) agent: &'a AgentState,
     /// Whether the tree of the Explorer owns the keyboard.
     pub(crate) explorer_focus: bool,
-    pub(crate) agent_scroll: &'a std::cell::Cell<Option<f32>>,
-    pub(crate) agent_scroll_limit: &'a std::cell::Cell<f32>,
     /// The status bar at the bottom of the window.
     pub(crate) status: StatusBar,
     /// The section of the side bar that is on screen.
@@ -156,6 +153,43 @@ pub(crate) struct Chrome<'a> {
     pub(crate) launch: Option<&'a launch::Picker>,
     /// The conflicts between the buffer and a proposed change.
     pub(crate) conflicts: Option<ConflictView>,
+}
+
+impl<'a> Chrome<'a> {
+    /// The session of the agent, when one is running.
+    fn agent(&self) -> Option<&'a AgentSession> {
+        self.agent.agent.as_ref()
+    }
+
+    /// Why the session could not be started, when that happened.
+    fn agent_error(&self) -> Option<&'a str> {
+        self.agent.agent_error.as_deref()
+    }
+
+    /// The history of the agent, when the person asked to see it.
+    fn agent_history_text(&self) -> Option<&'a str> {
+        self.agent.agent_history_text.as_deref()
+    }
+
+    /// The question being written in the AI conversation panel.
+    fn agent_input(&self) -> &'a RenameBox {
+        &self.agent.agent_input
+    }
+
+    /// Whether the AI conversation input owns the keyboard.
+    fn agent_input_focused(&self) -> bool {
+        self.agent.agent_input_focused
+    }
+
+    /// Where the conversation is scrolled to.
+    fn agent_scroll(&self) -> &'a std::cell::Cell<Option<f32>> {
+        &self.agent.agent_scroll
+    }
+
+    /// How far the conversation can be scrolled.
+    fn agent_scroll_limit(&self) -> &'a std::cell::Cell<f32> {
+        &self.agent.agent_scroll_limit
+    }
 }
 
 /// What the panel shows about the conflicts.
@@ -444,7 +478,7 @@ pub(crate) fn build_scene(
     // The text of an input method that is being composed belongs to the box
     // that has the keyboard. While the input of the AI conversation has it,
     // the document draws no composition: the composition is in that box.
-    let document_preedit = if chrome.agent_input_focused {
+    let document_preedit = if chrome.agent_input_focused() {
         ""
     } else {
         input.preedit()
@@ -709,16 +743,16 @@ pub(crate) fn build_scene(
             renderer,
             size,
             &layout,
-            chrome.agent,
-            chrome.agent_error,
-            chrome.agent_history_text,
-            chrome.agent_input,
-            chrome.agent_input_focused,
+            chrome.agent(),
+            chrome.agent_error(),
+            chrome.agent_history_text(),
+            chrome.agent_input(),
+            chrome.agent_input_focused(),
             // The composition of the input method is in the box that has the
             // keyboard, which is this one while it is focused.
-            if chrome.agent_input_focused { input.preedit() } else { "" },
-            chrome.agent_scroll,
-            chrome.agent_scroll_limit,
+            if chrome.agent_input_focused() { input.preedit() } else { "" },
+            chrome.agent_scroll(),
+            chrome.agent_scroll_limit(),
             chrome.conflicts.as_ref(),
             theme,
         );

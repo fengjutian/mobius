@@ -231,7 +231,7 @@ fn format_the_time(seconds: u64) -> String {
 
 /// Whether a year has a day of its own in February.
 fn is_a_leap_year(year: u64) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
 }
 
 /// A short description of the session state, for the panel header.
