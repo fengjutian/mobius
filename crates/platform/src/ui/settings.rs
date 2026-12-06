@@ -32,6 +32,7 @@ const CATEGORY_TITLES: &[(&str, &str)] = &[
     ("files", "文件"),
     ("debug", "调试"),
     ("telemetry", "遥测"),
+    ("ai", "AI"),
 ];
 
 /// The name of the setting that says how big the text is.
@@ -171,6 +172,11 @@ pub enum Control {
         /// The value of the choice that is picked.
         value: String,
     },
+    /// A text that is written in a box.
+    Text {
+        /// The text that is in the box now.
+        value: String,
+    },
 }
 
 impl Control {
@@ -180,6 +186,7 @@ impl Control {
             Control::Toggle { value } => Value::Flag(*value),
             Control::Number { value, .. } => Value::Number(*value),
             Control::Choice { value, .. } => Value::Text(value.clone()),
+            Control::Text { value } => Value::Text(value.clone()),
         }
     }
 
@@ -213,6 +220,10 @@ impl Control {
                     return false;
                 }
                 *picked = text.clone();
+                true
+            }
+            (Control::Text { value }, Value::Text(text)) => {
+                *value = text.clone();
                 true
             }
             _ => false,
@@ -296,6 +307,14 @@ pub struct Values {
     pub large_file_optimizations: bool,
     /// The language of the interface.
     pub ui_language: String,
+    /// Where the model of the line completion is.
+    pub completion_url: String,
+    /// Which model of the line completion is used.
+    pub completion_model: String,
+    /// Where the model of the semantic index is.
+    pub embedding_url: String,
+    /// Which model of the semantic index is used.
+    pub embedding_model: String,
 }
 
 /// The settings the editor has, with the themes that are on offer.
@@ -466,6 +485,46 @@ pub fn catalog(values: &Values, themes: &crate::theme::Registry) -> Vec<Setting>
             default: Value::Text(crate::telemetry::Level::Off.id().to_owned()),
         },
         Setting {
+            id: crate::ai_endpoints::COMPLETION_URL,
+            title: "行内补全的端点",
+            description: "写代码的模型在哪里。留空就没有行内补全：编辑器不自己写代码。地址在本机就写本机地址，模型跑在别处就写那个地址。",
+            category: "ai",
+            control: Control::Text {
+                value: values.completion_url.clone(),
+            },
+            default: Value::Text(String::new()),
+        },
+        Setting {
+            id: crate::ai_endpoints::COMPLETION_MODEL,
+            title: "行内补全的模型",
+            description: "端点上用哪个模型。留空就用端点自己说的那个。",
+            category: "ai",
+            control: Control::Text {
+                value: values.completion_model.clone(),
+            },
+            default: Value::Text(String::new()),
+        },
+        Setting {
+            id: crate::ai_endpoints::EMBEDDING_URL,
+            title: "语义索引的端点",
+            description: "算向量的模型在哪里。留空就用编辑器自己算的词法向量：它在本机，没有模型。",
+            category: "ai",
+            control: Control::Text {
+                value: values.embedding_url.clone(),
+            },
+            default: Value::Text(String::new()),
+        },
+        Setting {
+            id: crate::ai_endpoints::EMBEDDING_MODEL,
+            title: "语义索引的模型",
+            description: "端点上用哪个模型。留空就用端点自己说的那个。",
+            category: "ai",
+            control: Control::Text {
+                value: values.embedding_model.clone(),
+            },
+            default: Value::Text(String::new()),
+        },
+        Setting {
             id: LARGE_FILE_OPTIMIZATIONS,
             title: "大文件优化",
             description: "太大的文件不再交给语言服务器，也不再能改：编辑器跟不上这么大的文件。",
@@ -548,6 +607,10 @@ pub struct Page {
     open: Option<Open>,
     /// Where the changes go.
     scope: Scope,
+    /// The setting whose box is being written in.
+    editing: Option<usize>,
+    /// The text that is written in the box of the setting.
+    box_: RenameBox,
 }
 
 impl Page {
@@ -560,6 +623,8 @@ impl Page {
             selected: 0,
             open: None,
             scope: Scope::User,
+            editing: None,
+            box_: RenameBox::message("设置"),
         }
     }
 
@@ -822,6 +887,80 @@ impl Page {
     /// The value of a setting.
     pub fn value_of(&self, id: &str) -> Option<Value> {
         self.setting(id).map(|setting| setting.control.value())
+    }
+
+    /// Starts to write in the box of the setting that is picked.
+    ///
+    /// Only a setting that is a box of text can be written in: a switch is
+    /// flipped and a list of choices is picked, and neither of them is
+    /// written.
+    ///
+    /// Returns whether the writing started.
+    pub fn begin_editing(&mut self) -> bool {
+        let Some(index) = self.selected_index() else {
+            return false;
+        };
+        let Some(setting) = self.settings.get(index) else {
+            return false;
+        };
+        let Control::Text { value } = &setting.control else {
+            return false;
+        };
+        self.box_ = RenameBox::message("设置");
+        self.box_.set_text(value);
+        self.editing = Some(index);
+        true
+    }
+
+    /// Whether a box is being written in.
+    pub fn is_editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
+    /// The setting whose box is being written in.
+    pub fn the_setting_being_written(&self) -> Option<&Setting> {
+        let index = self.editing?;
+        self.settings.get(index)
+    }
+
+    /// The text that is written in the box of the setting.
+    pub fn the_text_being_written(&self) -> &str {
+        self.box_.text()
+    }
+
+    /// Writes a letter in the box of the setting.
+    pub fn type_in_the_box(&mut self, text: &str) {
+        if self.editing.is_none() {
+            return;
+        }
+        self.box_.type_text(text);
+    }
+
+    /// Takes a letter back out of the box of the setting.
+    pub fn backspace_in_the_box(&mut self) {
+        if self.editing.is_none() {
+            return;
+        }
+        self.box_.backspace();
+    }
+
+    /// Keeps what is written in the box of the setting.
+    ///
+    /// Returns the setting that changed and the value it has now.
+    pub fn keep_what_is_written(&mut self) -> Option<(&'static str, Value)> {
+        let index = self.editing?;
+        let text = self.box_.text().to_owned();
+        self.editing = None;
+        let setting = self.settings.get_mut(index)?;
+        if !setting.control.set(&Value::Text(text.clone())) {
+            return None;
+        }
+        Some((setting.id, Value::Text(text)))
+    }
+
+    /// Throws away what is written in the box of the setting.
+    pub fn cancel_the_writing(&mut self) {
+        self.editing = None;
     }
 }
 
@@ -1324,11 +1463,22 @@ fn draw_list(
                 family: TextFamily::SansSerif,
             },
         );
+        // The text that is written in the box of the setting is the text of
+        // the setting when its box is the one that is being written in.
+        let written = if page
+            .the_setting_being_written()
+            .is_some_and(|edited| edited.id == setting.id)
+        {
+            Some(page.the_text_being_written())
+        } else {
+            None
+        };
         draw_control(
             scene,
             viewport,
             control_rect(layout.list, row),
             &setting.control,
+            written,
             colors,
             measurer,
         );
@@ -1341,6 +1491,7 @@ fn draw_control(
     viewport: Rect,
     rect: Rect,
     control: &Control,
+    written: Option<&str>,
     colors: &Colors,
     measurer: &mut dyn TextMeasurer,
 ) {
@@ -1428,6 +1579,55 @@ fn draw_control(
             );
             icons::draw(scene, viewport, chevron, Icon::ChevronDown, colors.description);
         }
+        Control::Text { value } => {
+            // The text that is written is the text of the box when the box is
+            // being written in, and the text of the setting otherwise.
+            let being_written = written.is_some();
+            let text = written.unwrap_or(value.as_str());
+            scene.push_quad(rect, colors.input, viewport);
+            stroke(scene, viewport, rect, colors.border);
+            let shown = if text.is_empty() {
+                "未设置"
+            } else {
+                text
+            };
+            let color = if text.is_empty() {
+                colors.placeholder
+            } else {
+                colors.foreground
+            };
+            scene.push_text(
+                shown.to_owned(),
+                Rect::new(
+                    rect.origin.x + 10.0,
+                    rect.origin.y + 4.0,
+                    (rect.size.width - 20.0).max(20.0),
+                    CONTROL_HEIGHT,
+                ),
+                TextStyle {
+                    clip: rect,
+                    color,
+                    font_size: 13.0,
+                    line_height: 18.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+            // The caret of the box that is being written in: the place the
+            // next letter goes.
+            if being_written {
+                let width = measurer.measure(text, 13.0).width;
+                scene.push_quad(
+                    Rect::new(
+                        rect.origin.x + 10.0 + width,
+                        rect.origin.y + 6.0,
+                        1.0,
+                        CONTROL_HEIGHT - 12.0,
+                    ),
+                    colors.foreground,
+                    viewport,
+                );
+            }
+        }
     }
 }
 
@@ -1477,6 +1677,10 @@ mod tests {
             large_file_lines: 200_000.0,
             large_file_optimizations: true,
             ui_language: "zh-CN".to_owned(),
+            completion_url: String::new(),
+            completion_model: String::new(),
+            embedding_url: String::new(),
+            embedding_model: String::new(),
         }
     }
 
@@ -1574,17 +1778,80 @@ mod tests {
     fn the_kinds_of_settings_are_the_ones_that_have_settings() {
         let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         let categories = page.categories();
-        assert_eq!(categories.len(), 4);
+        assert_eq!(categories.len(), 5);
         assert_eq!(categories[0], ("general", "常规"));
         assert_eq!(categories[1], ("text", "文本编辑器"));
         assert_eq!(categories[2], ("files", "文件"));
         assert_eq!(categories[3], ("telemetry", "遥测"));
+        assert_eq!(categories[4], ("ai", "AI"));
+    }
+
+    #[test]
+    fn the_endpoints_of_the_models_are_in_the_settings() {
+        let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+        for id in [
+            crate::ai_endpoints::COMPLETION_URL,
+            crate::ai_endpoints::COMPLETION_MODEL,
+            crate::ai_endpoints::EMBEDDING_URL,
+            crate::ai_endpoints::EMBEDDING_MODEL,
+        ] {
+            let setting = page.setting(id).expect("the setting is in the list");
+            assert_eq!(setting.category, "ai");
+            assert!(
+                matches!(setting.control, Control::Text { .. }),
+                "the endpoint is written in a box"
+            );
+        }
+    }
+
+    #[test]
+    fn what_is_written_in_the_box_of_a_setting_is_kept() {
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+        // The setting that is picked is the one that is written in.
+        page.select(page.row_of(
+            page.settings()
+                .iter()
+                .position(|setting| setting.id == crate::ai_endpoints::COMPLETION_URL)
+                .expect("the setting is in the list"),
+        ).expect("the setting is shown"));
+        assert!(page.begin_editing(), "the box of the setting is written in");
+        assert!(page.is_editing());
+        page.type_in_the_box("http://127.0.0.1:11434");
+        assert_eq!(page.the_text_being_written(), "http://127.0.0.1:11434");
+        let (id, value) = page.keep_what_is_written().expect("the text is kept");
+        assert_eq!(id, crate::ai_endpoints::COMPLETION_URL);
+        assert_eq!(value, Value::Text("http://127.0.0.1:11434".to_owned()));
+        assert!(
+            !page.is_editing(),
+            "the box is not written in anymore"
+        );
+        assert_eq!(
+            page.value_of(crate::ai_endpoints::COMPLETION_URL),
+            Some(Value::Text("http://127.0.0.1:11434".to_owned())),
+            "the setting has the text that was written"
+        );
+    }
+
+    #[test]
+    fn a_setting_that_is_not_a_box_is_not_written_in() {
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+        page.select(page.row_of(
+            page.settings()
+                .iter()
+                .position(|setting| setting.id == COLOR_THEME)
+                .expect("the setting is in the list"),
+        ).expect("the setting is shown"));
+        assert!(
+            !page.begin_editing(),
+            "a list of choices is not written in"
+        );
+        assert!(!page.is_editing());
     }
 
     #[test]
     fn writing_in_the_search_box_narrows_the_list_down() {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-        assert_eq!(page.visible().len(), 15);
+        assert_eq!(page.visible().len(), 19);
         page.type_text("字号");
         let visible = page.visible();
         assert_eq!(visible.len(), 1);
@@ -1691,7 +1958,7 @@ mod tests {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.type_text("字号");
         page.clear_search();
-        assert_eq!(page.visible().len(), 15);
+        assert_eq!(page.visible().len(), 19);
     }
 
     #[test]
@@ -1704,7 +1971,7 @@ mod tests {
         assert!(layout.list.contains(Point { x: 600.0, y: 100.0 }));
         // The search box is above the tree, not inside it.
         assert!(layout.search.max_y() <= layout.tree.origin.y);
-        assert_eq!(page.categories().len(), 4, "the tree has the kinds of settings");
+        assert_eq!(page.categories().len(), 5, "the tree has the kinds of settings");
     }
 
     #[test]

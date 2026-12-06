@@ -186,6 +186,11 @@ pub struct SearchPanel {
     /// the model that answered it, and there is a backend that is not a model
     /// at all.
     semantic_backend: String,
+    /// Where the model of the vectors is.
+    ///
+    /// The endpoints of the person come first: what the person wrote down in
+    /// the settings of the editor is what they meant.
+    configured: codeweaver_inference::Configured,
     /// Whether the text has to be a whole word.
     ///
     /// It does not have to be by default: `cat` is found in `catalog` too.
@@ -287,6 +292,7 @@ impl SearchPanel {
             case_sensitive: false,
             semantic: false,
             semantic_backend: String::new(),
+            configured: codeweaver_inference::Configured::default(),
             whole_word: false,
             regex: false,
             show_path: false,
@@ -550,6 +556,14 @@ impl SearchPanel {
         self.gate = gate;
     }
 
+    /// Says where the model of the vectors is.
+    ///
+    /// The endpoints of the person come first: what the person wrote down in
+    /// the settings of the editor is what they meant.
+    pub fn set_the_configured_endpoints(&mut self, configured: codeweaver_inference::Configured) {
+        self.configured = configured;
+    }
+
     /// The places the text was found.
     pub fn hits(&self) -> &[SearchHit] {
         &self.hits
@@ -687,7 +701,10 @@ impl SearchPanel {
         let roots = self.roots.clone();
         let shared = self.semantic_index.clone();
         let (sender, answers) = channel();
-        let backend = codeweaver_inference::the_backend();
+        let backend = codeweaver_inference::the_backend_for_with(
+            &self.configured,
+            codeweaver_inference::Privacy::MayLeave,
+        );
         // The index of the project is background work: the thread asks the
         // scheduler of the device before it reads another file, and waits
         // when the frame has no room for it.

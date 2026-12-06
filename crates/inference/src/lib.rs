@@ -25,7 +25,7 @@
 pub mod completion;
 pub mod router;
 
-pub use router::{Placement, Privacy, Route, RouteError, Router, Task};
+pub use router::{Configured, Placement, Privacy, Route, RouteError, Router, Task};
 
 use std::{fmt, sync::Arc};
 
@@ -372,14 +372,34 @@ pub fn the_backend() -> Box<dyn EmbeddingBackend> {
 /// leave this machine, only the routes that are on this machine are allowed,
 /// and the vector that is worked out in the process is one of them.
 pub fn the_backend_for(privacy: Privacy) -> Box<dyn EmbeddingBackend> {
-    let router = Router::from_env();
+    the_backend_for_with(&router::Configured::default(), privacy)
+}
+
+/// The backend for a kind of work, with what the person configured in front of
+/// the table.
+pub fn the_backend_for_with(
+    configured: &router::Configured,
+    privacy: Privacy,
+) -> Box<dyn EmbeddingBackend> {
+    let router = Router::from_env_and(configured);
     let Ok(route) = router.route_for(Task::Embedding, privacy) else {
         return Box::new(LexicalBackend::default());
     };
     if route.model == LEXICAL_MODEL {
         return Box::new(LexicalBackend::default());
     }
-    backend_from_env().unwrap_or_else(|_| Box::new(LexicalBackend::default()))
+    backend_for_route(route).unwrap_or_else(|_| Box::new(LexicalBackend::default()))
+}
+
+/// The backend of a route.
+///
+/// The route says where the vectors come from and which model makes them:
+/// the backend is that model, and nothing else decides.
+pub fn backend_for_route(route: &Route) -> Result<Box<dyn EmbeddingBackend>, EmbedError> {
+    Ok(Box::new(HttpBackend::new(
+        route.endpoint.trim(),
+        route.model.clone(),
+    )?))
 }
 
 /// The backend that the environment asks for.

@@ -30,6 +30,7 @@
 #[path = "services/extension_net.rs"] mod extension_net;
 #[path = "services/extension_process.rs"] mod extension_process;
 #[path = "services/ai_ask.rs"] mod ai_ask;
+#[path = "services/ai_endpoints.rs"] mod ai_endpoints;
 #[path = "services/gpu_gate.rs"] mod gpu_gate;
 #[path = "services/screenshot.rs"] mod screenshot;
 #[path = "ui/file_icons.rs"] pub mod file_icons;
@@ -1380,6 +1381,19 @@ pub fn dev_log_path() -> PathBuf {
 }
 
 impl NativeApplication {
+    /// How long the window waits before it wakes up again.
+    ///
+    /// A completion that is on its way is worth waking up for: the ghost text
+    /// is written as the pieces of the answer arrive, and an answer that
+    /// waits for the next wake-up is an answer the person sees late.
+    fn how_long_to_wait(&self) -> Duration {
+        if self.inline.is_waiting() {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_millis(100)
+        }
+    }
+
     /// Creates the application, opening `path` when one is given.
     pub fn new(path: Option<PathBuf>) -> Result<Self> {
         Self::build(path, None, None)
@@ -1653,6 +1667,11 @@ impl NativeApplication {
         // read is said out loud, and the usual size is used.
         let status = status.or_else(|| settings_errors.first().cloned());
 
+        // The model of the line completion is asked before the editor is made:
+        // where it is comes from the settings of the person, and the settings
+        // of the person are read already.
+        let completion_backend = ai_endpoints::the_completion_backend(&user_settings);
+
         let mut application = NativeApplication {
             windows: Vec::new(),
             front_window: None,
@@ -1857,7 +1876,7 @@ impl NativeApplication {
             window_made_at: None,
             activity_focus: false,
             agent_panel_open: false,
-            inline: inline::Inline::new(),
+            inline: inline::Inline::with_backend(completion_backend),
     gpu_gate: gpu_gate::GpuGate::open(),
     export_picture: None,
     pending_material: Vec::new(),
@@ -5367,6 +5386,26 @@ impl NativeApplication {
             large_file_lines: self.large_file_policy.max_lines as f64,
             large_file_optimizations: self.large_file_policy.enabled(),
             ui_language: self.translator.locale().code().to_owned(),
+            completion_url: self
+                .user_settings
+                .text(ai_endpoints::COMPLETION_URL)
+                .unwrap_or_default()
+                .to_owned(),
+            completion_model: self
+                .user_settings
+                .text(ai_endpoints::COMPLETION_MODEL)
+                .unwrap_or_default()
+                .to_owned(),
+            embedding_url: self
+                .user_settings
+                .text(ai_endpoints::EMBEDDING_URL)
+                .unwrap_or_default()
+                .to_owned(),
+            embedding_model: self
+                .user_settings
+                .text(ai_endpoints::EMBEDDING_MODEL)
+                .unwrap_or_default()
+                .to_owned(),
         }
     }
 
@@ -5434,6 +5473,28 @@ impl NativeApplication {
         let Some(mut page) = self.settings_page.take() else {
             return;
         };
+        // The box that is being written in takes the keys first: what is
+        // typed is typed into the box, and not into the search.
+        if page.is_editing() {
+            match key {
+                Key::Named(NamedKey::Escape) => page.cancel_the_writing(),
+                Key::Named(NamedKey::Backspace) => page.backspace_in_the_box(),
+                Key::Named(NamedKey::Enter) => {
+                    if let Some((id, value)) = page.keep_what_is_written() {
+                        self.put_the_setting(id, &value);
+                    }
+                }
+                _ => {
+                    if let Some(text) = text {
+                        page.type_in_the_box(text);
+                    } else if let Some(letter) = key_letter(key) {
+                        page.type_in_the_box(&letter.to_string());
+                    }
+                }
+            }
+            self.settings_page = Some(page);
+            return;
+        }
         // The list of choices that is open takes the keys first.
         if page.open().is_some() {
             match key {
@@ -5466,7 +5527,11 @@ impl NativeApplication {
                 }
             }
             Key::Named(NamedKey::Enter) => {
-                page.open_choices();
+                // A setting that is a box of text is written in; a setting
+                // that is a list of choices opens its list.
+                if !page.begin_editing() {
+                    page.open_choices();
+                }
             }
             Key::Named(NamedKey::Space) => {
                 if let Some((id, value)) = page.toggle_selected() {
@@ -5674,12 +5739,33 @@ impl NativeApplication {
         if let Some(now) = now {
             self.status = Some(format!("{id}：{now}"));
         }
-        self.write_the_setting(id, value);
+        let written = self.write_the_setting(id, value);
         // The file of the settings is written again, so the sizes at which
         // the editor gives up on a file are read out of it once more.
         self.apply_the_large_file_policy();
+        // Where the models are comes out of the file of the settings, so the
+        // models are put in force after the file is written: a person who
+        // wrote down where the model is wants to use it now, and not after a
+        // restart.
+        if written.is_ok() && is_an_endpoint_of_a_model(id) {
+            self.apply_the_endpoints_of_the_models();
+        }
     }
 
+    /// Puts the models in force after the settings of the person changed.
+    ///
+    /// The model of the line completion is asked at once, and the person is
+    /// told which model it is and where its data ends up: a model that is
+    /// somewhere else is not the same thing as a model on this machine.
+    fn apply_the_endpoints_of_the_models(&mut self) {
+        let backend = ai_endpoints::the_completion_backend(&self.user_settings);
+        self.inline.set_backend(backend);
+        self.status = Some(format!(
+            "行内补全：{}；语义索引：{}",
+            ai_endpoints::the_name_of_the_completion_model(&self.user_settings),
+            ai_endpoints::the_name_of_the_embedding_model(&self.user_settings)
+        ));
+    }
     /// Works out how big a file may be, and puts it in force.
     ///
     /// The sizes come from the file of the settings of the user. A file that
@@ -5764,7 +5850,7 @@ impl NativeApplication {
 
     /// Writes a setting down, in the file of the user or in the file of the
     /// workspace.
-    fn write_the_setting(&mut self, id: &str, value: &SettingValue) {
+    fn write_the_setting(&mut self, id: &str, value: &SettingValue) -> Result<(), String> {
         let scope = self
             .settings_page
             .as_ref()
@@ -5776,9 +5862,10 @@ impl NativeApplication {
             }
             SettingScope::Workspace => self.write_the_setting_of_the_workspace(id, value),
         };
-        if let Err(error) = result {
-            self.status = Some(error);
+        if let Err(error) = &result {
+            self.status = Some(error.clone());
         }
+        result
     }
 
     /// Writes a setting into the file of the workspace.
@@ -8521,7 +8608,9 @@ impl NativeApplication {
     /// Whether the code around the caret may go where the completion
     /// endpoint is.
     fn the_completion_may_leave(&self) -> bool {
-        let router = codeweaver_inference::Router::from_env();
+        let router = codeweaver_inference::Router::from_env_and(
+            &ai_endpoints::the_configured_endpoints(&self.user_settings),
+        );
         self.the_completion_may_leave_with(&router)
     }
 
@@ -14804,6 +14893,11 @@ impl NativeApplication {
         // The door of the device: the index is background work, and it asks
         // the scheduler before it reads another file.
         panel.set_gate(self.gpu_gate.clone());
+        // Where the model of the vectors is: the endpoints of the person come
+        // first.
+        panel.set_the_configured_endpoints(ai_endpoints::the_configured_endpoints(
+            &self.user_settings,
+        ));
         self.search = Some(panel);
         self.start_the_semantic_index();
         self.status = Some(if replacing {
@@ -14859,8 +14953,10 @@ impl NativeApplication {
         // device before it reads another file, and waits when the frame has
         // no room for it.
         let gate = self.gpu_gate.clone();
+        // The model of the vectors is worked out before the thread starts: the
+        // thread does not have the settings of the person.
+        let backend = ai_endpoints::the_embedding_backend(&self.user_settings);
         std::thread::spawn(move || {
-            let backend = codeweaver_inference::the_backend();
             let mut guard = shared.lock();
             // An index of another project is of no use here: the project the
             // panel searches is the one the index is made of. The same goes
@@ -16359,7 +16455,7 @@ impl ApplicationHandler for NativeApplication {
             self.ask_the_windows_to_be_drawn();
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
-            std::time::Instant::now() + Duration::from_millis(100),
+            std::time::Instant::now() + self.how_long_to_wait(),
         ));
     }
 
@@ -20454,6 +20550,21 @@ fn the_semantic_index_of(
     }
 }
 
+/// Whether a setting says where a model is.
+///
+/// The models are asked again when one of these changes: the endpoints come
+/// out of the file of the settings, and the file is written after the setting
+/// is put in force.
+fn is_an_endpoint_of_a_model(id: &str) -> bool {
+    matches!(
+        id,
+        ai_endpoints::COMPLETION_URL
+            | ai_endpoints::COMPLETION_MODEL
+            | ai_endpoints::EMBEDDING_URL
+            | ai_endpoints::EMBEDDING_MODEL
+    )
+}
+
 /// The folders of the project the file belongs to.
 ///
 /// It is what the editor will look at when the panel of the search is opened:
@@ -21919,6 +22030,63 @@ mod tests {
         );
         let size = app.panes[0].view.zoom().font_size();
         assert!((size - 15.0).abs() < 0.01, "the text is drawn bigger, got {size}");
+    }
+
+    #[test]
+    fn the_model_of_the_line_completion_is_asked_when_the_settings_say_where_it_is() {
+        let directory = scratch_dir("ai-endpoint-setting");
+        let file = directory.join("main.rs");
+        fs::write(&file, "fn main() {}\n").unwrap();
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        // The settings of the test are not the settings of the person who
+        // runs the tests.
+        app.settings_path = Some(directory.join("settings.json"));
+        assert!(!app.inline.is_ready(), "there is no model to ask");
+
+        app.open_settings();
+        // The endpoint is found by the name of the setting.
+        let page = app.settings_page.as_mut().expect("the page is open");
+        page.type_text("行内补全的端点");
+        assert_eq!(page.visible().len(), 1, "only the endpoint is left");
+        // Enter starts to write in the box of the setting.
+        app.handle_page_key(&named(NamedKey::Enter), None);
+        app.handle_page_key(
+            &Key::Character("h"),
+            Some("http://127.0.0.1:11434"),
+        );
+        // Enter keeps what is written.
+        app.handle_page_key(&named(NamedKey::Enter), None);
+
+        assert!(
+            app.inline.is_ready(),
+            "the model that the settings name is asked"
+        );
+        let written = fs::read_to_string(directory.join("settings.json"))
+            .expect("the endpoint is written down");
+        assert!(
+            written.contains("ai.completionUrl"),
+            "the endpoint is in the file of the settings, got {written}"
+        );
+        assert!(written.contains("127.0.0.1:11434"), "got {written}");
+    }
+
+    #[test]
+    fn the_model_of_the_line_completion_is_named_in_the_status_line_when_it_changes() {
+        let directory = scratch_dir("ai-endpoint-status");
+        let file = directory.join("main.rs");
+        fs::write(&file, "fn main() {}\n").unwrap();
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.settings_path = Some(directory.join("settings.json"));
+
+        app.put_the_setting(
+            ai_endpoints::COMPLETION_URL,
+            &SettingValue::Text("http://127.0.0.1:11434".to_owned()),
+        );
+        let status = app.status.clone().expect("the status says what happened");
+        assert!(
+            status.contains("本机"),
+            "the person is told where the data of the model ends up, got {status}"
+        );
     }
 
     #[test]

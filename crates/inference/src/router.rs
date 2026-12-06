@@ -178,6 +178,41 @@ impl fmt::Display for RouteError {
 
 impl std::error::Error for RouteError {}
 
+/// The endpoints the person configured.
+///
+/// The settings of the person come first: what the person wrote down is
+/// what they meant. The environment is the way for the scripts that cannot
+/// open the settings of the editor.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Configured {
+    /// Where the embedding model is.
+    pub embedding_url: Option<String>,
+    /// Which embedding model the server should use.
+    pub embedding_model: Option<String>,
+    /// Where the completion model is.
+    pub completion_url: Option<String>,
+    /// Which completion model the server should use.
+    pub completion_model: Option<String>,
+}
+
+impl Configured {
+    /// The endpoints that are not empty.
+    fn embedding_endpoint(&self) -> Option<&str> {
+        self.embedding_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+    }
+
+    /// The endpoints that are not empty.
+    fn completion_endpoint(&self) -> Option<&str> {
+        self.completion_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+    }
+}
+
 /// The routing table.
 ///
 /// The table is **configuration**, and the order in it is the order of
@@ -203,6 +238,21 @@ impl Router {
 
     /// The table the environment asks for.
     ///
+    /// It is the table of the environment with nothing of the person in
+    /// front of it: what the person configured comes first in
+    /// [`Router::from_env_and`].
+    pub fn from_env() -> Self {
+        Self::from_env_and(&Configured::default())
+    }
+
+    /// The table the environment asks for, with what the person configured in
+    /// front of it.
+    ///
+    /// What the person wrote down comes first: it is the answer to the
+    /// question they were asked. The environment is behind it, so a machine
+    /// that sets the variables still works, and a person who changed the
+    /// settings still means what they wrote.
+    ///
     /// Three kinds of work, three places to look:
     ///
     /// - the **embedding** endpoint (`CODEWEAVER_EMBEDDING_URL`); the vector
@@ -212,8 +262,40 @@ impl Router {
     ///   no fallback, because code cannot be worked out without a model;
     /// - the **agent** endpoint (`CODEWEAVER_ACP_COMMAND`), which answers the
     ///   questions about the place.
-    pub fn from_env() -> Self {
+    pub fn from_env_and(configured: &Configured) -> Self {
         let mut routes: Vec<Route> = Vec::new();
+        // What the person configured comes first, in the order of the kinds of
+        // work: the one that is found first is the one that is used.
+        if let Some(url) = configured.embedding_endpoint() {
+            let model = configured
+                .embedding_model
+                .as_deref()
+                .map(str::trim)
+                .filter(|model| !model.is_empty())
+                .unwrap_or(crate::DEFAULT_MODEL)
+                .to_owned();
+            routes.push(Route {
+                task: Task::Embedding,
+                placement: placement_of(url),
+                endpoint: url.to_owned(),
+                model,
+            });
+        }
+        if let Some(url) = configured.completion_endpoint() {
+            let model = configured
+                .completion_model
+                .as_deref()
+                .map(str::trim)
+                .filter(|model| !model.is_empty())
+                .unwrap_or(crate::completion::DEFAULT_MODEL)
+                .to_owned();
+            routes.push(Route {
+                task: Task::Completion,
+                placement: placement_of(url),
+                endpoint: url.to_owned(),
+                model,
+            });
+        }
         if let Some(url) = endpoint_from_env(crate::EMBEDDING_URL) {
             let model = std::env::var(crate::EMBEDDING_MODEL)
                 .ok()

@@ -209,6 +209,15 @@ impl Inline {
         }
     }
 
+    /// Puts the model that answers in place.
+    ///
+    /// The model is asked about the place the settings of the person say: a
+    /// person who wrote down where the model is wants to use it now, and not
+    /// after a restart.
+    pub fn set_backend(&mut self, backend: Option<Arc<dyn CompletionBackend>>) {
+        self.backend = backend;
+    }
+
     /// Puts the door of the device in.
     ///
     /// The completion asks the scheduler of the device whether the frame has
@@ -377,7 +386,7 @@ impl Inline {
             // The frame is full: the answer is kept and offered on a later
             // frame. The answer is not thrown away — it is worth less than
             // the frame it would make late, and that is all.
-            self.waiting = Some(answer);
+            self.waiting.push_back(answer);
             return changed;
         }
         changed | self.offer(answer, editor)
@@ -679,6 +688,36 @@ mod tests {
         }
     }
 
+    /// A model that answers in pieces, one piece after the other.
+    struct TheStreamingModel {
+        pieces: Vec<String>,
+    }
+
+    impl CompletionBackend for TheStreamingModel {
+        fn name(&self) -> &str {
+            "会说话的模型"
+        }
+
+        fn complete(&self, _request: &CompletionRequest) -> Result<Completion, CompletionError> {
+            Ok(Completion {
+                text: self.pieces.concat(),
+            })
+        }
+
+        fn complete_in_pieces(
+            &self,
+            _request: &CompletionRequest,
+            on_piece: &mut dyn FnMut(&str),
+        ) -> Result<Completion, CompletionError> {
+            for piece in &self.pieces {
+                on_piece(piece);
+            }
+            Ok(Completion {
+                text: self.pieces.concat(),
+            })
+        }
+    }
+
     /// An inline completion that asks the model that says `answer`.
     fn inline_of(answer: &str) -> Inline {
         Inline::with_backend(Some(Arc::new(TheModel {
@@ -810,6 +849,53 @@ mod tests {
             !inline.ask(0, &editor),
             "the same text is not asked about twice"
         );
+    }
+
+    #[test]
+    fn the_ghost_text_grows_while_the_answer_comes() {
+        let mut inline = Inline::with_backend(Some(Arc::new(TheStreamingModel {
+            pieces: vec!["42".to_owned(), ";".to_owned()],
+        })));
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        let mut seen: Vec<String> = Vec::new();
+        for _ in 0..400 {
+            inline.poll(&editor);
+            if let Some(suggestion) = inline.suggestion() {
+                let text = suggestion.text.clone();
+                if seen.last().map(|last| last != &text).unwrap_or(true) {
+                    seen.push(text.clone());
+                }
+                if text == "42;" {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            seen.iter().any(|text| text == "42"),
+            "the first piece is on offer before the whole answer is: {seen:?}"
+        );
+        assert_eq!(
+            inline.suggestion().map(|suggestion| suggestion.text.clone()),
+            Some("42;".to_owned()),
+            "the whole answer is on offer at the end"
+        );
+    }
+
+    #[test]
+    fn a_piece_that_is_of_no_use_leaves_no_suggestion() {
+        let mut inline = Inline::with_backend(Some(Arc::new(TheStreamingModel {
+            pieces: vec!["42".to_owned()],
+        })));
+        // The budget is a nanosecond: nothing can arrive in time.
+        inline.budget = Duration::from_nanos(1);
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        assert!(wait_for_the_answer(&mut inline, &editor));
+        assert!(inline.suggestion().is_none(), "the answer is too late");
     }
 
     #[test]

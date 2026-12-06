@@ -380,9 +380,7 @@ impl CompletionBackend for HttpBackend {
 /// the lines of the stream at all.
 fn piece_of_a_line(line: &str, streamed: &mut bool) -> Option<String> {
     let line = line.trim();
-    let Some(payload) = line.strip_prefix("data:") else {
-        return None;
-    };
+    let payload = line.strip_prefix("data:")?;
     *streamed = true;
     let payload = payload.trim();
     // The end of the stream says so, and says nothing else.
@@ -414,8 +412,18 @@ pub fn backend_from_env() -> Result<Arc<dyn CompletionBackend>, CompletionError>
     let route = router
         .route(crate::Task::Completion)
         .map_err(|_| CompletionError::NotConfigured)?;
-    let model = std::env::var(COMPLETION_MODEL).unwrap_or_else(|_| DEFAULT_MODEL.to_owned());
-    Ok(Arc::new(HttpBackend::new(route.endpoint.trim(), model)?))
+    backend_for_route(route)
+}
+
+/// The backend of a route.
+///
+/// The route says where the work goes and which model does it: the backend
+/// is that model, and nothing else decides.
+pub fn backend_for_route(route: &crate::Route) -> Result<Arc<dyn CompletionBackend>, CompletionError> {
+    Ok(Arc::new(HttpBackend::new(
+        route.endpoint.trim(),
+        route.model.clone(),
+    )?))
 }
 
 /// The backend for a kind of work, with the privacy mark taken into account.
@@ -427,8 +435,20 @@ pub fn backend_for(privacy: crate::Privacy) -> Result<Arc<dyn CompletionBackend>
     let route = router
         .route_for(crate::Task::Completion, privacy)
         .map_err(|_| CompletionError::NotConfigured)?;
-    let model = std::env::var(COMPLETION_MODEL).unwrap_or_else(|_| DEFAULT_MODEL.to_owned());
-    Ok(Arc::new(HttpBackend::new(route.endpoint.trim(), model)?))
+    backend_for_route(route)
+}
+
+/// The backend for a kind of work, with what the person configured in front of
+/// the table.
+pub fn backend_for_with(
+    configured: &crate::Configured,
+    privacy: crate::Privacy,
+) -> Result<Arc<dyn CompletionBackend>, CompletionError> {
+    let router = crate::Router::from_env_and(configured);
+    let route = router
+        .route_for(crate::Task::Completion, privacy)
+        .map_err(|_| CompletionError::NotConfigured)?;
+    backend_for_route(route)
 }
 
 /// How long the editor waits for an answer.
