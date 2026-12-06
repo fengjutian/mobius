@@ -119,7 +119,7 @@ device → 重新创建管线与图集 → 请求一次全量重绘。
 | §2 三层队列 | `crates/render/src/schedule.rs`；提交方入口是 `crates/platform/src/services/gpu_gate.rs` 的 `GpuGate`（行内补全走交互层，语义索引走背景层） |
 | §3 显存四类配额 | `crates/render/src/budget.rs`：`Use::{Glyphs, Images, Model, Scratch}` + `Quotas` + `Ledger`；4 GB 设备的表就是 §3 那张，设备更大按比例放大 |
 | §4 adapter 显式化 | `AdapterChoice::{HighPerformance, LowPower, Software}` + `CODEWEAVER_ADAPTER`，不再写死 `HighPerformance` |
-| §5 设备丢失可恢复 | 设备丢失回调 → 丢弃整个 renderer → 重建 device/管线/图集 → 请求全量重绘 |
+| §5 设备丢失可恢复 | 设备丢失回调 → 丢弃整个 renderer → 重建 device/管线/图集 → 请求全量重绘；每 100 ms poll 一次设备（`Renderer::poll_the_device`），没接住的 GPU 错误写进日志而不是带走进程（`make_the_device` 里的 `on_uncaptured_error`） |
 | §6 GPU 计时成为产品的一部分 | `crates/render/src/frame_stats.rs` 写报告，`crates/render/src/gate.rs` 判门禁，CI 读它 |
 
 两处实现上的偏差，值得写下来：
@@ -133,6 +133,35 @@ device → 重新创建管线与图集 → 请求一次全量重绘。
   落地后，软件适配器跑出来的数字判为**未验证**而不是通过或失败——它说明不了硬件。
   门禁因此有三种状态：通过、不通过、**未验证**（`Verdict::measured`）。把「没量到」
   判成「不通过」会让 CI 变成永远红的噪声；判成「通过」则是撒谎。
+- **设备丢失要有人去问，而且问的时候不能 panic。** wgpu 的设备丢失回调**只在设备被
+  poll 的时候**才被调用：编辑器每 100 ms 问一次「设备还在吗」
+  （`Renderer::poll_the_device`），没有这个 poll，回调永远不会响，编辑器会一直往
+  一台死设备上画，看起来还活着。而 wgpu **默认把没接住的错误当致命错误**
+  （`default_error_handler` 直接 `panic!`）：设备丢了之后的第一帧会把整个编辑器
+  带走，恢复路径根本没机会跑。现在设备一建好就装了自己的错误处理器
+  （`on_uncaptured_error`），错误写进日志而不是带走进程。
+  **光有重建路径不够**：没人问就永远不知道设备没了，知道了但先 panic 了也来不及重建。
+
+## 故障注入（2026-12-06）
+
+§2 的验收有三条红线，其中两条说的是「设备出事的时候编辑器怎么办」。它们此前
+**一次都没有实测过**——只有代码，没有数字。现在有了两层：
+
+| 层 | 在哪 | 量什么 | 能不能在 CI 里跑 |
+|---|---|---|---|
+| 演练（无窗口） | `crates/render/src/fault.rs` + `crates/render/src/bin/fault-drill.rs` | 显存打满 95% 不崩；后台层满载不吃实时层的份额；设备真被销毁后能再造一个 | 能（软件适配器） |
+| 窗口检查（有窗口） | `tools/device-loss-check.ps1` | 设备真被销毁后，窗口在 2 秒内画回来，而且**没保存的内容还在** | 能（它不点也不按键） |
+
+演练和编辑器**共用同一条设备创建的路**（`make_the_device` / `make_the_ledger`），
+否则测的是另一台设备。设备的丢失是**真的**：`wgpu::Device::destroy()` 真销毁设备，
+靠生产用的 `DeviceLoss` 回调听到，不是打标志模拟。
+
+窗口检查靠环境变量布置故障（`CODEWEAVER_FAULT_DEVICE_LOSS` 命名「出现即触发」的
+文件，`CODEWEAVER_FAULT_REPORT` 命名报告的落点），编辑器里的接线在
+`crates/platform/src/fault.rs`。故障触发时编辑器会**先把一段没保存的文字写进屏幕上的
+文档**（走的是编辑器自己写字的那条路），再销毁设备——否则「没保存的内容有没有丢」
+这个问题没有对象。检查读三样东西：编辑器写的报告（丢了没有、多久回来）、
+窗口的像素（画回来了没有、那段文字还在不在）、磁盘上的文件（那段文字确实没被保存）。
 
 ## 被否决的方案
 

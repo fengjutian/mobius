@@ -8,6 +8,7 @@ mod images;
 mod scene;
 mod schedule;
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::{borrow::Cow, collections::HashMap};
 
@@ -726,6 +727,9 @@ impl Renderer {
     /// window; this is the one the editor itself uses, so that the window
     /// can be part of the measurement.
     pub fn lose_the_device(&self) {
+        // The editor is told at once that the device is gone: the frame that
+        // comes after the loss must not touch a device that answers nothing.
+        self.gpu.destroyed.store(true, Ordering::Relaxed);
         self.gpu.device.destroy();
     }
 
@@ -872,6 +876,11 @@ impl Renderer {
         // A device that was lost cannot draw anything: every resource on it is
         // gone. Saying so is better than drawing into a device that answers
         // nothing — the caller has to make a new one.
+        if self.gpu.destroyed.load(Ordering::Relaxed) {
+            return Err(RendererError::DeviceLost {
+                reason: "the device was destroyed".to_owned(),
+            });
+        }
         if let Some(reason) = self.gpu.device_lost() {
             return Err(RendererError::DeviceLost { reason });
         }

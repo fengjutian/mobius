@@ -11,6 +11,7 @@
 //! chosen to be compatible with it: a device that cannot present to the window
 //! it was made for is not a device this editor can use.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use winit::window::Window;
@@ -133,6 +134,13 @@ pub struct GpuContext {
     pub(crate) ledger: Ledger,
     /// The adapter that was asked for, so that the log can say it.
     pub(crate) choice: AdapterChoice,
+    /// Whether the device was destroyed on purpose.
+    ///
+    /// The device is really gone when it is: every call on it fails, and the
+    /// frame that comes after the loss must not touch it at all. The editor
+    /// is told at once, so that the frame after the loss is a frame that is
+    /// not drawn instead of a frame that fails in the middle of the driver.
+    pub(crate) destroyed: AtomicBool,
 }
 
 impl GpuContext {
@@ -170,6 +178,7 @@ impl GpuContext {
             device_lost,
             ledger,
             choice,
+            destroyed: AtomicBool::new(false),
         })
     }
 

@@ -257,11 +257,11 @@ cargo run -p codeweaver-platform --example file_agent_check
 
 ## 窗口级回归
 
-`tools/` 下有 33 个检查，每个都在真窗口里做一件事。串行跑它们的是：
+`tools/` 下有 36 个检查，每个都在真窗口里做一件事。串行跑它们的是：
 
 ```powershell
-powershell -File tools\run-window-regression.ps1                 # 28 个要桌面的检查
-powershell -File tools\run-window-regression.ps1 -Group external # 不抢桌面的那 5 个
+powershell -File tools\run-window-regression.ps1                 # 29 个要桌面的检查
+powershell -File tools\run-window-regression.ps1 -Group external # 不抢桌面的那 7 个
 ```
 
 **要桌面的检查会抢前台、注入按键、杀进程**，所以本地跑之前先想清楚；
