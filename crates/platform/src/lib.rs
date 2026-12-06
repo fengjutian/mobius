@@ -22050,10 +22050,7 @@ mod tests {
         assert_eq!(page.visible().len(), 1, "only the endpoint is left");
         // Enter starts to write in the box of the setting.
         app.handle_page_key(&named(NamedKey::Enter), None);
-        app.handle_page_key(
-            &Key::Character("h"),
-            Some("http://127.0.0.1:11434"),
-        );
+        app.handle_page_key(&Key::Character("h"), Some("http://127.0.0.1:11434"));
         // Enter keeps what is written.
         app.handle_page_key(&named(NamedKey::Enter), None);
 

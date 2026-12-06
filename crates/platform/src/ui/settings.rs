@@ -1586,11 +1586,7 @@ fn draw_control(
             let text = written.unwrap_or(value.as_str());
             scene.push_quad(rect, colors.input, viewport);
             stroke(scene, viewport, rect, colors.border);
-            let shown = if text.is_empty() {
-                "未设置"
-            } else {
-                text
-            };
+            let shown = if text.is_empty() { "未设置" } else { text };
             let color = if text.is_empty() {
                 colors.placeholder
             } else {
@@ -1808,12 +1804,7 @@ mod tests {
     fn what_is_written_in_the_box_of_a_setting_is_kept() {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         // The setting that is picked is the one that is written in.
-        page.select(page.row_of(
-            page.settings()
-                .iter()
-                .position(|setting| setting.id == crate::ai_endpoints::COMPLETION_URL)
-                .expect("the setting is in the list"),
-        ).expect("the setting is shown"));
+        select(&mut page, crate::ai_endpoints::COMPLETION_URL);
         assert!(page.begin_editing(), "the box of the setting is written in");
         assert!(page.is_editing());
         page.type_in_the_box("http://127.0.0.1:11434");
@@ -1821,10 +1812,7 @@ mod tests {
         let (id, value) = page.keep_what_is_written().expect("the text is kept");
         assert_eq!(id, crate::ai_endpoints::COMPLETION_URL);
         assert_eq!(value, Value::Text("http://127.0.0.1:11434".to_owned()));
-        assert!(
-            !page.is_editing(),
-            "the box is not written in anymore"
-        );
+        assert!(!page.is_editing(), "the box is not written in anymore");
         assert_eq!(
             page.value_of(crate::ai_endpoints::COMPLETION_URL),
             Some(Value::Text("http://127.0.0.1:11434".to_owned())),
@@ -1835,16 +1823,8 @@ mod tests {
     #[test]
     fn a_setting_that_is_not_a_box_is_not_written_in() {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-        page.select(page.row_of(
-            page.settings()
-                .iter()
-                .position(|setting| setting.id == COLOR_THEME)
-                .expect("the setting is in the list"),
-        ).expect("the setting is shown"));
-        assert!(
-            !page.begin_editing(),
-            "a list of choices is not written in"
-        );
+        select(&mut page, COLOR_THEME);
+        assert!(!page.begin_editing(), "a list of choices is not written in");
         assert!(!page.is_editing());
     }
 

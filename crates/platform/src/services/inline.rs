@@ -878,7 +878,9 @@ mod tests {
             "the first piece is on offer before the whole answer is: {seen:?}"
         );
         assert_eq!(
-            inline.suggestion().map(|suggestion| suggestion.text.clone()),
+            inline
+                .suggestion()
+                .map(|suggestion| suggestion.text.clone()),
             Some("42;".to_owned()),
             "the whole answer is on offer at the end"
         );

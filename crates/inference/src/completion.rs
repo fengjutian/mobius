@@ -393,11 +393,7 @@ fn piece_of_a_line(line: &str, streamed: &mut bool) -> Option<String> {
         .into_iter()
         .map(|choice| choice.text)
         .collect();
-    if text.is_empty() {
-        None
-    } else {
-        Some(text)
-    }
+    if text.is_empty() { None } else { Some(text) }
 }
 
 /// The backend that the environment asks for.
@@ -419,7 +415,9 @@ pub fn backend_from_env() -> Result<Arc<dyn CompletionBackend>, CompletionError>
 ///
 /// The route says where the work goes and which model does it: the backend
 /// is that model, and nothing else decides.
-pub fn backend_for_route(route: &crate::Route) -> Result<Arc<dyn CompletionBackend>, CompletionError> {
+pub fn backend_for_route(
+    route: &crate::Route,
+) -> Result<Arc<dyn CompletionBackend>, CompletionError> {
     Ok(Arc::new(HttpBackend::new(
         route.endpoint.trim(),
         route.model.clone(),
@@ -558,11 +556,8 @@ mod tests {
     #[test]
     fn a_line_of_a_stream_carries_the_piece_it_holds() {
         let mut streamed = false;
-        let piece = piece_of_a_line(
-            "data: {\"choices\":[{\"text\":\"let \"}]}\n",
-            &mut streamed,
-        )
-        .expect("the line carries a piece");
+        let piece = piece_of_a_line("data: {\"choices\":[{\"text\":\"let \"}]}\n", &mut streamed)
+            .expect("the line carries a piece");
         assert_eq!(piece, "let ");
         assert!(streamed, "the answer came in pieces");
     }
@@ -579,10 +574,7 @@ mod tests {
         let mut streamed = false;
         assert!(piece_of_a_line("\n", &mut streamed).is_none());
         assert!(piece_of_a_line("event: message\n", &mut streamed).is_none());
-        assert!(
-            !streamed,
-            "the answer has not come in pieces yet"
-        );
+        assert!(!streamed, "the answer has not come in pieces yet");
     }
 
     #[test]
@@ -714,7 +706,9 @@ mod tests {
     fn a_piece_that_comes_after_a_line_break_is_still_a_piece() {
         // The line of the piece may be cut in two by the network: the piece
         // is only read when the line is whole.
-        let backend = backend_of("data: {\"choices\":[{\"text\":\"let \"}]}\n\ndata: {\"choices\":[{\"text\":\"value\"}]}\n\n");
+        let backend = backend_of(
+            "data: {\"choices\":[{\"text\":\"let \"}]}\n\ndata: {\"choices\":[{\"text\":\"value\"}]}\n\n",
+        );
         let mut pieces: Vec<String> = Vec::new();
         let completion = backend
             .complete_in_pieces(&request("fn main() {", "}"), &mut |piece| {

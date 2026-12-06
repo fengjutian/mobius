@@ -77,20 +77,26 @@ pub fn the_embedding_backend(settings: &UserSettings) -> Box<dyn EmbeddingBacken
 /// The name says which model it is and where its data ends up: `qwen（本机）`
 /// and `qwen（远程）` are not the same promise.
 pub fn the_name_of_the_completion_model(settings: &UserSettings) -> String {
-    let router =
-        codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
+    let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
     match router.route(Task::Completion) {
-        Ok(route) => format!("{}（{}）", route.model, the_name_of_the_place(route.placement)),
+        Ok(route) => format!(
+            "{}（{}）",
+            route.model,
+            the_name_of_the_place(route.placement)
+        ),
         Err(_) => "没有配置行内补全的模型".to_owned(),
     }
 }
 
 /// The name of the model of the semantic index, and where it is.
 pub fn the_name_of_the_embedding_model(settings: &UserSettings) -> String {
-    let router =
-        codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
+    let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
     match router.route(Task::Embedding) {
-        Ok(route) => format!("{}（{}）", route.model, the_name_of_the_place(route.placement)),
+        Ok(route) => format!(
+            "{}（{}）",
+            route.model,
+            the_name_of_the_place(route.placement)
+        ),
         Err(_) => "词法向量（没有模型，本机）".to_owned(),
     }
 }
