@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn the_panel_lists_the_commands_of_the_editor() {
-        let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator());
+        let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
         let titles: Vec<&str> = palette
             .rows()
             .into_iter()
@@ -512,7 +512,7 @@ mod tests {
 
     #[test]
     fn writing_in_the_box_narrows_the_list_down() {
-        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator());
+        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
         for letter in ["t", "e", "r"] {
             palette.handle_key(&Key::Character(letter), Some(letter), false);
         }
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn the_letters_are_matched_without_the_case_counting() {
-        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator());
+        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
         palette.handle_key(&Key::Character("F"), Some("F"), false);
         let titles: Vec<&str> = palette
             .rows()
@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn a_command_that_cannot_be_used_is_still_listed() {
-        let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator());
+        let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
         let rename = palette
             .rows()
             .into_iter()
@@ -549,7 +549,7 @@ mod tests {
 
     #[test]
     fn the_enter_key_runs_the_command_that_is_picked() {
-        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator());
+        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
         // The first command of the list is picked: the down key takes the
         // next one.
         palette.handle_key(&Key::<&str>::Named(NamedKey::ArrowDown), None, false);
@@ -559,7 +559,7 @@ mod tests {
 
     #[test]
     fn the_group_of_a_command_is_what_is_written_to_find_it() {
-        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator());
+        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
         // The group is part of what the panel looks for: the name of an
         // extension finds the commands of that extension.
         for letter in ["终", "端"] {
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn the_group_of_a_command_is_carried_by_its_row() {
-        let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator());
+        let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
         let row = palette
             .rows()
             .into_iter()
@@ -586,10 +586,47 @@ mod tests {
 
     #[test]
     fn the_escape_key_closes_the_panel() {
-        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator());
+        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
         assert_eq!(
             palette.handle_key(&Key::<&str>::Named(NamedKey::Escape), None, false),
             PaletteCommand::Close
+        );
+    }
+
+    #[test]
+    fn the_letters_of_the_word_may_stand_apart() {
+        let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+        // The word is in the id of the command, spread over it: `fmt` finds
+        // `editor.format`, the way VS Code finds it.
+        for letter in ["f", "m", "t"] {
+            palette.handle_key(&Key::Character(letter), Some(letter), false);
+        }
+        let ids: Vec<&str> = palette
+            .rows()
+            .iter()
+            .map(|row| row.command.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["editor.format"]);
+    }
+
+    #[test]
+    fn the_commands_that_were_used_lately_come_first() {
+        let palette = CommandPalette::open(
+            &registry(),
+            &Context::default(),
+            &ContextKeys::new(),
+            &translator(),
+            &["editor.rename".to_owned()],
+        );
+        let ids: Vec<&str> = palette
+            .rows()
+            .iter()
+            .map(|row| row.command.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec!["editor.rename", "terminal.open", "editor.format"],
+            "the command that was used lately comes first, the rest keep the order of their groups"
         );
     }
 }

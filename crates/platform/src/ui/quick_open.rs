@@ -490,4 +490,38 @@ mod tests {
         assert_eq!(rect.origin.x, (1600.0 - WIDTH) / 2.0);
         assert!(rect.origin.x > body.origin.x + 100.0, "it is not glued to the left edge of the text");
     }
+
+    #[test]
+    fn the_letters_of_the_word_may_stand_apart() {
+        let root = crate::testing::scratch_dir("quick-open-fuzzy");
+        fs::write(root.join("zeta.rs"), "").unwrap();
+        fs::write(root.join("alpha.rs"), "").unwrap();
+        let mut panel = QuickOpen::new(vec![root.clone()]);
+
+        // `zrs` is in `zeta.rs`, spread over it: the file is found even though
+        // the letters do not stand next to each other.
+        panel.handle(&Key::Character("zrs"), Some("zrs"), false);
+
+        let shown: Vec<_> = panel.shown().cloned().collect();
+        assert_eq!(shown, vec![root.join("zeta.rs")]);
+    }
+
+    #[test]
+    fn the_files_that_were_opened_lately_come_first() {
+        let root = crate::testing::scratch_dir("quick-open-recent");
+        fs::write(root.join("alpha.rs"), "").unwrap();
+        fs::write(root.join("beta.rs"), "").unwrap();
+        let panel = QuickOpen::with_worktree_and_recent(
+            vec![root.clone()],
+            &Worktree::default(),
+            vec![root.join("beta.rs")],
+        );
+
+        let shown: Vec<_> = panel.shown().cloned().collect();
+        assert_eq!(
+            shown,
+            vec![root.join("beta.rs"), root.join("alpha.rs")],
+            "the file that was opened lately comes first, the rest keep the order they were found in"
+        );
+    }
 }

@@ -30581,6 +30581,86 @@ mod tests {
     }
 
     #[test]
+    fn a_command_that_was_run_is_remembered_and_put_back() {
+        let directory = scratch_dir("recent-command");
+        let session = directory.join(session::FILE_NAME);
+        let mut app = NativeApplication::new(None).unwrap();
+        app.set_session_path(session.clone());
+
+        assert!(app.run_named_command("workbench.commandPalette"));
+        assert_eq!(
+            app.recent.commands.first().map(String::as_str),
+            Some("workbench.commandPalette"),
+            "the command that ran is one of the commands that were used lately"
+        );
+
+        // The list is there the next time the editor starts.
+        let mut second = NativeApplication::new(None).unwrap();
+        second.set_session_path(session);
+        assert_eq!(
+            second.recent.commands.first().map(String::as_str),
+            Some("workbench.commandPalette")
+        );
+    }
+
+    #[test]
+    fn a_file_that_was_opened_is_remembered_and_put_back() {
+        let directory = scratch_dir("recent-file");
+        let session = directory.join(session::FILE_NAME);
+        let first = directory.join("first.rs");
+        let second_file = directory.join("second.rs");
+        fs::write(&first, "one\n").unwrap();
+        fs::write(&second_file, "two\n").unwrap();
+        let mut app = NativeApplication::new(None).unwrap();
+        app.set_session_path(session.clone());
+
+        assert!(app.open_file(&first));
+        assert!(app.open_file(&second_file));
+        // A file that is opened again comes back to the front.
+        assert!(app.open_file(&first));
+        let files = app.recent.files.clone();
+        assert_eq!(
+            files,
+            vec![
+                first.to_string_lossy().to_string(),
+                second_file.to_string_lossy().to_string()
+            ]
+        );
+
+        let mut second = NativeApplication::new(None).unwrap();
+        second.set_session_path(session);
+        assert_eq!(second.recent.files, files);
+    }
+
+    #[test]
+    fn the_files_of_a_window_that_is_put_back_are_not_remembered() {
+        let directory = scratch_dir("recent-resume");
+        let session = directory.join(session::FILE_NAME);
+        let file = directory.join("main.rs");
+        fs::write(&file, "one\n").unwrap();
+        let mut app = NativeApplication::new(None).unwrap();
+        app.set_session_path(session);
+
+        let window = Session {
+            workspace: None,
+            files: vec![session::OpenFile::new(file.to_string_lossy().to_string())],
+            columns: vec![session::Column {
+                tabs: vec![0],
+                front: 0,
+            }],
+            active: 0,
+            shape: None,
+        };
+        app.resume(&window);
+
+        assert!(
+            app.recent.files.is_empty(),
+            "the file of a window that is put back was not opened now: {:?}",
+            app.recent.files
+        );
+    }
+
+    #[test]
     fn a_preview_replaces_only_a_clean_unpinned_preview() {
         let directory = scratch_dir("tab-preview-replacement");
         let first = directory.join("first.txt");

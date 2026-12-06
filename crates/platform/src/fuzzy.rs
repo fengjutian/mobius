@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn the_best_of_several_texts_is_the_score_of_the_thing() {
         let best = the_best_score_of(["nothing here", "FooBar"], "fb").expect("it matches");
-        assert_eq!(best, the_score_of("FooBar", "fb"));
+        assert_eq!(best, the_score_of("FooBar", "fb").expect("it matches"));
     }
 
     #[test]
