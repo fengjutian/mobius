@@ -21,6 +21,7 @@
 //! [ADR-0013]: ../../../docs/adr/0013-inference-backend.md
 
 use std::{
+    collections::VecDeque,
     sync::{
         Arc,
         mpsc::{Receiver, TryRecvError, channel},
@@ -90,11 +91,20 @@ pub struct Suggestion {
     pub tab: usize,
 }
 
+/// What the model said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Said {
+    /// A piece of the answer, as it arrived.
+    Piece(String),
+    /// The answer is over: the whole text, or the reason there is none.
+    Done(Result<String, String>),
+}
+
 /// The answer of the model, with the place it was asked about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Answer {
     /// What the model said.
-    text: Result<String, String>,
+    said: Said,
     /// The offset of the caret when it was asked.
     offset: usize,
     /// The version of the text when it was asked.
@@ -103,6 +113,31 @@ struct Answer {
     tab: usize,
     /// When the question was asked.
     asked_at: Instant,
+    /// The indentation of the line of the caret.
+    ///
+    /// The answer is cut where it leaves the block of the line, and the
+    /// indentation of that line is what says where the block ends.
+    indent: usize,
+}
+
+/// The answer that is coming, piece by piece.
+///
+/// The pieces of one answer are put together: the ghost text grows while the
+/// answer comes, and the first word is on offer long before the last one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Coming {
+    /// The text that has arrived so far.
+    text: String,
+    /// The offset of the caret when the question was asked.
+    offset: usize,
+    /// The version of the text when the question was asked.
+    version: BufferVersion,
+    /// Which tab of the window it was asked in.
+    tab: usize,
+    /// When the question was asked.
+    asked_at: Instant,
+    /// The indentation of the line of the caret.
+    indent: usize,
 }
 
 /// The inline completion of the editor.
@@ -133,8 +168,13 @@ pub struct Inline {
     /// has a share of the frame. When the frame has no room, the answer waits
     /// for the next one instead of making the frame late.
     gate: GpuGate,
-    /// The answer that came and could not be shown yet.
-    waiting: Option<Answer>,
+    /// The answers that came and could not be shown yet.
+    ///
+    /// There can be more than one: the pieces of an answer come one after
+    /// another, and the frame may have room for only some of them.
+    waiting: VecDeque<Answer>,
+    /// The answer that is coming, piece by piece.
+    coming: Option<Coming>,
 }
 
 impl Default for Inline {
@@ -164,7 +204,8 @@ impl Inline {
             pending: None,
             budget: budget_from_env(),
             gate: GpuGate::open(),
-            waiting: None,
+            waiting: VecDeque::new(),
+            coming: None,
         }
     }
 
@@ -236,23 +277,59 @@ impl Inline {
         // The thread is left to finish on its own: the window may be gone by
         // then, and the answer is dropped then.
         std::thread::spawn(move || {
-            let text = match backend.complete(&request) {
-                Ok(completion) => Ok(trim_to_the_block(&completion.text, indent, MAX_LINES)),
+            // The answer comes in pieces: every piece is sent as soon as it
+            // is there, so that the ghost text grows while the model is
+            // still writing.
+            let mut pieces: Vec<String> = Vec::new();
+            let result = backend.complete_in_pieces(&request, &mut |piece| {
+                pieces.push(piece.to_owned());
+                let _ = sender.send(Answer {
+                    said: Said::Piece(piece.to_owned()),
+                    offset,
+                    version,
+                    tab,
+                    asked_at,
+                    indent,
+                });
+            });
+            let text = match result {
+                Ok(completion) => {
+                    // The whole answer is the pieces that arrived: a server
+                    // that streams says the same thing in pieces.
+                    let whole = if pieces.is_empty() {
+                        completion.text
+                    } else {
+                        pieces.concat()
+                    };
+                    Ok(trim_to_the_block(&whole, indent, MAX_LINES))
+                }
                 Err(error) => Err(error.to_string()),
             };
             let _ = sender.send(Answer {
-                text,
+                said: Said::Done(text),
                 offset,
                 version,
                 tab,
                 asked_at,
+                indent,
             });
         });
         self.answer = Some(answers);
         self.asked = Some(question.prefix);
         // The suggestion that was on offer is about a text that has changed.
         self.suggestion = None;
+        // The pieces of the answer that was before are not pieces of this one.
+        self.coming = None;
         true
+    }
+
+    /// Whether an answer is on its way.
+    ///
+    /// The window wakes up more often while an answer is coming: the ghost
+    /// text is written as the pieces arrive, and an answer that waits for
+    /// the next wake-up is an answer the person sees late.
+    pub fn is_waiting(&self) -> bool {
+        self.answer.is_some()
     }
 
     /// Collects the answer of the model, if it has come.
@@ -277,9 +354,9 @@ impl Inline {
         // An answer that came when the frame had no room for it is offered
         // again now: the ghost text is work of the interactive layer, and the
         // layer has a share of the frame.
-        if let Some(answer) = self.waiting.take() {
+        if let Some(answer) = self.waiting.pop_front() {
             if !self.gate.allows(Layer::Interactive, GHOST_TEXT_COST_MS) {
-                self.waiting = Some(answer);
+                self.waiting.push_front(answer);
                 return changed;
             }
             changed |= self.offer(answer, editor);
@@ -289,10 +366,7 @@ impl Inline {
             return changed;
         };
         let answer = match answers.try_recv() {
-            Ok(answer) => {
-                self.answer = None;
-                answer
-            }
+            Ok(answer) => answer,
             Err(TryRecvError::Empty) => return changed,
             Err(TryRecvError::Disconnected) => {
                 self.answer = None;
@@ -313,28 +387,51 @@ impl Inline {
     fn offer(&mut self, answer: Answer, editor: &Editor) -> bool {
         let buffer = editor.buffer();
         let caret = editor.caret().0;
-        match answer.text {
-            Ok(text) => {
-                // The answer is of no use when it is late: the person has
-                // moved on, and the text it was written for is gone.
+        match answer.said {
+            Said::Piece(piece) => {
+                // A piece that is late is of no use: the person has moved on,
+                // and the text it was written for is gone.
                 if answer.asked_at.elapsed() > self.budget {
                     return true;
                 }
-                // The answer is of no use when the text has moved on since
-                // the question. The question is asked again for the text
-                // that is there now: one question at a time, and the last
-                // one is about the text the person has finished with.
+                // The piece is of no use when the text has moved on since the
+                // question. The question is asked again for the text that is
+                // there now: one question at a time, and the last one is
+                // about the text the person has finished with.
                 if answer.version != buffer.version() {
-                    // The text may be the same as it was: the question about
-                    // it is asked again.
                     self.asked = None;
                     self.pending = Some((answer.tab, Instant::now()));
+                    self.coming = None;
                     return true;
                 }
-                // The answer is of no use when the caret is somewhere else.
+                // The piece is of no use when the caret is somewhere else.
                 if answer.offset != caret {
                     return true;
                 }
+                // The pieces of one answer are put together: the ghost text
+                // grows while the answer comes.
+                let coming = self.coming.get_or_insert_with(|| Coming {
+                    text: String::new(),
+                    offset: answer.offset,
+                    version: answer.version,
+                    tab: answer.tab,
+                    asked_at: answer.asked_at,
+                    indent: answer.indent,
+                });
+                if coming.offset != answer.offset || coming.version != answer.version {
+                    // A piece of another answer: the one that was coming is
+                    // not the one that is coming now.
+                    *coming = Coming {
+                        text: String::new(),
+                        offset: answer.offset,
+                        version: answer.version,
+                        tab: answer.tab,
+                        asked_at: answer.asked_at,
+                        indent: answer.indent,
+                    };
+                }
+                coming.text.push_str(&piece);
+                let text = trim_to_the_block(&coming.text, coming.indent, MAX_LINES);
                 if text.trim().is_empty() {
                     return true;
                 }
@@ -344,14 +441,57 @@ impl Inline {
                     version: answer.version,
                     tab: answer.tab,
                 });
+                true
             }
-            Err(error) => {
-                // A model that cannot be reached is not the business of the
-                // person who is typing: the editor says nothing.
-                tracing::warn!("the model did not answer: {error}");
+            Said::Done(result) => {
+                // The answer is over: no more pieces are coming.
+                self.answer = None;
+                self.coming = None;
+                match result {
+                    Ok(text) => {
+                        // The answer is of no use when it is late: the person
+                        // has moved on, and the text it was written for is
+                        // gone.
+                        if answer.asked_at.elapsed() > self.budget {
+                            return true;
+                        }
+                        // The answer is of no use when the text has moved on
+                        // since the question. The question is asked again for
+                        // the text that is there now: one question at a time,
+                        // and the last one is about the text the person has
+                        // finished with.
+                        if answer.version != buffer.version() {
+                            // The text may be the same as it was: the
+                            // question about it is asked again.
+                            self.asked = None;
+                            self.pending = Some((answer.tab, Instant::now()));
+                            return true;
+                        }
+                        // The answer is of no use when the caret is somewhere
+                        // else.
+                        if answer.offset != caret {
+                            return true;
+                        }
+                        if text.trim().is_empty() {
+                            return true;
+                        }
+                        self.suggestion = Some(Suggestion {
+                            text,
+                            offset: answer.offset,
+                            version: answer.version,
+                            tab: answer.tab,
+                        });
+                    }
+                    Err(error) => {
+                        // A model that cannot be reached is not the business
+                        // of the person who is typing: the editor says
+                        // nothing.
+                        tracing::warn!("the model did not answer: {error}");
+                    }
+                }
+                true
             }
         }
-        true
     }
 
     /// The suggestion that is on offer.
@@ -410,6 +550,7 @@ impl Inline {
     /// Throws the suggestion away.
     pub fn dismiss(&mut self) {
         self.suggestion = None;
+        self.coming = None;
     }
 
     /// Takes the suggestion into the text, and takes the part of it that the

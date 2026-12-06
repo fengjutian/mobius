@@ -97,6 +97,25 @@ pub trait CompletionBackend: Send + Sync {
 
     /// Writes what could come next.
     fn complete(&self, request: &CompletionRequest) -> Result<Completion, CompletionError>;
+
+    /// Writes what could come next, in pieces, as the pieces arrive.
+    ///
+    /// The caller does not care where the pieces come from, only that it can
+    /// show them while they are still coming: the first word of a suggestion
+    /// that arrives early is worth more than the whole suggestion that
+    /// arrives late. A backend that cannot stream says the whole answer at
+    /// once, which is what this does by default.
+    fn complete_in_pieces(
+        &self,
+        request: &CompletionRequest,
+        on_piece: &mut dyn FnMut(&str),
+    ) -> Result<Completion, CompletionError> {
+        let completion = self.complete(request)?;
+        if !completion.text.is_empty() {
+            on_piece(&completion.text);
+        }
+        Ok(completion)
+    }
 }
 
 /// A backend that asks a server for the completion.
@@ -121,11 +140,25 @@ impl HttpBackend {
     ) -> Result<Self, CompletionError> {
         let client = reqwest_client::ReqwestClient::proxy_and_user_agent(None, "CodeWeaver")
             .map_err(|error| CompletionError::Unreachable(error.to_string()))?;
-        Ok(Self {
+        Ok(Self::with_client(base_url, model, Arc::new(client)))
+    }
+
+    /// A backend that asks the server at `base_url`, through the client that
+    /// is given.
+    ///
+    /// The client is a parameter so that the shape of the answer can be
+    /// tested without a server: what is tested is the answer of a server, not
+    /// the network that carries it.
+    pub fn with_client(
+        base_url: impl Into<String>,
+        model: impl Into<String>,
+        client: Arc<dyn HttpClient>,
+    ) -> Self {
+        Self {
             base_url: base_url.into(),
             model: model.into(),
-            client: Arc::new(client),
-        })
+            client,
+        }
     }
 
     /// The address of the server.
@@ -148,6 +181,18 @@ struct TheRequest<'a> {
     max_tokens: usize,
     temperature: f32,
     stop: Vec<String>,
+    /// Whether the server should send the answer in pieces.
+    ///
+    /// The field is left out when it is false: a request that says nothing
+    /// new is a request that cannot break a server that does not know the
+    /// field.
+    #[serde(skip_serializing_if = "is_not_streaming")]
+    stream: bool,
+}
+
+/// Whether the field of the request is left out.
+fn is_not_streaming(stream: &bool) -> bool {
+    !*stream
 }
 
 /// The answer of the server.
@@ -181,6 +226,7 @@ impl CompletionBackend for HttpBackend {
             // languages, and the model that keeps going past them is writing
             // something the person did not ask for.
             stop: vec!["\n\n\n".to_owned()],
+            stream: false,
         };
         // The deadline is the whole budget of the editor: the answer that
         // comes after it is of no use, because the person has moved on.
@@ -222,6 +268,137 @@ impl CompletionBackend for HttpBackend {
             .next()
             .ok_or_else(|| CompletionError::BadAnswer("没有给出补全".to_owned()))?;
         Ok(Completion { text: choice.text })
+    }
+
+    /// Writes what could come next, piece by piece, as the pieces arrive.
+    ///
+    /// The server is asked for a stream: it answers with lines of the shape
+    /// `data: {"choices":[{"text":"..."}]}`, one line for one piece, and
+    /// `data: [DONE]` when there is nothing more. Every piece is handed over
+    /// as soon as its line has been read, so the first word of the answer is
+    /// on offer long before the last one is.
+    ///
+    /// A server that does not know the field of the stream answers with the
+    /// whole answer in one piece: the body is read as one answer, and the
+    /// piece is handed over when the body is there.
+    fn complete_in_pieces(
+        &self,
+        request: &CompletionRequest,
+        on_piece: &mut dyn FnMut(&str),
+    ) -> Result<Completion, CompletionError> {
+        let url = format!("{}/v1/completions", self.base_url.trim_end_matches('/'));
+        let body = TheRequest {
+            model: &self.model,
+            prompt: &request.prefix,
+            suffix: &request.suffix,
+            max_tokens: request.max_tokens,
+            temperature: 0.0,
+            stop: vec!["\n\n\n".to_owned()],
+            stream: true,
+        };
+        let deadline = if request.deadline.is_zero() {
+            DEFAULT_BUDGET
+        } else {
+            request.deadline
+        };
+        let http_request = http::request::Builder::new()
+            .uri(&url)
+            .method(http::Method::POST)
+            .header("Content-Type", "application/json")
+            .timeout(deadline)
+            .body(AsyncBody::from(Json(body)))
+            .map_err(|error| CompletionError::Unreachable(error.to_string()))?;
+        futures::executor::block_on(async {
+            let mut response = self
+                .client
+                .send(http_request)
+                .await
+                .map_err(|error| CompletionError::Unreachable(error.to_string()))?;
+            if !response.status().is_success() {
+                return Err(CompletionError::Unreachable(format!(
+                    "HTTP {}",
+                    response.status()
+                )));
+            }
+            let mut pieces: Vec<String> = Vec::new();
+            let mut whole = String::new();
+            let mut line = String::new();
+            let mut streamed = false;
+            let mut buffer = [0u8; 4096];
+            loop {
+                let read = futures::AsyncReadExt::read(response.body_mut(), &mut buffer)
+                    .await
+                    .map_err(|error| CompletionError::Unreachable(error.to_string()))?;
+                if read == 0 {
+                    break;
+                }
+                // A line ends with a byte that cannot be part of a character
+                // of the text, so a line is whole when it is there.
+                let chunk = String::from_utf8_lossy(&buffer[..read]);
+                whole.push_str(&chunk);
+                line.push_str(&chunk);
+                while let Some(index) = line.find('\n') {
+                    let text: String = line.drain(..=index).collect();
+                    if let Some(piece) = piece_of_a_line(&text, &mut streamed) {
+                        pieces.push(piece.clone());
+                        on_piece(&piece);
+                    }
+                }
+            }
+            // The last line may have no line break at its end.
+            if let Some(piece) = piece_of_a_line(&line, &mut streamed) {
+                pieces.push(piece.clone());
+                on_piece(&piece);
+            }
+            // A server that does not know the field of the stream answers in
+            // one piece: the whole body is the answer.
+            if !streamed {
+                let answer: TheAnswer = serde_json::from_str(&whole)
+                    .map_err(|error| CompletionError::BadAnswer(error.to_string()))?;
+                let text: String = answer
+                    .choices
+                    .into_iter()
+                    .map(|choice| choice.text)
+                    .collect();
+                if !text.is_empty() {
+                    pieces.push(text.clone());
+                    on_piece(&text);
+                }
+            }
+            Ok(Completion {
+                text: pieces.concat(),
+            })
+        })
+    }
+}
+
+/// The piece that a line of a streaming answer carries.
+///
+/// The lines of the stream are of two kinds: the ones that carry a piece of
+/// the answer, and the ones that do not. The flag says whether the answer
+/// came in pieces at all — a server that answers in one piece does not use
+/// the lines of the stream at all.
+fn piece_of_a_line(line: &str, streamed: &mut bool) -> Option<String> {
+    let line = line.trim();
+    let Some(payload) = line.strip_prefix("data:") else {
+        return None;
+    };
+    *streamed = true;
+    let payload = payload.trim();
+    // The end of the stream says so, and says nothing else.
+    if payload.is_empty() || payload == "[DONE]" {
+        return None;
+    }
+    let answer: TheAnswer = serde_json::from_str(payload).ok()?;
+    let text: String = answer
+        .choices
+        .into_iter()
+        .map(|choice| choice.text)
+        .collect();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
     }
 }
 
@@ -331,6 +508,7 @@ mod tests {
             max_tokens: 64,
             temperature: 0.0,
             stop: vec!["\n\n\n".to_owned()],
+            stream: false,
         };
         let body = serde_json::to_value(&request).expect("the body is written");
         assert_eq!(body["prompt"], "fn main() {");
@@ -339,6 +517,51 @@ mod tests {
         assert!(
             body.get("stream").is_none(),
             "the answer comes in one piece"
+        );
+    }
+
+    #[test]
+    fn a_request_that_wants_a_stream_says_so() {
+        let request = TheRequest {
+            model: "local-model",
+            prompt: "fn main() {",
+            suffix: "}",
+            max_tokens: 64,
+            temperature: 0.0,
+            stop: vec!["\n\n\n".to_owned()],
+            stream: true,
+        };
+        let body = serde_json::to_value(&request).expect("the body is written");
+        assert_eq!(body["stream"], true);
+    }
+
+    #[test]
+    fn a_line_of_a_stream_carries_the_piece_it_holds() {
+        let mut streamed = false;
+        let piece = piece_of_a_line(
+            "data: {\"choices\":[{\"text\":\"let \"}]}\n",
+            &mut streamed,
+        )
+        .expect("the line carries a piece");
+        assert_eq!(piece, "let ");
+        assert!(streamed, "the answer came in pieces");
+    }
+
+    #[test]
+    fn the_line_that_ends_the_stream_carries_no_piece() {
+        let mut streamed = false;
+        assert!(piece_of_a_line("data: [DONE]\n", &mut streamed).is_none());
+        assert!(streamed);
+    }
+
+    #[test]
+    fn a_line_that_is_not_of_the_stream_carries_no_piece() {
+        let mut streamed = false;
+        assert!(piece_of_a_line("\n", &mut streamed).is_none());
+        assert!(piece_of_a_line("event: message\n", &mut streamed).is_none());
+        assert!(
+            !streamed,
+            "the answer has not come in pieces yet"
         );
     }
 
@@ -419,5 +642,66 @@ mod tests {
     fn the_budget_is_the_one_that_was_asked_for() {
         let budget = budget_from_env();
         assert!(budget >= Duration::from_millis(1));
+    }
+
+    /// A backend that asks a server which answers with the body that is
+    /// given.
+    fn backend_of(body: &str) -> HttpBackend {
+        let body = body.to_owned();
+        let client = http_client::FakeHttpClient::create(move |_request| {
+            let body = body.clone();
+            async move {
+                Ok(http_client::http::Response::builder()
+                    .status(200)
+                    .body(AsyncBody::from(body))
+                    .expect("the answer of the server is written"))
+            }
+        });
+        HttpBackend::with_client("http://model.test", "test-model", client)
+    }
+
+    #[test]
+    fn the_answer_of_a_server_comes_in_pieces() {
+        let backend = backend_of(
+            "data: {\"choices\":[{\"text\":\"let \"}]}\n\n\
+             data: {\"choices\":[{\"text\":\"value = 1;\"}]}\n\n\
+             data: [DONE]\n\n",
+        );
+        let mut pieces: Vec<String> = Vec::new();
+        let completion = backend
+            .complete_in_pieces(&request("fn main() {", "}"), &mut |piece| {
+                pieces.push(piece.to_owned())
+            })
+            .expect("the model answers");
+        assert_eq!(pieces, vec!["let ".to_owned(), "value = 1;".to_owned()]);
+        assert_eq!(completion.text, "let value = 1;");
+    }
+
+    #[test]
+    fn a_server_that_does_not_stream_answers_in_one_piece() {
+        let backend = backend_of("{\"choices\":[{\"text\":\"let value = 1;\"}]}");
+        let mut pieces: Vec<String> = Vec::new();
+        let completion = backend
+            .complete_in_pieces(&request("fn main() {", "}"), &mut |piece| {
+                pieces.push(piece.to_owned())
+            })
+            .expect("the model answers");
+        assert_eq!(pieces, vec!["let value = 1;".to_owned()]);
+        assert_eq!(completion.text, "let value = 1;");
+    }
+
+    #[test]
+    fn a_piece_that_comes_after_a_line_break_is_still_a_piece() {
+        // The line of the piece may be cut in two by the network: the piece
+        // is only read when the line is whole.
+        let backend = backend_of("data: {\"choices\":[{\"text\":\"let \"}]}\n\ndata: {\"choices\":[{\"text\":\"value\"}]}\n\n");
+        let mut pieces: Vec<String> = Vec::new();
+        let completion = backend
+            .complete_in_pieces(&request("fn main() {", "}"), &mut |piece| {
+                pieces.push(piece.to_owned())
+            })
+            .expect("the model answers");
+        assert_eq!(pieces, vec!["let ".to_owned(), "value".to_owned()]);
+        assert_eq!(completion.text, "let value");
     }
 }

@@ -11,3 +11,6 @@ http_client = { path = "../http-client" }
 reqwest_client = { path = "../reqwest-client" }
 serde = { workspace = true }
 serde_json.workspace = true
+
+[dev-dependencies]
+http_client = { path = "../http-client", features = ["test-support"] }
