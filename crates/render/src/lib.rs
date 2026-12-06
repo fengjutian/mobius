@@ -712,6 +712,35 @@ impl Renderer {
     pub fn device_lost_reason(&self) -> Option<String> {
         self.gpu.device_lost()
     }
+
+    /// Destroys the device on purpose.
+    ///
+    /// This is the fault the roadmap asks to survive
+    /// ([GPU_AI_ROADMAP](../../docs/GPU_AI_ROADMAP.md) §2): a device that is
+    /// lost **on purpose**. The device is really destroyed — not a flag, not a
+    /// simulation — so the editor's own path is the one that hears about it:
+    /// the callback of the device writes the reason down, and the editor
+    /// makes another device and draws again.
+    ///
+    /// The drill ([`crate::device_drill`]) does the same thing without a
+    /// window; this is the one the editor itself uses, so that the window
+    /// can be part of the measurement.
+    pub fn lose_the_device(&self) {
+        self.gpu.device.destroy();
+    }
+
+    /// Asks the device whether it is still there.
+    ///
+    /// The device says that it was lost through a callback, and the callback
+    /// is called when the device is polled. Without this poll the editor
+    /// would keep drawing into a device that answers nothing, and would
+    /// never hear that the device was lost at all.
+    ///
+    /// The poll does not wait for anything: it only looks at what is already
+    /// there.
+    pub fn poll_the_device(&self) {
+        let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+    }
 }
 
 impl Renderer {

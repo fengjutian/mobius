@@ -10,6 +10,7 @@ bytemuck.workspace = true
 glyphon.workspace = true
 pollster.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 

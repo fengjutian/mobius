@@ -64,14 +64,14 @@ impl AdapterChoice {
         }
     }
 
-    fn power_preference(self) -> wgpu::PowerPreference {
+    pub(crate) fn power_preference(self) -> wgpu::PowerPreference {
         match self {
             AdapterChoice::HighPerformance => wgpu::PowerPreference::HighPerformance,
             AdapterChoice::LowPower | AdapterChoice::Software => wgpu::PowerPreference::LowPower,
         }
     }
 
-    fn fallback(self) -> bool {
+    pub(crate) fn fallback(self) -> bool {
         matches!(self, AdapterChoice::Software)
     }
 }
@@ -279,6 +279,15 @@ pub(crate) async fn make_the_device(
     device.set_device_lost_callback(move |reason, message| {
         said.remember(format!("{reason:?}: {message}"));
     });
+    // An error that nobody caught is written down, not a panic.
+    //
+    // A device that was lost makes every call on it fail, and the editor has
+    // to be able to notice that and make another device. A panic here would
+    // take the whole editor down before the path of the recovery could run,
+    // and the recovery is the whole point of a device that is lost.
+    device.on_uncaptured_error(Box::new(|error| {
+        tracing::error!("the GPU device had an error that nobody caught: {error}");
+    }));
     Ok((device, queue))
 }
 

@@ -105,6 +105,20 @@ jobs:
           npm ci
           npm run build
 
+      # The drill of the faults runs before the checks that take the desktop:
+      # it is headless and quick, and a drill that does not hold should stop
+      # the run before it has taken the machine over for an hour.
+      #
+      # A runner has no card: the software adapter is the path that works
+      # without one. The drill does not need the numbers of the hardware — it
+      # needs a device it can lose, and the software adapter is one.
+      - name: The drill of the faults
+        run: pwsh -File tools/fault-drill-check.ps1 -Report .dev-logs/fault-drill.txt
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          CODEWEAVER_ADAPTER: software
+
       - name: Run the checks that need the desktop
         run: pwsh -File tools/run-window-regression.ps1 -Group window -SkipBuild
         env:

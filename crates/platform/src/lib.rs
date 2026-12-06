@@ -78,6 +78,7 @@
 #[path = "services/workspace_undo.rs"] pub mod workspace_undo;
 #[path = "ui/tab_menu.rs"] mod tab_menu;
 mod theme;
+mod fault;
 #[cfg(test)]
 #[path = "support/testing.rs"] mod testing;
 #[path = "config/user_settings.rs"] mod user_settings;
@@ -531,6 +532,11 @@ pub struct NativeApplication {
     new_window_is_wanted: bool,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
+    /// The fault that is put into the editor on purpose: the device is lost.
+    ///
+    /// It is armed by the environment and by nothing else, so an editor that
+    /// runs normally does not even know that the fault exists.
+    fault: fault::DeviceLoss,
     input: TextInputState,
     modifiers: ModifiersState,
     /// The agent session, started when the user asks for it.
@@ -1653,6 +1659,7 @@ impl NativeApplication {
             new_window_is_wanted: false,
             window: None,
             renderer: None,
+            fault: fault::DeviceLoss::from_env(),
             input: TextInputState::default(),
             modifiers: ModifiersState::default(),
             agent: None,
@@ -11511,6 +11518,54 @@ impl NativeApplication {
             .is_some_and(codeweaver_render::Renderer::device_is_lost)
     }
 
+    /// What the document on screen looks like now.
+    ///
+    /// The text is hashed instead of being kept: two snapshots are compared,
+    /// not read.
+    fn the_snapshot_of_the_front_document(&self) -> fault::Snapshot {
+        let tab = front_tab(&self.groups);
+        let pane = &self.panes[tab];
+        let path = pane
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf());
+        fault::Snapshot::of(&pane.editor.text(), path, pane.is_dirty())
+    }
+
+    /// Sets the fault off: the device of the window in front is destroyed.
+    ///
+    /// The fault is the one the red line of the roadmap is about: a device
+    /// that is lost **on purpose**. The device is really destroyed — not
+    /// flagged, not simulated — so the editor's own path is the one that is
+    /// measured: the callback of the device writes the reason down, the
+    /// window notices, and another device is made.
+    ///
+    /// The work that was not saved is put into the document that is on screen
+    /// first. The red line is about that work, and there has to be some for
+    /// the question to mean anything: a device that is lost may not take the
+    /// unsaved text of the person with it.
+    fn fire_the_device_loss_fault(&mut self) {
+        if !self.fault.should_fire() {
+            return;
+        }
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        let end = TextOffset(pane.editor.text().len());
+        pane.editor.set_carets(&[end]);
+        let marker = format!("\n{}", fault::MARKER);
+        if let Err(error) = pane.editor.insert(&marker) {
+            tracing::error!("the marker of the fault did not go into the document: {error}");
+            return;
+        }
+        let snapshot = self.the_snapshot_of_the_front_document();
+        self.fault.fired(snapshot);
+        // The device is destroyed: not flagged, not simulated — destroyed.
+        if let Some(renderer) = self.renderer.as_ref() {
+            renderer.lose_the_device();
+        }
+        tracing::error!("the device of the window in front was destroyed on purpose");
+    }
+
     /// Makes a new renderer for the window in front, because the device of the
     /// old one was lost.
     ///
@@ -11528,6 +11583,11 @@ impl NativeApplication {
     /// It says whether the window has to be drawn again.
     fn rebuild_the_renderer(&mut self) -> bool {
         let Some(window) = self.window.clone() else {
+            // There is no window to draw on, so there is no device to make.
+            // The fault is told anyway: a report that says nothing at all is
+            // not a report.
+            self.fault
+                .write_the_report(self.the_snapshot_of_the_front_document(), "", false);
             return false;
         };
         let reason = self
@@ -11552,6 +11612,10 @@ impl NativeApplication {
                     format!("显卡设备丢了，已经重新建好：{reason}")
                 });
                 tracing::error!("the GPU device was lost and was rebuilt: {reason}");
+                // The fault that was put in on purpose is written down here:
+                // the device came back, and this is how long it took.
+                self.fault
+                    .write_the_report(self.the_snapshot_of_the_front_document(), &reason, true);
                 true
             }
             Err(error) => {
@@ -11560,6 +11624,8 @@ impl NativeApplication {
                 // looking at a window that will never come back.
                 self.status = Some(format!("显卡设备丢了，重新建不好：{error}"));
                 tracing::error!("the GPU device was lost and could not be rebuilt: {error}");
+                self.fault
+                    .write_the_report(self.the_snapshot_of_the_front_document(), &reason, false);
                 false
             }
         }
@@ -16260,11 +16326,23 @@ impl ApplicationHandler for NativeApplication {
         // The work that is not saved is written to a backup every few
         // seconds, so that a crash does not throw it away.
         self.pump_hot_exit();
+        // The device is asked whether it is still there. The device says that
+        // it was lost through a callback, and the callback is called when the
+        // device is polled: without this poll the editor would never hear
+        // that the device was lost at all.
+        if let Some(renderer) = self.renderer.as_ref() {
+            renderer.poll_the_device();
+        }
         // The device of the window in front may have been lost: the driver
         // gives it up when it crashes, when the graphics card changes, or
         // when a laptop changes its mind about which card to use. The window
         // is drawn with a new device then — the text of the person is not on
         // the device, so nothing of theirs is lost.
+        //
+        // The fault that is put in on purpose comes first: the device is
+        // destroyed here, and the path below is the one that has to bring it
+        // back.
+        self.fire_the_device_loss_fault();
         if self.renderer_of_the_front_window_is_lost() {
             self.rebuild_the_renderer();
             self.ask_the_windows_to_be_drawn();
@@ -20485,6 +20563,61 @@ mod tests {
         // editor says nothing and carries on.
         let mut app = NativeApplication::new(None).expect("the application starts");
         assert!(!app.rebuild_the_renderer());
+    }
+
+    #[test]
+    fn an_editor_that_was_not_asked_for_the_fault_does_not_lose_its_device() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        // The fault is off: nothing sets it off, so nothing happens.
+        app.fault = fault::DeviceLoss::default();
+
+        app.fire_the_device_loss_fault();
+
+        let text = app.panes[front_tab(&app.groups)].editor.text();
+        assert!(!text.contains(fault::MARKER), "got {text}");
+    }
+
+    #[test]
+    fn the_fault_puts_the_work_that_was_not_saved_into_the_document() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        let folder = crate::testing::scratch_dir("device-loss-fault");
+        let trigger = folder.join("go");
+        std::fs::write(&trigger, "go").expect("the file that sets the fault off is written");
+        app.fault = fault::DeviceLoss::armed(trigger, folder.join("report.json"));
+
+        app.fire_the_device_loss_fault();
+
+        let pane = &app.panes[front_tab(&app.groups)];
+        let text = pane.editor.text();
+        assert!(text.contains(fault::MARKER), "got {text}");
+        assert!(
+            pane.is_dirty(),
+            "the work of the person is not on the disk yet"
+        );
+    }
+
+    #[test]
+    fn the_report_of_the_fault_says_that_the_device_did_not_come_back() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        let folder = crate::testing::scratch_dir("device-loss-report");
+        let trigger = folder.join("go");
+        let report = folder.join("report.json");
+        std::fs::write(&trigger, "go").expect("the file that sets the fault off is written");
+        app.fault = fault::DeviceLoss::armed(trigger, report.clone());
+
+        app.fire_the_device_loss_fault();
+        // There is no window, so there is no device to make again. The report
+        // says so instead of saying nothing at all.
+        assert!(!app.rebuild_the_renderer());
+
+        let written = std::fs::read_to_string(&report).expect("the report is written");
+        let value: serde_json::Value =
+            serde_json::from_str(&written).expect("the report is JSON");
+        assert_eq!(value["lost"], true, "got {written}");
+        assert_eq!(value["recovered"], false, "got {written}");
+        assert_eq!(value["textKept"], true, "got {written}");
+        assert_eq!(value["dirtyKept"], true, "got {written}");
+        assert_eq!(value["passed"], false, "got {written}");
     }
 
     /// An application with a laid out body, for the checks that need one.
