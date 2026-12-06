@@ -601,7 +601,11 @@ impl Buffer {
         }
         let mut start = range.start.0;
         let mut end = range.end.0.max(range.start.0);
-        for change in self.changes.iter().filter(|change| change.version > version) {
+        for change in self
+            .changes
+            .iter()
+            .filter(|change| change.version > version)
+        {
             // The edits of one transaction are written down in the coordinates
             // of the version before it; each of them moves the ones after it.
             let mut shift: isize = 0;
@@ -1211,7 +1215,7 @@ mod tests {
         buffer
             .apply(Transaction::new(
                 0,
-                vec![TextEdit::new(TextOffset(0)..TextOffset(0), "oh ")]
+                vec![TextEdit::new(TextOffset(0)..TextOffset(0), "oh ")],
             ))
             .unwrap();
         // The write was in front of the range, so the text of the range moved.
@@ -1229,7 +1233,7 @@ mod tests {
         buffer
             .apply(Transaction::new(
                 0,
-                vec![TextEdit::new(TextOffset(2)..TextOffset(4), "i")]
+                vec![TextEdit::new(TextOffset(2)..TextOffset(4), "i")],
             ))
             .unwrap();
         assert_eq!(buffer.moved_range(0, range.clone()), None);
@@ -1243,7 +1247,7 @@ mod tests {
         buffer
             .apply(Transaction::new(
                 0,
-                vec![TextEdit::new(TextOffset(6)..TextOffset(6), "big ")]
+                vec![TextEdit::new(TextOffset(6)..TextOffset(6), "big ")],
             ))
             .unwrap();
         assert_eq!(

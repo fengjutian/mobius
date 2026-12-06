@@ -78,15 +78,6 @@ impl Cache {
         Self::default()
     }
 
-    /// Forgets everything.
-    ///
-    /// It is what the caller does when the world changed in a way the buffer
-    /// cannot know about: the file was read again from the disk, the project
-    /// was replaced.
-    pub fn clear(&mut self) {
-        self.entries.clear();
-    }
-
     /// The text of a piece that is still the same, and what it is worth.
     ///
     /// It is `None` when the piece has to be read again: it was never read,
@@ -279,10 +270,16 @@ fn pieces_of_the_current_file(
     if head_end > 0 {
         let (span, bytes) = the_part_of(buffer, 0, head_end);
         let (text, tokens) = the_text_of(buffer, PieceKind::FileBody, bytes, cache);
-        let mut head = Piece::new(PieceKind::FileBody, file.path, span, text, "文件开头：导入与约定")
-            .stable()
-            .at(caret_line as u32)
-            .worth(tokens);
+        let mut head = Piece::new(
+            PieceKind::FileBody,
+            file.path,
+            span,
+            text,
+            "文件开头：导入与约定",
+        )
+        .stable()
+        .at(caret_line as u32)
+        .worth(tokens);
         if file.kept_out {
             head = head.local();
         }
@@ -430,7 +427,13 @@ mod tests {
             let editor = an_editor("secret");
             let file = a_file(path, &editor);
             let other = a_file(path, &editor);
-            let snapshot = build_snapshot(Some(&file), &[other], &[], &BudgetPolicy::default(), &mut Cache::new());
+            let snapshot = build_snapshot(
+                Some(&file),
+                &[other],
+                &[],
+                &BudgetPolicy::default(),
+                &mut Cache::new(),
+            );
             assert!(snapshot.is_empty(), "{path} was offered");
         }
     }
@@ -439,7 +442,13 @@ mod tests {
     fn a_file_that_only_looks_secret_is_offered() {
         let editor = an_editor("code");
         let file = a_file("src/environment.rs", &editor);
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
+        let snapshot = build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &BudgetPolicy::default(),
+            &mut Cache::new(),
+        );
         assert!(!snapshot.is_empty());
     }
 
@@ -451,7 +460,13 @@ mod tests {
             .join("\n");
         let editor = an_editor(&text);
         let file = a_file("src/app.rs", &editor);
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
+        let snapshot = build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &BudgetPolicy::default(),
+            &mut Cache::new(),
+        );
         let window = snapshot
             .pieces
             .iter()
@@ -470,7 +485,13 @@ mod tests {
         let mut editor = an_editor(&text);
         editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
         let file = a_file("src/app.rs", &editor);
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
+        let snapshot = build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &BudgetPolicy::default(),
+            &mut Cache::new(),
+        );
         assert_eq!(snapshot.pieces[0].kind, PieceKind::FileBody);
         assert!(snapshot.pieces[0].stable);
         assert_eq!(snapshot.prefix().len(), 1);
@@ -487,11 +508,23 @@ mod tests {
         editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
         let one = {
             let file = a_file("src/app.rs", &editor);
-            build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new())
+            build_snapshot(
+                Some(&file),
+                &[],
+                &[],
+                &BudgetPolicy::default(),
+                &mut Cache::new(),
+            )
         };
         editor.set_carets(&[codeweaver_text::TextOffset(4_100)]);
         let file = a_file("src/app.rs", &editor);
-        let another = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
+        let another = build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &BudgetPolicy::default(),
+            &mut Cache::new(),
+        );
         assert_eq!(one.prefix_id, another.prefix_id);
     }
 
@@ -503,7 +536,13 @@ mod tests {
             editor: &editor,
             kept_out: true,
         };
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
+        let snapshot = build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &BudgetPolicy::default(),
+            &mut Cache::new(),
+        );
         assert!(snapshot.local_only);
     }
 
@@ -515,7 +554,13 @@ mod tests {
             editor: &editor,
             kept_out: true,
         };
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
+        let snapshot = build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &BudgetPolicy::default(),
+            &mut Cache::new(),
+        );
         assert_eq!(snapshot.pieces.len(), 1);
     }
 
@@ -548,7 +593,13 @@ mod tests {
         let other = a_file("src/other.rs", &editor);
         let current = an_editor("code");
         let file = a_file("src/app.rs", &current);
-        let snapshot = build_snapshot(Some(&file), &[other], &[], &BudgetPolicy::default(), &mut Cache::new());
+        let snapshot = build_snapshot(
+            Some(&file),
+            &[other],
+            &[],
+            &BudgetPolicy::default(),
+            &mut Cache::new(),
+        );
         let piece = snapshot
             .pieces
             .iter()
@@ -628,7 +679,12 @@ mod tests {
         let one = Buffer::new("hello");
         let another = Buffer::new("world");
         let mut cache = Cache::new();
-        the_text_of(&one, PieceKind::FileBody, TextOffset(0)..TextOffset(5), &mut cache);
+        the_text_of(
+            &one,
+            PieceKind::FileBody,
+            TextOffset(0)..TextOffset(5),
+            &mut cache,
+        );
         // The piece of the other file was never read, so the cache does not
         // have it and does not pretend to.
         assert!(

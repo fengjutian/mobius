@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use codeweaver_inference::{
     Configured, Device, EmbeddingBackend, Placement, Privacy, Task,
-    completion::{CompletionBackend, backend_for_device, backend_for_with},
+    completion::{CompletionBackend, backend_for_device},
 };
 
 use crate::user_settings::UserSettings;
@@ -52,14 +52,6 @@ pub fn the_configured_endpoints(settings: &UserSettings) -> Configured {
     }
 }
 
-/// The backend of the line completion, when there is one.
-///
-/// There is none when no model is named: the editor cannot write code on its
-/// own, and it does not pretend to.
-pub fn the_completion_backend(settings: &UserSettings) -> Option<Arc<dyn CompletionBackend>> {
-    backend_for_with(&the_configured_endpoints(settings), Privacy::MayLeave).ok()
-}
-
 /// The backend of the line completion, with the state of the machine taken
 /// into account.
 ///
@@ -70,19 +62,12 @@ pub fn the_completion_backend_on(
     settings: &UserSettings,
     device: Device,
 ) -> Option<Arc<dyn CompletionBackend>> {
-    backend_for_device(&the_configured_endpoints(settings), Privacy::MayLeave, device).ok()
-}
-
-/// The backend of the semantic index.
-///
-/// The vector that is worked out in the process is always there as the
-/// fallback: a private project can always be indexed, even when the model is
-/// somewhere else.
-pub fn the_embedding_backend(settings: &UserSettings) -> Box<dyn EmbeddingBackend> {
-    codeweaver_inference::the_backend_for_with(
+    backend_for_device(
         &the_configured_endpoints(settings),
         Privacy::MayLeave,
+        device,
     )
+    .ok()
 }
 
 /// The backend of the semantic index, with the state of the machine taken
@@ -121,10 +106,7 @@ pub struct Endpoint {
 }
 
 /// The endpoint of the semantic index.
-pub fn the_endpoint_of_the_semantic_index(
-    settings: &UserSettings,
-    device: Device,
-) -> Endpoint {
+pub fn the_endpoint_of_the_semantic_index(settings: &UserSettings, device: Device) -> Endpoint {
     let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
     match router.choose(Task::Embedding, Privacy::MayLeave, device) {
         Ok(route) => Endpoint {
@@ -286,14 +268,14 @@ mod tests {
     #[test]
     fn a_model_that_is_configured_gives_a_backend() {
         let settings = settings_of(&[(COMPLETION_URL, "http://127.0.0.1:11434")]);
-        let backend = the_completion_backend(&settings);
+        let backend = the_completion_backend_on(&settings, Device::default());
         assert!(backend.is_some(), "there is a backend to ask");
     }
 
     #[test]
     fn the_index_has_a_backend_even_without_a_model() {
         let settings = settings_of(&[]);
-        let backend = the_embedding_backend(&settings);
+        let backend = the_embedding_backend_on(&settings, Device::default());
         assert_eq!(backend.name(), "词法向量（没有模型，本机）");
     }
 

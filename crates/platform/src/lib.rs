@@ -32,7 +32,8 @@
 #[path = "services/ai_ask.rs"] mod ai_ask;
 #[path = "services/ai_endpoints.rs"] mod ai_endpoints;
 #[path = "services/device.rs"] mod device;
-#[path = "services/index_process.rs"] pub mod index_process;
+#[path = "services/index_process.rs"]
+pub mod index_process;
 #[path = "services/gpu_gate.rs"] mod gpu_gate;
 #[path = "services/screenshot.rs"] mod screenshot;
 #[path = "ui/file_icons.rs"] pub mod file_icons;
@@ -5799,14 +5800,16 @@ impl NativeApplication {
     /// told which model it is and where its data ends up: a model that is
     /// somewhere else is not the same thing as a model on this machine.
     fn apply_the_endpoints_of_the_models(&mut self) {
-        let backend = ai_endpoints::the_completion_backend_on(&self.user_settings, self.device_state);
+        let backend =
+            ai_endpoints::the_completion_backend_on(&self.user_settings, self.device_state);
         self.inline.set_backend(backend);
         // Where the work of the completion goes is written down with the work
         // ([ADR-0013] §6).
-        self.inline.set_the_place_the_work_goes(ai_endpoints::the_place_of_the_completion(
-            &self.user_settings,
-            self.device_state,
-        ));
+        self.inline
+            .set_the_place_the_work_goes(ai_endpoints::the_place_of_the_completion(
+                &self.user_settings,
+                self.device_state,
+            ));
         self.status = Some(format!(
             "行内补全：{}；语义索引：{}",
             ai_endpoints::the_name_of_the_completion_model(&self.user_settings),
@@ -15076,10 +15079,12 @@ impl NativeApplication {
         let gate = self.gpu_gate.clone();
         // The model of the vectors is worked out before the thread starts: the
         // thread does not have the settings of the person.
-        let backend = ai_endpoints::the_embedding_backend_on(&self.user_settings, self.device_state);
+        let backend =
+            ai_endpoints::the_embedding_backend_on(&self.user_settings, self.device_state);
         // Where the vectors come from, in the words of the program that is
         // started: the address of the endpoint and the model to ask for.
-        let endpoint = ai_endpoints::the_endpoint_of_the_semantic_index(&self.user_settings, self.device_state);
+        let endpoint =
+            ai_endpoints::the_endpoint_of_the_semantic_index(&self.user_settings, self.device_state);
         // The file the program of the index writes down, and the editor reads
         // back.
         let building = index_process::the_file_of_the_building_index(path.as_deref());
@@ -15142,13 +15147,12 @@ impl NativeApplication {
             // have to read the whole project again. It is written here, on
             // this thread, because writing it on the thread of the window
             // would make the window wait for a file of a few megabytes.
-            if let Some(path) = path {
-                if let Some(index) = guard.as_ref()
-                    && let Err(error) = index.save_to(&path)
-                    && problem.is_none()
-                {
-                    problem = Some(format!("语义索引没有写下来：{error}"));
-                }
+            if let Some(path) = path
+                && let Some(index) = guard.as_ref()
+                && let Err(error) = index.save_to(&path)
+                && problem.is_none()
+            {
+                problem = Some(format!("语义索引没有写下来：{error}"));
             }
             // What the work was, and how long it took: the facts and nothing
             // else ([ADR-0013] §6).

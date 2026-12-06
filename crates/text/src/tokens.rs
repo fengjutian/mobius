@@ -230,7 +230,7 @@ mod tests {
         let boundaries = token_boundaries(text);
         assert_eq!(boundaries, vec![0, 3, 4, 8, 9, 10, 11, 12, 13]);
         for pair in boundaries.windows(2) {
-            assert!(text[pair[0]..pair[1]].len() > 0, "no token is empty");
+            assert!(!text[pair[0]..pair[1]].is_empty(), "no token is empty");
         }
     }
 

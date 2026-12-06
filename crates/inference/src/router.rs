@@ -495,12 +495,7 @@ impl Router {
                 .filter(|model| !model.is_empty())
                 .unwrap_or(crate::DEFAULT_MODEL)
                 .to_owned();
-            routes.push(Route::at(
-                Task::Embedding,
-                url,
-                &model,
-                placement_of(url),
-            ));
+            routes.push(Route::at(Task::Embedding, url, &model, placement_of(url)));
         }
         if let Some(url) = configured.completion_endpoint() {
             let model = configured
@@ -510,24 +505,14 @@ impl Router {
                 .filter(|model| !model.is_empty())
                 .unwrap_or(crate::completion::DEFAULT_MODEL)
                 .to_owned();
-            routes.push(Route::at(
-                Task::Completion,
-                url,
-                &model,
-                placement_of(url),
-            ));
+            routes.push(Route::at(Task::Completion, url, &model, placement_of(url)));
         }
         if let Some(url) = endpoint_from_env(crate::EMBEDDING_URL) {
             let model = std::env::var(crate::EMBEDDING_MODEL)
                 .ok()
                 .filter(|model| !model.trim().is_empty())
                 .unwrap_or_else(|| crate::DEFAULT_MODEL.to_owned());
-            routes.push(Route::at(
-                Task::Embedding,
-                &url,
-                &model,
-                placement_of(&url),
-            ));
+            routes.push(Route::at(Task::Embedding, &url, &model, placement_of(&url)));
         }
         // The vector that is worked out in the process is the last resort of
         // the embedding, and it is on this machine: a private project can
@@ -785,15 +770,15 @@ fn is_allowed(route: &Route, privacy: Privacy, device: Device) -> Result<(), Rou
             endpoint: route.endpoint.clone(),
         });
     }
-    if let Some(free) = device.memory_free {
-        if free < route.memory_wanted {
-            return Err(RouteError::DoesNotFit {
-                task: route.task,
-                endpoint: route.endpoint.clone(),
-                wanted: route.memory_wanted,
-                free,
-            });
-        }
+    if let Some(free) = device.memory_free
+        && free < route.memory_wanted
+    {
+        return Err(RouteError::DoesNotFit {
+            task: route.task,
+            endpoint: route.endpoint.clone(),
+            wanted: route.memory_wanted,
+            free,
+        });
     }
     if device.on_battery && route.task.is_heavy() {
         return Err(RouteError::OnBattery {
@@ -1072,7 +1057,11 @@ mod tests {
     fn the_route_that_is_turned_down_says_the_most_useful_reason() {
         let router = Router::of(vec![
             Route::remote(Task::Embedding, "https://api.example.com", "big"),
-            Route::local(Task::Embedding, "http://127.0.0.1:11434", "qwen2.5-coder:7b"),
+            Route::local(
+                Task::Embedding,
+                "http://127.0.0.1:11434",
+                "qwen2.5-coder:7b",
+            ),
         ]);
         let device = Device {
             memory_free: Some(GIB),
@@ -1085,6 +1074,9 @@ mod tests {
         let error = router
             .choose(Task::Embedding, Privacy::LocalOnly, device)
             .expect_err("nothing can be used");
-        assert!(matches!(error, RouteError::DoesNotFit { .. }), "got {error}");
+        assert!(
+            matches!(error, RouteError::DoesNotFit { .. }),
+            "got {error}"
+        );
     }
 }

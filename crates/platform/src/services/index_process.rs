@@ -53,8 +53,8 @@ pub fn build_the_index_in_another_process(
     model: &str,
     output: &Path,
 ) -> Result<(), String> {
-    let program = std::env::current_exe()
-        .map_err(|error| format!("找不到编辑器自己的程序：{error}"))?;
+    let program =
+        std::env::current_exe().map_err(|error| format!("找不到编辑器自己的程序：{error}"))?;
     let mut command = Command::new(program);
     command.arg(THE_WORD);
     command.arg("--output").arg(output);
@@ -134,9 +134,7 @@ fn placement_of(address: &str) -> codeweaver_inference::Placement {
 /// It is the work of the editor's own program, so the words are the ones it
 /// writes. A word that is not known is an error: a program that does not
 /// understand what it is told must not go on and build the wrong thing.
-pub fn run_from_the_command_line<I: IntoIterator<Item = OsString>>(
-    args: I,
-) -> Result<(), String> {
+pub fn run_from_the_command_line<I: IntoIterator<Item = OsString>>(args: I) -> Result<(), String> {
     let mut output: Option<PathBuf> = None;
     let mut endpoint: Option<String> = None;
     let mut model: Option<String> = None;
@@ -146,16 +144,8 @@ pub fn run_from_the_command_line<I: IntoIterator<Item = OsString>>(
         let word = argument.to_string_lossy().to_string();
         match word.as_str() {
             "--output" => output = args.next().map(PathBuf::from),
-            "--endpoint" => {
-                endpoint = args
-                    .next()
-                    .map(|value| value.to_string_lossy().to_string())
-            }
-            "--model" => {
-                model = args
-                    .next()
-                    .map(|value| value.to_string_lossy().to_string())
-            }
+            "--endpoint" => endpoint = args.next().map(|value| value.to_string_lossy().to_string()),
+            "--model" => model = args.next().map(|value| value.to_string_lossy().to_string()),
             "--root" => roots.push(args.next().map(PathBuf::from).unwrap_or_default()),
             other => return Err(format!("建索引的程序不懂这个词：{other}")),
         }
@@ -199,15 +189,9 @@ mod tests {
             match word.as_str() {
                 "--output" => output = args.next().map(PathBuf::from),
                 "--endpoint" => {
-                    endpoint = args
-                        .next()
-                        .map(|value| value.to_string_lossy().to_string())
+                    endpoint = args.next().map(|value| value.to_string_lossy().to_string())
                 }
-                "--model" => {
-                    model = args
-                        .next()
-                        .map(|value| value.to_string_lossy().to_string())
-                }
+                "--model" => model = args.next().map(|value| value.to_string_lossy().to_string()),
                 "--root" => roots.push(args.next().map(PathBuf::from).unwrap_or_default()),
                 other => panic!("the word {other} is not known"),
             }
@@ -236,7 +220,10 @@ mod tests {
     fn the_file_of_the_building_index_is_next_to_the_cache() {
         let path = PathBuf::from("/tmp/cache/semantic.index");
         let building = the_file_of_the_building_index(Some(&path));
-        assert_eq!(building, PathBuf::from("/tmp/cache/semantic.index.building"));
+        assert_eq!(
+            building,
+            PathBuf::from("/tmp/cache/semantic.index.building")
+        );
     }
 
     #[test]

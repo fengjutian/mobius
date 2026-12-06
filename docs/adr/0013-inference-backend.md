@@ -212,3 +212,70 @@ VS Code 扩展也是「每个 workspace 一条索引管线、一份缓存、一�
   成本远低于这个风险。
 - **在调用点用 `if 本地可用` 分支**：把策略散进业务代码，改一次策略要翻十个文件。
 - **让后端直接读 `Buffer`**：把编辑器的内部结构暴露给模型侧，既难审计也难测试。
+
+
+## 落地：路由表的另两个输入、重负载出进程、遥测接路由维度（2026-12-06）
+
+§2 的表里还缺的两个输入补上了，§3 的重负载出了进程，§6 的遥测接上了路由维度。
+
+### 模型规模（§2 的第二行）
+
+`Route` 多了 `scale`（`Scale::Tiny` / `Scale::Large`）与 `memory_wanted`：
+
+- **规模是从模型的名字读出来的**（`Scale::of_model`）：`qwen2.5-coder:7b` 是 7B，
+  `gemma3:1b` 是 1B；**名字里没有尺寸的按 tiny 算**——不知道大的模型不该被
+  拒掉，拒掉它就把用户要的那条路拿走了；
+- **要多少显存由规模决定**：tiny 约 2 GiB，large 约 8 GiB（Q4 权重大概值）；
+- **远程的路不要本机的显存**：模型在别的机器上跑，那边的显存跟这边无关。
+
+### 设备状态（§2 的第四行）
+
+`Device { memory_free, on_battery, backend_available }` 是路由表的第四个输入，
+路由器**只读不猜**。机器的状态由 `crates/platform/src/services/device.rs` 去问：
+
+- **显存余量来自驱动**：Windows 上走 DXGI（`IDXGIAdapter3::QueryVideoMemoryInfo`），
+  拿「预算 − 已用」，取所有适配器里最多的那个；别的系统不知道，就答「不知道」；
+- **电池状态来自系统**：Windows 上是 `GetSystemPowerStatus` 的 `ACLineStatus`
+  （0 = 离线，即正在用电池）；Linux 上读 `/sys/class/power_supply/AC*/online`；
+- **机器每 30 秒被问一次**，不是每敲一个键——驱动是隔着系统问的，不便宜。
+
+**拒绝的顺序**：数据不许出去 → 没有设备 → 模型装不下 → 正在用电池（重活）。
+几个都被拒时，**说得最有用的那个理由**是答案（显存不够比「在用电池」更需要先解决）。
+
+**用电池时不派重活**：补全是轻活（300 ms 预算），索引和问句是重活——机器在用电池
+时不做它们。**问过的模型装不下就不装**：不是换个远端的凑合，是**告诉用户为什么**
+（`RouteError::DoesNotFit` / `OnBattery` / `NoBackend`）。
+
+### 重负载出进程（§3）
+
+语义索引的构建是编辑器里唯一真正重的工作（整工程批量 embedding，会占住显卡几秒），
+现在**在编辑器自己的程序里做**（`crates/platform/src/services/index_process.rs`）：
+
+- 父进程起自己的可执行文件，带一个隐藏词 `--build-semantic-index`，把
+  「写到哪里 / 问哪个端点 / 用哪个模型 / 看哪些工程」交给它；
+- 子进程建好索引，原子写盘，结束；父进程读回来，接着做增量刷新与写缓存；
+- **起不来就退回进程内建**，并在状态栏说明「语义索引是在编辑器里建的（原因）」——
+  建得晚的索引好过没有索引。
+
+短活留在进程内：行内补全（300 ms 预算）、五个问句功能（agent 端点本来就是另一个
+进程）。**增量刷新留在进程内的后台线程**：它只读变了的文件，通常不到一秒。
+
+### 遥测接路由维度（§6）
+
+遥测现在记的是**事实，不是内容**（`crates/platform/src/services/telemetry.rs` 的
+`Work`）：
+
+| 字段 | 是什么 |
+|---|---|
+| `task` | `completion` / `embedding` / `question` |
+| `placement` | `local` / `remote`（**按地址判**，不看服务名） |
+| `tokens` | 补全=答案的 token 数；问句=端点报的用量（没报就是编辑器数的）；索引=被向量化文本的 token 数 |
+| `duration_ms` | 从问出去到有结果 |
+| `cancelled` | 作废了（人已经改了代码、预算到了、端点没答上来） |
+
+**不记 prompt、不记代码、不记文件路径**：一个都没有。
+
+三个来源：行内补全（`Inline::remember_the_work`）、问句（`remember_the_work_of_the_question`）、
+语义索引（`SharedSemanticIndex::say_the_work`）。索引的 token 数是**编辑器自己的
+token 计数**（ADR-0014 §4 的边界索引），不是模型数出来的那个——模型词表不是我们的东西。
+

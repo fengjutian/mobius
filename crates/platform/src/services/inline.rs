@@ -505,20 +505,32 @@ impl Inline {
                             // question about it is asked again.
                             self.asked = None;
                             self.pending = Some((answer.tab, Instant::now()));
-                            self.remember_the_work(codeweaver_text::token_count(&text), duration, true);
+                            self.remember_the_work(
+                                codeweaver_text::token_count(&text),
+                                duration,
+                                true,
+                            );
                             return true;
                         }
                         // The answer is of no use when the caret is somewhere
                         // else.
                         if answer.offset != caret {
-                            self.remember_the_work(codeweaver_text::token_count(&text), duration, true);
+                            self.remember_the_work(
+                                codeweaver_text::token_count(&text),
+                                duration,
+                                true,
+                            );
                             return true;
                         }
                         if text.trim().is_empty() {
                             self.remember_the_work(0, duration, true);
                             return true;
                         }
-                        self.remember_the_work(codeweaver_text::token_count(&text), duration, false);
+                        self.remember_the_work(
+                            codeweaver_text::token_count(&text),
+                            duration,
+                            false,
+                        );
                         self.suggestion = Some(Suggestion {
                             text,
                             offset: answer.offset,
@@ -547,7 +559,8 @@ impl Inline {
         let work = crate::telemetry::Work::new("completion", self.place)
             .worth(tokens)
             .took(duration_ms);
-        self.works.push(if cancelled { work.called_off() } else { work });
+        self.works
+            .push(if cancelled { work.called_off() } else { work });
     }
 
     /// The suggestion that is on offer.
@@ -783,6 +796,22 @@ mod tests {
         false
     }
 
+    /// Waits for the work of the answer to be written down.
+    ///
+    /// The answer comes in pieces, and the work is written down when the
+    /// answer is over: the wait is until the work is there.
+    fn wait_for_the_work(inline: &mut Inline, editor: &Editor) -> Vec<crate::telemetry::Work> {
+        for _ in 0..400 {
+            inline.poll(editor);
+            let works = inline.take_the_works();
+            if !works.is_empty() {
+                return works;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Vec::new()
+    }
+
     #[test]
     fn the_answer_of_the_model_becomes_a_suggestion() {
         let mut inline = inline_of("42;");
@@ -793,6 +822,37 @@ mod tests {
         let suggestion = inline.suggestion().expect("there is a suggestion");
         assert_eq!(suggestion.text, "42;");
         assert_eq!(suggestion.offset, 12);
+    }
+
+    #[test]
+    fn the_work_of_the_completion_is_written_down() {
+        let mut inline = inline_of("42;");
+        inline.set_the_place_the_work_goes("remote");
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        let works = wait_for_the_work(&mut inline, &editor);
+        assert_eq!(works.len(), 1, "the work of the completion is written down");
+        let work = works[0];
+        assert_eq!(work.task, "completion");
+        assert_eq!(work.placement, "remote");
+        assert!(work.tokens > 0, "the answer is worth tokens");
+        assert!(!work.cancelled);
+        // What is written down is the facts and nothing else.
+        assert_eq!(work.to_event("ai.completion").details.len(), 5);
+    }
+
+    #[test]
+    fn an_answer_that_is_of_no_use_is_written_down_as_called_off() {
+        let mut inline = inline_of("42;");
+        // The budget is a nanosecond: nothing can arrive in time.
+        inline.budget = Duration::from_nanos(1);
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+        assert!(inline.ask(0, &editor));
+        let works = wait_for_the_work(&mut inline, &editor);
+        assert_eq!(works.len(), 1);
+        assert!(works[0].cancelled, "the answer was of no use");
     }
 
     #[test]

@@ -458,4 +458,29 @@ mod tests {
         recorder.flush().expect("nothing goes wrong");
         assert_eq!(recorder.pending().len(), 1);
     }
+
+    #[test]
+    fn the_work_of_a_model_says_the_facts_and_nothing_else() {
+        let work = Work::new("completion", "remote")
+            .worth(12)
+            .took(340)
+            .called_off();
+        let event = work.to_event("ai.completion");
+        let details = &event.details;
+        assert_eq!(details["task"], Value::from("completion"));
+        assert_eq!(details["placement"], Value::from("remote"));
+        assert_eq!(details["tokens"], Value::from(12));
+        assert_eq!(details["duration_ms"], Value::from(340));
+        assert_eq!(details["cancelled"], Value::from(true));
+        // Nothing about the content: no prompt, no code, no path of a file.
+        assert_eq!(details.len(), 5, "got {details:?}");
+    }
+
+    #[test]
+    fn the_work_that_was_not_called_off_says_so() {
+        let work = Work::new("embedding", "local").worth(3).took(9);
+        let event = work.to_event("ai.embedding");
+        assert_eq!(event.details["cancelled"], Value::from(false));
+        assert_eq!(event.details["placement"], Value::from("local"));
+    }
 }

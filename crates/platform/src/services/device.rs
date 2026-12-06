@@ -49,11 +49,11 @@ struct Card {
 /// down for a lack of memory.
 #[cfg(windows)]
 fn the_card() -> Option<Card> {
-    use windows::core::Interface;
     use windows::Win32::Graphics::Dxgi::{
         CreateDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
         IDXGIAdapter3, IDXGIFactory1,
     };
+    use windows::core::Interface;
 
     let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
     let mut present = false;
@@ -79,7 +79,10 @@ fn the_card() -> Option<Card> {
         let free = info.Budget.saturating_sub(info.CurrentUsage);
         best = Some(best.map_or(free, |current: u64| current.max(free)));
     }
-    Some(Card { present, free: best })
+    Some(Card {
+        present,
+        free: best,
+    })
 }
 
 /// What the machine says about its graphics card.
@@ -149,8 +152,12 @@ mod tests {
     #[test]
     fn the_state_of_the_machine_is_asked_of_the_machine() {
         let state = the_state_of_the_machine();
-        // Whatever the machine says, the state is a state: it can be read.
-        assert!(state.backend_available || !state.backend_available);
+        // Whatever the machine says, the state is a state: it can be read,
+        // and the memory is either known or it is not.
+        assert!(state.memory_free.is_none() || state.memory_free.is_some());
+        if let Some(free) = state.memory_free {
+            assert!(free > 0, "a card that is there has memory");
+        }
     }
 
     #[cfg(windows)]

@@ -612,7 +612,10 @@ fn chunks_of(path: &Path, backend: &dyn EmbeddingBackend) -> (Vec<SemanticChunk>
         .collect();
     // How many tokens the work was worth: the size of the text that was
     // turned into vectors.
-    let tokens: usize = texts.iter().map(|text| codeweaver_text::token_count(text)).sum();
+    let tokens: usize = texts
+        .iter()
+        .map(|text| codeweaver_text::token_count(text))
+        .sum();
     let request = EmbedRequest {
         texts: texts.clone(),
     };
@@ -855,6 +858,25 @@ mod tests {
         assert_eq!(read_back.chunks(), index.chunks());
         assert_eq!(read_back.dimensions(), index.dimensions());
         assert_eq!(read_back.roots(), index.roots());
+        // The size of the work is kept as well: it is what the telemetry
+        // writes down ([ADR-0013] §6).
+        assert_eq!(read_back.tokens(), index.tokens());
+    }
+
+    #[test]
+    fn the_index_says_how_many_tokens_it_was_worth() {
+        let root = a_project("semantic-tokens");
+        fs::write(
+            root.join("src/main.rs"),
+            "fn main() { println!(\"hello\"); }\n",
+        )
+        .unwrap();
+        let backend = LexicalBackend::default();
+        let index = SemanticIndex::build(std::slice::from_ref(&root), &backend);
+        assert!(
+            index.tokens() > 0,
+            "the text that was indexed is worth tokens"
+        );
     }
 
     #[test]

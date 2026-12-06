@@ -94,19 +94,13 @@ impl SharedSemanticIndex {
 
     /// Says that a piece of work was done.
     pub fn say_the_work(&self, work: crate::telemetry::Work) {
-        let mut slot = self
-            .works
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut slot = self.works.lock().unwrap_or_else(|error| error.into_inner());
         slot.push(work);
     }
 
     /// The work that was done, and forgets it.
     pub fn take_the_works(&self) -> Vec<crate::telemetry::Work> {
-        let mut slot = self
-            .works
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut slot = self.works.lock().unwrap_or_else(|error| error.into_inner());
         std::mem::take(&mut *slot)
     }
 }
