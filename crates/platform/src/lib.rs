@@ -99,6 +99,7 @@ mod fault;
 #[path = "config/zoom.rs"] pub mod zoom;
 
 use std::{
+    collections::BTreeMap,
     ops::Range,
     path::{Path, PathBuf},
     sync::{
@@ -656,6 +657,17 @@ pub struct ExplorerState {
     explorer_edit: Option<(ExplorerEdit, RenameBox)>,
     /// The context menu opened over a file or folder in the Explorer.
     explorer_menu: Option<ExplorerMenu>,
+    /// The directories that are open in the tree.
+    ///
+    /// They are read from the tree when it changes, and written into the
+    /// session: a person who closes the window and comes back finds the
+    /// folders open the way they were left.
+    expanded_paths: Vec<PathBuf>,
+    /// The letters that git writes next to the files that changed.
+    ///
+    /// They are worked out when git is asked about the repository, and kept:
+    /// the tree is drawn on every frame, and git is not asked every frame.
+    badges: BTreeMap<PathBuf, String>,
 }
 
 /// 源代码管理：面板、分支、状态与提交框。
@@ -720,86 +732,60 @@ pub struct DebugSessionState {
     last_frame_click: Option<(usize, Instant)>,
 }
 
-pub struct NativeApplication {
-    /// 调试：适配器、断点、变量与调用栈、控制台与启动配置。
-    debug_state: DebugSessionState,
-    /// 源代码管理：面板、分支、状态与提交框。
-    git_state: GitState,
-    /// 资源管理器：目录树、选中与拖动、剪贴板与就地改名。
-    explorer_state: ExplorerState,
-    /// 与 Agent 会话有关的状态：连接、输入框、滚动、历史与送给它的上下文。
-    agent_state: AgentState,
-    /// The windows that are open.
+/// 搜索、符号、快速打开与命令面板：面板状态与索引。
+pub struct SearchState {
+    /// The panel that finds text in the files of the project, when it is open.
+    search: Option<SearchPanel>,
+    /// The text that was in the box the last time.
     ///
-    /// The person may open a second window: every window has its own
-    /// documents and its own shape, and they share the workspace, the
-    /// language server, and everything else that belongs to the machine.
+    /// It is kept so that the person who searches twice does not have to
+    /// type the same word twice.
+    search_needle: String,
+    /// The places the last search found.
     ///
-    /// The language server follows the window that is in front: it works on
-    /// one document at a time, and the document is the one the person is
-    /// looking at.
-    windows: Vec<WindowEntry>,
-    /// The window that is in front, as a place in the table of the windows.
-    front_window: Option<usize>,
-    /// Whether a window was asked for that is not made yet.
+    /// They are kept after the panel of the search is closed: the section of
+    /// the side bar shows them, and the badge on the activity bar counts
+    /// them.
+    search_hits: Vec<SearchHit>,
+    collapsed_search_files: std::collections::HashSet<PathBuf>,
+    /// The index of the files of the project.
     ///
-    /// A window can only be made while the event loop is at hand, so the
-    /// command asks for one and the event loop makes it.
-    new_window_is_wanted: bool,
-    window: Option<Arc<Window>>,
-    renderer: Option<Renderer>,
-    /// The fault that is put into the editor on purpose: the device is lost.
+    /// It is shared with the panel of the search: an index that is made for
+    /// one search is thrown away with the panel, and the next search would
+    /// read every file of the project all over again.
+    search_index: search::SharedIndex,
+    /// The index of the project in vectors.
     ///
-    /// It is armed by the environment and by nothing else, so an editor that
-    /// runs normally does not even know that the fault exists.
-    fault: fault::DeviceLoss,
-    input: TextInputState,
-    modifiers: ModifiersState,
-    /// An extension that is being installed from a market, when there is one.
-    installing_extension: Option<InstallingExtension>,
-    /// The workspace services. The UI never touches the file system itself.
-    workspace: Workspace,
-    /// The last save or load error, shown in the status line.
-    status: Option<String>,
-    /// The theme the window is drawn with.
+    /// It is shared with the panel of the search, and it is made on a thread
+    /// of its own: making it means a vector for every block of every file of
+    /// the project, and that takes long enough that the window must not wait
+    /// for it.
+    semantic_index: search::SharedSemanticIndex,
+    /// The panel that lists the symbols of the project, when it is open.
+    symbol_panel: Option<SymbolPanel>,
+    /// The index of the symbols of the project.
     ///
-    /// The colors of the window come from it: a theme says what every
-    /// part of the window looks like, so that the look of the editor
-    /// can be changed without touching the code.
-    theme: theme::Theme,
-    /// Where the mouse is, in logical pixels.
-    cursor: Option<Point>,
-    /// The clicks that were made in a row, and where.
+    /// It is kept between the looks for symbols: the files that did not
+    /// change are not read again, and the index is written down so that the
+    /// next start of the editor does not begin from nothing.
+    symbol_index: Option<SymbolIndex>,
+    /// The Ctrl+P file picker.
+    quick_open: Option<QuickOpen>,
+    /// The panel that lists the commands, when it is open.
+    palette: Option<CommandPalette>,
+    replace_review: Option<ReplaceReview>,
+    /// The commands that were run before.
     ///
-    /// A click that comes right after the one before it, in the same place,
-    /// is a double click — and a third one in a row is a triple click. The
-    /// double click picks the word under the pointer, the triple click picks
-    /// the line, the way they do in VS Code.
-    clicks: Clicks,
-    wheel_remainder: f32,
-    window_focused: bool,
-    sidebar_width: f32,
-    agent_width: Option<f32>,
-    resizing_panel: Option<PanelEdge>,
-    split_ratios: Vec<Option<f32>>,
-    zen_mode: bool,
-    centered_layout: bool,
-    fullscreen: bool,
-    pinned_paths: std::collections::HashSet<PathBuf>,
-    bottom_height: Option<f32>,
-    bottom_tab: Option<BottomTab>,
-    bottom_hidden: bool,
-    problem_scroll: usize,
-    /// The filter of the problems panel.
-    ///
-    /// It is a filter of its own: a person who wants the problems about one
-    /// file should not have to read through all of them.
-    problem_filter: problem_filter::ProblemFilter,
-    console_has_focus: bool,
-    /// The find bar, when it is open.
-    find: Option<FindBar>,
+    /// They are kept in the order they were run, the newest last.
+    command_history: Vec<String>,
+}
+
+/// 语言服务：服务器、补全、诊断、导航与重命名。
+pub struct LanguageState {
     /// The language server of the open document, if there is one.
     server: Option<LspClient>,
+    /// The version the server is told next.
+    server_generation: i64,
     inlay_hints: lsp::InlayHints,
     /// The kinds the server gave to the pieces of the open document.
     semantic_tokens: semantic_tokens::SemanticTokens,
@@ -811,6 +797,10 @@ pub struct NativeApplication {
     diagnostics: std::collections::HashMap<String, Vec<codeweaver_lsp::protocol::Diagnostic>>,
     /// The kind of location answer currently expected from the server.
     navigation_request: Option<NavigationRequest>,
+    /// Places left behind by definition, reference, problem, and symbol jumps.
+    navigation_back: Vec<NavigationPlace>,
+    /// Places that can be revisited after going back.
+    navigation_forward: Vec<NavigationPlace>,
     /// Whether the next ordinary language-server response is a hover answer.
     hover_pending: bool,
     /// The hover text shown beside the caret.
@@ -831,12 +821,6 @@ pub struct NativeApplication {
     workspace_symbol_request: Option<String>,
     /// The name that was asked about in the workspace last.
     workspace_symbol_asked: Option<String>,
-    /// Places left behind by definition, reference, problem, and symbol jumps.
-    navigation_back: Vec<NavigationPlace>,
-    /// Places that can be revisited after going back.
-    navigation_forward: Vec<NavigationPlace>,
-    /// The version the server is told next.
-    server_generation: i64,
     /// The completions the server offered, when the list is open.
     completion: Option<CompletionPopup>,
     /// The places of the snippet that is being filled in, when there is one.
@@ -862,6 +846,41 @@ pub struct NativeApplication {
     /// on screen may be another one by then: the operations belong to the
     /// file that was asked about.
     action_target: Option<(String, u64)>,
+    /// The formatting request that is on its way, and the version of the
+    /// text it is about.
+    ///
+    /// A request that is on its way is not sent again, and an answer that
+    /// comes back for a text that has changed since then is not put into the
+    /// buffer.
+    formatting: Option<u64>,
+    /// The on-type formatting request that is on its way, and the version of
+    /// the text it is about.
+    ///
+    /// It is the same rule as the formatting request above: an answer that
+    /// comes back for a text that has changed since then is not put into the
+    /// buffer.
+    on_type_formatting: Option<u64>,
+    /// Whether the server said that it does not format on type.
+    ///
+    /// A server that cannot do this is asked once, and after that it is not
+    /// asked again: a server that cannot do a thing should not be troubled
+    /// with it at every key stroke.
+    on_type_off: bool,
+    /// The prepare-rename request that is on its way, and the version of the
+    /// text it is about.
+    preparing_rename: Option<PrepareRename>,
+    /// The rename that waits for the user to say yes.
+    rename_preview: Option<RenamePreview>,
+    /// The rename request that is on its way.
+    ///
+    /// The request is about one place in one document, and it is only good
+    /// for the text that was there when it was made.
+    renaming: Option<RenameRequest>,
+    document_preview: Option<document_preview::Preview>,
+}
+
+/// 任务与终端：正在跑的任务、输出、面板与终端光标。
+pub struct TasksState {
     /// The task that is running, when there is one.
     task: Option<Task>,
     /// What the task has said.
@@ -873,61 +892,19 @@ pub struct NativeApplication {
     terminal_task: Option<terminal::Terminal>,
     terminal_output: TaskOutput,
     terminal_cursor: Option<(u16, u16)>,
-    /// The context menu opened over an editor tab.
-    tab_menu: Option<TabMenu>,
-    /// The menu of the bar that is open.
-    app_menu: Option<MenuState>,
-    tab_drag: Option<(TabId, Point)>,
-    closed_tabs: Vec<PathBuf>,
-    closing_all_tabs: bool,
-    /// Whether the window is waiting for an answer before it goes.
+    /// The command that was last run in the terminal.
+    terminal_last_command: String,
+    /// The command that is being typed in the terminal.
+    terminal_command: String,
+    /// Whether the keyboard is in the terminal.
     ///
-    /// The window asks about the files that have changes in them before it
-    /// closes, and the answer is given with the keyboard.
-    closing_the_window: bool,
-    /// Whether the window has to go once the answer is given.
-    ///
-    /// The window itself is closed by the event loop, and the event loop is
-    /// only at hand there: the answer says "yes, the window may go", and the
-    /// window goes in the next turn of the loop.
-    close_the_window_is_wanted: bool,
-    pinned_tabs: std::collections::HashSet<TabId>,
-    preview_tabs: std::collections::HashSet<TabId>,
-    /// The tabs that are open.
-    tabs: TabBar,
-    /// The pane of every tab, in the order of the tabs.
-    panes: Vec<EditorPane>,
-    /// The columns of the window, and the tabs in them.
-    ///
-    /// A window with one column shows one group of tabs. A window that is
-    /// split shows two, and each of them has its own tabs and its own tab in
-    /// front. The columns are the window: which column has the keyboard is
-    /// asked of them, not remembered apart.
-    groups: Groups,
-    recent_projects: Vec<PathBuf>,
-    /// The commands and the files that were used lately.
-    ///
-    /// The panel of the commands and the quick open put them first: the
-    /// person reaches for the same command and the same file every day, and
-    /// the editor should not make them look for them again.
-    recent: recent::Recent,
-    /// Whether the editor is putting a window back right now.
-    ///
-    /// The files of a window that is put back are not files that were opened
-    /// now: they must not push the files that were opened lately to the front.
-    restoring_window: bool,
-    /// What the editor was doing the last time it was asked.
-    ///
-    /// The report of a crash says it, so the state is kept here as well: the
-    /// line is only handed over when it changed, so the editor does not
-    /// write the same line again and again.
-    last_remembered_state: String,
-    /// The workspace that is open, when there is one.
-    ///
-    /// A workspace is a file that names the folders of a project. While one is
-    /// open, the file tree is its tree and not the folder of the file that
-    /// happens to be open.
-    open_workspace: Option<workspace_file::Workspace>,
+    /// The terminal keeps running when the keyboard leaves it: `Esc` gives
+    /// the keyboard back to the document, and the shell goes on.
+    terminal_has_focus: bool,
+}
+
+/// 扩展：已安装的清单、宿主进程、贡献点、图标与市场面板。
+pub struct ExtensionsState {
     /// The extensions that were found, and which of them are on.
     ///
     /// The list is read once when the window starts and again when the person
@@ -1009,7 +986,7 @@ pub struct NativeApplication {
     /// The colour is the one the picture was uploaded with: a mask takes the
     /// colour of the bar it is drawn on, and the bar changes with the theme.
     extension_picture_ids:
-        std::collections::BTreeMap<String, (codeweaver_render::ImageId, (u8, u8, u8))>,
+    std::collections::BTreeMap<String, (codeweaver_render::ImageId, (u8, u8, u8))>,
     /// The rows of every view, by the id of the view.
     ///
     /// The rows are what the extension last put in the view: they stay until
@@ -1036,33 +1013,12 @@ pub struct NativeApplication {
     market_box: Option<MarketBox>,
     /// The markets that are being read, when there are some.
     loading_market: Option<LoadingMarket>,
-    /// The layout that was written out last, when somebody asked for it.
-    ///
-    /// It is a cell, so that the layout can be written out without the whole
-    /// application being made mutable for it.
-    layout_written: std::cell::RefCell<Option<String>>,
-    /// The box that asks for the path of the folder to add to the workspace.
-    ///
-    /// The path is a text, so the box is the one that asks for a name.
-    add_folder_box: Option<RenameBox>,
-    /// The box that asks which folder of the workspace is taken out.
-    ///
-    /// A workspace may name several folders, so "take one out" cannot be
-    /// answered by a name that is already known: the box lists the roots.
-    remove_root_box: Option<RootBox>,
-    /// The files that are watched for changes outside the editor.
-    detector: ChangeDetector,
-    /// The question the window is asking the user, if it is asking one.
-    prompt: Option<Prompt>,
-    /// The comparison of the file on disk with the buffer, when it is shown.
-    ///
-    /// The file was changed on disk while it was open: the two versions are
-    /// put next to each other, so that the person can see what happened.
-    compare: Option<Compare>,
-    /// The box that asks for the path of the file to write.
-    ///
-    /// The path is a text, so the box is the one that asks for a name.
-    save_as_box: Option<RenameBox>,
+    /// An extension that is being installed from a market, when there is one.
+    installing_extension: Option<InstallingExtension>,
+}
+
+/// 设置：页面、用户设置、编码与保存策略、自动保存、热退出、缩放与遥测。
+pub struct SettingsState {
     /// The page of the settings, when it is open.
     settings_page: Option<SettingsPage>,
     /// The page of the keys of the commands, when it is open.
@@ -1129,12 +1085,6 @@ pub struct NativeApplication {
     /// When the work that is not saved is kept.
     /// The hot exit mode.
     hot_exit_mode: hot_exit::Mode,
-    /// What the editor tells about how it is used.
-    ///
-    /// The level comes from the setting `telemetry.telemetryLevel`, and it is
-    /// off until the person asks for it. Nothing leaves the machine by
-    /// itself: the events are written to a file of the user.
-    telemetry: telemetry::Telemetry,
     /// How the editor treats the files that are too big to be treated like
     /// the others.
     ///
@@ -1148,158 +1098,6 @@ pub struct NativeApplication {
     /// until the person says otherwise. The translator is made once, at
     /// startup: the interface is in one language for the whole session.
     translator: i18n::Translator,
-    /// When the events were written to the file the last time.
-    ///
-    /// The events are not written on every frame: the window asks for them
-    /// once in a while, so that a person who is busy typing does not make
-    /// the editor write to the disk over and over.
-    telemetry_written_at: Option<Instant>,
-    /// The undo stack of the workspace.
-    ///
-    /// One step in it is a change that touched several files at once: the
-    /// person presses Ctrl+Z once, and every file of that change goes back.
-    /// The undo stack of a document takes back one step of one document, so
-    /// the two stacks have to be told apart: the newest change is the one
-    /// that goes back.
-    workspace_undo: workspace_undo::WorkspaceUndo,
-    /// The formatting request that is on its way, and the version of the
-    /// text it is about.
-    ///
-    /// A request that is on its way is not sent again, and an answer that
-    /// comes back for a text that has changed since then is not put into the
-    /// buffer.
-    formatting: Option<u64>,
-    /// The on-type formatting request that is on its way, and the version of
-    /// the text it is about.
-    ///
-    /// It is the same rule as the formatting request above: an answer that
-    /// comes back for a text that has changed since then is not put into the
-    /// buffer.
-    on_type_formatting: Option<u64>,
-    /// Whether the server said that it does not format on type.
-    ///
-    /// A server that cannot do this is asked once, and after that it is not
-    /// asked again: a server that cannot do a thing should not be troubled
-    /// with it at every key stroke.
-    on_type_off: bool,
-    /// The prepare-rename request that is on its way, and the version of the
-    /// text it is about.
-    preparing_rename: Option<PrepareRename>,
-    /// The rename that waits for the user to say yes.
-    rename_preview: Option<RenamePreview>,
-    document_preview: Option<document_preview::Preview>,
-    /// The box that asks for the new name, when it is open.
-    rename_box: Option<RenameBox>,
-    /// The box that asks for a command, when it is open.
-    command_box: Option<CommandBox>,
-    /// The commands of the editor.
-    ///
-    /// They are registered once: everything that asks "which command does
-    /// this key run?" or "what can be done here?" asks them.
-    commands: CommandRegistry,
-    /// The panel that lists the commands, when it is open.
-    palette: Option<CommandPalette>,
-    /// Whether the editor was started in development mode.
-    ///
-    /// In development mode the editor writes what it says about itself into
-    /// a file, so that a run nobody watched can still be read afterwards.
-    dev: bool,
-    /// The log of this run, when the editor is in development mode.
-    ///
-    /// It is shared with the subscriber that writes the lines of the
-    /// libraries, so both end up in the same file.
-    dev_log: Option<Arc<DevLog>>,
-    /// The panel that shows what the editor is doing inside, when it is open.
-    developer: Option<DeveloperPanel>,
-    /// The status that was written to the log, so that it is written once.
-    logged_status: Option<String>,
-    /// The commands that were run before.
-    ///
-    /// They are kept in the order they were run, the newest last.
-    command_history: Vec<String>,
-    /// Whether the keyboard is in the terminal.
-    ///
-    /// The terminal keeps running when the keyboard leaves it: `Esc` gives
-    /// the keyboard back to the document, and the shell goes on.
-    terminal_has_focus: bool,
-    /// The panel that finds text in the files of the project, when it is open.
-    search: Option<SearchPanel>,
-    /// The index of the files of the project.
-    ///
-    /// It is shared with the panel of the search: an index that is made for
-    /// one search is thrown away with the panel, and the next search would
-    /// read every file of the project all over again.
-    search_index: search::SharedIndex,
-    /// The index of the project in vectors.
-    ///
-    /// It is shared with the panel of the search, and it is made on a thread
-    /// of its own: making it means a vector for every block of every file of
-    /// the project, and that takes long enough that the window must not wait
-    /// for it.
-    semantic_index: search::SharedSemanticIndex,
-    /// The panel that lists the symbols of the project, when it is open.
-    symbol_panel: Option<SymbolPanel>,
-    /// The index of the symbols of the project.
-    ///
-    /// It is kept between the looks for symbols: the files that did not
-    /// change are not read again, and the index is written down so that the
-    /// next start of the editor does not begin from nothing.
-    symbol_index: Option<SymbolIndex>,
-    /// The Ctrl+P file picker.
-    quick_open: Option<QuickOpen>,
-    /// The text that was in the box the last time.
-    ///
-    /// It is kept so that the person who searches twice does not have to
-    /// type the same word twice.
-    search_needle: String,
-    /// The places the last search found.
-    ///
-    /// They are kept after the panel of the search is closed: the section of
-    /// the side bar shows them, and the badge on the activity bar counts
-    /// them.
-    search_hits: Vec<SearchHit>,
-    collapsed_search_files: std::collections::HashSet<PathBuf>,
-    replace_review: Option<ReplaceReview>,
-    /// The rename request that is on its way.
-    ///
-    /// The request is about one place in one document, and it is only good
-    /// for the text that was there when it was made.
-    renaming: Option<RenameRequest>,
-    /// The change the agent proposed for the file that is open, and the
-    /// version of the buffer it was computed against.
-    ///
-    /// The version is what decides whether the change still fits: a change
-    /// that was computed against an older version of the text has to be
-    /// merged rather than applied.
-    pending_diff: Option<PendingDiff>,
-    /// The block of the proposed change the keys act on.
-    selected_hunk: usize,
-    /// The piece of context the keys act on.
-    selected_context: usize,
-    /// The conflicts between the buffer and the proposed change.
-    ///
-    /// They are settled one at a time; the merged text is written once they
-    /// all are.
-    conflicts: Option<PendingConflict>,
-    /// The section the side bar shows, and whether it is shown at all.
-    ///
-    /// The section is a state: switching away and back again leaves the
-    /// content of the section as it was.
-    sidebar: SideBar,
-    /// How big the text of the document is drawn.
-    ///
-    /// The size belongs to the window, not to a file: every file is drawn at
-    /// the same size, and the size the person chose is remembered.
-    ///
-    /// This is the size that is **in force**: it may be the size of the
-    /// workspace rather than the size of the user.
-    zoom: Zoom,
-    /// How big the text of the document is drawn, as the file of the user says.
-    ///
-    /// The size of the user and the size in force are two things: a workspace
-    /// may have a size of its own, and the size of the user is still the size
-    /// of the user.
-    user_zoom: Zoom,
     /// The settings that are in force, and who says so.
     ///
     /// It is what the panel of the settings and the state line need to say:
@@ -1319,6 +1117,66 @@ pub struct NativeApplication {
     /// who runs the tests, and an editor that was not told where the keys
     /// are keeps them in its memory only.
     keybindings_path: Option<PathBuf>,
+    /// How big the text of the document is drawn.
+    ///
+    /// The size belongs to the window, not to a file: every file is drawn at
+    /// the same size, and the size the person chose is remembered.
+    ///
+    /// This is the size that is **in force**: it may be the size of the
+    /// workspace rather than the size of the user.
+    zoom: Zoom,
+    /// How big the text of the document is drawn, as the file of the user says.
+    ///
+    /// The size of the user and the size in force are two things: a workspace
+    /// may have a size of its own, and the size of the user is still the size
+    /// of the user.
+    user_zoom: Zoom,
+    /// What the editor tells about how it is used.
+    ///
+    /// The level comes from the setting `telemetry.telemetryLevel`, and it is
+    /// off until the person asks for it. Nothing leaves the machine by
+    /// itself: the events are written to a file of the user.
+    telemetry: telemetry::Telemetry,
+    /// When the events were written to the file the last time.
+    ///
+    /// The events are not written on every frame: the window asks for them
+    /// once in a while, so that a person who is busy typing does not make
+    /// the editor write to the disk over and over.
+    telemetry_written_at: Option<Instant>,
+}
+
+/// 会话：最近打开、窗口布局的保存与恢复。
+pub struct SessionState {
+    recent_projects: Vec<PathBuf>,
+    /// The commands and the files that were used lately.
+    ///
+    /// The panel of the commands and the quick open put them first: the
+    /// person reaches for the same command and the same file every day, and
+    /// the editor should not make them look for them again.
+    recent: recent::Recent,
+    /// Whether the editor is putting a window back right now.
+    ///
+    /// The files of a window that is put back are not files that were opened
+    /// now: they must not push the files that were opened lately to the front.
+    restoring_window: bool,
+    /// What the editor was doing the last time it was asked.
+    ///
+    /// The report of a crash says it, so the state is kept here as well: the
+    /// line is only handed over when it changed, so the editor does not
+    /// write the same line again and again.
+    last_remembered_state: String,
+    /// The workspace that is open, when there is one.
+    ///
+    /// A workspace is a file that names the folders of a project. While one is
+    /// open, the file tree is its tree and not the folder of the file that
+    /// happens to be open.
+    open_workspace: Option<workspace_file::Workspace>,
+    /// The title the window was last given.
+    ///
+    /// The title is set on the window only when it changes: a window system
+    /// that is told the same title sixty times a second is a window system
+    /// that is being wasted.
+    last_title: Option<String>,
     /// Where the shape of the window is remembered.
     ///
     /// It is `None` until the entry point of the editor says otherwise: a
@@ -1331,12 +1189,11 @@ pub struct NativeApplication {
     /// and every save that failed would take the place of the message
     /// that the person is waiting for.
     session_saving_failed: bool,
-    /// The title the window was last given.
+    /// The layout that was written out last, when somebody asked for it.
     ///
-    /// The title is set on the window only when it changes: a window system
-    /// that is told the same title sixty times a second is a window system
-    /// that is being wasted.
-    last_title: Option<String>,
+    /// It is a cell, so that the layout can be written out without the whole
+    /// application being made mutable for it.
+    layout_written: std::cell::RefCell<Option<String>>,
     /// When the window was made.
     ///
     /// A window that has just been made is drawn again and again for a
@@ -1344,11 +1201,212 @@ pub struct NativeApplication {
     /// just been shown, and a window that shows nothing until the mouse
     /// moves is a window that looks broken.
     window_made_at: Option<Instant>,
+}
+
+/// 窗口布局：侧栏与面板的宽度、分栏比例、Zen 模式与焦点所在的面板。
+pub struct LayoutState {
+    sidebar_width: f32,
+    agent_width: Option<f32>,
+    bottom_height: Option<f32>,
+    bottom_tab: Option<BottomTab>,
+    bottom_hidden: bool,
+    split_ratios: Vec<Option<f32>>,
+    zen_mode: bool,
+    centered_layout: bool,
+    fullscreen: bool,
+    resizing_panel: Option<PanelEdge>,
+    /// The section the side bar shows, and whether it is shown at all.
+    ///
+    /// The section is a state: switching away and back again leaves the
+    /// content of the section as it was.
+    sidebar: SideBar,
+    problem_scroll: usize,
+    /// The filter of the problems panel.
+    ///
+    /// It is a filter of its own: a person who wants the problems about one
+    /// file should not have to read through all of them.
+    problem_filter: problem_filter::ProblemFilter,
+    console_has_focus: bool,
     /// Whether the keyboard is on the activity bar.
     ///
     /// The keyboard is on one thing at a time: the terminal has it, the find
     /// bar has it, and when the person says so, the activity bar has it.
     activity_focus: bool,
+}
+
+pub struct NativeApplication {
+    /// 窗口布局：侧栏与面板的宽度、分栏比例、Zen 模式与焦点所在的面板。
+    layout_state: LayoutState,
+    /// 会话：最近打开、窗口布局的保存与恢复。
+    session_state: SessionState,
+    /// 设置：页面、用户设置、编码与保存策略、自动保存、热退出、缩放与遥测。
+    settings_state: SettingsState,
+    /// 扩展：已安装的清单、宿主进程、贡献点、图标与市场面板。
+    extensions_state: ExtensionsState,
+    /// 任务与终端：正在跑的任务、输出、面板与终端光标。
+    tasks_state: TasksState,
+    /// 语言服务：服务器、补全、诊断、导航与重命名。
+    language_state: LanguageState,
+    /// 搜索、符号、快速打开与命令面板：面板状态与索引。
+    search_state: SearchState,
+    /// 调试：适配器、断点、变量与调用栈、控制台与启动配置。
+    debug_state: DebugSessionState,
+    /// 源代码管理：面板、分支、状态与提交框。
+    git_state: GitState,
+    /// 资源管理器：目录树、选中与拖动、剪贴板与就地改名。
+    explorer_state: ExplorerState,
+    /// 与 Agent 会话有关的状态：连接、输入框、滚动、历史与送给它的上下文。
+    agent_state: AgentState,
+    /// The windows that are open.
+    ///
+    /// The person may open a second window: every window has its own
+    /// documents and its own shape, and they share the workspace, the
+    /// language server, and everything else that belongs to the machine.
+    ///
+    /// The language server follows the window that is in front: it works on
+    /// one document at a time, and the document is the one the person is
+    /// looking at.
+    windows: Vec<WindowEntry>,
+    /// The window that is in front, as a place in the table of the windows.
+    front_window: Option<usize>,
+    /// Whether a window was asked for that is not made yet.
+    ///
+    /// A window can only be made while the event loop is at hand, so the
+    /// command asks for one and the event loop makes it.
+    new_window_is_wanted: bool,
+    window: Option<Arc<Window>>,
+    renderer: Option<Renderer>,
+    /// The fault that is put into the editor on purpose: the device is lost.
+    ///
+    /// It is armed by the environment and by nothing else, so an editor that
+    /// runs normally does not even know that the fault exists.
+    fault: fault::DeviceLoss,
+    input: TextInputState,
+    modifiers: ModifiersState,
+    /// The workspace services. The UI never touches the file system itself.
+    workspace: Workspace,
+    /// The last save or load error, shown in the status line.
+    status: Option<String>,
+    /// The theme the window is drawn with.
+    ///
+    /// The colors of the window come from it: a theme says what every
+    /// part of the window looks like, so that the look of the editor
+    /// can be changed without touching the code.
+    theme: theme::Theme,
+    /// Where the mouse is, in logical pixels.
+    cursor: Option<Point>,
+    /// The clicks that were made in a row, and where.
+    ///
+    /// A click that comes right after the one before it, in the same place,
+    /// is a double click — and a third one in a row is a triple click. The
+    /// double click picks the word under the pointer, the triple click picks
+    /// the line, the way they do in VS Code.
+    clicks: Clicks,
+    wheel_remainder: f32,
+    window_focused: bool,
+    pinned_paths: std::collections::HashSet<PathBuf>,
+    /// The find bar, when it is open.
+    find: Option<FindBar>,
+    /// The context menu opened over an editor tab.
+    tab_menu: Option<TabMenu>,
+    /// The menu of the bar that is open.
+    app_menu: Option<MenuState>,
+    tab_drag: Option<(TabId, Point)>,
+    closed_tabs: Vec<PathBuf>,
+    closing_all_tabs: bool,
+    /// Whether the window is waiting for an answer before it goes.
+    ///
+    /// The window asks about the files that have changes in them before it
+    /// closes, and the answer is given with the keyboard.
+    closing_the_window: bool,
+    /// Whether the window has to go once the answer is given.
+    ///
+    /// The window itself is closed by the event loop, and the event loop is
+    /// only at hand there: the answer says "yes, the window may go", and the
+    /// window goes in the next turn of the loop.
+    close_the_window_is_wanted: bool,
+    pinned_tabs: std::collections::HashSet<TabId>,
+    preview_tabs: std::collections::HashSet<TabId>,
+    /// The tabs that are open.
+    tabs: TabBar,
+    /// The pane of every tab, in the order of the tabs.
+    panes: Vec<EditorPane>,
+    /// The columns of the window, and the tabs in them.
+    ///
+    /// A window with one column shows one group of tabs. A window that is
+    /// split shows two, and each of them has its own tabs and its own tab in
+    /// front. The columns are the window: which column has the keyboard is
+    /// asked of them, not remembered apart.
+    groups: Groups,
+    /// The box that asks for the path of the folder to add to the workspace.
+    ///
+    /// The path is a text, so the box is the one that asks for a name.
+    add_folder_box: Option<RenameBox>,
+    /// The box that asks which folder of the workspace is taken out.
+    ///
+    /// A workspace may name several folders, so "take one out" cannot be
+    /// answered by a name that is already known: the box lists the roots.
+    remove_root_box: Option<RootBox>,
+    /// The files that are watched for changes outside the editor.
+    detector: ChangeDetector,
+    /// The question the window is asking the user, if it is asking one.
+    prompt: Option<Prompt>,
+    /// The comparison of the file on disk with the buffer, when it is shown.
+    ///
+    /// The file was changed on disk while it was open: the two versions are
+    /// put next to each other, so that the person can see what happened.
+    compare: Option<Compare>,
+    /// The box that asks for the path of the file to write.
+    ///
+    /// The path is a text, so the box is the one that asks for a name.
+    save_as_box: Option<RenameBox>,
+    /// The undo stack of the workspace.
+    ///
+    /// One step in it is a change that touched several files at once: the
+    /// person presses Ctrl+Z once, and every file of that change goes back.
+    /// The undo stack of a document takes back one step of one document, so
+    /// the two stacks have to be told apart: the newest change is the one
+    /// that goes back.
+    workspace_undo: workspace_undo::WorkspaceUndo,
+    /// The box that asks for the new name, when it is open.
+    rename_box: Option<RenameBox>,
+    /// The box that asks for a command, when it is open.
+    command_box: Option<CommandBox>,
+    /// The commands of the editor.
+    ///
+    /// They are registered once: everything that asks "which command does
+    /// this key run?" or "what can be done here?" asks them.
+    commands: CommandRegistry,
+    /// Whether the editor was started in development mode.
+    ///
+    /// In development mode the editor writes what it says about itself into
+    /// a file, so that a run nobody watched can still be read afterwards.
+    dev: bool,
+    /// The log of this run, when the editor is in development mode.
+    ///
+    /// It is shared with the subscriber that writes the lines of the
+    /// libraries, so both end up in the same file.
+    dev_log: Option<Arc<DevLog>>,
+    /// The panel that shows what the editor is doing inside, when it is open.
+    developer: Option<DeveloperPanel>,
+    /// The status that was written to the log, so that it is written once.
+    logged_status: Option<String>,
+    /// The change the agent proposed for the file that is open, and the
+    /// version of the buffer it was computed against.
+    ///
+    /// The version is what decides whether the change still fits: a change
+    /// that was computed against an older version of the text has to be
+    /// merged rather than applied.
+    pending_diff: Option<PendingDiff>,
+    /// The block of the proposed change the keys act on.
+    selected_hunk: usize,
+    /// The piece of context the keys act on.
+    selected_context: usize,
+    /// The conflicts between the buffer and the proposed change.
+    ///
+    /// They are settled one at a time; the merged text is written once they
+    /// all are.
+    conflicts: Option<PendingConflict>,
     /// The suggestion the model offers at the caret.
     ///
     /// It is `None` when no model is named: the editor does not write code
@@ -1367,10 +1425,6 @@ pub struct NativeApplication {
     /// draws the frame into a texture of its own, reads the pixels back and
     /// writes them as a PNG.
     export_picture: Option<std::path::PathBuf>,
-    /// The command that was last run in the terminal.
-    terminal_last_command: String,
-    /// The command that is being typed in the terminal.
-    terminal_command: String,
 }
 
 /// A change that conflicts with what the buffer holds.
@@ -1875,6 +1929,156 @@ impl NativeApplication {
 
         let mut application = NativeApplication {
             windows: Vec::new(),
+            layout_state: LayoutState {
+                sidebar_width: layout::SIDEBAR_WIDTH,
+                agent_width: None,
+                bottom_height: None,
+                bottom_tab: None,
+                bottom_hidden: false,
+                split_ratios: Vec::new(),
+                zen_mode: false,
+                centered_layout: false,
+                fullscreen: false,
+                resizing_panel: None,
+                sidebar: SideBar::default(),
+                problem_scroll: 0,
+                problem_filter: problem_filter::ProblemFilter::new(),
+                console_has_focus: false,
+                activity_focus: false,
+            },
+
+            session_state: SessionState {
+                recent_projects: Vec::new(),
+                recent: recent::Recent::default(),
+                restoring_window: false,
+                last_remembered_state: String::new(),
+                open_workspace: None,
+                last_title: None,
+                session_path: None,
+                session_saving_failed: false,
+                layout_written: std::cell::RefCell::new(None),
+                window_made_at: None,
+            },
+
+            settings_state: SettingsState {
+                settings_page: None,
+                shortcuts_page: None,
+                user_settings,
+                secrets,
+                policy: HighlightPolicy::default(),
+                trim_trailing_whitespace,
+                indent,
+                detect_indentation,
+                format_on_save,
+                format_on_type,
+                formatted_at: None,
+                save_after_format: false,
+                auto_save_mode,
+                auto_save_delay,
+                auto_save_timer: auto_save::Timer::default(),
+                auto_save_editor_focused: true,
+                hot_exit_folder: None,
+                hot_exit_written_at: None,
+                hot_exit_mode,
+                large_file_policy,
+                translator,
+                settings_in_force: workspace_settings::Resolved::default(),
+                settings_path,
+                keybindings_path: None,
+                zoom,
+                user_zoom: zoom,
+                telemetry,
+                telemetry_written_at: None,
+            },
+
+            extensions_state: ExtensionsState {
+                extensions: Vec::new(),
+                extension_folder: None,
+                extension_store: extensions::Store::default(),
+                extension_store_path: None,
+                extension_errors: Vec::new(),
+                extension_hosts: std::collections::BTreeMap::new(),
+                extension_contrib: extension_contrib::Contributions::default(),
+                theme_registry: theme::builtin::registry(),
+                extension_processes: Vec::new(),
+                extension_net: extension_net::Answers::new(),
+                extension_host_program: extension_host::HostProgram::from_env(),
+                extension_host_problem: None,
+                extension_commands: Vec::new(),
+                extension_views: Vec::new(),
+                extension_pictures: std::collections::BTreeMap::new(),
+                extension_picture_ids: std::collections::BTreeMap::new(),
+                extension_view_items: std::collections::HashMap::new(),
+                extension_menu_buttons: Vec::new(),
+                extension_box: None,
+                extension_pick_box: None,
+                market_box: None,
+                loading_market: None,
+                installing_extension: None,
+            },
+
+            tasks_state: TasksState {
+                task: None,
+                task_output: TaskOutput::default(),
+                task_title: String::new(),
+                task_panel: false,
+                terminal_task: None,
+                terminal_output: TaskOutput::default(),
+                terminal_cursor: None,
+                terminal_last_command: String::new(),
+                terminal_command: String::new(),
+                terminal_has_focus: false,
+            },
+
+            language_state: LanguageState {
+                server,
+                server_generation: 1,
+                inlay_hints: Default::default(),
+                semantic_tokens: semantic_tokens::SemanticTokens::new(),
+                code_lenses: code_lens::CodeLenses::new(),
+                signature_help: signature_help::SignatureHelp::new(),
+                diagnostics: std::collections::HashMap::new(),
+                navigation_request: None,
+                navigation_back: Vec::new(),
+                navigation_forward: Vec::new(),
+                hover_pending: false,
+                hover: None,
+                highlight_request: None,
+                highlight_asked: None,
+                outline_request: None,
+                workspace_symbol_request: None,
+                workspace_symbol_asked: None,
+                completion: None,
+                snippet: None,
+                completion_asked: Vec::new(),
+                completion_request: None,
+                completion_origin: None,
+                actions: None,
+                action_target: None,
+                formatting: None,
+                on_type_formatting: None,
+                on_type_off: false,
+                preparing_rename: None,
+                rename_preview: None,
+                renaming: None,
+                document_preview: None,
+            },
+
+            search_state: SearchState {
+                search: None,
+                search_needle: String::new(),
+                search_hits: Vec::new(),
+                collapsed_search_files: Default::default(),
+                search_index: search::SharedIndex::default(),
+                semantic_index: search::SharedSemanticIndex::of(semantic_index),
+                symbol_panel: None,
+                symbol_index,
+                quick_open: None,
+                palette: None,
+                replace_review: None,
+                command_history: Vec::new(),
+            },
+
             debug_state: DebugSessionState {
                 debug_adapter: None,
                 debug: None,
@@ -1913,6 +2117,8 @@ impl NativeApplication {
                 explorer_scroll: 0,
                 explorer_edit: None,
                 explorer_menu: None,
+                expanded_paths: Vec::new(),
+                badges: BTreeMap::new(),
             },
 
             agent_state: AgentState {
@@ -1943,59 +2149,14 @@ impl NativeApplication {
             fault: fault::DeviceLoss::from_env(),
             input: TextInputState::default(),
             modifiers: ModifiersState::default(),
-            installing_extension: None,
             workspace,
             status,
             cursor: None,
             clicks: Clicks::default(),
             wheel_remainder: 0.0,
             window_focused: true,
-            sidebar_width: layout::SIDEBAR_WIDTH,
-            agent_width: None,
-            resizing_panel: None,
-            split_ratios: Vec::new(),
-            zen_mode: false,
-            centered_layout: false,
-            fullscreen: false,
             pinned_paths: Default::default(),
-            bottom_height: None,
-            bottom_tab: None,
-            bottom_hidden: false,
-            problem_scroll: 0,
-            problem_filter: problem_filter::ProblemFilter::new(),
-            console_has_focus: false,
             find: None,
-            server,
-            inlay_hints: Default::default(),
-            semantic_tokens: semantic_tokens::SemanticTokens::new(),
-            code_lenses: code_lens::CodeLenses::new(),
-            signature_help: signature_help::SignatureHelp::new(),
-            diagnostics: std::collections::HashMap::new(),
-            navigation_request: None,
-            hover_pending: false,
-            hover: None,
-            highlight_request: None,
-            highlight_asked: None,
-            outline_request: None,
-            workspace_symbol_request: None,
-            workspace_symbol_asked: None,
-            navigation_back: Vec::new(),
-            navigation_forward: Vec::new(),
-            server_generation: 1,
-            completion: None,
-            snippet: None,
-            completion_asked: Vec::new(),
-            completion_request: None,
-            completion_origin: None,
-            actions: None,
-            action_target: None,
-            task: None,
-            task_output: TaskOutput::default(),
-            task_title: String::new(),
-            task_panel: false,
-            terminal_task: None,
-            terminal_output: TaskOutput::default(),
-            terminal_cursor: None,
             tab_menu: None,
             app_menu: None,
             tab_drag: None,
@@ -2008,112 +2169,28 @@ impl NativeApplication {
             tabs,
             panes,
             groups,
-            recent_projects: Vec::new(),
-            recent: recent::Recent::default(),
-            restoring_window: false,
-            last_remembered_state: String::new(),
-            open_workspace: None,
-            extensions: Vec::new(),
-            extension_folder: None,
-            extension_store: extensions::Store::default(),
-            extension_store_path: None,
-            extension_errors: Vec::new(),
-            extension_hosts: std::collections::BTreeMap::new(),
-            extension_contrib: extension_contrib::Contributions::default(),
-            theme_registry: theme::builtin::registry(),
-            extension_processes: Vec::new(),
-            extension_net: extension_net::Answers::new(),
-            extension_host_program: extension_host::HostProgram::from_env(),
-            extension_host_problem: None,
-            extension_commands: Vec::new(),
-            extension_views: Vec::new(),
-            extension_pictures: std::collections::BTreeMap::new(),
-            extension_picture_ids: std::collections::BTreeMap::new(),
-            extension_view_items: std::collections::HashMap::new(),
-            extension_menu_buttons: Vec::new(),
-            extension_box: None,
-            extension_pick_box: None,
-            market_box: None,
-            loading_market: None,
-            layout_written: std::cell::RefCell::new(None),
             add_folder_box: None,
             remove_root_box: None,
             detector,
             prompt: None,
             compare: None,
             save_as_box: None,
-            settings_page: None,
-            shortcuts_page: None,
-            user_settings,
-            secrets,
-            policy: HighlightPolicy::default(),
-            trim_trailing_whitespace,
-            indent,
-            detect_indentation,
-            format_on_save,
-            format_on_type,
-            formatted_at: None,
-            save_after_format: false,
-            auto_save_mode,
-            auto_save_delay,
-            auto_save_timer: auto_save::Timer::default(),
-            auto_save_editor_focused: true,
-            hot_exit_folder: None,
-            hot_exit_written_at: None,
-            hot_exit_mode,
-            telemetry,
-            large_file_policy,
-            translator,
-            telemetry_written_at: None,
             workspace_undo: workspace_undo::WorkspaceUndo::new(),
-            formatting: None,
-            on_type_formatting: None,
-            on_type_off: false,
-            preparing_rename: None,
-            rename_preview: None,
-            document_preview: None,
             rename_box: None,
             command_box: None,
             commands,
             theme: theme::builtin::registry().default_theme().clone(),
-            palette: None,
             dev,
             dev_log,
             developer: None,
             logged_status: None,
-            command_history: Vec::new(),
-            terminal_has_focus: false,
-            search: None,
-            search_index: search::SharedIndex::default(),
-            semantic_index: search::SharedSemanticIndex::of(semantic_index),
-            symbol_panel: None,
-            symbol_index,
-            quick_open: None,
-            search_needle: String::new(),
-            search_hits: Vec::new(),
-            collapsed_search_files: Default::default(),
-            replace_review: None,
-            renaming: None,
             pending_diff: None,
             selected_hunk: 0,
             selected_context: 0,
             conflicts: None,
-            sidebar: SideBar::default(),
-            zoom,
-            user_zoom: zoom,
-            settings_in_force: workspace_settings::Resolved::default(),
-            settings_path,
-            keybindings_path: None,
-            session_path: None,
-            session_saving_failed: false,
-            last_title: None,
-            window_made_at: None,
-            activity_focus: false,
             inline: inline::Inline::with_backend(completion_backend),
     gpu_gate: gpu_gate::GpuGate::open(),
     export_picture: None,
-    terminal_last_command: String::new(),
-    terminal_command: String::new(),
         };
 
         // The path of the file that is on screen is worked out once here and
@@ -2129,10 +2206,10 @@ impl NativeApplication {
         application.apply_the_zoom();
         // The theme the person chose is in force from the start: the file of
         // the settings says which one it is.
-        if let Some(id) = application.user_settings.text(settings::COLOR_THEME)
+        if let Some(id) = application.settings_state.user_settings.text(settings::COLOR_THEME)
             && !id.is_empty()
         {
-            application.theme = application.theme_registry.by_id_or_first(id).clone();
+            application.theme = application.extensions_state.theme_registry.by_id_or_first(id).clone();
         }
         // A workspace that was named on the command line is opened now: the
         // window is there, so what went wrong can be said out loud.
@@ -2151,7 +2228,7 @@ impl NativeApplication {
                 None => "没有打开文件".to_owned(),
             };
             application.note(&format!("开发模式启动，{opened}"));
-            if application.server.is_some() {
+            if application.language_state.server.is_some() {
                 application.note("语言服务器起来了");
             }
             if let Some(conflict) = application.status.clone() {
@@ -2242,7 +2319,7 @@ impl NativeApplication {
     /// explicitly lets a caller point the editor at a different host without
     /// touching the process environment.
     pub fn set_extension_host(&mut self, program: extension_host::HostProgram) {
-        self.extension_host_program = Some(program);
+        self.extensions_state.extension_host_program = Some(program);
     }
 
     /// Starts the host of the extensions.
@@ -2253,10 +2330,10 @@ impl NativeApplication {
     /// loud** — a command of an extension that has nobody to run it must not
     /// be a command that does nothing.
     fn start_extension_host(&mut self) {
-        let Some(program) = self.extension_host_program.clone() else {
+        let Some(program) = self.extensions_state.extension_host_program.clone() else {
             return;
         };
-        let specs = extension_host::specs_of(&self.extensions);
+        let specs = extension_host::specs_of(&self.extensions_state.extensions);
         if specs.is_empty() {
             return;
         }
@@ -2265,7 +2342,7 @@ impl NativeApplication {
         for spec in specs {
             // The extension says which kind of host it wants: a program in a
             // process of its own, or a module that runs inside the editor.
-            let is_wasm = self.extensions.iter().any(|installed| {
+            let is_wasm = self.extensions_state.extensions.iter().any(|installed| {
                 installed.manifest.id() == spec.id
                     && installed.manifest.runtime == extensions::Runtime::Wasm
             });
@@ -2280,12 +2357,12 @@ impl NativeApplication {
                     if is_wasm {
                         wasm_started += 1;
                     }
-                    self.extension_hosts.insert(spec.id.clone(), session);
+                    self.extensions_state.extension_hosts.insert(spec.id.clone(), session);
                     started += 1;
                 }
                 Err(error) => {
                     let said = format!("扩展 {} 的宿主起不来：{error}", spec.id);
-                    self.extension_host_problem = Some(said.clone());
+                    self.extensions_state.extension_host_problem = Some(said.clone());
                     self.status = Some(said.clone());
                     self.note(&said);
                 }
@@ -2347,7 +2424,7 @@ impl NativeApplication {
     /// is still edited, saved and searched. The policy applies to every file
     /// that is open, and to the files that are opened later.
     pub fn set_highlight_policy(&mut self, policy: HighlightPolicy) {
-        self.policy = policy;
+        self.settings_state.policy = policy;
         for pane in &mut self.panes {
             pane.set_policy(policy);
         }
@@ -2413,7 +2490,7 @@ impl NativeApplication {
         // it. **The name of the file is not**: the name says which project the
         // person works on, and that is not something the editor writes down
         // on its own.
-        self.telemetry.record(
+        self.settings_state.telemetry.record(
             telemetry::Event::new("file.opened", telemetry::Kind::Usage).with(
                 "kind",
                 path.extension()
@@ -2454,12 +2531,12 @@ impl NativeApplication {
         pane.set_language_with_queries(language, &queries);
         // A file that is too big is opened read-only, and the language server
         // is not started for it: the server would walk the whole of it.
-        let classification = self.large_file_policy.classify_file(
+        let classification = self.settings_state.large_file_policy.classify_file(
             pane.editor.buffer().len().0 as u64,
             pane.editor.buffer().line_count(),
         );
-        pane.read_only = self.large_file_policy.is_read_only(&classification);
-        if !self.large_file_policy.allows_language_server(&classification) {
+        pane.read_only = self.settings_state.large_file_policy.is_read_only(&classification);
+        if !self.settings_state.large_file_policy.allows_language_server(&classification) {
             self.status = Some(format!(
                 "{} 太大，只读打开：语言服务器没有接管它",
                 path.display()
@@ -2527,16 +2604,16 @@ impl NativeApplication {
     /// not opened now, and they must not push the files that were opened
     /// lately to the front.
     fn remember_the_file(&mut self, path: &Path) {
-        if self.restoring_window {
+        if self.session_state.restoring_window {
             return;
         }
-        self.recent.remember_file(path);
+        self.session_state.recent.remember_file(path);
         self.save_the_recent();
     }
 
     /// Remembers that a command was run, and writes the list down.
     fn remember_the_command(&mut self, id: &str) {
-        self.recent.remember_command(id);
+        self.session_state.recent.remember_command(id);
         self.save_the_recent();
     }
 
@@ -2544,14 +2621,13 @@ impl NativeApplication {
     ///
     /// The list is kept next to the session, in a file of its own.
     fn save_the_recent(&mut self) {
-        let Some(path) = self
-            .session_path
+        let Some(path) = self.session_state.session_path
             .as_ref()
             .map(|session| session.with_file_name(recent::FILE_NAME))
         else {
             return;
         };
-        let result = recent::write(&path, &self.recent);
+        let result = recent::write(&path, &self.session_state.recent);
         if let Err(error) = result {
             self.note(&error);
         }
@@ -2659,7 +2735,7 @@ impl NativeApplication {
     /// Divides the active column in two, and opens a file of its own in the
     /// new one.
     fn split_the_window(&mut self, axis: Axis) {
-        self.split_ratios.clear();
+        self.layout_state.split_ratios.clear();
         let tab = self.tabs.open_scratch("untitled");
         let index = self.tabs.len() - 1;
         self.panes.push(EditorPane::scratch(tab, None));
@@ -2687,19 +2763,19 @@ impl NativeApplication {
         if let Ok(data) = std::fs::read(path.with_file_name("workbench-layout.json"))
             && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&data)
         {
-            self.zen_mode = value["zen"].as_bool().unwrap_or(false);
-            self.centered_layout = value["centered"].as_bool().unwrap_or(false);
-            self.fullscreen = value["fullscreen"].as_bool().unwrap_or(false);
-            self.sidebar_width = value["sidebarWidth"]
+            self.layout_state.zen_mode = value["zen"].as_bool().unwrap_or(false);
+            self.layout_state.centered_layout = value["centered"].as_bool().unwrap_or(false);
+            self.layout_state.fullscreen = value["fullscreen"].as_bool().unwrap_or(false);
+            self.layout_state.sidebar_width = value["sidebarWidth"]
                 .as_f64()
                 .unwrap_or(layout::SIDEBAR_WIDTH as f64)
                 .clamp(96.0, 2000.0) as f32;
-            self.agent_width = value["agentWidth"].as_f64().map(|width| width.clamp(140.0, 2000.0) as f32);
-            self.split_ratios = value["splits"].as_array().into_iter().flatten().take(32)
+            self.layout_state.agent_width = value["agentWidth"].as_f64().map(|width| width.clamp(140.0, 2000.0) as f32);
+            self.layout_state.split_ratios = value["splits"].as_array().into_iter().flatten().take(32)
                 .map(|ratio| ratio.as_f64().map(|ratio| ratio.clamp(0.15, 0.85) as f32)).collect();
             self.pinned_paths = serde_json::from_value(value["pinned"].clone()).unwrap_or_default();
             if value["sidebarOpen"].as_bool() == Some(false) {
-                self.sidebar.hide();
+                self.layout_state.sidebar.hide();
             }
             self.agent_state.agent_panel_open = value["agentOpen"].as_bool().unwrap_or(false);
             for tab in self.tabs.tabs() {
@@ -2711,15 +2787,15 @@ impl NativeApplication {
         if let Ok(data) = std::fs::read(path.with_file_name("bottom-panel.json"))
             && let Some(preferences) = bottom_panel::Preferences::parse(&data)
         {
-            self.bottom_tab = Some(preferences.tab);
-            self.bottom_hidden = preferences.hidden;
-            self.bottom_height = preferences.height;
+            self.layout_state.bottom_tab = Some(preferences.tab);
+            self.layout_state.bottom_hidden = preferences.hidden;
+            self.layout_state.bottom_height = preferences.height;
         }
         let recent = path.with_file_name("recent-projects.json");
         if let Ok(data) = std::fs::read(recent)
             && let Ok(paths) = serde_json::from_slice::<Vec<PathBuf>>(&data)
         {
-            self.recent_projects = paths.into_iter().take(8).collect();
+            self.session_state.recent_projects = paths.into_iter().take(8).collect();
         }
         // The commands and the files that were used lately are read as well:
         // the panel of the commands and the quick open put them first.
@@ -2727,8 +2803,8 @@ impl NativeApplication {
         for error in errors {
             self.note(&error);
         }
-        self.recent = list;
-        self.session_path = Some(path);
+        self.session_state.recent = list;
+        self.session_state.session_path = Some(path);
     }
 
     /// The shape of the window right now.
@@ -2781,8 +2857,7 @@ impl NativeApplication {
             columns.push(session::Column { tabs, front });
         }
         let shape = self.groups.shape().pruned(&kept);
-        let workspace = self
-            .open_workspace
+        let workspace = self.session_state.open_workspace
             .as_ref()
             .map(|workspace| workspace.path.to_string_lossy().to_string());
         Session {
@@ -2816,7 +2891,7 @@ impl NativeApplication {
         // The files of a window that is put back are not files that were
         // opened now: they do not go to the front of the files that were
         // opened lately.
-        self.restoring_window = true;
+        self.session_state.restoring_window = true;
         for file in &session.files {
             let path = PathBuf::from(&file.path);
             if !path.is_file() {
@@ -2845,7 +2920,7 @@ impl NativeApplication {
                 self.restore_the_reading_place(place, file);
             }
         }
-        self.restoring_window = false;
+        self.session_state.restoring_window = false;
         if !session.columns.is_empty() {
             let mut columns = Vec::new();
             for column in &session.columns {
@@ -2924,7 +2999,7 @@ impl NativeApplication {
     /// key is to be written, so that the keys of the person who runs the
     /// tests are left alone.
     pub fn set_keybindings_path(&mut self, path: Option<PathBuf>) {
-        self.keybindings_path = path;
+        self.settings_state.keybindings_path = path;
     }
 
     /// Starts remembering the shape of the window in the file of the user.
@@ -3107,28 +3182,28 @@ impl NativeApplication {
     /// It is called whenever the shape changes. A window that is remembered
     /// only on a clean exit forgets everything a crash took with it.
     fn save_session(&mut self) {
-        let Some(path) = self.session_path.clone() else {
+        let Some(path) = self.session_state.session_path.clone() else {
             return;
         };
         let session = self.session();
         match session::write(&path, &session) {
-            Ok(()) => self.session_saving_failed = false,
+            Ok(()) => self.session_state.session_saving_failed = false,
             Err(said) => {
                 // The mistake is said once. The shape of the window changes
                 // often, and every save that failed would take the place of
                 // the message that the person is waiting for.
-                if !self.session_saving_failed {
-                    self.session_saving_failed = true;
+                if !self.session_state.session_saving_failed {
+                    self.session_state.session_saving_failed = true;
                     self.status = Some(format!("窗口的样子没有记住：{said}"));
                 }
                 self.note(&format!("会话写不进去：{said}"));
             }
         }
         let layout = serde_json::json!({
-            "zen": self.zen_mode, "centered": self.centered_layout, "fullscreen": self.fullscreen,
-            "sidebarWidth": self.sidebar_width, "agentWidth": self.agent_width,
-            "sidebarOpen": self.sidebar.is_open(), "agentOpen": self.agent_state.agent_panel_open,
-            "splits": self.split_ratios, "pinned": self.pinned_paths,
+            "zen": self.layout_state.zen_mode, "centered": self.layout_state.centered_layout, "fullscreen": self.layout_state.fullscreen,
+            "sidebarWidth": self.layout_state.sidebar_width, "agentWidth": self.layout_state.agent_width,
+            "sidebarOpen": self.layout_state.sidebar.is_open(), "agentOpen": self.agent_state.agent_panel_open,
+            "splits": self.layout_state.split_ratios, "pinned": self.pinned_paths,
         });
         if let Err(error) = std::fs::write(path.with_file_name("workbench-layout.json"), layout.to_string()) {
             self.note(&format!("无法保存布局：{error}"));
@@ -3261,11 +3336,11 @@ impl NativeApplication {
         let columns = self.groups.len();
         self.groups.remove(index);
         if self.groups.len() != columns {
-            self.split_ratios.clear();
+            self.layout_state.split_ratios.clear();
         }
 
         if self.panes.is_empty() {
-            self.split_ratios.clear();
+            self.layout_state.split_ratios.clear();
             // The last tab was closed: an empty editor takes its place, so
             // there is always something to type into.
             let tab = self.tabs.open_scratch("untitled");
@@ -3289,7 +3364,7 @@ impl NativeApplication {
         }
         // A tab that is closed is not watched any more: the editor that
         // waits a while before it saves has nothing to wait for.
-        self.auto_save_timer.forget(tab);
+        self.settings_state.auto_save_timer.forget(tab);
     }
 
     fn reopen_closed_tab(&mut self) {
@@ -3405,14 +3480,13 @@ impl NativeApplication {
             .as_ref()
             .map(|document| document.path().display().to_string())
             .unwrap_or_else(|| "没有打开的文件".to_owned());
-        let workspace = self
-            .open_workspace
+        let workspace = self.session_state.open_workspace
             .as_ref()
             .map(|workspace| workspace.name.clone())
             .unwrap_or_else(|| "没有工作区".to_owned());
         let line = format!("在看的文件：{front}；工作区：{workspace}");
-        if line != self.last_remembered_state {
-            self.last_remembered_state = line.clone();
+        if line != self.session_state.last_remembered_state {
+            self.session_state.last_remembered_state = line.clone();
             crash_report::set_state(line);
         }
     }
@@ -3442,7 +3516,7 @@ impl NativeApplication {
         // The spaces at the end of the lines are taken away before the file is
         // written, and the buffer is changed as well: the screen says what
         // the file says, and one Ctrl+Z takes the change back.
-        if self.trim_trailing_whitespace
+        if self.settings_state.trim_trailing_whitespace
             && let Err(error) = self.panes[index].editor.trim_trailing_whitespace()
         {
             self.status = Some(format!("保存失败：{error}"));
@@ -3460,13 +3534,13 @@ impl NativeApplication {
                 self.detector.watch(document.path(), document.fingerprint());
                 // The work is on the disk now: the backup of it is only in
                 // the way.
-                if let Some(folder) = self.hot_exit_folder.as_ref() {
+                if let Some(folder) = self.settings_state.hot_exit_folder.as_ref() {
                     let _ = hot_exit::remove(folder, document.path());
                 }
                 // The file is formatted after it is written, and the formatted
                 // text is written again: a file that is saved is saved, even
                 // when the server is slow or says nothing at all.
-                if self.format_on_save {
+                if self.settings_state.format_on_save {
                     self.format_the_file_that_was_saved(tab);
                 }
             }
@@ -3475,7 +3549,7 @@ impl NativeApplication {
                 tracing::error!("could not save the document: {error}");
                 // The mistake is written down when the person allows it. The
                 // name of the file is not: what went wrong is enough.
-                self.telemetry
+                self.settings_state.telemetry
                     .record_error("file.save_failed");
                 // The file changed behind the editor's back: the user is
                 // asked what to do with it.
@@ -3538,13 +3612,13 @@ impl NativeApplication {
         // The moment the keyboard leaves the editor is the moment the file
         // is written, when that is how the person asked for it.
         let editor_has_the_keyboard = self.the_editor_has_the_keyboard();
-        if editor_has_the_keyboard != self.auto_save_editor_focused {
-            self.auto_save_editor_focused = editor_has_the_keyboard;
-            if !editor_has_the_keyboard && self.auto_save_mode == auto_save::Mode::OnFocusChange {
+        if editor_has_the_keyboard != self.settings_state.auto_save_editor_focused {
+            self.settings_state.auto_save_editor_focused = editor_has_the_keyboard;
+            if !editor_has_the_keyboard && self.settings_state.auto_save_mode == auto_save::Mode::OnFocusChange {
                 return self.save_the_dirty_ones("焦点离开编辑器");
             }
         }
-        if self.auto_save_mode != auto_save::Mode::AfterDelay {
+        if self.settings_state.auto_save_mode != auto_save::Mode::AfterDelay {
             return false;
         }
         // The tabs that say they have changes are the candidates. The text
@@ -3569,16 +3643,15 @@ impl NativeApplication {
                 continue;
             }
             let version = self.panes[index].editor.version();
-            self.auto_save_timer.note(id, version, now);
-            if !self
-                .auto_save_timer
-                .quiet_for(id, version, now, self.auto_save_delay)
+            self.settings_state.auto_save_timer.note(id, version, now);
+            if !self.settings_state.auto_save_timer
+                .quiet_for(id, version, now, self.settings_state.auto_save_delay)
             {
                 continue;
             }
             // The clock starts again: a file that could not be written is
             // not written again and again, it is tried once per delay.
-            self.auto_save_timer.restart(id, version, now);
+            self.settings_state.auto_save_timer.restart(id, version, now);
             self.save_tab(id);
             saved = true;
         }
@@ -3596,8 +3669,8 @@ impl NativeApplication {
     /// takes the keys away from the text.
     fn the_editor_has_the_keyboard(&self) -> bool {
         !self.agent_state.agent_input_focused
-            && !self.activity_focus
-            && !self.terminal_has_focus
+            && !self.layout_state.activity_focus
+            && !self.tasks_state.terminal_has_focus
             && !self.console_receives_input()
             && !self.a_modal_is_open()
             && self.find.is_none()
@@ -3614,7 +3687,7 @@ impl NativeApplication {
     /// a test that wrote to the folder of the person would leave its work
     /// behind in it.
     pub fn set_hot_exit_folder(&mut self, folder: PathBuf) {
-        self.hot_exit_folder = Some(folder);
+        self.settings_state.hot_exit_folder = Some(folder);
     }
 
     /// Writes the work that is not saved into the folder of the backups.
@@ -3622,20 +3695,19 @@ impl NativeApplication {
     /// It is done every few seconds, and only when there is something to
     /// write: a file that is saved is not in the backups.
     fn pump_hot_exit(&mut self) -> bool {
-        if self.hot_exit_mode == hot_exit::Mode::Off {
+        if self.settings_state.hot_exit_mode == hot_exit::Mode::Off {
             return false;
         }
-        let Some(folder) = self.hot_exit_folder.clone() else {
+        let Some(folder) = self.settings_state.hot_exit_folder.clone() else {
             return false;
         };
         let now = Instant::now();
-        if self
-            .hot_exit_written_at
+        if self.settings_state.hot_exit_written_at
             .is_some_and(|at| now.duration_since(at) < Duration::from_secs(5))
         {
             return false;
         }
-        self.hot_exit_written_at = Some(now);
+        self.settings_state.hot_exit_written_at = Some(now);
         let mut written = false;
         for index in 0..self.panes.len() {
             let Some(document) = self.panes[index].document.as_ref() else {
@@ -3675,13 +3747,13 @@ impl NativeApplication {
     ///
     /// Returns how many files were put back.
     pub fn restore_the_hot_exit(&mut self) -> usize {
-        if self.hot_exit_mode == hot_exit::Mode::Off {
+        if self.settings_state.hot_exit_mode == hot_exit::Mode::Off {
             return 0;
         }
-        let Some(folder) = self.hot_exit_folder.clone().or_else(hot_exit::folder) else {
+        let Some(folder) = self.settings_state.hot_exit_folder.clone().or_else(hot_exit::folder) else {
             return 0;
         };
-        self.hot_exit_folder = Some(folder.clone());
+        self.settings_state.hot_exit_folder = Some(folder.clone());
         let mut restored = 0;
         let mut changed = 0;
         for backup in hot_exit::read_all(&folder) {
@@ -3735,7 +3807,7 @@ impl NativeApplication {
 
     /// Tells the language server about the document that is on screen.
     fn tell_server_about_the_new_document(&mut self) {
-        let Some(server) = self.server.as_ref() else {
+        let Some(server) = self.language_state.server.as_ref() else {
             return;
         };
         let Some(path) = self.panes[front_tab(&self.groups)]
@@ -3757,8 +3829,8 @@ impl NativeApplication {
         let text = pane.editor.text();
         pane.document_uri = Some(uri.clone());
         pane.server_version = Some(version);
-        self.server_generation += 1;
-        let generation = self.server_generation;
+        self.language_state.server_generation += 1;
+        let generation = self.language_state.server_generation;
         let _ = server.did_open(&uri, lsp::language_id(language), generation, &text);
     }
 
@@ -3869,7 +3941,7 @@ impl NativeApplication {
     /// folder of the file would take them away. A workspace that is open holds
     /// the tree instead, as does a folder that was opened by hand.
     fn show_tree_of(&mut self, path: &Path) {
-        if self.open_workspace.is_some() || self.explorer_state.folder_opened_explicitly {
+        if self.session_state.open_workspace.is_some() || self.explorer_state.folder_opened_explicitly {
             return;
         }
         let Some(root) = path.parent() else {
@@ -3903,7 +3975,7 @@ impl NativeApplication {
                     .collect();
                 let name = workspace.name.clone();
                 let count = workspace.roots.len();
-                self.open_workspace = Some(workspace);
+                self.session_state.open_workspace = Some(workspace);
                 // The settings of the workspace are in force from now on: the
                 // size of the text may be the size of the workspace.
                 self.apply_the_settings_of_the_workspace();
@@ -3911,15 +3983,14 @@ impl NativeApplication {
                 if !missing.is_empty() {
                     said.push_str(&format!("，其中的 {} 不在了", missing.join("、")));
                 }
-                if self.settings_in_force.source != workspace_settings::Source::User {
+                if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
                     said.push_str(&format!(
                         "，字号 {}（{}定的）",
-                        self.zoom.label(),
-                        self.settings_in_force.source.title()
+                        self.settings_state.zoom.label(),
+                        self.settings_state.settings_in_force.source.title()
                     ));
                 }
-                let fixed: Vec<&str> = self
-                    .settings_in_force
+                let fixed: Vec<&str> = self.settings_state.settings_in_force
                     .fixed_by_the_workspace
                     .iter()
                     .copied()
@@ -3928,10 +3999,10 @@ impl NativeApplication {
                 if !fixed.is_empty() {
                     said.push_str(&format!("，工作区还定了 {}", fixed.join("、")));
                 }
-                for error in &self.settings_in_force.errors {
+                for error in &self.settings_state.settings_in_force.errors {
                     said.push_str(&format!("，{error}"));
                 }
-                for key in &self.settings_in_force.unknown {
+                for key in &self.settings_state.settings_in_force.unknown {
                     said.push_str(&format!("，{key} 这个设置编辑器还不认"));
                 }
                 self.status = Some(said);
@@ -3968,7 +4039,7 @@ impl NativeApplication {
     /// checks of this crate write in a folder of their own, and they must not
     /// touch the extensions of the person who runs them.
     fn the_extension_folder(&self) -> Option<PathBuf> {
-        self.extension_folder.clone().or_else(extensions::user_folder)
+        self.extensions_state.extension_folder.clone().or_else(extensions::user_folder)
     }
 
     /// Reads the extensions of the folders that are given.
@@ -3976,21 +4047,20 @@ impl NativeApplication {
     /// The switches are read first: an extension is on unless the file says
     /// it is off.
     fn load_extensions_from(&mut self, folders: Vec<PathBuf>) {
-        let path = self
-            .extension_store_path
+        let path = self.extensions_state.extension_store_path
             .clone()
             .or_else(extensions::user_path);
         let mut errors = Vec::new();
         if let Some(path) = path {
             let loaded = extensions::read_store(&path);
-            self.extension_store = loaded.store;
+            self.extensions_state.extension_store = loaded.store;
             errors.extend(loaded.errors);
-            self.extension_store_path = Some(path);
+            self.extensions_state.extension_store_path = Some(path);
         }
-        let discovery = extensions::discover(&folders, &self.extension_store.disabled);
-        self.extensions = discovery.extensions;
+        let discovery = extensions::discover(&folders, &self.extensions_state.extension_store.disabled);
+        self.extensions_state.extensions = discovery.extensions;
         errors.extend(discovery.errors);
-        self.extension_errors = errors;
+        self.extensions_state.extension_errors = errors;
         self.refresh_extension_contributions();
         self.refresh_extension_commands();
     }
@@ -4004,9 +4074,9 @@ impl NativeApplication {
     /// What could not be read is **said out loud**: a theme that cannot be
     /// used is a theme the person asked for and did not get.
     fn refresh_extension_contributions(&mut self) {
-        self.extension_contrib = extension_contrib::Contributions::of(&self.extensions);
-        self.theme_registry = theme::builtin::registry().extended(
-            self.extension_contrib
+        self.extensions_state.extension_contrib = extension_contrib::Contributions::of(&self.extensions_state.extensions);
+        self.extensions_state.theme_registry = theme::builtin::registry().extended(
+            self.extensions_state.extension_contrib
                 .themes
                 .iter()
                 .map(|theme| theme.theme.clone())
@@ -4014,9 +4084,9 @@ impl NativeApplication {
         );
         // The theme in force is looked up again: the theme that is in force
         // may be one of the extension's, and the extension may be gone.
-        let id = self.settings_in_force.color_theme.clone();
-        self.theme = self.theme_registry.by_id_or_first(id.as_deref().unwrap_or("")).clone();
-        for refusal in self.extension_contrib.refusals.clone() {
+        let id = self.settings_state.settings_in_force.color_theme.clone();
+        self.theme = self.extensions_state.theme_registry.by_id_or_first(id.as_deref().unwrap_or("")).clone();
+        for refusal in self.extensions_state.extension_contrib.refusals.clone() {
             self.note(&refusal);
         }
         self.refresh_the_languages_of_the_panes();
@@ -4031,13 +4101,13 @@ impl NativeApplication {
     /// What the editor knows comes first: an extension adds files, it does
     /// not take the files of the editor away.
     fn the_language_of(&self, path: &Path) -> Option<Language> {
-        Language::from_path(path).or_else(|| self.extension_contrib.language_of(path))
+        Language::from_path(path).or_else(|| self.extensions_state.extension_contrib.language_of(path))
     }
 
     /// The queries the extensions add to a language.
     fn the_queries_of(&self, language: Option<Language>) -> Vec<String> {
         match language {
-            Some(language) => self.extension_contrib.queries_of(language.name()),
+            Some(language) => self.extensions_state.extension_contrib.queries_of(language.name()),
             None => Vec::new(),
         }
     }
@@ -4048,7 +4118,7 @@ impl NativeApplication {
     /// An extension that says which files are in which language, or that adds
     /// queries to a language, changes what the files that are open look like.
     fn refresh_the_languages_of_the_panes(&mut self) {
-        let contributions = &self.extension_contrib;
+        let contributions = &self.extensions_state.extension_contrib;
         let wanted: Vec<(usize, Option<Language>, Vec<String>)> = self
             .panes
             .iter()
@@ -4081,19 +4151,19 @@ impl NativeApplication {
     /// commands with one name are two commands, and only one of them can be
     /// the one the code asks for.
     fn refresh_extension_commands(&mut self) {
-        for command in self.extension_commands.drain(..) {
+        for command in self.extensions_state.extension_commands.drain(..) {
             self.commands.unregister(&command.id);
         }
         let mut accepted = Vec::new();
         let mut refusals = Vec::new();
-        for command in extension_host::commands_of(&self.extensions) {
+        for command in extension_host::commands_of(&self.extensions_state.extensions) {
             let entry = commands::Command::new(&command.id, &command.title, &command.extension);
             match self.commands.register(entry) {
                 Ok(()) => accepted.push(command),
                 Err(said) => refusals.push(said),
             }
         }
-        self.extension_commands = accepted;
+        self.extensions_state.extension_commands = accepted;
         if let Some(refusal) = refusals.first() {
             self.status = Some(format!("扩展的命令没有进命令表：{refusal}"));
             self.note(refusal);
@@ -4111,10 +4181,10 @@ impl NativeApplication {
     /// A view that was refused is **said out loud**: a view that is not there
     /// is a view the person cannot get to.
     fn refresh_extension_views(&mut self) {
-        let views = extension_host::views_of(&self.extensions);
-        self.extension_view_items
+        let views = extension_host::views_of(&self.extensions_state.extensions);
+        self.extensions_state.extension_view_items
             .retain(|id, _| views.views.iter().any(|view| &view.id == id));
-        self.extension_views = views.views;
+        self.extensions_state.extension_views = views.views;
         if let Some(refusal) = views.refusals.first() {
             self.status = Some(format!("扩展的视图没有装上：{refusal}"));
             self.note(refusal);
@@ -4128,8 +4198,8 @@ impl NativeApplication {
     /// refused is **said out loud**: a button that is not there is a command
     /// the person cannot get to.
     fn refresh_extension_menu_buttons(&mut self) {
-        let buttons = extension_host::menu_buttons_of(&self.extensions);
-        self.extension_menu_buttons = buttons.buttons;
+        let buttons = extension_host::menu_buttons_of(&self.extensions_state.extensions);
+        self.extensions_state.extension_menu_buttons = buttons.buttons;
         if let Some(refusal) = buttons.refusals.first() {
             self.status = Some(format!("扩展的菜单项没有装上：{refusal}"));
             self.note(refusal);
@@ -4142,7 +4212,7 @@ impl NativeApplication {
     /// that is on screen. The sections of the editor have none: an extension
     /// does not put buttons on them yet.
     fn the_actions_of_the_title_bar(&self) -> Vec<sidebar::TitleAction> {
-        match &self.sidebar.section {
+        match &self.layout_state.sidebar.section {
             Section::Builtin(Activity::Files) if self.explorer_state.tree.is_none() => Vec::new(),
             Section::Builtin(Activity::Files) => vec![
                 sidebar::TitleAction { title: "新文件".to_owned(), command: "explorer.newFile".to_owned() },
@@ -4208,8 +4278,7 @@ impl NativeApplication {
                     command: "extension.reload".to_owned(),
                 },
             ],
-            Section::View { id, .. } => self
-                .extension_menu_buttons
+            Section::View { id, .. } => self.extensions_state.extension_menu_buttons
                 .iter()
                 .filter(|button| &button.view == id)
                 .map(|button| sidebar::TitleAction {
@@ -4231,7 +4300,7 @@ impl NativeApplication {
 
     /// The views the extensions added, as sections of the side bar.
     fn the_view_sections(&self) -> Vec<Section> {
-        self.extension_views
+        self.extensions_state.extension_views
             .iter()
             .map(|view| Section::View {
                 id: view.id.clone(),
@@ -4241,7 +4310,7 @@ impl NativeApplication {
                 icon: view.icon.clone(),
                 // The picture the extension brings is drawn in the place of
                 // the glyph, when it brought one.
-                picture: self.extension_picture_ids.get(&view.id).map(|(id, _)| *id),
+                picture: self.extensions_state.extension_picture_ids.get(&view.id).map(|(id, _)| *id),
             })
             .collect()
     }
@@ -4260,8 +4329,7 @@ impl NativeApplication {
         // The size of the picture on the GPU. It is bigger than the icon on
         // the screen, so that the screen may have a scale factor of its own.
         const SIZE: u32 = 64;
-        let wanted: Vec<(String, PathBuf)> = self
-            .extension_views
+        let wanted: Vec<(String, PathBuf)> = self.extensions_state.extension_views
             .iter()
             .filter_map(|view| {
                 let picture = view.picture.clone()?;
@@ -4269,15 +4337,14 @@ impl NativeApplication {
             })
             .collect();
         // A view that is gone takes its picture with it.
-        let gone: Vec<String> = self
-            .extension_picture_ids
+        let gone: Vec<String> = self.extensions_state.extension_picture_ids
             .keys()
             .filter(|id| !wanted.iter().any(|(one, _)| one == *id))
             .cloned()
             .collect();
         for id in gone {
-            self.extension_picture_ids.remove(&id);
-            self.extension_pictures.remove(&id);
+            self.extensions_state.extension_picture_ids.remove(&id);
+            self.extensions_state.extension_pictures.remove(&id);
         }
         let color = self.theme.palette.window.activity_bar_foreground;
         let wanted_color = (
@@ -4286,10 +4353,10 @@ impl NativeApplication {
             (color.b * 255.0).round() as u8,
         );
         for (id, path) in wanted {
-            if !self.extension_pictures.contains_key(&id) {
+            if !self.extensions_state.extension_pictures.contains_key(&id) {
                 match extension_icons::read_a_picture(&path, SIZE) {
                     Ok(picture) => {
-                        self.extension_pictures.insert(id.clone(), picture);
+                        self.extensions_state.extension_pictures.insert(id.clone(), picture);
                     }
                     Err(reason) => {
                         self.note(&format!("扩展的图标读不出来：{reason}"));
@@ -4297,11 +4364,10 @@ impl NativeApplication {
                     }
                 }
             }
-            let Some(picture) = self.extension_pictures.get(&id).cloned() else {
+            let Some(picture) = self.extensions_state.extension_pictures.get(&id).cloned() else {
                 continue;
             };
-            let already = self
-                .extension_picture_ids
+            let already = self.extensions_state.extension_picture_ids
                 .get(&id)
                 .map(|(_, color)| *color);
             if already == Some(wanted_color) {
@@ -4313,7 +4379,7 @@ impl NativeApplication {
             let rgba = picture.in_the_colour_of(wanted_color.0, wanted_color.1, wanted_color.2);
             match renderer.insert_image(picture.width, picture.height, &rgba) {
                 Ok(image) => {
-                    self.extension_picture_ids.insert(id, (image, wanted_color));
+                    self.extensions_state.extension_picture_ids.insert(id, (image, wanted_color));
                 }
                 Err(error) => {
                     self.note(&format!("扩展的图标上不了屏幕：{error:?}"));
@@ -4327,8 +4393,7 @@ impl NativeApplication {
     /// The switch is written at once: a switch that is only in the memory is
     /// a switch the next start forgets, and the person has no way to know.
     fn toggle_extension(&mut self, id: &str) {
-        let Some(installed) = self
-            .extensions
+        let Some(installed) = self.extensions_state.extensions
             .iter_mut()
             .find(|installed| installed.manifest.id() == id)
         else {
@@ -4336,15 +4401,15 @@ impl NativeApplication {
             return;
         };
         if installed.enabled {
-            self.extension_store.disable(id);
+            self.extensions_state.extension_store.disable(id);
         } else {
-            self.extension_store.enable(id);
+            self.extensions_state.extension_store.enable(id);
         }
         installed.enabled = !installed.enabled;
         let now = if installed.enabled { "启用了" } else { "停用了" };
         let name = installed.manifest.display_name.clone();
-        if let Some(path) = self.extension_store_path.clone()
-            && let Err(said) = extensions::write_store(&path, &self.extension_store)
+        if let Some(path) = self.extensions_state.extension_store_path.clone()
+            && let Err(said) = extensions::write_store(&path, &self.extensions_state.extension_store)
         {
             self.status = Some(format!("{now} {name}，但没有记住：{said}"));
             return;
@@ -4382,8 +4447,8 @@ impl NativeApplication {
     /// have to take it apart by hand.
     fn open_the_install_extension_box(&mut self) {
         self.git_state.git = None;
-        self.search = None;
-        self.extension_box = Some(RenameBox::message("扩展的路径（文件夹或 zip 包）"));
+        self.search_state.search = None;
+        self.extensions_state.extension_box = Some(RenameBox::message("扩展的路径（文件夹或 zip 包）"));
         self.status = Some(
             "写扩展的文件夹路径、zip 包的路径，或者市场里的扩展 id，回车确认，Esc 取消"
                 .to_owned(),
@@ -4410,7 +4475,7 @@ impl NativeApplication {
             return false;
         };
         let from_a_package = source.is_file();
-        match extension_host::install_into(&source, &folder, &self.extensions) {
+        match extension_host::install_into(&source, &folder, &self.extensions_state.extensions) {
             Ok(installed) => {
                 let id = installed.manifest.id();
                 let place = installed.folder.display().to_string();
@@ -4447,7 +4512,7 @@ impl NativeApplication {
     /// network, and a window that waits for a download is a window that does
     /// not answer.
     fn install_the_extension_from_a_market(&mut self, id: &str) -> bool {
-        let markets = self.user_settings.texts(EXTENSION_MARKETPLACES);
+        let markets = self.settings_state.user_settings.texts(EXTENSION_MARKETPLACES);
         if markets.is_empty() {
             self.status = Some(format!(
                 "没有配市场：在设置的 {EXTENSION_MARKETPLACES} 里写一个市场地址"
@@ -4458,12 +4523,12 @@ impl NativeApplication {
             self.status = Some("找不到你的扩展目录，装不了扩展".to_owned());
             return false;
         };
-        let Some(store_path) = self.extension_store_path.clone().or_else(extensions::user_path)
+        let Some(store_path) = self.extensions_state.extension_store_path.clone().or_else(extensions::user_path)
         else {
             self.status = Some("找不到扩展的开关文件，装不了扩展".to_owned());
             return false;
         };
-        let known = self.extensions.clone();
+        let known = self.extensions_state.extensions.clone();
         let id = id.to_owned();
         let shown = id.clone();
         let (sender, result) = std::sync::mpsc::channel();
@@ -4486,7 +4551,7 @@ impl NativeApplication {
             }
             let _ = sender.send(Err(said));
         });
-        self.installing_extension = Some(InstallingExtension {
+        self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
             upgrade: false,
             result,
@@ -4499,16 +4564,16 @@ impl NativeApplication {
     ///
     /// Returns whether the window has to be drawn again.
     fn pump_extension_install(&mut self) -> bool {
-        let Some(installing) = self.installing_extension.as_ref() else {
+        let Some(installing) = self.extensions_state.installing_extension.as_ref() else {
             return false;
         };
         match installing.result.try_recv() {
             Ok(result) => {
-                let installing = self.installing_extension.take().expect("the install was checked");
+                let installing = self.extensions_state.installing_extension.take().expect("the install was checked");
                 match result {
                     Ok((market, place)) => {
                         self.reload_the_extensions();
-                        if let Some(box_) = self.market_box.as_mut() {
+                        if let Some(box_) = self.extensions_state.market_box.as_mut() {
                             box_.mark_installed(&installing.id);
                         }
                         if installing.upgrade {
@@ -4526,7 +4591,7 @@ impl NativeApplication {
                         }
                     }
                     Err(reason) => {
-                        if let Some(box_) = self.market_box.as_mut() {
+                        if let Some(box_) = self.extensions_state.market_box.as_mut() {
                             if installing.upgrade {
                                 box_.mark_not_upgrading(&installing.id);
                             } else {
@@ -4544,8 +4609,8 @@ impl NativeApplication {
             Err(TryRecvError::Disconnected) => {
                 let id = installing.id.clone();
                 let upgrade = installing.upgrade;
-                self.installing_extension = None;
-                if let Some(box_) = self.market_box.as_mut() {
+                self.extensions_state.installing_extension = None;
+                if let Some(box_) = self.extensions_state.market_box.as_mut() {
                     if upgrade {
                         box_.mark_not_upgrading(&id);
                     } else {
@@ -4574,7 +4639,7 @@ impl NativeApplication {
     fn install_the_extension_of_a_market(&mut self, market: &str, id: &str) -> bool {
         // One install at a time: the answer of the first one would be lost if
         // the second one took its place.
-        if let Some(going) = self.installing_extension.as_ref() {
+        if let Some(going) = self.extensions_state.installing_extension.as_ref() {
             self.status = Some(format!("扩展 {} 正在装，等它装完", going.id));
             return false;
         }
@@ -4582,12 +4647,12 @@ impl NativeApplication {
             self.status = Some("找不到你的扩展目录，装不了扩展".to_owned());
             return false;
         };
-        let Some(store_path) = self.extension_store_path.clone().or_else(extensions::user_path)
+        let Some(store_path) = self.extensions_state.extension_store_path.clone().or_else(extensions::user_path)
         else {
             self.status = Some("找不到扩展的开关文件，装不了扩展".to_owned());
             return false;
         };
-        let known = self.extensions.clone();
+        let known = self.extensions_state.extensions.clone();
         let market = market.to_owned();
         let id = id.to_owned();
         let shown = id.clone();
@@ -4605,7 +4670,7 @@ impl NativeApplication {
             };
             let _ = sender.send(Err(said));
         });
-        self.installing_extension = Some(InstallingExtension {
+        self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
             upgrade: false,
             result,
@@ -4626,7 +4691,7 @@ impl NativeApplication {
     fn upgrade_the_extension_of_a_market(&mut self, market: &str, id: &str) -> bool {
         // One at a time: the answer of the first one would be lost if the
         // second one took its place.
-        if let Some(going) = self.installing_extension.as_ref() {
+        if let Some(going) = self.extensions_state.installing_extension.as_ref() {
             self.status = Some(format!("扩展 {} 正在装，等它装完", going.id));
             return false;
         }
@@ -4634,13 +4699,12 @@ impl NativeApplication {
             self.status = Some("找不到你的扩展目录，升不了扩展".to_owned());
             return false;
         };
-        let Some(store_path) = self.extension_store_path.clone().or_else(extensions::user_path)
+        let Some(store_path) = self.extensions_state.extension_store_path.clone().or_else(extensions::user_path)
         else {
             self.status = Some("找不到扩展的开关文件，升不了扩展".to_owned());
             return false;
         };
-        let Some(installed) = self
-            .extensions
+        let Some(installed) = self.extensions_state.extensions
             .iter()
             .find(|one| one.manifest.id() == id)
             .cloned()
@@ -4669,7 +4733,7 @@ impl NativeApplication {
             };
             let _ = sender.send(Err(said));
         });
-        self.installing_extension = Some(InstallingExtension {
+        self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
             upgrade: true,
             result,
@@ -4689,7 +4753,7 @@ impl NativeApplication {
     /// network, and a window that waits for an index is a window that does
     /// not answer.
     fn open_the_market_box(&mut self) -> bool {
-        let markets = self.user_settings.texts(EXTENSION_MARKETPLACES);
+        let markets = self.settings_state.user_settings.texts(EXTENSION_MARKETPLACES);
         if markets.is_empty() {
             self.status = Some(format!(
                 "没有配市场：在设置的 {EXTENSION_MARKETPLACES} 里写一个市场地址"
@@ -4699,9 +4763,9 @@ impl NativeApplication {
         // The panels that take every key give up their place: a box nobody
         // can see is a box nobody can use.
         self.git_state.git = None;
-        self.search = None;
-        self.extension_box = None;
-        self.extension_pick_box = None;
+        self.search_state.search = None;
+        self.extensions_state.extension_box = None;
+        self.extensions_state.extension_pick_box = None;
         let (sender, result) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut entries: Vec<(String, extensions::RegistryEntry)> = Vec::new();
@@ -4726,7 +4790,7 @@ impl NativeApplication {
             }
             let _ = sender.send(Ok((entries, said)));
         });
-        self.loading_market = Some(LoadingMarket { result });
+        self.extensions_state.loading_market = Some(LoadingMarket { result });
         self.status = Some("正在读市场…".to_owned());
         true
     }
@@ -4735,12 +4799,12 @@ impl NativeApplication {
     ///
     /// Returns whether the window has to be drawn again.
     fn pump_extension_market(&mut self) -> bool {
-        let Some(loading) = self.loading_market.as_ref() else {
+        let Some(loading) = self.extensions_state.loading_market.as_ref() else {
             return false;
         };
         match loading.result.try_recv() {
             Ok(Ok((entries, said))) => {
-                self.loading_market = None;
+                self.extensions_state.loading_market = None;
                 let items: Vec<MarketItem> = entries
                     .iter()
                     .map(|(market, entry)| {
@@ -4757,8 +4821,7 @@ impl NativeApplication {
                         // The version that is installed already, when there is
                         // one: it is what the version of the market is
                         // compared with.
-                        let installed = self
-                            .extensions
+                        let installed = self.extensions_state.extensions
                             .iter()
                             .find(|one| one.manifest.id() == entry.id);
                         item.installed_version =
@@ -4781,7 +4844,7 @@ impl NativeApplication {
                     })
                     .collect();
                 let count = items.len();
-                self.market_box = Some(MarketBox::new(items));
+                self.extensions_state.market_box = Some(MarketBox::new(items));
                 let mut status = format!(
                     "市场里有 {count} 个扩展，挑一个装上，回车确认，Esc 取消（打几个字可以筛，Tab 换分类）"
                 );
@@ -4792,7 +4855,7 @@ impl NativeApplication {
                 true
             }
             Ok(Err(reason)) => {
-                self.loading_market = None;
+                self.extensions_state.loading_market = None;
                 self.status = Some(format!("市场读不出来：{reason}"));
                 true
             }
@@ -4800,7 +4863,7 @@ impl NativeApplication {
             // The thread is gone without an answer: it cannot have read
             // anything.
             Err(TryRecvError::Disconnected) => {
-                self.loading_market = None;
+                self.extensions_state.loading_market = None;
                 self.status = Some("读市场的线程没了，没有读到".to_owned());
                 true
             }
@@ -4811,29 +4874,28 @@ impl NativeApplication {
     ///
     /// The extensions that are installed are listed and one of them is picked.
     fn open_the_uninstall_extension_box(&mut self) {
-        if self.extensions.is_empty() {
+        if self.extensions_state.extensions.is_empty() {
             self.status = Some("没有装扩展，没什么可卸的".to_owned());
             return;
         }
         let folder = self.the_extension_folder();
-        let items = extension_host::removable_of(&self.extensions, folder.as_deref());
+        let items = extension_host::removable_of(&self.extensions_state.extensions, folder.as_deref());
         self.git_state.git = None;
-        self.search = None;
-        self.extension_pick_box = Some(ExtensionBox::new(items));
+        self.search_state.search = None;
+        self.extensions_state.extension_pick_box = Some(ExtensionBox::new(items));
         self.status = Some("挑一个要卸的扩展，回车确认，Esc 取消".to_owned());
     }
 
     /// Takes an extension away.
     fn remove_the_extension(&mut self, id: &str) {
-        let Some(index) = self
-            .extensions
+        let Some(index) = self.extensions_state.extensions
             .iter()
             .position(|one| one.manifest.id() == id)
         else {
             self.status = Some(format!("没有叫 {id} 的扩展"));
             return;
         };
-        let installed = self.extensions[index].clone();
+        let installed = self.extensions_state.extensions[index].clone();
         let Some(folder) = self.the_extension_folder() else {
             self.status = Some("找不到你的扩展目录，卸不了扩展".to_owned());
             return;
@@ -4845,7 +4907,7 @@ impl NativeApplication {
                 // the extension: when it is taken away, the record goes with
                 // it, or the market keeps a name that is not there any more.
                 let mut note = String::new();
-                if let Some(path) = self.extension_store_path.clone()
+                if let Some(path) = self.extensions_state.extension_store_path.clone()
                     && let Err(said) = extensions::forget_source(&path, id)
                 {
                     note = format!("；但它的来源没有清掉：{said}");
@@ -4883,8 +4945,8 @@ impl NativeApplication {
     /// true any more.
     fn restart_the_extension_host(&mut self) {
         self.stop_the_extension_host();
-        self.extension_view_items.clear();
-        self.extension_host_problem = None;
+        self.extensions_state.extension_view_items.clear();
+        self.extensions_state.extension_host_problem = None;
         self.start_extension_host();
     }
 
@@ -4897,7 +4959,7 @@ impl NativeApplication {
     /// The extensions that could not stop are **said out loud**: an extension
     /// that was not stopped may still be holding something.
     fn stop_the_extension_host(&mut self) {
-        let hosts = std::mem::take(&mut self.extension_hosts);
+        let hosts = std::mem::take(&mut self.extensions_state.extension_hosts);
         for (_, session) in hosts {
             for outcome in session.shutdown() {
                 if let Some(error) = outcome.error {
@@ -4913,10 +4975,10 @@ impl NativeApplication {
     /// extension that has nobody to run it must not be a command that does
     /// nothing.
     fn extension_host_note(&self) -> String {
-        if let Some(problem) = self.extension_host_problem.as_ref() {
+        if let Some(problem) = self.extensions_state.extension_host_problem.as_ref() {
             return format!("；{problem}");
         }
-        if !self.extension_hosts.is_empty() {
+        if !self.extensions_state.extension_hosts.is_empty() {
             return "；宿主重启了".to_owned();
         }
         "；没有宿主，扩展的命令跑不了".to_owned()
@@ -4932,13 +4994,13 @@ impl NativeApplication {
         key: &Key<T>,
         text: Option<&str>,
     ) -> bool {
-        if self.extension_box.is_some() {
+        if self.extensions_state.extension_box.is_some() {
             return self.handle_install_extension_box_key(key, text);
         }
-        if self.extension_pick_box.is_some() {
+        if self.extensions_state.extension_pick_box.is_some() {
             return self.handle_uninstall_extension_box_key(key);
         }
-        if self.market_box.is_some() {
+        if self.extensions_state.market_box.is_some() {
             return self.handle_market_box_key(key);
         }
         false
@@ -4950,7 +5012,7 @@ impl NativeApplication {
         key: &Key<T>,
         text: Option<&str>,
     ) -> bool {
-        let Some(mut box_) = self.extension_box.take() else {
+        let Some(mut box_) = self.extensions_state.extension_box.take() else {
             return false;
         };
         // Whether the box stays open.
@@ -4973,14 +5035,14 @@ impl NativeApplication {
             }
         }
         if keep {
-            self.extension_box = Some(box_);
+            self.extensions_state.extension_box = Some(box_);
         }
         true
     }
 
     /// Gives a key to the box that asks which extension is taken away.
     fn handle_uninstall_extension_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut box_) = self.extension_pick_box.take() else {
+        let Some(mut box_) = self.extensions_state.extension_pick_box.take() else {
             return false;
         };
         // Whether the box stays open.
@@ -5024,7 +5086,7 @@ impl NativeApplication {
             _ => {}
         }
         if keep {
-            self.extension_pick_box = Some(box_);
+            self.extensions_state.extension_pick_box = Some(box_);
         }
         true
     }
@@ -5035,7 +5097,7 @@ impl NativeApplication {
     /// a thread of its own, and the box says that the extension is on its way
     /// until the answer comes.
     fn handle_market_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut box_) = self.market_box.take() else {
+        let Some(mut box_) = self.extensions_state.market_box.take() else {
             return false;
         };
         // Whether the box stays open.
@@ -5100,7 +5162,7 @@ impl NativeApplication {
             _ => {}
         }
         if keep {
-            self.market_box = Some(box_);
+            self.extensions_state.market_box = Some(box_);
         }
         true
     }
@@ -5127,7 +5189,7 @@ impl NativeApplication {
     /// folder: the one of its first root. That is the folder the person
     /// opened first, and it is the one VS Code offers as well.
     fn the_folder_of_the_settings(&self) -> Option<PathBuf> {
-        if let Some(workspace) = self.open_workspace.as_ref()
+        if let Some(workspace) = self.session_state.open_workspace.as_ref()
             && let Some(root) = workspace.roots.first()
         {
             return Some(root.path.clone());
@@ -5141,7 +5203,7 @@ impl NativeApplication {
     /// from. A project that has no workspace file yet gets one of its own,
     /// named after the folder and put next to it.
     fn save_the_workspace(&mut self) {
-        let (path, contents) = match self.open_workspace.clone() {
+        let (path, contents) = match self.session_state.open_workspace.clone() {
             Some(workspace) => (workspace.path.clone(), workspace.contents()),
             None => {
                 let Some(root) = self.the_root_of_the_project() else {
@@ -5177,7 +5239,7 @@ impl NativeApplication {
     /// The tree of a workspace is the tree of the folders it names: a folder
     /// that is added or taken out changes it.
     fn rebuild_the_tree_of_the_workspace(&mut self) {
-        let Some(workspace) = self.open_workspace.as_ref() else {
+        let Some(workspace) = self.session_state.open_workspace.as_ref() else {
             return;
         };
         let roots = workspace
@@ -5193,7 +5255,7 @@ impl NativeApplication {
     /// The workspace file is the truth of a workspace: a folder that is only
     /// on the screen is not a folder of the project.
     fn write_the_workspace_back(&self) -> Result<(), String> {
-        let Some(workspace) = self.open_workspace.as_ref() else {
+        let Some(workspace) = self.session_state.open_workspace.as_ref() else {
             return Err("还没有工作区".to_owned());
         };
         workspace_file::write(&workspace.path, &workspace.contents())
@@ -5205,14 +5267,14 @@ impl NativeApplication {
     /// it is absolute: a path that is written down in the file means the same
     /// thing wherever the file is.
     fn open_the_add_folder_box(&mut self) {
-        if self.open_workspace.is_none() {
+        if self.session_state.open_workspace.is_none() {
             self.status = Some("还没有工作区，先打开一个工作区文件".to_owned());
             return;
         }
         // The panels that take every key give up their place: the box needs
         // the keyboard, and a box nobody can see is a box nobody can use.
         self.git_state.git = None;
-        self.search = None;
+        self.search_state.search = None;
         self.add_folder_box = Some(RenameBox::message("文件夹路径"));
         self.status = Some(
             "写文件夹的路径（相对工作区文件所在目录，或写全路径），回车确认，Esc 取消".to_owned(),
@@ -5220,7 +5282,7 @@ impl NativeApplication {
     }
 
     fn open_the_folder_box(&mut self) {
-        if self.open_workspace.is_some() {
+        if self.session_state.open_workspace.is_some() {
             self.status = Some("当前已打开工作区，请使用「把文件夹加进工作区」".to_owned());
             return;
         }
@@ -5248,7 +5310,7 @@ impl NativeApplication {
     /// Asks for a folder by hand, when the dialog of the system is not there.
     fn ask_for_a_folder_by_hand(&mut self) {
         self.git_state.git = None;
-        self.search = None;
+        self.search_state.search = None;
         self.add_folder_box = Some(RenameBox::message("打开文件夹"));
         self.status = Some("输入文件夹路径，按 Enter 打开".to_owned());
     }
@@ -5317,11 +5379,11 @@ impl NativeApplication {
         self.explorer_state.explorer_selection.clear();
         self.explorer_state.explorer_anchor = None;
         self.explorer_state.explorer_focus = false;
-        self.recent_projects.retain(|recent| recent != &path);
-        self.recent_projects.insert(0, path.clone());
-        self.recent_projects.truncate(8);
-        if let Some(session) = &self.session_path
-            && let Ok(data) = serde_json::to_vec(&self.recent_projects)
+        self.session_state.recent_projects.retain(|recent| recent != &path);
+        self.session_state.recent_projects.insert(0, path.clone());
+        self.session_state.recent_projects.truncate(8);
+        if let Some(session) = &self.session_state.session_path
+            && let Ok(data) = serde_json::to_vec(&self.session_state.recent_projects)
             && let Some(parent) = session.parent()
             && let Err(error) = std::fs::create_dir_all(parent)
                 .and_then(|()| std::fs::write(session.with_file_name("recent-projects.json"), data))
@@ -5338,7 +5400,7 @@ impl NativeApplication {
     /// answered by a name that is already known: the roots are listed and one
     /// of them is picked.
     fn open_the_remove_root_box(&mut self) {
-        let Some(workspace) = self.open_workspace.as_ref() else {
+        let Some(workspace) = self.session_state.open_workspace.as_ref() else {
             self.status = Some("还没有工作区，先打开一个工作区文件".to_owned());
             return;
         };
@@ -5355,7 +5417,7 @@ impl NativeApplication {
             })
             .collect();
         self.git_state.git = None;
-        self.search = None;
+        self.search_state.search = None;
         self.remove_root_box = Some(RootBox::new(roots));
         self.status = Some("挑一个要拿掉的文件夹，回车确认，Esc 取消".to_owned());
     }
@@ -5366,19 +5428,19 @@ impl NativeApplication {
     /// said out loud and not added, and the box stays open so that the path
     /// can be written again.
     fn add_a_folder_to_the_workspace(&mut self, path: &str) -> bool {
-        let Some(mut workspace) = self.open_workspace.take() else {
+        let Some(mut workspace) = self.session_state.open_workspace.take() else {
             self.status = Some("还没有工作区，先打开一个工作区文件".to_owned());
             return false;
         };
         let name = match workspace.add_root(path) {
             Ok(name) => name,
             Err(reason) => {
-                self.open_workspace = Some(workspace);
+                self.session_state.open_workspace = Some(workspace);
                 self.status = Some(reason);
                 return false;
             }
         };
-        self.open_workspace = Some(workspace);
+        self.session_state.open_workspace = Some(workspace);
         self.rebuild_the_tree_of_the_workspace();
         match self.write_the_workspace_back() {
             Ok(()) => self.status = Some(format!("把 {name} 加进工作区了")),
@@ -5391,19 +5453,19 @@ impl NativeApplication {
 
     /// Takes a folder out of the workspace that is open.
     fn remove_a_folder_from_the_workspace(&mut self, path: &Path) {
-        let Some(mut workspace) = self.open_workspace.take() else {
+        let Some(mut workspace) = self.session_state.open_workspace.take() else {
             self.status = Some("还没有工作区，先打开一个工作区文件".to_owned());
             return;
         };
         let name = match workspace.remove_root(path) {
             Ok(name) => name,
             Err(reason) => {
-                self.open_workspace = Some(workspace);
+                self.session_state.open_workspace = Some(workspace);
                 self.status = Some(reason);
                 return;
             }
         };
-        self.open_workspace = Some(workspace);
+        self.session_state.open_workspace = Some(workspace);
         self.rebuild_the_tree_of_the_workspace();
         match self.write_the_workspace_back() {
             Ok(()) => self.status = Some(format!("把 {name} 从工作区拿掉了")),
@@ -5443,7 +5505,7 @@ impl NativeApplication {
                 if path.is_empty() {
                     self.status = Some("要写文件夹的路径".to_owned());
                 } else {
-                    keep = !if self.open_workspace.is_some() {
+                    keep = !if self.session_state.open_workspace.is_some() {
                         self.add_a_folder_to_the_workspace(&path)
                     } else {
                         self.open_project_folder(Path::new(&path))
@@ -5498,7 +5560,7 @@ impl NativeApplication {
     /// at the same size. The view of every file is told about it, so that a
     /// file that is opened later is drawn at the same size as the others.
     fn apply_the_zoom(&mut self) {
-        let zoom = self.zoom;
+        let zoom = self.settings_state.zoom;
         for pane in &mut self.panes {
             pane.view.set_zoom(zoom);
         }
@@ -5515,10 +5577,10 @@ impl NativeApplication {
     /// workspace. That is said out loud — a change that does not show up must
     /// not look like it did.
     fn set_zoom(&mut self, zoom: Zoom) {
-        if zoom == self.user_zoom {
+        if zoom == self.settings_state.user_zoom {
             return;
         }
-        self.user_zoom = zoom;
+        self.settings_state.user_zoom = zoom;
         if let Err(error) = self.write_the_setting_of_the_user(settings::FONT_SIZE, zoom.pixels())
         {
             self.status = Some(format!("字号没有记住：{error}"));
@@ -5533,7 +5595,7 @@ impl NativeApplication {
     /// who writes a setting down in a workspace file writes it down for that
     /// one project, and not for every project they open afterwards.
     fn apply_the_settings_of_the_workspace(&mut self) {
-        let workspace = self.open_workspace.as_ref().map(|workspace| {
+        let workspace = self.session_state.open_workspace.as_ref().map(|workspace| {
             workspace_settings::Settings::new(workspace.settings.clone())
         });
         // The settings of the folder are in the file of that folder, the way
@@ -5543,14 +5605,14 @@ impl NativeApplication {
             None => (None, Vec::new()),
         };
         let mut resolved =
-            workspace_settings::resolve(self.user_zoom, folder.as_ref(), workspace.as_ref());
+            workspace_settings::resolve(self.settings_state.user_zoom, folder.as_ref(), workspace.as_ref());
         // The mistakes of the file of the folder are named as well: they are
         // the mistakes of the person too.
         resolved.errors.splice(0..0, mistakes);
         // The settings the workspace does not say are the ones of the person.
         // The workspace only has a say over the settings it says something
         // about.
-        let user = &self.user_settings;
+        let user = &self.settings_state.user_settings;
         let format_on_save = resolved
             .format_on_save
             .unwrap_or_else(|| user.flag(settings::FORMAT_ON_SAVE).unwrap_or(false));
@@ -5599,18 +5661,18 @@ impl NativeApplication {
             (None, None) => None,
         };
 
-        self.format_on_save = format_on_save;
-        self.format_on_type = format_on_type;
-        self.trim_trailing_whitespace = trim_trailing_whitespace;
-        self.indent = indent;
-        self.detect_indentation = detect_indentation;
-        self.auto_save_mode = auto_save::Mode::parse(auto_save.as_deref());
-        self.auto_save_delay = Duration::from_millis(auto_save_delay);
+        self.settings_state.format_on_save = format_on_save;
+        self.settings_state.format_on_type = format_on_type;
+        self.settings_state.trim_trailing_whitespace = trim_trailing_whitespace;
+        self.settings_state.indent = indent;
+        self.settings_state.detect_indentation = detect_indentation;
+        self.settings_state.auto_save_mode = auto_save::Mode::parse(auto_save.as_deref());
+        self.settings_state.auto_save_delay = Duration::from_millis(auto_save_delay);
         if let Some(id) = color_theme {
-            self.theme = self.theme_registry.by_id_or_first(&id).clone();
+            self.theme = self.extensions_state.theme_registry.by_id_or_first(&id).clone();
         }
-        self.settings_in_force = resolved;
-        self.zoom = self.settings_in_force.zoom;
+        self.settings_state.settings_in_force = resolved;
+        self.settings_state.zoom = self.settings_state.settings_in_force.zoom;
         self.apply_the_zoom();
     }
 
@@ -5620,15 +5682,15 @@ impl NativeApplication {
     /// here, and the person has to be told that: the size they changed is not
     /// the size that is on the screen.
     fn say_the_size(&mut self) {
-        self.status = Some(if self.settings_in_force.source != workspace_settings::Source::User {
+        self.status = Some(if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
             format!(
                 "{}把字号定成 {} 了，你的 {} 这里用不上",
-                self.settings_in_force.source.title(),
-                self.zoom.label(),
-                self.user_zoom.label()
+                self.settings_state.settings_in_force.source.title(),
+                self.settings_state.zoom.label(),
+                self.settings_state.user_zoom.label()
             )
         } else {
-            format!("字号 {}", self.zoom.label())
+            format!("字号 {}", self.settings_state.zoom.label())
         });
     }
 
@@ -5750,7 +5812,7 @@ impl NativeApplication {
     /// The page of the settings is the way a person changes a setting; this
     /// is the way a person changes the **file**, with everything in it.
     fn open_the_settings_json_of_the_user(&mut self) {
-        let Some(path) = self.settings_path.clone() else {
+        let Some(path) = self.settings_state.settings_path.clone() else {
             self.status = Some("这台机器上没有地方放设置文件".to_owned());
             return;
         };
@@ -5762,7 +5824,7 @@ impl NativeApplication {
     /// The file of a workspace is a file of JSON, and it is opened as the text
     /// it is: the person who asks for it wants to read it and to change it.
     fn open_the_settings_json_of_the_workspace(&mut self) {
-        let Some(workspace) = self.open_workspace.clone() else {
+        let Some(workspace) = self.session_state.open_workspace.clone() else {
             self.status = Some("没有打开工作区，没有工作区的设置文件".to_owned());
             return;
         };
@@ -5836,20 +5898,19 @@ impl NativeApplication {
             TabKind::Settings => {
                 // The secrets of the person are on the page too: their names
                 // are shown, their values are not.
-                let secrets: Vec<(String, bool)> = self
-                    .secrets
+                let secrets: Vec<(String, bool)> = self.settings_state.secrets
                     .names()
                     .into_iter()
                     .map(|name| (name.to_owned(), true))
                     .collect();
-                self.settings_page = Some(SettingsPage::new(settings::catalog_with_secrets(
+                self.settings_state.settings_page = Some(SettingsPage::new(settings::catalog_with_secrets(
                     &values,
-                    &self.theme_registry,
+                    &self.extensions_state.theme_registry,
                     &secrets,
                 )));
             }
             TabKind::Shortcuts => {
-                self.shortcuts_page = Some(ShortcutsPage::new(self.command_rows()));
+                self.settings_state.shortcuts_page = Some(ShortcutsPage::new(self.command_rows()));
             }
             _ => {}
         }
@@ -5885,38 +5946,34 @@ impl NativeApplication {
     /// The values the editor has now, as the page of the settings shows them.
     fn settings_values(&self) -> settings::Values {
         settings::Values {
-            font_size: self.zoom.font_size() as f64,
-            max_lines: self.policy.max_lines,
-            max_bytes: self.policy.max_bytes,
-            trim_trailing_whitespace: self.trim_trailing_whitespace,
-            format_on_save: self.format_on_save,
-            format_on_type: self.format_on_type,
+            font_size: self.settings_state.zoom.font_size() as f64,
+            max_lines: self.settings_state.policy.max_lines,
+            max_bytes: self.settings_state.policy.max_bytes,
+            trim_trailing_whitespace: self.settings_state.trim_trailing_whitespace,
+            format_on_save: self.settings_state.format_on_save,
+            format_on_type: self.settings_state.format_on_type,
             color_theme: self.theme.id.clone(),
-            auto_save: self.auto_save_mode.id().to_owned(),
-            auto_save_delay: self.auto_save_delay.as_millis() as f64,
-            hot_exit: self.hot_exit_mode.id().to_owned(),
-            telemetry_level: self.telemetry.level().id().to_owned(),
-            large_file_mb: (self.large_file_policy.max_bytes / (1024 * 1024)) as f64,
-            large_file_lines: self.large_file_policy.max_lines as f64,
-            large_file_optimizations: self.large_file_policy.enabled(),
-            ui_language: self.translator.locale().code().to_owned(),
-            completion_url: self
-                .user_settings
+            auto_save: self.settings_state.auto_save_mode.id().to_owned(),
+            auto_save_delay: self.settings_state.auto_save_delay.as_millis() as f64,
+            hot_exit: self.settings_state.hot_exit_mode.id().to_owned(),
+            telemetry_level: self.settings_state.telemetry.level().id().to_owned(),
+            large_file_mb: (self.settings_state.large_file_policy.max_bytes / (1024 * 1024)) as f64,
+            large_file_lines: self.settings_state.large_file_policy.max_lines as f64,
+            large_file_optimizations: self.settings_state.large_file_policy.enabled(),
+            ui_language: self.settings_state.translator.locale().code().to_owned(),
+            completion_url: self.settings_state.user_settings
                 .text(ai_endpoints::COMPLETION_URL)
                 .unwrap_or_default()
                 .to_owned(),
-            completion_model: self
-                .user_settings
+            completion_model: self.settings_state.user_settings
                 .text(ai_endpoints::COMPLETION_MODEL)
                 .unwrap_or_default()
                 .to_owned(),
-            embedding_url: self
-                .user_settings
+            embedding_url: self.settings_state.user_settings
                 .text(ai_endpoints::EMBEDDING_URL)
                 .unwrap_or_default()
                 .to_owned(),
-            embedding_model: self
-                .user_settings
+            embedding_model: self.settings_state.user_settings
                 .text(ai_endpoints::EMBEDDING_MODEL)
                 .unwrap_or_default()
                 .to_owned(),
@@ -5931,8 +5988,7 @@ impl NativeApplication {
     fn handle_page_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         // A page that waits for a key takes the key first: the chords of the
         // editor must not swallow the key a person is giving to a command.
-        if self
-            .shortcuts_page
+        if self.settings_state.shortcuts_page
             .as_ref()
             .is_some_and(|page| page.recording())
         {
@@ -5984,7 +6040,7 @@ impl NativeApplication {
 
     /// Handles the keys of the page of the settings.
     fn handle_the_settings_page<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) {
-        let Some(mut page) = self.settings_page.take() else {
+        let Some(mut page) = self.settings_state.settings_page.take() else {
             return;
         };
         // The box that is being written in takes the keys first: what is
@@ -6010,7 +6066,7 @@ impl NativeApplication {
                     }
                 }
             }
-            self.settings_page = Some(page);
+            self.settings_state.settings_page = Some(page);
             return;
         }
         // The list of choices that is open takes the keys first.
@@ -6026,7 +6082,7 @@ impl NativeApplication {
                 }
                 _ => {}
             }
-            self.settings_page = Some(page);
+            self.settings_state.settings_page = Some(page);
             return;
         }
         match key {
@@ -6065,18 +6121,18 @@ impl NativeApplication {
                 }
             }
         }
-        self.settings_page = Some(page);
+        self.settings_state.settings_page = Some(page);
     }
 
     /// Handles the keys of the page of the keys.
     fn handle_the_shortcuts_page<T: AsRef<str>>(&mut self, key: &Key<T>) {
-        let Some(mut page) = self.shortcuts_page.take() else {
+        let Some(mut page) = self.settings_state.shortcuts_page.take() else {
             return;
         };
         // While the page is waiting for a key, the next key is the answer: a
         // key that is given to a command is not a key of the page.
         if page.recording() {
-            self.shortcuts_page = Some(page);
+            self.settings_state.shortcuts_page = Some(page);
             self.take_the_new_key(key);
             return;
         }
@@ -6095,7 +6151,7 @@ impl NativeApplication {
                 }
             }
         }
-        self.shortcuts_page = Some(page);
+        self.settings_state.shortcuts_page = Some(page);
     }
 
     /// Gives the picked command the key that was just pressed.
@@ -6107,7 +6163,7 @@ impl NativeApplication {
     /// it does in a file.
     fn take_the_new_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if matches!(key, Key::Named(NamedKey::Escape)) {
-            if let Some(page) = self.shortcuts_page.as_mut() {
+            if let Some(page) = self.settings_state.shortcuts_page.as_mut() {
                 page.cancel_recording();
             }
             self.status = Some("没有改键位".to_owned());
@@ -6118,8 +6174,7 @@ impl NativeApplication {
         let Some(text) = keybinding_text(self.modifiers, key) else {
             return true;
         };
-        let Some(row) = self
-            .shortcuts_page
+        let Some(row) = self.settings_state.shortcuts_page
             .as_ref()
             .and_then(|page| page.selected())
             .cloned()
@@ -6136,7 +6191,7 @@ impl NativeApplication {
         let written = binding.text();
         if let Err(said) = self.commands.rebind(&row.command, binding) {
             self.status = Some(said);
-            if let Some(page) = self.shortcuts_page.as_mut() {
+            if let Some(page) = self.settings_state.shortcuts_page.as_mut() {
                 page.cancel_recording();
             }
             return true;
@@ -6146,7 +6201,7 @@ impl NativeApplication {
             .conflicts()
             .into_iter()
             .find(|conflict| conflict.first == row.command || conflict.second == row.command);
-        if let Some(page) = self.shortcuts_page.as_mut() {
+        if let Some(page) = self.settings_state.shortcuts_page.as_mut() {
             page.set_key(&row.command, &written);
         }
         let mut status = match conflict {
@@ -6178,7 +6233,7 @@ impl NativeApplication {
     /// The words that are returned say what happened, and they are said
     /// after what the editor did.
     fn write_the_key_down(&mut self, command: &str, key: &str) -> String {
-        let Some(path) = self.keybindings_path.clone() else {
+        let Some(path) = self.settings_state.keybindings_path.clone() else {
             return "，但这次没有写进文件".to_owned();
         };
         let when = self.commands.get(command).and_then(|command| match &command.when {
@@ -6213,7 +6268,7 @@ impl NativeApplication {
     fn put_a_secret(&mut self, name: &str, value: &str) {
         if value.is_empty() {
             // An empty value takes the secret out.
-            match self.secrets.remove(name) {
+            match self.settings_state.secrets.remove(name) {
                 Ok(taken) => {
                     self.status = Some(if taken {
                         format!("机密 {name} 拿掉了")
@@ -6227,7 +6282,7 @@ impl NativeApplication {
             }
             return;
         }
-        match self.secrets.put(name, value) {
+        match self.settings_state.secrets.put(name, value) {
             Ok(()) => {
                 self.status = Some(format!("机密 {name} 记下了"));
             }
@@ -6249,14 +6304,14 @@ impl NativeApplication {
                 }
             }
             settings::MAX_LINES => {
-                let mut policy = self.policy;
+                let mut policy = self.settings_state.policy;
                 if let Some(lines) = value.number() {
                     policy.max_lines = lines.max(1.0) as usize;
                 }
                 self.set_highlight_policy(policy);
             }
             settings::MAX_BYTES => {
-                let mut policy = self.policy;
+                let mut policy = self.settings_state.policy;
                 if let Some(bytes) = value.number() {
                     policy.max_bytes = bytes.max(1.0) as usize;
                 }
@@ -6264,40 +6319,40 @@ impl NativeApplication {
             }
             settings::TRIM_TRAILING_WHITESPACE => {
                 if let Some(flag) = value.flag() {
-                    self.trim_trailing_whitespace = flag;
+                    self.settings_state.trim_trailing_whitespace = flag;
                 }
             }
             settings::FORMAT_ON_SAVE => {
                 if let Some(flag) = value.flag() {
-                    self.format_on_save = flag;
+                    self.settings_state.format_on_save = flag;
                 }
             }
             settings::FORMAT_ON_TYPE => {
                 if let Some(flag) = value.flag() {
-                    self.format_on_type = flag;
+                    self.settings_state.format_on_type = flag;
                 }
             }
             settings::COLOR_THEME => {
                 if let SettingValue::Text(id) = value {
                     // The theme of the window is changed at once: the person
                     // sees the theme they picked.
-                    self.theme = self.theme_registry.by_id_or_first(id).clone();
+                    self.theme = self.extensions_state.theme_registry.by_id_or_first(id).clone();
                 }
             }
             settings::AUTO_SAVE => {
                 if let SettingValue::Text(text) = value {
-                    self.auto_save_mode = auto_save::Mode::parse(Some(text));
+                    self.settings_state.auto_save_mode = auto_save::Mode::parse(Some(text));
                 }
             }
             settings::AUTO_SAVE_DELAY => {
                 if let Some(millis) = value.number() {
-                    self.auto_save_delay =
+                    self.settings_state.auto_save_delay =
                         Duration::from_millis(millis.clamp(0.0, 600_000.0) as u64);
                 }
             }
             settings::HOT_EXIT => {
                 if let SettingValue::Text(text) = value {
-                    self.hot_exit_mode = hot_exit::Mode::parse(Some(text));
+                    self.settings_state.hot_exit_mode = hot_exit::Mode::parse(Some(text));
                 }
             }
             settings::TELEMETRY_LEVEL => {
@@ -6306,7 +6361,7 @@ impl NativeApplication {
                     // telemetry off does not want the rest of the session to
                     // be written down.
                     if let Some(level) = telemetry::Level::from_name(text) {
-                        self.telemetry.set_level(level);
+                        self.settings_state.telemetry.set_level(level);
                     }
                 }
             }
@@ -6317,8 +6372,7 @@ impl NativeApplication {
         }
         // The page says what the setting is now, so that the person sees the
         // value that is in force.
-        let now = self
-            .settings_page
+        let now = self.settings_state.settings_page
             .as_ref()
             .and_then(|page| page.value_of(id))
             .map(|value| match value {
@@ -6355,19 +6409,19 @@ impl NativeApplication {
     /// somewhere else is not the same thing as a model on this machine.
     fn apply_the_endpoints_of_the_models(&mut self) {
         let backend =
-            ai_endpoints::the_completion_backend_on(&self.user_settings, self.agent_state.device_state);
+            ai_endpoints::the_completion_backend_on(&self.settings_state.user_settings, self.agent_state.device_state);
         self.inline.set_backend(backend);
         // Where the work of the completion goes is written down with the work
         // ([ADR-0013] §6).
         self.inline
             .set_the_place_the_work_goes(ai_endpoints::the_place_of_the_completion(
-                &self.user_settings,
+                &self.settings_state.user_settings,
                 self.agent_state.device_state,
             ));
         self.status = Some(format!(
             "行内补全：{}；语义索引：{}",
-            ai_endpoints::the_name_of_the_completion_model(&self.user_settings),
-            ai_endpoints::the_name_of_the_embedding_model(&self.user_settings)
+            ai_endpoints::the_name_of_the_completion_model(&self.settings_state.user_settings),
+            ai_endpoints::the_name_of_the_embedding_model(&self.settings_state.user_settings)
         ));
     }
     /// Works out how big a file may be, and puts it in force.
@@ -6377,12 +6431,12 @@ impl NativeApplication {
     /// for it.
     fn apply_the_large_file_policy(&mut self) {
         let mut values = serde_json::Map::new();
-        for key in self.user_settings.keys() {
-            if let Some(value) = self.user_settings.get(key) {
+        for key in self.settings_state.user_settings.keys() {
+            if let Some(value) = self.settings_state.user_settings.get(key) {
                 values.insert(key.to_owned(), value.clone());
             }
         }
-        self.large_file_policy =
+        self.settings_state.large_file_policy =
             large_file::LargeFilePolicy::from_json(&serde_json::Value::Object(values));
     }
 
@@ -6396,9 +6450,9 @@ impl NativeApplication {
         id: &str,
         value: impl Into<serde_json::Value>,
     ) -> Result<(), String> {
-        let mut settings = UserSettings::read(self.settings_path.clone());
+        let mut settings = UserSettings::read(self.settings_state.settings_path.clone());
         let result = settings.set(id, value.into());
-        self.user_settings = settings;
+        self.settings_state.user_settings = settings;
         result
     }
 
@@ -6409,8 +6463,7 @@ impl NativeApplication {
     /// the file does not say are left alone: they are the ones the editor
     /// has of its own.
     fn reload_the_settings_page(&mut self) {
-        let scope = self
-            .settings_page
+        let scope = self.settings_state.settings_page
             .as_ref()
             .map(|page| page.scope())
             .unwrap_or(SettingScope::User);
@@ -6422,20 +6475,19 @@ impl NativeApplication {
                 .and_then(|root| workspace_settings::read_the_folder(&root).0),
             _ => None,
         };
-        let Some(page) = self.settings_page.as_mut() else {
+        let Some(page) = self.settings_state.settings_page.as_mut() else {
             return;
         };
         let ids: Vec<&'static str> = page.settings().iter().map(|setting| setting.id).collect();
         for id in ids {
             let written = match scope {
-                SettingScope::User => self.user_settings.get(id).cloned(),
+                SettingScope::User => self.settings_state.user_settings.get(id).cloned(),
                 SettingScope::Folder => folder.as_ref().and_then(|folder| {
                     folder
                         .get(id)
                         .map(workspace_settings::the_value_with_its_kind)
                 }),
-                SettingScope::Workspace => self
-                    .open_workspace
+                SettingScope::Workspace => self.session_state.open_workspace
                     .as_ref()
                     .and_then(|workspace| workspace.settings.get(id))
                     // The values of a workspace file are all texts, so the
@@ -6475,8 +6527,7 @@ impl NativeApplication {
     /// Writes a setting down, in the file of the user, in the file of the
     /// folder, or in the file of the workspace.
     fn write_the_setting(&mut self, id: &str, value: &SettingValue) -> Result<(), String> {
-        let scope = self
-            .settings_page
+        let scope = self.settings_state.settings_page
             .as_ref()
             .map(|page| page.scope())
             .unwrap_or(SettingScope::User);
@@ -6514,7 +6565,7 @@ impl NativeApplication {
         id: &str,
         value: &SettingValue,
     ) -> Result<(), String> {
-        let Some(mut workspace) = self.open_workspace.clone() else {
+        let Some(mut workspace) = self.session_state.open_workspace.clone() else {
             return Err("没有打开工作区，这个设置没有地方可写".to_owned());
         };
         workspace
@@ -6762,7 +6813,7 @@ impl NativeApplication {
             && self.groups.move_tab(index, column, before)
         {
             if self.groups.len() != columns {
-                self.split_ratios.clear();
+                self.layout_state.split_ratios.clear();
             }
             self.preview_tabs.remove(&tab);
             self.activate_tab(index);
@@ -6792,7 +6843,7 @@ impl NativeApplication {
     /// The buttons of the title bar are checked **first**: a click on a button
     /// is not a click on a row.
     fn press_side_bar(&mut self, point: Point, sidebar: Rect, content: Rect) {
-        if self.sidebar.section == Section::Builtin(Activity::Files)
+        if self.layout_state.sidebar.section == Section::Builtin(Activity::Files)
             && let Some(row) = sidebar::hit(&self.sidebar_rows(content), point)
             && let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
         {
@@ -6846,15 +6897,15 @@ impl NativeApplication {
             self.run_the_command_of_the_side_bar(&command);
             return;
         }
-        if self.sidebar.section == Section::Builtin(Activity::Search)
-            && let Some(search) = self.search.as_mut()
+        if self.layout_state.sidebar.section == Section::Builtin(Activity::Search)
+            && let Some(search) = self.search_state.search.as_mut()
             && search.press_sidebar_field(content, point)
         {
             return;
         }
         let rows = self.sidebar_rows(content);
         let Some(row) = sidebar::hit(&rows, point) else {
-            if content.contains(point) && self.sidebar.section == Section::Builtin(Activity::Files) {
+            if content.contains(point) && self.layout_state.sidebar.section == Section::Builtin(Activity::Files) {
                 self.explorer_state.explorer_selection.clear();
                 self.explorer_state.explorer_anchor = None;
             }
@@ -6863,7 +6914,7 @@ impl NativeApplication {
         // The tree takes the keyboard where it is clicked, the way the panel
         // of VS Code does: the arrows walk the rows from then on.
         let mut opens_the_row = true;
-        if matches!(self.sidebar.section, Section::Builtin(Activity::Files)) {
+        if matches!(self.layout_state.sidebar.section, Section::Builtin(Activity::Files)) {
             self.explorer_state.explorer_focus = true;
             match &row.action {
                 SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) => {
@@ -6893,8 +6944,8 @@ impl NativeApplication {
                     self.open_project_folder(path);
                 }
                 SideBarAction::ToggleSearchGroup(path) => {
-                    if !self.collapsed_search_files.remove(path) {
-                        self.collapsed_search_files.insert(path.clone());
+                    if !self.search_state.collapsed_search_files.remove(path) {
+                        self.search_state.collapsed_search_files.insert(path.clone());
                     }
                 }
                 SideBarAction::OpenFileAt { path, line } => {
@@ -6975,7 +7026,7 @@ impl NativeApplication {
         let views = self.the_view_sections();
         let bar = activity_bar::ActivityBar::layout(
             layout.activity_bar,
-            self.sidebar.selected(),
+            self.layout_state.sidebar.selected(),
             &self.badges(),
             &views,
         );
@@ -6986,15 +7037,15 @@ impl NativeApplication {
             self.focus_agent_input();
             return;
         }
-        self.sidebar.pick(section.clone());
+        self.layout_state.sidebar.pick(section.clone());
         self.save_session();
-        if self.sidebar.selected() != Some(&Section::Builtin(Activity::Search)) {
-            self.search = None;
+        if self.layout_state.sidebar.selected() != Some(&Section::Builtin(Activity::Search)) {
+            self.search_state.search = None;
         }
-        if section == Section::Builtin(Activity::Search) && self.sidebar.is_open() {
+        if section == Section::Builtin(Activity::Search) && self.layout_state.sidebar.is_open() {
             self.open_search_panel(false);
         }
-        if section == Section::Builtin(Activity::SourceControl) && self.sidebar.is_open() {
+        if section == Section::Builtin(Activity::SourceControl) && self.layout_state.sidebar.is_open() {
             self.refresh_source_control_sidebar();
         }
         if let Section::View { id, .. } = section {
@@ -7007,19 +7058,18 @@ impl NativeApplication {
     /// A view is filled by the extension itself: until it is loaded, the view
     /// has nothing in it.
     fn load_the_extension_of_the_view(&mut self, view_id: &str) {
-        let Some(view) = self
-            .extension_views
+        let Some(view) = self.extensions_state.extension_views
             .iter()
             .find(|view| view.id == view_id)
             .cloned()
         else {
             return;
         };
-        let Some(extension) = extension_host::loaded_of(&self.extensions, &view.extension_id) else {
+        let Some(extension) = extension_host::loaded_of(&self.extensions_state.extensions, &view.extension_id) else {
             self.status = Some(format!("视图 {view_id} 没有程序，放不出东西来"));
             return;
         };
-        let Some(session) = self.extension_hosts.get_mut(&view.extension_id) else {
+        let Some(session) = self.extensions_state.extension_hosts.get_mut(&view.extension_id) else {
             self.status = Some(format!("视图 {view_id} 没有宿主，放不出东西来"));
             return;
         };
@@ -7068,7 +7118,7 @@ impl NativeApplication {
         // tree keeps its root, so the folders above the folder stay rows. A
         // tree that moved onto the folder would take the person's place away:
         // the level they came from would be gone.
-        self.sidebar.show(Section::Builtin(Activity::Files));
+        self.layout_state.sidebar.show(Section::Builtin(Activity::Files));
         if self.show_the_row_of(&crumb.path) {
             self.status = Some(format!("文件树里现在看的是 {}", crumb.path.display()));
             return;
@@ -7077,7 +7127,7 @@ impl NativeApplication {
         // that was open lets go of the tree: the tree is that folder now, not
         // the folders of the workspace.
         self.explorer_state.tree = Some(FileForest::single(crumb.path.clone()));
-        self.open_workspace = None;
+        self.session_state.open_workspace = None;
         // The workspace lets go of the settings as well: the size of the text
         // is the size of the user again.
         self.apply_the_settings_of_the_workspace();
@@ -7148,7 +7198,7 @@ impl NativeApplication {
         else {
             return;
         };
-        let visible = ((place.body.size.height / self.zoom.line_height()).floor() as usize).max(1);
+        let visible = ((place.body.size.height / self.settings_state.zoom.line_height()).floor() as usize).max(1);
         let first = line.saturating_sub(visible / 2).min(total.saturating_sub(1));
         pane.view.view.first_line = first;
     }
@@ -7176,32 +7226,32 @@ impl NativeApplication {
             && let Some(current) = self.current_navigation_place()
             && current != place
         {
-            self.navigation_back.push(current);
-            self.navigation_forward.clear();
+            self.language_state.navigation_back.push(current);
+            self.language_state.navigation_forward.clear();
         }
         self.open_file(&place.path);
         self.go_to_line(place.line);
     }
 
     fn navigate_back(&mut self) {
-        let Some(place) = self.navigation_back.pop() else {
+        let Some(place) = self.language_state.navigation_back.pop() else {
             self.status = Some("没有更早的导航位置".to_owned());
             return;
         };
         if let Some(current) = self.current_navigation_place() {
-            self.navigation_forward.push(current);
+            self.language_state.navigation_forward.push(current);
         }
         self.jump_to_place(place, false);
         self.status = Some("已返回上一个位置".to_owned());
     }
 
     fn navigate_forward(&mut self) {
-        let Some(place) = self.navigation_forward.pop() else {
+        let Some(place) = self.language_state.navigation_forward.pop() else {
             self.status = Some("没有更后的导航位置".to_owned());
             return;
         };
         if let Some(current) = self.current_navigation_place() {
-            self.navigation_back.push(current);
+            self.language_state.navigation_back.push(current);
         }
         self.jump_to_place(place, false);
         self.status = Some("已前进到下一个位置".to_owned());
@@ -7284,7 +7334,7 @@ impl NativeApplication {
             .worth(tokens)
             .took(turn.started_at.elapsed().as_millis() as u64);
         let work = if cancelled { work.called_off() } else { work };
-        self.telemetry.record(work.to_event("ai.question"));
+        self.settings_state.telemetry.record(work.to_event("ai.question"));
     }
 
     /// Writes down what a turn of the agent did.
@@ -7449,7 +7499,7 @@ impl NativeApplication {
             .panes
             .get(front)
             .and_then(|pane| pane.document_uri.as_ref())
-            .and_then(|uri| self.diagnostics.get(uri))
+            .and_then(|uri| self.language_state.diagnostics.get(uri))
             .map(|list| {
                 list.iter()
                     .take(context::DIAGNOSTIC_LINES)
@@ -7470,7 +7520,7 @@ impl NativeApplication {
             &diagnostics,
             &codeweaver_context::BudgetPolicy::default(),
             &mut self.agent_state.context_cache,
-            &|text| self.secrets.mask(text),
+            &|text| self.settings_state.secrets.mask(text),
         );
         // The mark of the snapshot is kept: the routing table reads it when
         // the context is about to be sent ([ADR-0014] §5).
@@ -7792,7 +7842,7 @@ impl NativeApplication {
         let Some(column) = layout.column(self.groups.active()) else {
             return 1;
         };
-        ((column.body.size.height / self.zoom.line_height()).floor() as usize).max(1)
+        ((column.body.size.height / self.settings_state.zoom.line_height()).floor() as usize).max(1)
     }
 
     /// Rebuilds the layout of the text on screen.
@@ -7828,54 +7878,54 @@ impl NativeApplication {
     /// something the user can see changed.
     fn pump_lsp(&mut self) -> bool {
         let pane = &mut self.panes[front_tab(&self.groups)];
-        let hints_changed = self.inlay_hints.poll(
-            self.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
+        let hints_changed = self.language_state.inlay_hints.poll(
+            self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
         );
-        let semantic_changed = self.semantic_tokens.poll(
-            self.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
+        let semantic_changed = self.language_state.semantic_tokens.poll(
+            self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
         );
-        let lenses_changed = self.code_lenses.poll(
-            self.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
+        let lenses_changed = self.language_state.code_lenses.poll(
+            self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
         );
         let caret = pane.editor.caret().0;
-        let signature_changed = self.signature_help.poll(
-            self.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), caret,
+        let signature_changed = self.language_state.signature_help.poll(
+            self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), caret,
         );
-        let events = match self.server.as_ref() {
+        let events = match self.language_state.server.as_ref() {
             Some(server) => server.drain_events(),
             None => return hints_changed || semantic_changed || lenses_changed || signature_changed,
         };
-        let lists = match self.server.as_ref() {
+        let lists = match self.language_state.server.as_ref() {
             Some(server) => server.drain_completions(),
             None => Vec::new(),
         };
-        let resolved = match self.server.as_ref() {
+        let resolved = match self.language_state.server.as_ref() {
             Some(server) => server.drain_resolved_items(),
             None => Vec::new(),
         };
-        let resolved_actions = match self.server.as_ref() {
+        let resolved_actions = match self.language_state.server.as_ref() {
             Some(server) => server.drain_resolved_code_actions(),
             None => Vec::new(),
         };
-        let locations = match self.server.as_ref() {
+        let locations = match self.language_state.server.as_ref() {
             Some(server) => server.drain_responses(),
             None => Vec::new(),
         };
         // The four questions about a place share one channel: the answer
         // carries the question it answers.
-        let places = match self.server.as_ref() {
+        let places = match self.language_state.server.as_ref() {
             Some(server) => server.drain_places(),
             None => Vec::new(),
         };
-        let highlights = match self.server.as_ref() {
+        let highlights = match self.language_state.server.as_ref() {
             Some(server) => server.drain_highlights(),
             None => Vec::new(),
         };
-        let document_symbols = match self.server.as_ref() {
+        let document_symbols = match self.language_state.server.as_ref() {
             Some(server) => server.drain_document_symbols(),
             None => Vec::new(),
         };
-        let workspace_symbols = match self.server.as_ref() {
+        let workspace_symbols = match self.language_state.server.as_ref() {
             Some(server) => server.drain_workspace_symbols(),
             None => Vec::new(),
         };
@@ -7884,9 +7934,9 @@ impl NativeApplication {
             match event {
                 LspEvent::Diagnostics { uri, diagnostics } => {
                     if diagnostics.is_empty() {
-                        self.diagnostics.remove(&uri);
+                        self.language_state.diagnostics.remove(&uri);
                     } else {
-                        self.diagnostics.insert(uri.clone(), diagnostics.clone());
+                        self.language_state.diagnostics.insert(uri.clone(), diagnostics.clone());
                     }
                     // The server may talk about other documents; only the one
                     // on screen is drawn.
@@ -7910,10 +7960,10 @@ impl NativeApplication {
                 LspEvent::Disconnected { reason } => {
                     tracing::warn!("the language server went away: {reason}");
                     self.status = Some(format!("语言服务器断开了：{reason}"));
-                    self.server = None;
-                    self.completion = None;
-                    self.completion_request = None;
-                    self.completion_origin = None;
+                    self.language_state.server = None;
+                    self.language_state.completion = None;
+                    self.language_state.completion_request = None;
+                    self.language_state.completion_origin = None;
                     self.panes[front_tab(&self.groups)].marks.clear();
                     self.panes[front_tab(&self.groups)].annotations.clear();
                     changed = true;
@@ -7928,10 +7978,10 @@ impl NativeApplication {
         // The completions the server offered, with the ones that do not
         // match the word in front of the caret left out.
         for (id, list) in lists {
-            if !self.completion_request.as_ref().is_some_and(|(pending, _)| *pending == id) {
+            if !self.language_state.completion_request.as_ref().is_some_and(|(pending, _)| *pending == id) {
                 continue;
             }
-            let (_, origin) = self.completion_request.take().expect("matching request");
+            let (_, origin) = self.language_state.completion_request.take().expect("matching request");
             if self.completion_target().as_ref() != Some(&origin) {
                 continue;
             }
@@ -7952,15 +8002,15 @@ impl NativeApplication {
             if let Some(popup) =
                 CompletionPopup::with_commit_characters(items, start, commit_characters)
             {
-                self.completion = Some(popup);
-                self.completion_origin = Some(origin);
+                self.language_state.completion = Some(popup);
+                self.language_state.completion_origin = Some(origin);
                 // The list of the server and the suggestion of the model are
                 // two answers to the same question: only one of them is on
                 // screen at a time.
                 self.inline.dismiss();
                 // The list is a new one: the items of the old one were asked
                 // about, and these are not.
-                self.completion_asked.clear();
+                self.language_state.completion_asked.clear();
                 self.ask_to_resolve_the_picked_completion();
                 changed = true;
             }
@@ -7971,7 +8021,7 @@ impl NativeApplication {
                 continue;
             };
             let label = item.label.clone();
-            let Some(popup) = self.completion.as_mut() else {
+            let Some(popup) = self.language_state.completion.as_mut() else {
                 continue;
             };
             if popup.resolve(&label, item) {
@@ -7994,7 +8044,7 @@ impl NativeApplication {
             changed = true;
         }
         for answer in locations {
-            if self.hover_pending {
+            if self.language_state.hover_pending {
                 self.receive_hover_answer(answer);
             }
             changed = true;
@@ -8026,7 +8076,7 @@ impl NativeApplication {
 
         // The formatting answers are put into the buffer. The edits of one
         // answer are one change of the document.
-        let formattings = match self.server.as_ref() {
+        let formattings = match self.language_state.server.as_ref() {
             Some(server) => server.drain_formattings(),
             None => Vec::new(),
         };
@@ -8036,14 +8086,14 @@ impl NativeApplication {
                     // The answer is only about the text that was there when
                     // it was asked for. A text that changed in the meantime
                     // is a different text, and the edits do not fit it.
-                    if let Some(sent_at) = self.formatting.take()
+                    if let Some(sent_at) = self.language_state.formatting.take()
                         && self.apply_formatting(edits, sent_at)
                     {
                         changed = true;
                     }
                 }
                 Err(error) => {
-                    self.formatting = None;
+                    self.language_state.formatting = None;
                     tracing::warn!("could not format the file: {error}");
                     self.status = Some(format!("格式化失败：{error}"));
                     changed = true;
@@ -8051,8 +8101,8 @@ impl NativeApplication {
             }
             // The formatting was asked for because the file was saved: the
             // formatted text is written to the disk now.
-            if self.save_after_format {
-                self.save_after_format = false;
+            if self.settings_state.save_after_format {
+                self.settings_state.save_after_format = false;
                 if let Some(tab) = self.tabs.active().map(|tab| tab.id) {
                     self.save_tab(tab);
                 }
@@ -8062,7 +8112,7 @@ impl NativeApplication {
 
         // The rename answers are put into the buffers. The edits of one file
         // are one change of that file.
-        let renames = match self.server.as_ref() {
+        let renames = match self.language_state.server.as_ref() {
             Some(server) => server.drain_renames(),
             None => Vec::new(),
         };
@@ -8072,7 +8122,7 @@ impl NativeApplication {
                     // The answer is only about the text that was there when
                     // it was asked for. A text that changed in the meantime
                     // is a different text, and the edits do not fit it.
-                    let Some(request) = self.renaming.take() else {
+                    let Some(request) = self.language_state.renaming.take() else {
                         continue;
                     };
                     if self.apply_rename(edit, &request) {
@@ -8080,7 +8130,7 @@ impl NativeApplication {
                     }
                 }
                 Err(error) => {
-                    self.renaming = None;
+                    self.language_state.renaming = None;
                     tracing::warn!("could not rename: {error}");
                     self.status = Some(format!("重命名失败：{error}"));
                     changed = true;
@@ -8090,7 +8140,7 @@ impl NativeApplication {
 
         // The answers of the on-type formatting are put into the buffer. The
         // edits of one answer are one change of the document.
-        let on_type = match self.server.as_ref() {
+        let on_type = match self.language_state.server.as_ref() {
             Some(server) => server.drain_on_type_formattings(),
             None => Vec::new(),
         };
@@ -8100,7 +8150,7 @@ impl NativeApplication {
                     // The answer is only about the text that was there when
                     // it was asked for. A text that changed in the meantime
                     // is a different text, and the edits do not fit it.
-                    let Some(sent_at) = self.on_type_formatting.take() else {
+                    let Some(sent_at) = self.language_state.on_type_formatting.take() else {
                         continue;
                     };
                     if self.apply_on_type_formatting(edits, sent_at) {
@@ -8108,11 +8158,11 @@ impl NativeApplication {
                     }
                 }
                 Err(error) => {
-                    self.on_type_formatting = None;
+                    self.language_state.on_type_formatting = None;
                     tracing::warn!("could not format on type: {error}");
                     // The server does not do this. It is said once, and the
                     // server is not asked again.
-                    self.on_type_off = true;
+                    self.language_state.on_type_off = true;
                     self.status = Some(format!("这个语言服务器不支持打完就格式化：{error}"));
                     changed = true;
                 }
@@ -8121,12 +8171,12 @@ impl NativeApplication {
 
         // The prepare-rename answers say whether the place of the caret can
         // be renamed, and which part of it is the thing to rename.
-        let prepared = match self.server.as_ref() {
+        let prepared = match self.language_state.server.as_ref() {
             Some(server) => server.drain_prepare_renames(),
             None => Vec::new(),
         };
         for answer in prepared {
-            let Some(request) = self.preparing_rename.take() else {
+            let Some(request) = self.language_state.preparing_rename.take() else {
                 continue;
             };
             if request.version != self.panes[front_tab(&self.groups)].editor.version() {
@@ -8191,7 +8241,7 @@ impl NativeApplication {
         // The code actions the server offers open the list of the things it
         // can do about the place of the caret. Nothing is changed before the
         // user has picked one.
-        let answers = match self.server.as_ref() {
+        let answers = match self.language_state.server.as_ref() {
             Some(server) => server.drain_code_actions(),
             None => Vec::new(),
         };
@@ -8202,7 +8252,7 @@ impl NativeApplication {
                         self.status = Some("这里没有可以做的操作".to_owned());
                     } else if let Some(popup) = ActionPopup::new(actions) {
                         let count = popup.len();
-                        self.actions = Some(popup);
+                        self.language_state.actions = Some(popup);
                         self.status = Some(format!(
                             "有 {count} 个操作，上下键挑，回车确认，Esc 取消"
                         ));
@@ -8218,7 +8268,7 @@ impl NativeApplication {
         }
 
         // The answers of the commands that were run for the server.
-        let commands = match self.server.as_ref() {
+        let commands = match self.language_state.server.as_ref() {
             Some(server) => server.drain_commands(),
             None => Vec::new(),
         };
@@ -8264,8 +8314,7 @@ impl NativeApplication {
         // A server that takes incremental changes never looks at the text,
         // and copying the whole document for every keystroke is what makes a
         // big file feel slow.
-        let text = if self
-            .server
+        let text = if self.language_state.server
             .as_ref()
             .is_none_or(|server| server.wants_the_whole_document())
         {
@@ -8274,9 +8323,9 @@ impl NativeApplication {
             String::new()
         };
         self.panes[pane].server_version = Some(version);
-        self.server_generation += 1;
-        let generation = self.server_generation;
-        if let Some(server) = self.server.as_ref()
+        self.language_state.server_generation += 1;
+        let generation = self.language_state.server_generation;
+        if let Some(server) = self.language_state.server.as_ref()
             && let Err(error) = server.did_change(&uri, generation, &text, &changes)
         {
             tracing::warn!("could not tell the language server about the change: {error}");
@@ -8327,18 +8376,18 @@ impl NativeApplication {
     fn press_the_page(&mut self, cursor: Point, place: &ColumnLayout, kind: TabKind) {
         let area = page_area(place);
         match kind {
-            TabKind::Welcome => match welcome::hit(area, cursor, self.recent_projects.len()) {
+            TabKind::Welcome => match welcome::hit(area, cursor, self.session_state.recent_projects.len()) {
                 welcome::Action::NewFile => self.open_new_file(),
                 welcome::Action::OpenFolder => self.open_the_folder_box(),
                 welcome::Action::OpenRecent(index) => {
-                    if let Some(path) = self.recent_projects.get(index).cloned() {
+                    if let Some(path) = self.session_state.recent_projects.get(index).cloned() {
                         self.open_project_folder(&path);
                     }
                 }
                 welcome::Action::None => {}
             },
             TabKind::Settings => {
-                let Some(mut page) = self.settings_page.take() else {
+                let Some(mut page) = self.settings_state.settings_page.take() else {
                     return;
                 };
                 let layout = settings::layout(area);
@@ -8383,13 +8432,13 @@ impl NativeApplication {
                     }
                     settings::Hit::Search | settings::Hit::Nothing => {}
                 }
-                self.settings_page = Some(page);
+                self.settings_state.settings_page = Some(page);
                 if scope_changed {
                     self.reload_the_settings_page();
                 }
             }
             TabKind::Shortcuts => {
-                let Some(mut page) = self.shortcuts_page.take() else {
+                let Some(mut page) = self.settings_state.shortcuts_page.take() else {
                     return;
                 };
                 let layout = shortcuts::layout(area);
@@ -8398,7 +8447,7 @@ impl NativeApplication {
                     page.begin_recording();
                     self.status = Some("按新的键，Esc 取消".to_owned());
                 }
-                self.shortcuts_page = Some(page);
+                self.settings_state.shortcuts_page = Some(page);
             }
             _ => {}
         }
@@ -8408,7 +8457,7 @@ impl NativeApplication {
     ///
     /// Ctrl+click adds a caret instead of moving the one that is there.
     fn press_body(&mut self, scale_factor: f64) {
-        if self.replace_review.is_some() { return; }
+        if self.search_state.replace_review.is_some() { return; }
         let Some(cursor) = self.cursor else {
             return;
         };
@@ -8416,11 +8465,11 @@ impl NativeApplication {
         // clicked gives it back to the tree at the end.
         self.explorer_state.explorer_focus = false;
         let size = self.window_size(scale_factor);
-        if let Some(palette) = self.palette.as_ref() {
+        if let Some(palette) = self.search_state.palette.as_ref() {
             let viewport = Rect::new(0.0, 0.0, size.width, size.height);
             if let Some(command) = palette.command_at(cursor, viewport) {
                 let id = command.id.clone();
-                self.palette = None;
+                self.search_state.palette = None;
                 self.run_named_command(&id);
             }
             return;
@@ -8451,15 +8500,15 @@ impl NativeApplication {
         // The picker of the files takes the click while it is open: a click on
         // a row opens that file, and a click outside closes the picker. The
         // document behind it does not get the click.
-        if self.quick_open.is_some() {
+        if self.search_state.quick_open.is_some() {
             self.press_quick_open(cursor, size);
             return;
         }
         let layout = self.window_layout(size);
         if !self.a_modal_is_open() && let Some(edge) = panel_edge_at(&layout, cursor) {
-            self.resizing_panel = Some(edge);
+            self.layout_state.resizing_panel = Some(edge);
             if matches!(edge, PanelEdge::Bottom) {
-                self.bottom_tab = self.visible_bottom_tab();
+                self.layout_state.bottom_tab = self.visible_bottom_tab();
             }
             return;
         }
@@ -8473,7 +8522,7 @@ impl NativeApplication {
                 Some(bottom_panel::Action::Select(selected)) => {
                     self.select_bottom_tab(selected);
                     match selected {
-                        BottomTab::Terminal if self.terminal_task.is_none() => self.open_terminal(),
+                        BottomTab::Terminal if self.tasks_state.terminal_task.is_none() => self.open_terminal(),
                         BottomTab::DebugConsole if self.debug_state.debug.is_some() => self.open_console(),
                         _ => {}
                     }
@@ -8490,11 +8539,11 @@ impl NativeApplication {
                         problem_filter::ROW_HEIGHT,
                     );
                     if filter_row.contains(cursor) {
-                        self.problem_filter.set_focused(true);
+                        self.layout_state.problem_filter.set_focused(true);
                         self.status = Some("筛选问题：打字就能筛，Esc 把键盘还回来".to_owned());
                         return;
                     }
-                    self.problem_filter.set_focused(false);
+                    self.layout_state.problem_filter.set_focused(false);
                     let rows = self.bottom_problem_rows(body);
                     if let Some(row) = sidebar::hit(&rows, cursor)
                         && let SideBarAction::OpenFileAt { path, line } = &row.action
@@ -8503,14 +8552,14 @@ impl NativeApplication {
                     }
                 }
                 None if tab == BottomTab::DebugConsole => {
-                    self.console_has_focus = self.debug_state.console.is_some();
+                    self.layout_state.console_has_focus = self.debug_state.console.is_some();
                     self.agent_state.agent_input_focused = false;
                     self.press_the_debug_panel(cursor, size);
                 }
                 None if tab == BottomTab::Terminal => {
-                    self.activity_focus = false;
+                    self.layout_state.activity_focus = false;
                     self.agent_state.agent_input_focused = false;
-                    self.terminal_has_focus = self.terminal_task.is_some();
+                    self.tasks_state.terminal_has_focus = self.tasks_state.terminal_task.is_some();
                 }
                 None => {}
             }
@@ -8550,8 +8599,8 @@ impl NativeApplication {
         // column it is in: that is what the person means.
         let column = self.column_of_the_click(cursor, &layout);
         if let Some(column) = column {
-            self.console_has_focus = false;
-            self.activity_focus = false;
+            self.layout_state.console_has_focus = false;
+            self.layout_state.activity_focus = false;
             self.agent_state.agent_input_focused = false;
             self.take_the_keyboard_from_the_terminal();
             let Some(place) = layout.columns.get(column) else {
@@ -8666,7 +8715,7 @@ impl NativeApplication {
         let Some(cursor) = self.cursor else { return; };
         let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
-        if !matches!(self.sidebar.section, Section::Builtin(Activity::Files))
+        if !matches!(self.layout_state.sidebar.section, Section::Builtin(Activity::Files))
             || !layout.sidebar_content().contains(cursor)
         {
             self.explorer_state.explorer_menu = None;
@@ -9081,7 +9130,7 @@ impl NativeApplication {
 
     /// Handles the mouse moving while a drag is in progress.
     fn drag_body(&mut self, scale_factor: f64) {
-        if let Some(edge) = self.resizing_panel && let Some(cursor) = self.cursor {
+        if let Some(edge) = self.layout_state.resizing_panel && let Some(cursor) = self.cursor {
             let size = self.window_size(scale_factor);
             match edge {
                 PanelEdge::Split(index, axis) => {
@@ -9090,14 +9139,14 @@ impl NativeApplication {
                             Axis::Side => (cursor.x - area.origin.x) / area.size.width.max(1.0),
                             Axis::Stacked => (cursor.y - area.origin.y) / area.size.height.max(1.0),
                         };
-                        self.split_ratios.resize(self.split_ratios.len().max(index + 1), None);
-                        self.split_ratios[index] = Some(ratio.clamp(0.15, 0.85));
+                        self.layout_state.split_ratios.resize(self.layout_state.split_ratios.len().max(index + 1), None);
+                        self.layout_state.split_ratios[index] = Some(ratio.clamp(0.15, 0.85));
                     }
                 }
-                PanelEdge::Agent => self.agent_width = Some((size.width - cursor.x).max(140.0)),
-                PanelEdge::Sidebar => self.sidebar_width = (cursor.x - layout::ACTIVITY_BAR_WIDTH).max(96.0),
+                PanelEdge::Agent => self.layout_state.agent_width = Some((size.width - cursor.x).max(140.0)),
+                PanelEdge::Sidebar => self.layout_state.sidebar_width = (cursor.x - layout::ACTIVITY_BAR_WIDTH).max(96.0),
                 PanelEdge::Bottom => {
-                    self.bottom_height = Some((size.height - layout::STATUS_BAR_HEIGHT - cursor.y).max(100.0));
+                    self.layout_state.bottom_height = Some((size.height - layout::STATUS_BAR_HEIGHT - cursor.y).max(100.0));
                 }
             }
             self.rebuild_layout(scale_factor);
@@ -9164,7 +9213,7 @@ impl NativeApplication {
         match delta {
             MouseScrollDelta::LineDelta(_, y) => y * 3.0,
             MouseScrollDelta::PixelDelta(pixels) => {
-                (pixels.y / (scale_factor * f64::from(self.zoom.line_height()))) as f32
+                (pixels.y / (scale_factor * f64::from(self.settings_state.zoom.line_height()))) as f32
             }
         }
     }
@@ -9282,11 +9331,11 @@ impl NativeApplication {
     /// stands in all of them, the way VS Code fills in a `$1` that is written
     /// twice.
     fn handle_snippet_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        if !matches!(key, Key::Named(NamedKey::Tab)) || self.snippet.is_none() {
+        if !matches!(key, Key::Named(NamedKey::Tab)) || self.language_state.snippet.is_none() {
             return false;
         }
         let backwards = self.modifiers.shift_key();
-        let mut session = self.snippet.take().expect("the snippet is being filled in");
+        let mut session = self.language_state.snippet.take().expect("the snippet is being filled in");
         let was_at_the_end = session.is_at_the_end();
         let place = if backwards {
             session.previous()
@@ -9295,7 +9344,7 @@ impl NativeApplication {
         };
         // The walk is over when the last step is reached.
         let finished = !backwards && !was_at_the_end && session.is_at_the_end();
-        self.snippet = Some(session);
+        self.language_state.snippet = Some(session);
         self.note_the_place_in_the_snippet();
         let Some(places) = place else {
             return true;
@@ -9309,7 +9358,7 @@ impl NativeApplication {
         if finished {
             // The snippet is done, and the tab key is the tab key of the text
             // again.
-            self.snippet = None;
+            self.language_state.snippet = None;
             self.status = Some("片段填完了，Tab 又是缩进了".to_owned());
         }
         true
@@ -9321,7 +9370,7 @@ impl NativeApplication {
     /// left: the tab key walks through them, and the place that is being
     /// filled in is the one that is picked.
     fn note_the_place_in_the_snippet(&mut self) {
-        let Some(session) = self.snippet.as_ref() else {
+        let Some(session) = self.language_state.snippet.as_ref() else {
             return;
         };
         let total = session.the_number_of_steps();
@@ -9337,7 +9386,7 @@ impl NativeApplication {
     /// the edits that stand before it, and the place that an edit went into
     /// grows with the text that was put there.
     fn keep_the_snippet_in_place(&mut self, before: BufferVersion) {
-        let Some(session) = self.snippet.as_mut() else {
+        let Some(session) = self.language_state.snippet.as_mut() else {
             return;
         };
         let editor = &mut self.panes[front_tab(&self.groups)].editor;
@@ -9360,20 +9409,20 @@ impl NativeApplication {
         if self.handle_snippet_key(key) {
             return true;
         }
-        if self.hover.is_some() && matches!(key, Key::Named(NamedKey::Escape)) {
-            self.hover = None;
+        if self.language_state.hover.is_some() && matches!(key, Key::Named(NamedKey::Escape)) {
+            self.language_state.hover = None;
             return true;
         }
-        if self.signature_help.text().is_some() && matches!(key, Key::Named(NamedKey::Escape)) {
-            self.signature_help.clear();
+        if self.language_state.signature_help.text().is_some() && matches!(key, Key::Named(NamedKey::Escape)) {
+            self.language_state.signature_help.clear();
             return true;
         }
-        if self.completion.is_some() && self.completion_origin != self.completion_target() {
-            self.completion = None;
-            self.completion_origin = None;
+        if self.language_state.completion.is_some() && self.language_state.completion_origin != self.completion_target() {
+            self.language_state.completion = None;
+            self.language_state.completion_origin = None;
         }
-        if self.completion.is_some() {
-            let mut completion = self.completion.take().expect("the list is open");
+        if self.language_state.completion.is_some() {
+            let mut completion = self.language_state.completion.take().expect("the list is open");
             match key {
                 Key::Named(NamedKey::Escape) => {
                     // The list closes and the editor takes the keyboard back.
@@ -9381,13 +9430,13 @@ impl NativeApplication {
                 }
                 Key::Named(NamedKey::ArrowDown) => {
                     completion.select_next();
-                    self.completion = Some(completion);
+                    self.language_state.completion = Some(completion);
                     self.ask_to_resolve_the_picked_completion();
                     return true;
                 }
                 Key::Named(NamedKey::ArrowUp) => {
                     completion.select_previous();
-                    self.completion = Some(completion);
+                    self.language_state.completion = Some(completion);
                     self.ask_to_resolve_the_picked_completion();
                     return true;
                 }
@@ -9438,12 +9487,12 @@ impl NativeApplication {
             // A snippet has places in it that the person fills in, and the
             // tab key walks through them.
             Ok(session) => {
-                self.snippet = session;
+                self.language_state.snippet = session;
                 self.note_the_place_in_the_snippet();
             }
             Err(error) => {
                 self.status = Some(format!("无法插入补全：{error}"));
-                self.snippet = None;
+                self.language_state.snippet = None;
             }
         }
     }
@@ -9455,13 +9504,13 @@ impl NativeApplication {
     /// typed after it. This is the way the text of an input method ends an
     /// item as well.
     fn take_the_completion_of_the_commit_character(&mut self, text: &str) -> bool {
-        let Some(completion) = self.completion.as_ref() else {
+        let Some(completion) = self.language_state.completion.as_ref() else {
             return false;
         };
         if !completion.ends_with_text(text) {
             return false;
         }
-        let completion = self.completion.take().expect("the list is open");
+        let completion = self.language_state.completion.take().expect("the list is open");
         self.take_the_completion(completion);
         true
     }
@@ -9479,7 +9528,7 @@ impl NativeApplication {
         // The list of the language server and the places of a snippet take
         // the tab key before the suggestion does: they are of the person who
         // is typing, and the suggestion is only a guess.
-        if self.completion.is_some() || self.snippet.is_some() {
+        if self.language_state.completion.is_some() || self.language_state.snippet.is_some() {
             return false;
         }
         let backwards = self.modifiers.shift_key();
@@ -9550,7 +9599,7 @@ impl NativeApplication {
         // What the work of the completion was, is written down now: the
         // facts and nothing else ([ADR-0013] §6).
         for work in self.inline.take_the_works() {
-            self.telemetry.record(work.to_event("ai.completion"));
+            self.settings_state.telemetry.record(work.to_event("ai.completion"));
         }
         changed
     }
@@ -9559,7 +9608,7 @@ impl NativeApplication {
     /// endpoint is.
     fn the_completion_may_leave(&self) -> bool {
         let router = codeweaver_inference::Router::from_env_and(
-            &ai_endpoints::the_configured_endpoints(&self.user_settings),
+            &ai_endpoints::the_configured_endpoints(&self.settings_state.user_settings),
         );
         self.the_completion_may_leave_with(&router)
     }
@@ -9592,19 +9641,18 @@ impl NativeApplication {
     }
 
     fn request_completion(&mut self, trigger: lsp::CompletionTrigger) {
-        self.completion = None;
-        self.completion_origin = None;
-        self.completion_request = None;
+        self.language_state.completion = None;
+        self.language_state.completion_origin = None;
+        self.language_state.completion_request = None;
         let Some(origin) = self.completion_target() else {
             return;
         };
         let position = lsp::position_of(self.panes[origin.tab].editor.buffer(), origin.caret);
-        let outcome = self
-            .server
+        let outcome = self.language_state.server
             .as_ref()
             .map(|server| server.request_completion(&origin.uri, position, trigger));
         match outcome {
-            Some(Ok(id)) => self.completion_request = Some((id, origin)),
+            Some(Ok(id)) => self.language_state.completion_request = Some((id, origin)),
             Some(Err(error)) => {
                 tracing::warn!("could not ask the server for completions: {error}");
                 self.status = Some(format!("补全请求失败：{error}"));
@@ -9632,7 +9680,7 @@ impl NativeApplication {
         let Some(language) = self.the_language_of(document.path()) else {
             return Vec::new();
         };
-        self.extension_contrib.items_of(language.name())
+        self.extensions_state.extension_contrib.items_of(language.name())
     }
 
     /// Opens the list of the snippets of the extensions.
@@ -9646,16 +9694,16 @@ impl NativeApplication {
         let items = completion::matching(snippets, &prefix);
         let start = completion::word_start(self.panes[origin.tab].editor.buffer(), caret);
         if let Some(popup) = CompletionPopup::new(items, start) {
-            self.completion = Some(popup);
-            self.completion_origin = Some(origin);
-            self.completion_asked.clear();
+            self.language_state.completion = Some(popup);
+            self.language_state.completion_origin = Some(origin);
+            self.language_state.completion_asked.clear();
             self.inline.dismiss();
         }
     }
 
     /// Asks the language server for a definition or all references at the caret.
     fn request_navigation(&mut self, request: NavigationRequest) {
-        if self.navigation_request.is_some() || self.hover_pending {
+        if self.language_state.navigation_request.is_some() || self.language_state.hover_pending {
             self.status = Some("上一个导航请求还没有返回".to_owned());
             return;
         }
@@ -9667,7 +9715,7 @@ impl NativeApplication {
             self.panes[front_tab(&self.groups)].editor.buffer(),
             self.panes[front_tab(&self.groups)].editor.caret().0,
         );
-        let Some(server) = self.server.as_ref() else {
+        let Some(server) = self.language_state.server.as_ref() else {
             self.status = Some("没有语言服务器，无法导航".to_owned());
             return;
         };
@@ -9682,7 +9730,7 @@ impl NativeApplication {
         };
         match answer {
             Ok(_) => {
-                self.navigation_request = Some(request);
+                self.language_state.navigation_request = Some(request);
                 self.status = Some(format!("正在{}…", request.name()));
             }
             Err(error) => self.status = Some(format!("语言服务器请求失败：{error}")),
@@ -9695,7 +9743,7 @@ impl NativeApplication {
     /// The question is asked again only when the word changed: asking about
     /// the same word twice would give the same answer twice.
     fn ask_about_the_word_at_the_caret(&mut self) -> bool {
-        let Some(server) = self.server.as_ref() else { return false; };
+        let Some(server) = self.language_state.server.as_ref() else { return false; };
         if !server.supports_document_highlights() {
             return false;
         }
@@ -9706,8 +9754,8 @@ impl NativeApplication {
         };
         let Some(word) = word else {
             // There is no word at the caret, so there is nothing to light up.
-            self.highlight_asked = None;
-            self.highlight_request = None;
+            self.language_state.highlight_asked = None;
+            self.language_state.highlight_request = None;
             let pane = &mut self.panes[front_tab(&self.groups)];
             if pane.occurrences.is_empty() {
                 return false;
@@ -9715,11 +9763,11 @@ impl NativeApplication {
             pane.occurrences.clear();
             return true;
         };
-        if self.highlight_asked.as_ref() == Some(&(uri.clone(), word.clone())) {
+        if self.language_state.highlight_asked.as_ref() == Some(&(uri.clone(), word.clone())) {
             // The word was already asked about.
             return false;
         }
-        if self.highlight_request.is_some() {
+        if self.language_state.highlight_request.is_some() {
             // A question is on its way. The caret is looked at again when the
             // answer comes.
             return false;
@@ -9730,8 +9778,8 @@ impl NativeApplication {
         };
         let answer = server.request_document_highlight(&uri, position);
         if answer.is_ok() {
-            self.highlight_asked = Some((uri.clone(), word.clone()));
-            self.highlight_request = Some((uri, word));
+            self.language_state.highlight_asked = Some((uri.clone(), word.clone()));
+            self.language_state.highlight_request = Some((uri, word));
         }
         false
     }
@@ -9741,7 +9789,7 @@ impl NativeApplication {
         &mut self,
         answer: Result<Vec<codeweaver_lsp::protocol::DocumentHighlight>, codeweaver_lsp::LspError>,
     ) -> bool {
-        let Some((uri, word)) = self.highlight_request.take() else { return false; };
+        let Some((uri, word)) = self.language_state.highlight_request.take() else { return false; };
         let Ok(highlights) = answer else { return false; };
         let pane = &mut self.panes[front_tab(&self.groups)];
         if pane.document_uri.as_deref() != Some(uri.as_str()) {
@@ -9763,7 +9811,7 @@ impl NativeApplication {
             self.status = Some("没有打开的文件".to_owned());
             return;
         };
-        let Some(server) = self.server.as_ref() else {
+        let Some(server) = self.language_state.server.as_ref() else {
             self.status = Some("没有语言服务器，看不到大纲".to_owned());
             return;
         };
@@ -9774,7 +9822,7 @@ impl NativeApplication {
         let answer = server.request_document_symbol(&uri);
         match answer {
             Ok(_) => {
-                self.outline_request = Some(uri);
+                self.language_state.outline_request = Some(uri);
                 self.status = Some("正在找文档的大纲…".to_owned());
             }
             Err(error) => self.status = Some(format!("语言服务器请求失败：{error}")),
@@ -9786,7 +9834,7 @@ impl NativeApplication {
         &mut self,
         answer: Result<Vec<codeweaver_lsp::protocol::DocumentSymbol>, codeweaver_lsp::LspError>,
     ) -> bool {
-        let Some(uri) = self.outline_request.take() else { return false; };
+        let Some(uri) = self.language_state.outline_request.take() else { return false; };
         let Ok(symbols) = answer else {
             self.status = Some("语言服务器没有说出文档的大纲".to_owned());
             return false;
@@ -9795,7 +9843,7 @@ impl NativeApplication {
         let entries = outline_entries(&path, &symbols);
         let count = entries.len();
         self.take_the_keyboard_from_the_terminal();
-        self.symbol_panel = Some(SymbolPanel::with_symbols(
+        self.search_state.symbol_panel = Some(SymbolPanel::with_symbols(
             Vec::new(),
             entries,
             "大纲",
@@ -9808,11 +9856,11 @@ impl NativeApplication {
 
     /// Asks the server for the symbols of the workspace that match a name.
     fn request_the_workspace_symbols(&mut self, query: &str) {
-        let Some(server) = self.server.as_ref() else { return; };
+        let Some(server) = self.language_state.server.as_ref() else { return; };
         if !server.supports_workspace_symbols() {
             return;
         }
-        if self.workspace_symbol_request.is_some() {
+        if self.language_state.workspace_symbol_request.is_some() {
             // One question is on its way. The name that was typed since then
             // is asked about when the answer comes.
             return;
@@ -9820,8 +9868,8 @@ impl NativeApplication {
         let answer = server.request_workspace_symbol(query);
         match answer {
             Ok(_) => {
-                self.workspace_symbol_request = Some(query.to_owned());
-                self.workspace_symbol_asked = Some(query.to_owned());
+                self.language_state.workspace_symbol_request = Some(query.to_owned());
+                self.language_state.workspace_symbol_asked = Some(query.to_owned());
             }
             Err(error) => self.status = Some(format!("语言服务器请求失败：{error}")),
         }
@@ -9832,14 +9880,14 @@ impl NativeApplication {
         &mut self,
         answer: Result<Vec<codeweaver_lsp::protocol::SymbolInformation>, codeweaver_lsp::LspError>,
     ) -> bool {
-        let Some(query) = self.workspace_symbol_request.take() else { return false; };
+        let Some(query) = self.language_state.workspace_symbol_request.take() else { return false; };
         let Ok(symbols) = answer else {
             self.status = Some("语言服务器没有回答".to_owned());
             return false;
         };
         // The answer belongs to the name that was asked about. A name that
         // was typed since then means that another answer is on its way.
-        if self.workspace_symbol_asked.as_deref() != Some(query.as_str()) {
+        if self.language_state.workspace_symbol_asked.as_deref() != Some(query.as_str()) {
             return false;
         }
         let entries: Vec<SymbolEntry> = symbols
@@ -9859,7 +9907,7 @@ impl NativeApplication {
                 })
             })
             .collect();
-        let Some(panel) = self.symbol_panel.as_mut() else { return false; };
+        let Some(panel) = self.search_state.symbol_panel.as_mut() else { return false; };
         panel.set_symbols(entries);
         // The status of the panel is the status of the window: the bar at
         // the bottom says what the list of the symbols holds, and the answer
@@ -9876,7 +9924,7 @@ impl NativeApplication {
     }
 
     fn request_hover(&mut self) {
-        if self.navigation_request.is_some() || self.hover_pending {
+        if self.language_state.navigation_request.is_some() || self.language_state.hover_pending {
             self.status = Some("上一个语言请求还没有返回".to_owned());
             return;
         }
@@ -9888,13 +9936,13 @@ impl NativeApplication {
             self.panes[front_tab(&self.groups)].editor.buffer(),
             self.panes[front_tab(&self.groups)].editor.caret().0,
         );
-        let Some(server) = self.server.as_ref() else {
+        let Some(server) = self.language_state.server.as_ref() else {
             self.status = Some("没有语言服务器，无法显示悬浮提示".to_owned());
             return;
         };
         let params = serde_json::json!({ "textDocument": { "uri": uri }, "position": position });
         match server.request("textDocument/hover", params) {
-            Ok(()) => { self.hover_pending = true; self.hover = None; }
+            Ok(()) => { self.language_state.hover_pending = true; self.language_state.hover = None; }
             Err(error) => self.status = Some(format!("语言服务器请求失败：{error}")),
         }
     }
@@ -9904,8 +9952,8 @@ impl NativeApplication {
         let pane = &self.panes[front_tab(&self.groups)];
         let caret = pane.editor.caret().0;
         let uri = pane.document_uri.clone();
-        self.signature_help.ask(
-            self.server.as_ref(),
+        self.language_state.signature_help.ask(
+            self.language_state.server.as_ref(),
             uri.as_deref(),
             pane.editor.buffer(),
             caret,
@@ -9922,7 +9970,7 @@ impl NativeApplication {
         if !typed.ends_with('(') && !typed.ends_with(',') {
             return;
         }
-        if self.signature_help.pending() {
+        if self.language_state.signature_help.pending() {
             // A request is on its way. Asking again would only give a second
             // answer for a call that has already changed.
             return;
@@ -9931,10 +9979,10 @@ impl NativeApplication {
     }
 
     fn receive_hover_answer(&mut self, answer: serde_json::Value) {
-        self.hover_pending = false;
+        self.language_state.hover_pending = false;
         let contents = answer.get("contents").unwrap_or(&answer);
-        self.hover = hover_text(contents).filter(|text| !text.trim().is_empty());
-        if self.hover.is_none() {
+        self.language_state.hover = hover_text(contents).filter(|text| !text.trim().is_empty());
+        if self.language_state.hover.is_none() {
             self.status = Some("这里没有悬浮提示".to_owned());
         }
     }
@@ -9944,7 +9992,7 @@ impl NativeApplication {
         query: codeweaver_lsp::PlaceQuery,
         answer: Result<Vec<codeweaver_lsp::protocol::Location>, codeweaver_lsp::LspError>,
     ) {
-        let Some(request) = self.navigation_request.take() else { return; };
+        let Some(request) = self.language_state.navigation_request.take() else { return; };
         // The answer carries the question it answers. An answer to another
         // question is about another place, and it is left alone.
         if request.query() != query {
@@ -9977,7 +10025,7 @@ impl NativeApplication {
             }
             return;
         }
-        self.search_hits = locations.into_iter().filter_map(|location| {
+        self.search_state.search_hits = locations.into_iter().filter_map(|location| {
             Some(codeweaver_workspace::search::SearchHit {
                 path: codeweaver_lsp::protocol::uri_to_path(&location.uri)?,
                 line: location.range.start.line as usize + 1,
@@ -9986,8 +10034,8 @@ impl NativeApplication {
                 score: None,
             })
         }).collect();
-        self.sidebar.show(Section::Builtin(Activity::Search));
-        self.status = Some(format!("找到 {} 处引用", self.search_hits.len()));
+        self.layout_state.sidebar.show(Section::Builtin(Activity::Search));
+        self.status = Some(format!("找到 {} 处引用", self.search_state.search_hits.len()));
     }
 
     /// Asks the server to format the file that is open.
@@ -9996,7 +10044,7 @@ impl NativeApplication {
     /// [`Self::apply_formatting`], when the window collects what the server
     /// has to say.
     fn request_format(&mut self) {
-        if self.formatting.is_some() {
+        if self.language_state.formatting.is_some() {
             // A request is already on its way. Asking again would make the
             // server work twice for one press of the key.
             return;
@@ -10008,7 +10056,7 @@ impl NativeApplication {
         let editor = &self.panes[front_tab(&self.groups)].editor;
         let buffer = editor.buffer();
         let selection = editor.selection().range(buffer);
-        let outcome = self.server.as_ref().map(|server| {
+        let outcome = self.language_state.server.as_ref().map(|server| {
             if selection.is_empty() {
                 server.request_formatting(&uri, 4, true)
             } else {
@@ -10029,7 +10077,7 @@ impl NativeApplication {
                 // about: an answer that comes back for a text that has
                 // changed since then does not fit the text that is there
                 // now.
-                self.formatting = Some(self.panes[front_tab(&self.groups)].editor.version());
+                self.language_state.formatting = Some(self.panes[front_tab(&self.groups)].editor.version());
                 self.status = Some("正在格式化…".to_owned());
             }
             Some(Err(error)) => {
@@ -10067,7 +10115,7 @@ impl NativeApplication {
             // change. It is not asked again until the text changes, or it
             // would keep saying the same thing and the file would keep being
             // written.
-            self.formatted_at = Some(self.panes[front_tab(&self.groups)].editor.version());
+            self.settings_state.formatted_at = Some(self.panes[front_tab(&self.groups)].editor.version());
             return false;
         }
         if let Err(error) = self.panes[front_tab(&self.groups)].editor.replace_edits(changes) {
@@ -10077,7 +10125,7 @@ impl NativeApplication {
         }
         // The text is formatted now: it is not formatted again until it
         // changes.
-        self.formatted_at = Some(self.panes[front_tab(&self.groups)].editor.version());
+        self.settings_state.formatted_at = Some(self.panes[front_tab(&self.groups)].editor.version());
         // The tab now says that it has changes that are not on disk, and the
         // server has to hear about the new text: its answers are about the
         // text that is on screen and not about the text as the file was
@@ -10103,17 +10151,17 @@ impl NativeApplication {
         // A file that has just been formatted is not formatted again: the
         // server would say the same thing twice, and the second answer would
         // be a change of the text that nobody asked for.
-        if self.formatted_at == Some(version) {
+        if self.settings_state.formatted_at == Some(version) {
             return;
         }
         // The server that is not there says so in the state line; the file is
         // saved all the same, and that is what the person has to be told.
         let said = self.status.clone();
         self.request_format();
-        if self.formatting.is_some() {
+        if self.language_state.formatting.is_some() {
             // The answer is on its way: the file is written again when it
             // comes.
-            self.save_after_format = true;
+            self.settings_state.save_after_format = true;
         } else {
             self.status = said;
         }
@@ -10127,14 +10175,14 @@ impl NativeApplication {
     /// the text of the document for nothing. A server that does not do this
     /// is asked once, and after that it is not asked again.
     fn format_on_type(&mut self, typed: &str) {
-        if !self.format_on_type {
+        if !self.settings_state.format_on_type {
             // The person turned it off: the server is not asked at all.
             return;
         }
-        if self.on_type_off {
+        if self.language_state.on_type_off {
             return;
         }
-        if self.on_type_formatting.is_some() {
+        if self.language_state.on_type_formatting.is_some() {
             // A request is on its way. Its answer is about a text that has
             // changed since it was asked, and it will not be put in, so
             // asking again would only give a second answer that is not used
@@ -10148,7 +10196,7 @@ impl NativeApplication {
             // A file with no server has nothing to ask.
             return;
         };
-        let outcome = self.server.as_ref().map(|server| {
+        let outcome = self.language_state.server.as_ref().map(|server| {
             if !lsp::wants_on_type(&server.on_type_triggers(), typed) {
                 return None;
             }
@@ -10171,14 +10219,14 @@ impl NativeApplication {
                 // The version is the version of the text the request is
                 // about: an answer that comes back for a text that has
                 // changed since then does not fit the text that is there now.
-                self.on_type_formatting =
+                self.language_state.on_type_formatting =
                     Some(self.panes[front_tab(&self.groups)].editor.version());
             }
             Err(error) => {
                 tracing::warn!("could not ask the server to format on type: {error}");
                 // The server does not do this. It is said once, and the
                 // server is not asked again.
-                self.on_type_off = true;
+                self.language_state.on_type_off = true;
                 self.status = Some(format!("这个语言服务器不支持打完就格式化：{error}"));
             }
         }
@@ -10225,23 +10273,23 @@ impl NativeApplication {
     /// does in the other editors. Ctrl+. is not used for it: that key
     /// cancels the turn of the agent.
     fn handle_action_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        if self.actions.is_some() {
-            let mut actions = self.actions.take().expect("the list is open");
+        if self.language_state.actions.is_some() {
+            let mut actions = self.language_state.actions.take().expect("the list is open");
             match key {
                 Key::Named(NamedKey::Escape) => {
                     // The list closes and the editor takes the keyboard back.
                     self.status = Some("取消了代码操作".to_owned());
-                    self.action_target = None;
+                    self.language_state.action_target = None;
                     return true;
                 }
                 Key::Named(NamedKey::ArrowDown) => {
                     actions.select_next();
-                    self.actions = Some(actions);
+                    self.language_state.actions = Some(actions);
                     return true;
                 }
                 Key::Named(NamedKey::ArrowUp) => {
                     actions.select_previous();
-                    self.actions = Some(actions);
+                    self.language_state.actions = Some(actions);
                     return true;
                 }
                 Key::Named(NamedKey::Enter) | Key::Named(NamedKey::Tab) => {
@@ -10278,45 +10326,45 @@ impl NativeApplication {
     /// same wherever the keyboard is, and the activity bar gives the keyboard
     /// up when one of them is pressed.
     fn handle_activity_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        if !self.activity_focus {
+        if !self.layout_state.activity_focus {
             return false;
         }
         if self.modifiers.control_key() || self.modifiers.alt_key() {
-            self.activity_focus = false;
+            self.layout_state.activity_focus = false;
             return false;
         }
         match key {
             Key::Named(NamedKey::Escape) => {
-                self.activity_focus = false;
+                self.layout_state.activity_focus = false;
                 self.status = Some("键盘还给正文了".to_owned());
                 true
             }
             Key::Named(NamedKey::ArrowUp) => {
                 let sections = self.the_sections();
-                let section = self.sidebar.previous(&sections);
-                self.sidebar.show(section.clone());
+                let section = self.layout_state.sidebar.previous(&sections);
+                self.layout_state.sidebar.show(section.clone());
                 self.status = Some(format!("分区：{}", section.label()));
                 true
             }
             Key::Named(NamedKey::ArrowDown) => {
                 let sections = self.the_sections();
-                let section = self.sidebar.next(&sections);
-                self.sidebar.show(section.clone());
+                let section = self.layout_state.sidebar.next(&sections);
+                self.layout_state.sidebar.show(section.clone());
                 self.status = Some(format!("分区：{}", section.label()));
                 true
             }
             Key::Named(NamedKey::Enter) => {
-                let section = self.sidebar.section.clone();
+                let section = self.layout_state.sidebar.section.clone();
                 if section == Section::Builtin(Activity::Agent) {
-                    self.activity_focus = false;
+                    self.layout_state.activity_focus = false;
                     self.focus_agent_input();
                     return true;
                 }
-                self.sidebar.pick(section.clone());
+                self.layout_state.sidebar.pick(section.clone());
                 if let Section::View { id, .. } = &section {
                     self.load_the_extension_of_the_view(id);
                 }
-                self.status = Some(if self.sidebar.is_open() {
+                self.status = Some(if self.layout_state.sidebar.is_open() {
                     format!("分区：{}", section.label())
                 } else {
                     "侧边栏收起来了".to_owned()
@@ -10333,8 +10381,8 @@ impl NativeApplication {
 
     /// Gives the keyboard to the activity bar.
     fn focus_the_activity_bar(&mut self) {
-        self.activity_focus = true;
-        self.sidebar.show(Section::Builtin(Activity::Files));
+        self.layout_state.activity_focus = true;
+        self.layout_state.sidebar.show(Section::Builtin(Activity::Files));
         self.status = Some("活动栏：↑↓ 换分区，Enter 选中，Esc 回到正文".to_owned());
     }
 
@@ -10349,20 +10397,19 @@ impl NativeApplication {
         };
         let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
         let range = lsp::line_range(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
-        let diagnostics: Vec<_> = self.diagnostics.get(&uri).into_iter().flatten()
+        let diagnostics: Vec<_> = self.language_state.diagnostics.get(&uri).into_iter().flatten()
             .filter(|diagnostic| diagnostic.range.start.line <= range.start.line
                 && diagnostic.range.end.line >= range.start.line)
             .cloned()
             .collect();
-        let outcome = self
-            .server
+        let outcome = self.language_state.server
             .as_ref()
             .map(|server| server.request_code_action(&uri, range, &diagnostics, &THE_KINDS));
         match outcome {
             Some(Ok(())) => {
                 // The file the operations are about, and the version of its
                 // text: the list may be picked much later.
-                self.action_target = Some((
+                self.language_state.action_target = Some((
                     uri,
                     self.panes[front_tab(&self.groups)].editor.version(),
                 ));
@@ -10409,8 +10456,7 @@ impl NativeApplication {
     ///
     /// The answer comes later: the window collects it and does the thing.
     fn ask_the_server_for_the_whole_action(&mut self, action: &CodeAction) {
-        let outcome = self
-            .server
+        let outcome = self.language_state.server
             .as_ref()
             .map(|server| server.request_code_action_resolve(action));
         match outcome {
@@ -10434,7 +10480,7 @@ impl NativeApplication {
         if let Some(edit) = action.edit.as_ref() {
             // The operations belong to the file they were asked about, not to
             // the tab that happens to be on screen.
-            let (uri, version) = match self.action_target.clone() {
+            let (uri, version) = match self.language_state.action_target.clone() {
                 Some(target) => target,
                 None => (
                     self.panes[front_tab(&self.groups)].document_uri.clone().unwrap_or_default(),
@@ -10462,7 +10508,7 @@ impl NativeApplication {
             return;
         }
         if let Some(command) = action.command.as_ref() {
-            let outcome = self.server.as_ref().map(|server| {
+            let outcome = self.language_state.server.as_ref().map(|server| {
                 server.execute_command(&command.command, command.arguments.clone())
             });
             match outcome {
@@ -10481,7 +10527,7 @@ impl NativeApplication {
     /// task.
     #[cfg(test)]
     fn task_panel_height(&self) -> f32 {
-        if self.task_panel {
+        if self.tasks_state.task_panel {
             TASK_PANEL_HEIGHT
         } else {
             0.0
@@ -10489,15 +10535,15 @@ impl NativeApplication {
     }
 
     fn visible_bottom_tab(&self) -> Option<BottomTab> {
-        if self.bottom_hidden {
+        if self.layout_state.bottom_hidden {
             return None;
         }
-        self.bottom_tab.or_else(|| {
-            if self.debug_state.console.is_some() || (self.debug_state.debug.is_some() && !self.task_panel) {
+        self.layout_state.bottom_tab.or_else(|| {
+            if self.debug_state.console.is_some() || (self.debug_state.debug.is_some() && !self.tasks_state.task_panel) {
                 Some(BottomTab::DebugConsole)
-            } else if self.terminal_task.is_some() {
+            } else if self.tasks_state.terminal_task.is_some() {
                 Some(BottomTab::Terminal)
-            } else if self.task_panel {
+            } else if self.tasks_state.task_panel {
                 Some(BottomTab::Output)
             } else {
                 None
@@ -10506,8 +10552,8 @@ impl NativeApplication {
     }
 
     fn save_bottom_panel(&mut self) {
-        let (Some(session), Some(tab)) = (&self.session_path, self.bottom_tab) else { return; };
-        let preferences = bottom_panel::Preferences { tab, hidden: self.bottom_hidden, height: self.bottom_height };
+        let (Some(session), Some(tab)) = (&self.session_state.session_path, self.layout_state.bottom_tab) else { return; };
+        let preferences = bottom_panel::Preferences { tab, hidden: self.layout_state.bottom_hidden, height: self.layout_state.bottom_height };
         if let Some(parent) = session.parent()
             && let Err(error) = std::fs::create_dir_all(parent)
                 .and_then(|()| std::fs::write(session.with_file_name("bottom-panel.json"), preferences.to_json()))
@@ -10517,20 +10563,20 @@ impl NativeApplication {
     }
 
     fn select_bottom_tab(&mut self, tab: BottomTab) {
-        self.bottom_tab = Some(tab);
-        self.bottom_hidden = false;
+        self.layout_state.bottom_tab = Some(tab);
+        self.layout_state.bottom_hidden = false;
         self.agent_state.agent_input_focused = false;
-        self.activity_focus = false;
-        self.terminal_has_focus = tab == BottomTab::Terminal && self.terminal_task.is_some();
-        self.console_has_focus = tab == BottomTab::DebugConsole && self.debug_state.console.is_some();
+        self.layout_state.activity_focus = false;
+        self.tasks_state.terminal_has_focus = tab == BottomTab::Terminal && self.tasks_state.terminal_task.is_some();
+        self.layout_state.console_has_focus = tab == BottomTab::DebugConsole && self.debug_state.console.is_some();
         self.save_bottom_panel();
     }
 
     fn hide_bottom_panel(&mut self) {
-        self.bottom_tab = self.visible_bottom_tab().or(self.bottom_tab);
-        self.bottom_hidden = true;
-        self.console_has_focus = false;
-        self.terminal_has_focus = false;
+        self.layout_state.bottom_tab = self.visible_bottom_tab().or(self.layout_state.bottom_tab);
+        self.layout_state.bottom_hidden = true;
+        self.layout_state.console_has_focus = false;
+        self.tasks_state.terminal_has_focus = false;
         self.save_bottom_panel();
     }
 
@@ -10538,7 +10584,7 @@ impl NativeApplication {
         if self.visible_bottom_tab().is_some() {
             self.hide_bottom_panel();
         } else {
-            self.select_bottom_tab(self.bottom_tab.unwrap_or(BottomTab::Problems));
+            self.select_bottom_tab(self.layout_state.bottom_tab.unwrap_or(BottomTab::Problems));
         }
     }
 
@@ -10557,7 +10603,7 @@ impl NativeApplication {
     fn handle_task_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if self.visible_bottom_tab().is_some() && matches!(key, Key::Named(NamedKey::Escape)) {
             self.hide_bottom_panel();
-            self.task_panel = false;
+            self.tasks_state.task_panel = false;
             return true;
         }
         false
@@ -10569,7 +10615,7 @@ impl NativeApplication {
     /// that has no manifest has nothing to build, and the editor says so
     /// instead of doing nothing.
     fn start_build_task(&mut self) {
-        if let Some(task) = self.task.as_ref()
+        if let Some(task) = self.tasks_state.task.as_ref()
             && task.is_running()
         {
             // One task at a time: two builds of the same project would fight
@@ -10592,13 +10638,13 @@ impl NativeApplication {
         };
         let title = format!("{program} {}", args.join(" "));
         // The secrets of the person are given to the task.
-        let environment = self.secrets.environment();
+        let environment = self.settings_state.secrets.environment();
         match Task::start_with_environment(&program, &args, &root, &environment) {
             Ok(task) => {
-                self.task = Some(task);
-                self.task_output = TaskOutput::default();
-                self.task_title = title.clone();
-                self.task_panel = true;
+                self.tasks_state.task = Some(task);
+                self.tasks_state.task_output = TaskOutput::default();
+                self.tasks_state.task_title = title.clone();
+                self.tasks_state.task_panel = true;
                 self.select_bottom_tab(BottomTab::Output);
                 self.status = Some(format!("正在跑：{title}"));
             }
@@ -10615,16 +10661,16 @@ impl NativeApplication {
     /// collected once per frame, the way the output of the agent is.
     fn pump_task(&mut self) -> bool {
         let terminal_changed = self.pump_terminal();
-        let Some(task) = self.task.as_ref() else {
+        let Some(task) = self.tasks_state.task.as_ref() else {
             return terminal_changed;
         };
         let output = task.output();
-        if output == self.task_output {
+        if output == self.tasks_state.task_output {
             return terminal_changed;
         }
         let state = output.state.clone();
         let lines = output.lines.len();
-        self.task_output = output;
+        self.tasks_state.task_output = output;
         if !matches!(state, TaskState::Running) {
             // The task is done: what it says is said once.
             self.status = Some(TaskPanel::state_text(&state));
@@ -10635,7 +10681,7 @@ impl NativeApplication {
     }
 
     fn pump_terminal(&mut self) -> bool {
-        if self.terminal_task.is_none() {
+        if self.tasks_state.terminal_task.is_none() {
             return false;
         }
         if self.visible_bottom_tab() == Some(BottomTab::Terminal)
@@ -10651,24 +10697,24 @@ impl NativeApplication {
                 pixel_width: 0,
                 pixel_height: 0,
             };
-            if let Some(shell) = self.terminal_task.as_ref()
+            if let Some(shell) = self.tasks_state.terminal_task.as_ref()
                 && let Err(error) = shell.resize(pty_size)
             {
                 self.status = Some(format!("终端尺寸更新失败：{error}"));
             }
         }
-        let Some(shell) = self.terminal_task.as_mut() else { return false; };
+        let Some(shell) = self.tasks_state.terminal_task.as_mut() else { return false; };
         let output = shell.output();
         let finished = !matches!(output.state, TaskState::Running);
         let cursor = if finished { None } else { shell.cursor() };
-        if output == self.terminal_output && cursor == self.terminal_cursor {
+        if output == self.tasks_state.terminal_output && cursor == self.tasks_state.terminal_cursor {
             return false;
         }
-        self.terminal_cursor = cursor;
-        self.terminal_output = output;
+        self.tasks_state.terminal_cursor = cursor;
+        self.tasks_state.terminal_output = output;
         if finished {
-            self.terminal_task = None;
-            self.terminal_has_focus = false;
+            self.tasks_state.terminal_task = None;
+            self.tasks_state.terminal_has_focus = false;
         }
         true
     }
@@ -10684,7 +10730,7 @@ impl NativeApplication {
     /// that can be renamed, and the server knows that better than the editor
     /// does.
     fn open_rename_box(&mut self) {
-        if self.server.is_none() {
+        if self.language_state.server.is_none() {
             self.status = Some("没有语言服务器，重命名不了".to_owned());
             return;
         }
@@ -10692,8 +10738,7 @@ impl NativeApplication {
             self.status = Some("这个文件没有语言服务器，重命名不了".to_owned());
             return;
         };
-        let supports = self
-            .server
+        let supports = self.language_state.server
             .as_ref()
             .map(|server| server.supports_prepare_rename())
             .unwrap_or(false);
@@ -10701,13 +10746,12 @@ impl NativeApplication {
             let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
             let position =
                 lsp::position_of(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
-            let outcome = self
-                .server
+            let outcome = self.language_state.server
                 .as_ref()
                 .map(|server| server.request_prepare_rename(&uri, position));
             match outcome {
                 Some(Ok(())) => {
-                    self.preparing_rename = Some(PrepareRename {
+                    self.language_state.preparing_rename = Some(PrepareRename {
                         uri,
                         version: self.panes[front_tab(&self.groups)].editor.version(),
                     });
@@ -10818,8 +10862,7 @@ impl NativeApplication {
             return;
         };
         let position = lsp::position_of(self.panes[front_tab(&self.groups)].editor.buffer(), rename.start());
-        let outcome = self
-            .server
+        let outcome = self.language_state.server
             .as_ref()
             .map(|server| server.request_rename(&uri, position, &new_name));
         match outcome {
@@ -10828,7 +10871,7 @@ impl NativeApplication {
                 // about: an answer that comes back for a text that has
                 // changed since then does not fit the text that is there
                 // now.
-                self.renaming = Some(RenameRequest {
+                self.language_state.renaming = Some(RenameRequest {
                     uri,
                     version: self.panes[front_tab(&self.groups)].editor.version(),
                     new_name,
@@ -10871,7 +10914,7 @@ impl NativeApplication {
                 None => Vec::new(),
             }
         };
-        self.rename_preview = Some(RenamePreview {
+        self.language_state.rename_preview = Some(RenamePreview {
             edit,
             request: request.clone(),
             summary,
@@ -10886,18 +10929,18 @@ impl NativeApplication {
     /// The rename takes every key: nothing may happen behind it that the
     /// user cannot see.
     fn handle_rename_preview_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        if self.rename_preview.is_none() {
+        if self.language_state.rename_preview.is_none() {
             return false;
         }
         match key {
             Key::Named(NamedKey::Enter) => {
-                let Some(preview) = self.rename_preview.take() else {
+                let Some(preview) = self.language_state.rename_preview.take() else {
                     return true;
                 };
                 self.apply_the_renaming(preview);
             }
             Key::Named(NamedKey::Escape) => {
-                self.rename_preview = None;
+                self.language_state.rename_preview = None;
                 self.status = Some("取消了重命名".to_owned());
             }
             _ => {
@@ -11261,8 +11304,7 @@ impl NativeApplication {
     /// the whole text is only asked for when the person looks at the item. An
     /// item is only asked about once.
     fn ask_to_resolve_the_picked_completion(&mut self) {
-        let item = self
-            .completion
+        let item = self.language_state.completion
             .as_ref()
             .and_then(|popup| popup.selected_item().cloned());
         let Some(item) = item else {
@@ -11271,18 +11313,18 @@ impl NativeApplication {
         if item.documentation.is_some() {
             return;
         }
-        if self.completion_asked.iter().any(|asked| *asked == item.label) {
+        if self.language_state.completion_asked.iter().any(|asked| *asked == item.label) {
             return;
         }
         let Some(uri) = self.uri_of_the_open_file() else {
             return;
         };
-        let asked = match self.server.as_ref() {
+        let asked = match self.language_state.server.as_ref() {
             Some(server) => server.request_completion_resolve(&uri, &item).is_ok(),
             None => false,
         };
         if asked {
-            self.completion_asked.push(item.label);
+            self.language_state.completion_asked.push(item.label);
         }
     }
 
@@ -11297,8 +11339,7 @@ impl NativeApplication {
         let Some(character) = typed.chars().last() else {
             return;
         };
-        let wanted = self
-            .server
+        let wanted = self.language_state.server
             .as_ref()
             .is_some_and(|server| server.wants_the_character(&character.to_string()));
         if !wanted {
@@ -11424,23 +11465,23 @@ impl NativeApplication {
     /// drawn in one place and clicked in another is a tab that cannot be
     /// clicked.
     fn window_layout(&self, size: Size) -> WindowLayout {
-        let natural_height = if self.zen_mode { 0.0 } else { self.bottom_panel_height() };
+        let natural_height = if self.layout_state.zen_mode { 0.0 } else { self.bottom_panel_height() };
         let bottom = if natural_height > 0.0 {
-            self.bottom_height.unwrap_or(natural_height).min((size.height - layout::STATUS_BAR_HEIGHT - 80.0).max(0.0))
+            self.layout_state.bottom_height.unwrap_or(natural_height).min((size.height - layout::STATUS_BAR_HEIGHT - 80.0).max(0.0))
         } else {
             0.0
         };
         let mut layout = WindowLayout::custom(
             size,
             bottom,
-            self.sidebar.is_open() && !self.zen_mode,
+            self.layout_state.sidebar.is_open() && !self.layout_state.zen_mode,
             self.groups.shape(),
-            self.agent_state.agent_panel_open && !self.zen_mode,
-            self.sidebar_width,
-            self.agent_width,
-            &self.split_ratios,
-            self.zen_mode,
-            self.centered_layout,
+            self.agent_state.agent_panel_open && !self.layout_state.zen_mode,
+            self.layout_state.sidebar_width,
+            self.layout_state.agent_width,
+            &self.layout_state.split_ratios,
+            self.layout_state.zen_mode,
+            self.layout_state.centered_layout,
         );
         for (index, column) in layout.columns.iter_mut().enumerate() {
             let pane = self.groups.front_of(index).and_then(|tab| self.panes.get(tab));
@@ -11474,7 +11515,7 @@ impl NativeApplication {
             );
             object.insert(
                 "lineHeight".to_owned(),
-                serde_json::Value::from(self.zoom.line_height()),
+                serde_json::Value::from(self.settings_state.zoom.line_height()),
             );
             // The height of one activity on the bar of activities: the check
             // clicks on the second one, and it has to know where the second
@@ -11508,7 +11549,7 @@ impl NativeApplication {
         };
         let numbers = self.the_numbers_of_the_layout(layout);
         let text = numbers.to_string();
-        if self.layout_written.borrow().as_deref() == Some(text.as_str()) {
+        if self.session_state.layout_written.borrow().as_deref() == Some(text.as_str()) {
             return;
         }
         let path = PathBuf::from(path);
@@ -11519,7 +11560,7 @@ impl NativeApplication {
             // The file is written with the state of the editor behind it: the
             // state is a cell, so that the layout can be written without the
             // application being made mutable for it.
-            *self.layout_written.borrow_mut() = Some(text);
+            *self.session_state.layout_written.borrow_mut() = Some(text);
         }
     }
 
@@ -11529,7 +11570,7 @@ impl NativeApplication {
     /// files git knows about, the breakpoints.
     fn badges(&self) -> Badges {
         Badges {
-            search: self.search_hits.len(),
+            search: self.search_state.search_hits.len(),
             source_control: self.git_state.source_control
                 .as_ref()
                 .map(|status| status.entries.len())
@@ -11539,7 +11580,7 @@ impl NativeApplication {
                 .iter()
                 .map(|(_, lines)| lines.len())
                 .sum(),
-            problems: self.diagnostics.values().map(Vec::len).sum(),
+            problems: self.language_state.diagnostics.values().map(Vec::len).sum(),
         }
     }
 
@@ -11558,7 +11599,7 @@ impl NativeApplication {
             None => "untitled".to_owned(),
         };
         let marker = if pane.is_dirty() { "● " } else { "" };
-        match self.open_workspace.as_ref() {
+        match self.session_state.open_workspace.as_ref() {
             Some(workspace) => format!("{marker}{name} — {} — CodeWeaver", workspace.name),
             None => format!("{marker}{name} — CodeWeaver"),
         }
@@ -11597,7 +11638,7 @@ impl NativeApplication {
             }
             left.push_str(&format!("✕ {}  ⚠ {}", pane.errors, pane.warnings));
         }
-        if let Some(workspace) = self.open_workspace.as_ref() {
+        if let Some(workspace) = self.session_state.open_workspace.as_ref() {
             if !left.is_empty() {
                 left.push_str("  ");
             }
@@ -11627,14 +11668,14 @@ impl NativeApplication {
             self.language_of_the_open_file()
         );
         right.push_str("  UTF-8");
-        if self.settings_in_force.source != workspace_settings::Source::User {
+        if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
             right.push_str(&format!(
                 "  {}（{}定的）",
-                self.zoom.label(),
-                self.settings_in_force.source.title()
+                self.settings_state.zoom.label(),
+                self.settings_state.settings_in_force.source.title()
             ));
         } else {
-            right.push_str(&format!("  {}", self.zoom.label()));
+            right.push_str(&format!("  {}", self.settings_state.zoom.label()));
         }
         if self.groups.len() > 1 {
             right.push_str(&format!(
@@ -11672,10 +11713,10 @@ impl NativeApplication {
     /// open: then the title is the name of the workspace, so that the person
     /// sees which project the files belong to.
     fn sidebar_title(&self) -> String {
-        match (self.open_workspace.as_ref(), &self.sidebar.section) {
+        match (self.session_state.open_workspace.as_ref(), &self.layout_state.sidebar.section) {
             (Some(workspace), Section::Builtin(Activity::Files)) => workspace.name.clone(),
-            (_, Section::Builtin(Activity::Files)) => self.translator.t("panel.activity.files").to_owned(),
-            _ => self.sidebar.section.label().to_owned(),
+            (_, Section::Builtin(Activity::Files)) => self.settings_state.translator.t("panel.activity.files").to_owned(),
+            _ => self.layout_state.sidebar.section.label().to_owned(),
         }
     }
 
@@ -11684,7 +11725,7 @@ impl NativeApplication {
     /// Every section shows what belongs to it. A section that has nothing to
     /// show says why: an empty panel is a panel that looks broken.
     fn sidebar_rows(&self, panel: Rect) -> Vec<SideBarRow> {
-        match &self.sidebar.section {
+        match &self.layout_state.sidebar.section {
             Section::Builtin(Activity::Files) => match self.explorer_state.tree.as_ref() {
                 Some(tree) => {
                     let list = codeweaver_ui::list::ListViewport::new(
@@ -11703,20 +11744,20 @@ impl NativeApplication {
                     self.rows_with_the_name_being_typed(rows, panel)
                 }
                 None => {
-                    let mut open = sidebar::Row::text(self.translator.t("panel.explorer.open_folder"), "");
+                    let mut open = sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_folder"), "");
                     open.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
-                    let mut clone = sidebar::Row::text(self.translator.t("command.git.clone"), "");
+                    let mut clone = sidebar::Row::text(self.settings_state.translator.t("command.git.clone"), "");
                     clone.action = SideBarAction::RunCommand("git.clone".to_owned());
                     let mut rows = vec![
-                        sidebar::Row::text(self.translator.t("panel.explorer.no_folder"), ""),
-                        sidebar::Row::text(self.translator.t("panel.explorer.open_prompt"), ""),
+                        sidebar::Row::text(self.settings_state.translator.t("panel.explorer.no_folder"), ""),
+                        sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_prompt"), ""),
                         open,
                         clone,
                     ];
-                    if !self.recent_projects.is_empty() {
-                        rows.push(sidebar::Row::text(self.translator.t("panel.explorer.recent"), ""));
+                    if !self.session_state.recent_projects.is_empty() {
+                        rows.push(sidebar::Row::text(self.settings_state.translator.t("panel.explorer.recent"), ""));
                     }
-                    for path in &self.recent_projects {
+                    for path in &self.session_state.recent_projects {
                         let mut row = sidebar::Row::text(path.display().to_string(), "");
                         row.action = SideBarAction::OpenFolder(path.clone());
                         rows.push(row);
@@ -11730,7 +11771,7 @@ impl NativeApplication {
             Section::Builtin(Activity::Search) => {
                 // The boxes of the search stand at the top of the side bar:
                 // the places that were found are the rows under them.
-                let panel = match self.search.as_ref() {
+                let panel = match self.search_state.search.as_ref() {
                     Some(search) => {
                         let used = search::sidebar_boxes_height(search);
                         Rect::new(
@@ -11743,7 +11784,7 @@ impl NativeApplication {
                     None => panel,
                 };
                 let mut rows = Vec::new();
-                if let Some(search) = self.search.as_ref().filter(|search| !search.needle().is_empty()) {
+                if let Some(search) = self.search_state.search.as_ref().filter(|search| !search.needle().is_empty()) {
                     rows.push(sidebar::Row {
                         title: format!("搜索：{}", search.needle()),
                         detail: search.status().to_owned(),
@@ -11755,7 +11796,7 @@ impl NativeApplication {
                         rect: Rect::new(0.0, 0.0, 0.0, 0.0),
                     });
                 }
-                if self.search.is_none() && self.search_hits.is_empty() {
+                if self.search_state.search.is_none() && self.search_state.search_hits.is_empty() {
                     if self.the_roots_to_search().is_empty() {
                         let mut row = sidebar::Row::text("打开文件夹以搜索", "");
                         row.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
@@ -11773,11 +11814,11 @@ impl NativeApplication {
                     }]);
                 }
                 let mut groups = std::collections::BTreeMap::<&Path, Vec<_>>::new();
-                for hit in &self.search_hits {
+                for hit in &self.search_state.search_hits {
                     groups.entry(&hit.path).or_default().push(hit);
                 }
                 for (path, hits) in groups {
-                    let collapsed = self.collapsed_search_files.contains(path);
+                    let collapsed = self.search_state.collapsed_search_files.contains(path);
                     let mut header = sidebar::Row::text(
                         path.file_name().and_then(|name| name.to_str()).unwrap_or("?"),
                         hits.len().to_string(),
@@ -11953,8 +11994,8 @@ impl NativeApplication {
                 // row: it is there even when nothing is installed yet.
                 let mut market = sidebar::Row::text("浏览扩展市场…", "");
                 market.action = SideBarAction::RunCommand("extension.market".to_owned());
-                if self.extensions.is_empty() {
-                    let detail = match self.extension_errors.first() {
+                if self.extensions_state.extensions.is_empty() {
+                    let detail = match self.extensions_state.extension_errors.first() {
                         Some(error) => error.clone(),
                         None => format!("把扩展放进 {}", self.extension_folder_hint()),
                     };
@@ -11965,14 +12006,12 @@ impl NativeApplication {
                         vec![market, install, sidebar::Row::text(detail, "")],
                     );
                 }
-                let mut rows: Vec<sidebar::Row> = self
-                    .extensions
+                let mut rows: Vec<sidebar::Row> = self.extensions_state.extensions
                     .iter()
                     .map(|installed| {
                         // An extension that brings views says so: the person
                         // has to be able to find the view of the extension.
-                        let views = self
-                            .extension_views
+                        let views = self.extensions_state.extension_views
                             .iter()
                             .filter(|view| view.extension_id == installed.manifest.id())
                             .count();
@@ -12094,18 +12133,18 @@ impl NativeApplication {
     fn bottom_problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
         let rows = self.diagnostic_rows();
         let visible = (panel.size.height / sidebar::ROW_HEIGHT).floor() as usize;
-        let offset = self.problem_scroll.min(rows.len().saturating_sub(visible.max(1)));
+        let offset = self.layout_state.problem_scroll.min(rows.len().saturating_sub(visible.max(1)));
         sidebar::list_rows(panel, rows.into_iter().skip(offset).collect())
     }
 
     fn diagnostic_rows(&self) -> Vec<SideBarRow> {
-        if self.diagnostics.is_empty() {
+        if self.language_state.diagnostics.is_empty() {
             return vec![sidebar::Row::text("没有问题", "语言服务器尚未报告诊断")];
         }
         // The filter narrows the diagnostics down before they are grouped: a
         // file whose problems are all filtered out is not a file in the list.
-        let kept = self.problem_filter.filter(
-            self.diagnostics.iter(),
+        let kept = self.layout_state.problem_filter.filter(
+            self.language_state.diagnostics.iter(),
             |diagnostic: &codeweaver_lsp::protocol::Diagnostic| diagnostic.message.as_str(),
         );
         if kept.is_empty() {
@@ -12177,12 +12216,11 @@ impl NativeApplication {
     /// until the extension puts others there. A view that has nothing in it
     /// **says why** — a panel that is empty looks broken.
     fn rows_of_a_view(&self, id: &str, name: &str, panel: Rect) -> Vec<SideBarRow> {
-        let items = self.extension_view_items.get(id);
+        let items = self.extensions_state.extension_view_items.get(id);
         let Some(items) = items.filter(|items| !items.is_empty()) else {
             // The view says **whose** view it is: a view of an extension that
             // has not filled it yet is not a broken panel.
-            let owner = self
-                .extension_views
+            let owner = self.extensions_state.extension_views
                 .iter()
                 .find(|one| one.id == id)
                 .map(|one| one.extension.clone())
@@ -12412,7 +12450,7 @@ impl NativeApplication {
         // material is shown in the panel: what the person reads in the panel
         // is what the model will get.
         for piece in &mut self.agent_state.pending_material {
-            piece.text = self.secrets.mask(&piece.text);
+            piece.text = self.settings_state.secrets.mask(&piece.text);
         }
         let asked = self.start_agent_turn_with_prompt(question.question.clone());
         if !asked {
@@ -12539,12 +12577,12 @@ impl NativeApplication {
 
     /// Asks the agent what to do about the terminal.
     fn ask_about_the_terminal(&mut self) {
-        let output = ai_ask::the_tail(&self.terminal_output.lines, ai_ask::TERMINAL_LINES);
-        if output.is_empty() && self.terminal_last_command.trim().is_empty() {
+        let output = ai_ask::the_tail(&self.tasks_state.terminal_output.lines, ai_ask::TERMINAL_LINES);
+        if output.is_empty() && self.tasks_state.terminal_last_command.trim().is_empty() {
             self.refuse("终端里还没有东西");
             return;
         }
-        let question = ai_ask::about_the_terminal(&self.terminal_last_command, &output);
+        let question = ai_ask::about_the_terminal(&self.tasks_state.terminal_last_command, &output);
         self.ask_the_agent_about(question);
     }
 
@@ -12660,7 +12698,7 @@ impl NativeApplication {
 
     /// Gives the keyboard to the visible AI conversation input.
     fn focus_agent_input(&mut self) {
-        self.activity_focus = false;
+        self.layout_state.activity_focus = false;
         self.take_the_keyboard_from_the_terminal();
         self.agent_state.agent_panel_open = true;
         self.agent_state.agent_input_focused = true;
@@ -12706,35 +12744,35 @@ impl NativeApplication {
     /// filter that took the keys of the editor would make the editor
     /// unusable.
     fn handle_problem_filter_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        if !self.problem_filter.focused() {
+        if !self.layout_state.problem_filter.focused() {
             return false;
         }
         match key {
             Key::Named(NamedKey::Escape) => {
-                self.problem_filter.set_focused(false);
+                self.layout_state.problem_filter.set_focused(false);
                 self.status = Some("键盘已返回编辑器".to_owned());
             }
             Key::Named(NamedKey::Enter) => {
-                self.problem_filter.set_focused(false);
+                self.layout_state.problem_filter.set_focused(false);
                 self.status = Some("筛选已定，键盘已返回编辑器".to_owned());
             }
-            Key::Named(NamedKey::Backspace) => self.problem_filter.forget_the_last(),
+            Key::Named(NamedKey::Backspace) => self.layout_state.problem_filter.forget_the_last(),
             // The control key with the delete key throws the filter away: it
             // is the way to say "show me everything again".
             Key::Named(NamedKey::Delete) if self.modifiers.control_key() => {
-                self.problem_filter.clear()
+                self.layout_state.problem_filter.clear()
             }
             _ if !self.modifiers.control_key()
                 && let Some(text) = text
                 && !text.chars().any(char::is_control) => {
                     for character in text.chars() {
-                        self.problem_filter.look_for(character);
+                        self.layout_state.problem_filter.look_for(character);
                     }
                 }
             _ => {}
         }
         // The list of problems is another one now.
-        self.problem_scroll = 0;
+        self.layout_state.problem_scroll = 0;
         true
     }
 
@@ -12747,14 +12785,14 @@ impl NativeApplication {
         std::mem::swap(&mut self.panes, &mut other.panes);
         std::mem::swap(&mut self.groups, &mut other.groups);
         std::mem::swap(&mut self.tabs, &mut other.tabs);
-        std::mem::swap(&mut self.split_ratios, &mut other.split_ratios);
-        std::mem::swap(&mut self.sidebar_width, &mut other.sidebar_width);
-        std::mem::swap(&mut self.agent_width, &mut other.agent_width);
-        std::mem::swap(&mut self.zen_mode, &mut other.zen_mode);
-        std::mem::swap(&mut self.centered_layout, &mut other.centered_layout);
-        std::mem::swap(&mut self.bottom_height, &mut other.bottom_height);
-        std::mem::swap(&mut self.bottom_tab, &mut other.bottom_tab);
-        std::mem::swap(&mut self.bottom_hidden, &mut other.bottom_hidden);
+        std::mem::swap(&mut self.layout_state.split_ratios, &mut other.split_ratios);
+        std::mem::swap(&mut self.layout_state.sidebar_width, &mut other.sidebar_width);
+        std::mem::swap(&mut self.layout_state.agent_width, &mut other.agent_width);
+        std::mem::swap(&mut self.layout_state.zen_mode, &mut other.zen_mode);
+        std::mem::swap(&mut self.layout_state.centered_layout, &mut other.centered_layout);
+        std::mem::swap(&mut self.layout_state.bottom_height, &mut other.bottom_height);
+        std::mem::swap(&mut self.layout_state.bottom_tab, &mut other.bottom_tab);
+        std::mem::swap(&mut self.layout_state.bottom_hidden, &mut other.bottom_hidden);
         std::mem::swap(&mut self.find, &mut other.find);
     }
 
@@ -12969,7 +13007,7 @@ impl NativeApplication {
             .with_title(WINDOW_TITLE)
             .with_window_icon(icon)
             .with_inner_size(LogicalSize::new(1280.0, 800.0))
-            .with_fullscreen(self.fullscreen.then(|| Fullscreen::Borderless(None)))
+            .with_fullscreen(self.layout_state.fullscreen.then(|| Fullscreen::Borderless(None)))
             .with_min_inner_size(LogicalSize::new(640.0, 480.0))
             // The window is made out of sight and is shown when it has a
             // picture. The GPU takes a moment to start, and a window that is
@@ -12994,7 +13032,7 @@ impl NativeApplication {
         window.set_ime_allowed(true);
         window.set_ime_purpose(ImePurpose::Normal);
 
-        self.window_made_at = Some(Instant::now());
+        self.session_state.window_made_at = Some(Instant::now());
         // The window joins the table of the windows. The first one takes the
         // state the application already has; the others start empty.
         let index = self.windows.len();
@@ -13018,7 +13056,7 @@ impl NativeApplication {
             self.bring_the_window_to_the_front(index);
         }
         // The window that opened is written down when the person allows it.
-        self.telemetry.record_usage("window.opened");
+        self.settings_state.telemetry.record_usage("window.opened");
 
         // The window is painted while it is out of sight, and it is shown
         // when the painting is done. A window that is on the screen before
@@ -13041,18 +13079,17 @@ impl NativeApplication {
     /// A recorder that is turned off has no events to write and does
     /// nothing at all.
     fn write_the_telemetry(&mut self) {
-        if !self.telemetry.is_enabled() || self.telemetry.pending().is_empty() {
+        if !self.settings_state.telemetry.is_enabled() || self.settings_state.telemetry.pending().is_empty() {
             return;
         }
         let now = Instant::now();
-        if self
-            .telemetry_written_at
+        if self.settings_state.telemetry_written_at
             .is_some_and(|written| now.duration_since(written) < Duration::from_secs(30))
         {
             return;
         }
-        self.telemetry_written_at = Some(now);
-        if let Err(error) = self.telemetry.flush() {
+        self.settings_state.telemetry_written_at = Some(now);
+        if let Err(error) = self.settings_state.telemetry.flush() {
             // The events that cannot be written are not worth interrupting the
             // person for: the editor is still working.
             self.note(&format!("遥测写不进去：{error}"));
@@ -13150,7 +13187,7 @@ impl NativeApplication {
                 let count = status.entries.len();
                 self.git_state.source_control = Some(status);
                 self.remember_the_branch(&root);
-                self.sidebar.show(Section::Builtin(Activity::SourceControl));
+                self.layout_state.sidebar.show(Section::Builtin(Activity::SourceControl));
                 self.status = Some(format!("源代码管理已刷新：{count} 个文件有改动"));
             }
             Err(error) => self.status = Some(format!("git 问不了：{error}")),
@@ -13392,8 +13429,8 @@ impl NativeApplication {
 
     fn poll_explorer_tree(&mut self) -> bool {
         if self.explorer_state.explorer_refresh_at.is_some_and(|time| time.elapsed() < Duration::from_secs(1))
-            || !self.sidebar.is_open()
-            || self.sidebar.section != Section::Builtin(Activity::Files)
+            || !self.layout_state.sidebar.is_open()
+            || self.layout_state.sidebar.section != Section::Builtin(Activity::Files)
         {
             return false;
         }
@@ -13418,7 +13455,7 @@ impl NativeApplication {
             self.status = Some("当前文件不在可见的项目树中".to_owned());
             return;
         }
-        self.sidebar.show(Section::Builtin(Activity::Files));
+        self.layout_state.sidebar.show(Section::Builtin(Activity::Files));
         self.status = Some(format!("已定位 {}", path.display()));
     }
 
@@ -13519,7 +13556,7 @@ impl NativeApplication {
         // The editor has one terminal: one that is running is put in the
         // folder that was asked for, the way VS Code opens the folder in a
         // terminal of its own.
-        if self.terminal_task.is_some() {
+        if self.tasks_state.terminal_task.is_some() {
             self.close_terminal();
         }
         if self.a_modal_is_open() {
@@ -13634,7 +13671,7 @@ impl NativeApplication {
         if (point.x - start.x).hypot(point.y - start.y) < 6.0 { return; }
         let layout = self.window_layout(self.window_size(scale_factor));
         let content = layout.sidebar_content();
-        if !content.contains(point) || self.sidebar.section != Section::Builtin(Activity::Files) {
+        if !content.contains(point) || self.layout_state.sidebar.section != Section::Builtin(Activity::Files) {
             return;
         }
         let rows = self.sidebar_rows(content);
@@ -14000,14 +14037,14 @@ impl NativeApplication {
     fn a_modal_is_open(&self) -> bool {
         self.rename_box.is_some()
             || self.git_state.commit_box.is_some()
-            || self.rename_preview.is_some()
+            || self.language_state.rename_preview.is_some()
             || self.command_box.is_some()
-            || self.palette.is_some()
+            || self.search_state.palette.is_some()
             || self.developer.is_some()
-            || self.search.is_some()
-            || self.replace_review.is_some()
-            || self.symbol_panel.is_some()
-            || self.quick_open.is_some()
+            || self.search_state.search.is_some()
+            || self.search_state.replace_review.is_some()
+            || self.search_state.symbol_panel.is_some()
+            || self.search_state.quick_open.is_some()
             || self.debug_state.breakpoint_box.is_some()
             || self.debug_state.debug_expression.is_some()
             || self.debug_state.launch_picker.is_some()
@@ -14020,9 +14057,9 @@ impl NativeApplication {
             || self.tab_menu.is_some()
             || self.app_menu.is_some()
             || self.remove_root_box.is_some()
-            || self.extension_box.is_some()
-            || self.extension_pick_box.is_some()
-            || self.market_box.is_some()
+            || self.extensions_state.extension_box.is_some()
+            || self.extensions_state.extension_pick_box.is_some()
+            || self.extensions_state.market_box.is_some()
     }
 
     /// Handles the keys of the panel of the changes.
@@ -14438,17 +14475,17 @@ impl NativeApplication {
                         if git::is_clone_url(url) {
                             asking = GitBox {
                                 asking: GitAsking::CloneDestination { url: url.to_owned() },
-                                input: RenameBox::message(self.translator.t("git.clone.destination")),
+                                input: RenameBox::message(self.settings_state.translator.t("git.clone.destination")),
                             };
                         } else {
-                            self.status = Some(self.translator.t("git.clone.invalid_url").to_owned());
+                            self.status = Some(self.settings_state.translator.t("git.clone.invalid_url").to_owned());
                         }
                         keep = true;
                     }
                     GitAsking::CloneDestination { url } => {
                         let path = Path::new(asking.input.text().trim());
                         if !path.is_absolute() || path.file_name().is_none() {
-                            self.status = Some(self.translator.t("git.clone.invalid_destination").to_owned());
+                            self.status = Some(self.settings_state.translator.t("git.clone.invalid_destination").to_owned());
                             keep = true;
                         } else {
                             self.start_repository_clone(url, path.to_path_buf());
@@ -14490,14 +14527,14 @@ impl NativeApplication {
 
     fn ask_repository_clone(&mut self) {
         if self.git_state.git_clone_result.is_some() {
-            self.status = Some(self.translator.t("git.clone.running").to_owned());
+            self.status = Some(self.settings_state.translator.t("git.clone.running").to_owned());
             return;
         }
         self.take_the_keyboard_from_the_terminal();
         self.agent_state.agent_input_focused = false;
         self.git_state.git_box = Some(GitBox {
             asking: GitAsking::CloneUrl,
-            input: RenameBox::message(self.translator.t("git.clone.url")),
+            input: RenameBox::message(self.settings_state.translator.t("git.clone.url")),
         });
     }
 
@@ -14509,10 +14546,10 @@ impl NativeApplication {
         }) {
             Ok(_) => {
                 self.git_state.git_clone_result = Some(receive);
-                self.status = Some(self.translator.t("git.clone.running").to_owned());
+                self.status = Some(self.settings_state.translator.t("git.clone.running").to_owned());
             }
             Err(error) => {
-                self.status = Some(format!("{} {error}", self.translator.t("git.clone.failed")));
+                self.status = Some(format!("{} {error}", self.settings_state.translator.t("git.clone.failed")));
             }
         }
     }
@@ -14523,20 +14560,20 @@ impl NativeApplication {
             Ok(result) => result,
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                Err(self.translator.t("git.clone.disconnected").to_owned())
+                Err(self.settings_state.translator.t("git.clone.disconnected").to_owned())
             }
         };
         self.git_state.git_clone_result = None;
         match result {
             Ok(path) => {
-                if self.open_workspace.is_some() {
-                    self.status = Some(format!("{} {}", self.translator.t("git.clone.completed"), path.display()));
+                if self.session_state.open_workspace.is_some() {
+                    self.status = Some(format!("{} {}", self.settings_state.translator.t("git.clone.completed"), path.display()));
                 } else {
                     self.open_project_folder(&path);
                 }
             }
             Err(error) => {
-                self.status = Some(format!("{} {error}", self.translator.t("git.clone.failed")));
+                self.status = Some(format!("{} {error}", self.settings_state.translator.t("git.clone.failed")));
             }
         }
         true
@@ -14682,8 +14719,8 @@ impl NativeApplication {
     /// A panel or a box that opens takes the keyboard: what is typed after
     /// that goes into the panel, not into the terminal.
     fn take_the_keyboard_from_the_terminal(&mut self) {
-        self.terminal_has_focus = false;
-        self.console_has_focus = false;
+        self.tasks_state.terminal_has_focus = false;
+        self.layout_state.console_has_focus = false;
     }
 
     /// Handles the keys of the box that asks for an expression.
@@ -14824,7 +14861,7 @@ impl NativeApplication {
     fn open_console(&mut self) {
         if self.debug_state.debug.is_none() {
             self.select_bottom_tab(BottomTab::DebugConsole);
-            self.console_has_focus = false;
+            self.layout_state.console_has_focus = false;
             self.status = Some("没有调试会话，启动调试后可输入表达式".to_owned());
             return;
         }
@@ -14835,7 +14872,7 @@ impl NativeApplication {
 
     fn console_receives_input(&self) -> bool {
         self.visible_bottom_tab() == Some(BottomTab::DebugConsole)
-            && (self.console_has_focus || (self.bottom_tab.is_none() && self.debug_state.console.is_some()))
+            && (self.layout_state.console_has_focus || (self.layout_state.bottom_tab.is_none() && self.debug_state.console.is_some()))
     }
 
     /// Handles the keys of the console.
@@ -14847,7 +14884,7 @@ impl NativeApplication {
             return false;
         }
         if self.command_of_the_key(key).is_some() {
-            self.console_has_focus = false;
+            self.layout_state.console_has_focus = false;
             return false;
         }
         let Some(mut console) = self.debug_state.console.take() else {
@@ -14858,9 +14895,9 @@ impl NativeApplication {
                 self.debug_state.console = Some(console);
             }
             ConsoleCommand::Close => {
-                if self.bottom_tab.is_some() {
+                if self.layout_state.bottom_tab.is_some() {
                     self.debug_state.console = Some(console);
-                    self.console_has_focus = false;
+                    self.layout_state.console_has_focus = false;
                     self.status = Some("键盘已返回编辑器".to_owned());
                 } else {
                     self.debug_state.completions_asked = None;
@@ -15362,7 +15399,7 @@ impl NativeApplication {
         debug.client.shutdown();
         // The question that was on its way is of no use now.
         self.debug_state.completions_asked = None;
-        self.console_has_focus = false;
+        self.layout_state.console_has_focus = false;
         self.status = Some("调试结束了".to_owned());
     }
 
@@ -15523,7 +15560,7 @@ impl NativeApplication {
         }
         // Only one thing at a time: the panel that lists the commands gives
         // up its place.
-        self.palette = None;
+        self.search_state.palette = None;
         self.take_the_keyboard_from_the_terminal();
         let context = self.command_context();
         let state = MenuState::open(menu, &self.commands, &context);
@@ -15577,15 +15614,15 @@ impl NativeApplication {
             &self.commands,
             &context,
             &keys,
-            &self.translator,
-            &self.recent.the_commands(),
+            &self.settings_state.translator,
+            &self.session_state.recent.the_commands(),
         );
         self.status = Some(if palette.is_empty() {
             "这个编辑器还没有命令".to_owned()
         } else {
             "写几个字找命令，上下键挑，回车就跑，Esc 取消".to_owned()
         });
-        self.palette = Some(palette);
+        self.search_state.palette = Some(palette);
     }
 
     /// Handles the keys of the panel that lists the commands.
@@ -15594,7 +15631,7 @@ impl NativeApplication {
     /// is open it takes every key: a command that is typed into the document
     /// is not a command.
     fn handle_palette_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut palette) = self.palette.take() else {
+        let Some(mut palette) = self.search_state.palette.take() else {
             // The panel is not open: Ctrl+Shift+P opens it.
             // A panel that takes every key does not open over another one.
             if self.a_modal_is_open() {
@@ -15627,7 +15664,7 @@ impl NativeApplication {
                 return true;
             }
         }
-        self.palette = Some(palette);
+        self.search_state.palette = Some(palette);
         true
     }
 
@@ -15638,7 +15675,7 @@ impl NativeApplication {
     fn open_developer_panel(&mut self) {
         // Only one panel at a time: the panel that lists the commands and
         // the settings panel give up their place.
-        self.palette = None;
+        self.search_state.palette = None;
         self.developer = Some(DeveloperPanel::new());
         self.status = Some("开发者面板：↑↓ 翻页，Esc 关掉".to_owned());
     }
@@ -15715,7 +15752,7 @@ impl NativeApplication {
         }
 
         lines.push(DeveloperLine::section("语言服务器"));
-        lines.push(match self.server.as_ref() {
+        lines.push(match self.language_state.server.as_ref() {
             Some(_) => DeveloperLine::good("连着".to_owned()),
             None => DeveloperLine::text("没有连着".to_owned()),
         });
@@ -15800,7 +15837,7 @@ impl NativeApplication {
             has_file: pane.document.is_some(),
             has_name_at_caret,
             has_repository,
-            has_workspace: self.open_workspace.is_some(),
+            has_workspace: self.session_state.open_workspace.is_some(),
         }
     }
 
@@ -15824,8 +15861,8 @@ impl NativeApplication {
             Some(TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts)
         );
         let the_editor_has_it = !self.agent_state.agent_input_focused
-            && !self.activity_focus
-            && !self.terminal_has_focus
+            && !self.layout_state.activity_focus
+            && !self.tasks_state.terminal_has_focus
             && !self.console_receives_input()
             && !self.explorer_state.explorer_focus
             && !self.a_modal_is_open()
@@ -15839,10 +15876,10 @@ impl NativeApplication {
         keys.set_bool("editorFocus", the_editor_has_it);
         keys.set_bool("textInputFocus", the_text_has_it || a_box_has_it);
         keys.set_bool("inputFocus", a_box_has_it);
-        keys.set_bool("terminalFocus", self.terminal_has_focus);
+        keys.set_bool("terminalFocus", self.tasks_state.terminal_has_focus);
         keys.set_bool(
             "panelFocus",
-            self.terminal_has_focus || self.console_receives_input(),
+            self.tasks_state.terminal_has_focus || self.console_receives_input(),
         );
         keys.set_bool("explorerFocus", self.explorer_state.explorer_focus);
         keys.set_bool("explorerViewletFocus", self.explorer_state.explorer_focus);
@@ -15885,8 +15922,8 @@ impl NativeApplication {
             self.tabs.tab(pane.tab).is_some_and(|tab| tab.dirty),
         );
         // The list of the server is on screen, or a snippet is being filled in.
-        keys.set_bool("editorSuggestWidgetVisible", self.completion.is_some());
-        keys.set_bool("inSnippetMode", self.snippet.is_some());
+        keys.set_bool("editorSuggestWidgetVisible", self.language_state.completion.is_some());
+        keys.set_bool("inSnippetMode", self.language_state.snippet.is_some());
         // The keys the editor has of its own: the Tab key indents, the Alt
         // key adds a cursor, and there is no selection of columns.
         keys.set_bool("editorTabMovesFocus", false);
@@ -15918,8 +15955,8 @@ impl NativeApplication {
         }
 
         // The workspace: how many folders it names.
-        keys.set_bool("hasWorkspace", self.open_workspace.is_some());
-        if let Some(workspace) = self.open_workspace.as_ref() {
+        keys.set_bool("hasWorkspace", self.session_state.open_workspace.is_some());
+        if let Some(workspace) = self.session_state.open_workspace.as_ref() {
             keys.set_text(
                 "workspaceFolderCount",
                 &workspace.roots.len().to_string(),
@@ -15936,7 +15973,7 @@ impl NativeApplication {
         keys.set_bool("isWindows", cfg!(target_os = "windows"));
         keys.set_bool("isLinux", cfg!(target_os = "linux"));
         keys.set_bool("isMac", cfg!(target_os = "macos"));
-        keys.set_bool("terminalHasBeenCreated", self.terminal_task.is_some());
+        keys.set_bool("terminalHasBeenCreated", self.tasks_state.terminal_task.is_some());
         keys
     }
 
@@ -16008,7 +16045,7 @@ impl NativeApplication {
             return false;
         }
         // The command that ran is written down when the person allows it.
-        self.telemetry.record(
+        self.settings_state.telemetry.record(
             telemetry::Event::new("command.run", telemetry::Kind::Usage).with("command", id),
         );
         // The command is one of the commands that were used lately: the panel
@@ -16029,11 +16066,11 @@ impl NativeApplication {
             "workbench.developerPanel" => self.open_developer_panel(),
             "view.activityBar" => self.focus_the_activity_bar(),
             "view.toggleSidebar" => {
-                if self.sidebar.is_open() {
-                    self.sidebar.hide();
+                if self.layout_state.sidebar.is_open() {
+                    self.layout_state.sidebar.hide();
                     self.status = Some("侧边栏收起来了".to_owned());
                 } else {
-                    self.sidebar.show(self.sidebar.section.clone());
+                    self.layout_state.sidebar.show(self.layout_state.sidebar.section.clone());
                     self.status = Some("侧边栏打开了".to_owned());
                 }
                 self.save_session();
@@ -16046,15 +16083,15 @@ impl NativeApplication {
             "view.zoomIn" => {
                 // The size of the user is the one that is changed: the size
                 // that is on the screen may be the size of the workspace.
-                self.set_zoom(self.user_zoom.bigger());
+                self.set_zoom(self.settings_state.user_zoom.bigger());
                 self.say_the_size();
             }
             "view.zoomOut" => {
-                self.set_zoom(self.user_zoom.smaller());
+                self.set_zoom(self.settings_state.user_zoom.smaller());
                 self.say_the_size();
             }
             "view.zoomReset" => {
-                self.set_zoom(self.user_zoom.reset());
+                self.set_zoom(self.settings_state.user_zoom.reset());
                 self.say_the_size();
             }
             "view.splitRight" => self.split_right(),
@@ -16134,15 +16171,15 @@ impl NativeApplication {
             "editor.expandSelection" => self.grow_the_selection(),
             "editor.shrinkSelection" => self.shrink_the_selection(),
             "editor.documentPreview" => {
-                if self.document_preview.take().is_some() {
+                if self.language_state.document_preview.take().is_some() {
                     return true;
                 }
                 let pane = &self.panes[front_tab(&self.groups)];
                 let path = pane.document.as_ref().map(|document| document.path());
-                self.document_preview = path.and_then(|path| {
+                self.language_state.document_preview = path.and_then(|path| {
                     document_preview::Preview::open(path, || pane.editor.text())
                 });
-                if self.document_preview.is_none() {
+                if self.language_state.document_preview.is_none() {
                     self.note("文档预览支持 JSON、YAML 和 Markdown");
                 }
             }
@@ -16188,20 +16225,20 @@ impl NativeApplication {
             "terminal.close" => self.close_terminal(),
             "view.toggleBottomPanel" => self.toggle_bottom_panel(),
             "view.zenMode" => {
-                self.zen_mode = !self.zen_mode;
+                self.layout_state.zen_mode = !self.layout_state.zen_mode;
                 self.take_the_keyboard_from_the_terminal();
                 self.agent_state.agent_input_focused = false;
-                self.activity_focus = false;
+                self.layout_state.activity_focus = false;
                 self.save_session();
             }
             "view.centeredLayout" => {
-                self.centered_layout = !self.centered_layout;
+                self.layout_state.centered_layout = !self.layout_state.centered_layout;
                 self.save_session();
             }
             "view.fullscreen" => {
-                self.fullscreen = !self.fullscreen;
+                self.layout_state.fullscreen = !self.layout_state.fullscreen;
                 if let Some(window) = &self.window {
-                    window.set_fullscreen(self.fullscreen.then(|| Fullscreen::Borderless(None)));
+                    window.set_fullscreen(self.layout_state.fullscreen.then(|| Fullscreen::Borderless(None)));
                 }
                 self.save_session();
             }
@@ -16229,7 +16266,7 @@ impl NativeApplication {
             }
             "extension.reload" => {
                 self.reload_the_extensions();
-                let count = self.extensions.len();
+                let count = self.extensions_state.extensions.len();
                 self.status = Some(format!("扩展重载了：{count} 个{}", self.extension_host_note()));
             }
             "debug.toggleBreakpoint" => self.toggle_breakpoint(),
@@ -16255,7 +16292,7 @@ impl NativeApplication {
     }
 
     fn document_preview_area(&self, size: Size) -> Option<Rect> {
-        self.document_preview.as_ref()?;
+        self.language_state.document_preview.as_ref()?;
         self.window_layout(size).column(self.groups.active()).map(preview_area)
     }
 
@@ -16268,8 +16305,7 @@ impl NativeApplication {
     /// no program, the host is not there, the host says no. A command that
     /// is pressed and nothing happens is the one thing that must not be.
     fn run_an_extension_command(&mut self, id: &str) -> bool {
-        let Some(command) = self
-            .extension_commands
+        let Some(command) = self.extensions_state.extension_commands
             .iter()
             .find(|command| command.id == id)
             .cloned()
@@ -16283,15 +16319,14 @@ impl NativeApplication {
             ));
             return true;
         }
-        let Some(session) = self.extension_hosts.get_mut(&command.extension_id) else {
-            let reason = self
-                .extension_host_problem
+        let Some(session) = self.extensions_state.extension_hosts.get_mut(&command.extension_id) else {
+            let reason = self.extensions_state.extension_host_problem
                 .clone()
                 .unwrap_or_else(|| "没有指定扩展宿主".to_owned());
             self.status = Some(format!("扩展宿主没有起来，命令 {} 跑不了：{reason}", command.id));
             return true;
         };
-        let Some(extension) = extension_host::loaded_of(&self.extensions, &command.extension_id) else {
+        let Some(extension) = extension_host::loaded_of(&self.extensions_state.extensions, &command.extension_id) else {
             self.status = Some(format!("扩展 {} 不见了，命令 {} 跑不了", command.extension, command.id));
             return true;
         };
@@ -16329,12 +16364,12 @@ impl NativeApplication {
                 self.run_command(box_.text());
             }
             Key::Named(NamedKey::ArrowUp) => {
-                if let Some(previous) = box_.previous(&self.command_history) {
+                if let Some(previous) = box_.previous(&self.search_state.command_history) {
                     box_.set_text(&previous);
                 }
             }
             Key::Named(NamedKey::ArrowDown) => {
-                if let Some(next) = box_.next(&self.command_history) {
+                if let Some(next) = box_.next(&self.search_state.command_history) {
                     box_.set_text(&next);
                 }
             }
@@ -16367,9 +16402,9 @@ impl NativeApplication {
         };
         // The command joins the history, whether it worked or not: what was
         // typed is what is worth repeating.
-        self.command_history.push(line.to_owned());
-        if self.command_history.len() > 50 {
-            self.command_history.remove(0);
+        self.search_state.command_history.push(line.to_owned());
+        if self.search_state.command_history.len() > 50 {
+            self.search_state.command_history.remove(0);
         }
         let Some(path) = self.panes[front_tab(&self.groups)]
             .document
@@ -16379,7 +16414,7 @@ impl NativeApplication {
             self.status = Some("这个文件不属于任何工程，不知道在哪儿跑这个命令".to_owned());
             return;
         };
-        if let Some(task) = self.task.as_ref()
+        if let Some(task) = self.tasks_state.task.as_ref()
             && task.is_running()
         {
             self.status = Some("已经有任务在跑了".to_owned());
@@ -16391,13 +16426,13 @@ impl NativeApplication {
         // The secrets of the person are given to the task: a build that needs
         // a token reads it from the environment instead of from a file that
         // git can see.
-        let environment = self.secrets.environment();
+        let environment = self.settings_state.secrets.environment();
         match Task::start_with_environment(&program, &args, &root, &environment) {
             Ok(task) => {
-                self.task = Some(task);
-                self.task_output = TaskOutput::default();
-                self.task_title = title.clone();
-                self.task_panel = true;
+                self.tasks_state.task = Some(task);
+                self.tasks_state.task_output = TaskOutput::default();
+                self.tasks_state.task_title = title.clone();
+                self.tasks_state.task_panel = true;
                 self.select_bottom_tab(BottomTab::Output);
                 self.status = Some(format!("正在跑：{title}"));
             }
@@ -16412,7 +16447,7 @@ impl NativeApplication {
     ///
     /// The shell starts in the project folder. Escape returns focus to the editor.
     fn open_terminal(&mut self) {
-        if self.terminal_task.is_some() {
+        if self.tasks_state.terminal_task.is_some() {
             // The terminal is already there: it takes the keyboard back.
             self.select_bottom_tab(BottomTab::Terminal);
             self.status = Some("终端拿到了键盘：写命令回车就跑".to_owned());
@@ -16441,7 +16476,7 @@ impl NativeApplication {
         // The secrets of the person are given to the shell: a build that needs
         // a token reads it from the environment instead of from a file that
         // git can see.
-        let environment = self.secrets.environment();
+        let environment = self.settings_state.secrets.environment();
         match terminal::Terminal::start_with_environment(
             program,
             &args,
@@ -16450,8 +16485,8 @@ impl NativeApplication {
             &environment,
         ) {
             Ok(task) => {
-                self.terminal_task = Some(task);
-                self.terminal_output = TaskOutput::default();
+                self.tasks_state.terminal_task = Some(task);
+                self.tasks_state.terminal_output = TaskOutput::default();
                 self.select_bottom_tab(BottomTab::Terminal);
                 self.status =
                     Some("终端开着：写命令回车就跑，Esc 把键盘还给编辑器".to_owned());
@@ -16469,13 +16504,13 @@ impl NativeApplication {
     /// nobody can kill.
     fn close_terminal(&mut self) {
         let mut closed = false;
-        if self.terminal_task.take().is_some() {
+        if self.tasks_state.terminal_task.take().is_some() {
             closed = true;
         }
-        self.terminal_cursor = None;
-        self.terminal_has_focus = false;
+        self.tasks_state.terminal_cursor = None;
+        self.tasks_state.terminal_has_focus = false;
         if closed {
-            self.terminal_output.state = TaskState::Stopped;
+            self.tasks_state.terminal_output.state = TaskState::Stopped;
         }
         self.status = Some(if closed { "终端会话已结束" } else { "没有正在运行的终端" }.to_owned());
     }
@@ -16490,12 +16525,12 @@ impl NativeApplication {
             self.open_terminal();
             return true;
         }
-        if !self.terminal_has_focus {
+        if !self.tasks_state.terminal_has_focus {
             return false;
         }
-        let Some(terminal) = self.terminal_task.as_ref() else { return false; };
+        let Some(terminal) = self.tasks_state.terminal_task.as_ref() else { return false; };
         if matches!(key, Key::Named(NamedKey::Escape)) && !shift {
-            self.terminal_has_focus = false;
+            self.tasks_state.terminal_has_focus = false;
             return true;
         }
 
@@ -16508,7 +16543,7 @@ impl NativeApplication {
                 control.as_str()
             }
             _ if ctrl || alt => {
-                self.terminal_has_focus = false;
+                self.tasks_state.terminal_has_focus = false;
                 return false;
             }
             Key::Named(NamedKey::Enter) => "\r",
@@ -16538,16 +16573,16 @@ impl NativeApplication {
         // The command that is being typed is written down: the question about
         // the terminal has to know what was run.
         if bytes == "\r" {
-            let command = std::mem::take(&mut self.terminal_command);
+            let command = std::mem::take(&mut self.tasks_state.terminal_command);
             if !command.trim().is_empty() {
-                self.terminal_last_command = command;
+                self.tasks_state.terminal_last_command = command;
             }
         } else if bytes == "\x7f" {
-            self.terminal_command.pop();
+            self.tasks_state.terminal_command.pop();
         } else {
-            self.terminal_command.push_str(bytes);
+            self.tasks_state.terminal_command.push_str(bytes);
         }
-        if let Some(terminal) = self.terminal_task.as_ref()
+        if let Some(terminal) = self.tasks_state.terminal_task.as_ref()
             && let Err(error) = terminal.write_input(bytes)
         {
             self.status = Some(error);
@@ -16560,8 +16595,8 @@ impl NativeApplication {
     /// key: a word that is typed into the document behind it is not a word
     /// the person is looking for.
     fn handle_search_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        if self.replace_review.is_some() { return self.handle_replace_review(key); }
-        let Some(mut panel) = self.search.take() else {
+        if self.search_state.replace_review.is_some() { return self.handle_replace_review(key); }
+        let Some(mut panel) = self.search_state.search.take() else {
             // The panel is not open: Ctrl+Shift+F opens it, and Ctrl+Shift+H
             // opens it to replace as well as to find.
             // A panel that takes every key does not open over another one.
@@ -16608,23 +16643,23 @@ impl NativeApplication {
                     // blocks that read like what was asked for, and they are
                     // not the text that was written.
                     self.status = Some("按意思找出来的结果不能直接替换".to_owned());
-                    self.search = Some(panel);
+                    self.search_state.search = Some(panel);
                     return true;
                 }
                 self.begin_replace_review(&panel, &needle, &replacement);
-                self.search = Some(panel);
+                self.search_state.search = Some(panel);
                 return true;
             }
         }
         // The text that was in the box is kept: the person who searches
         // twice does not have to type the same word twice.
-        self.search_needle = panel.needle().to_owned();
+        self.search_state.search_needle = panel.needle().to_owned();
         // The kinds of file may have taken some of the places out of the
         // list: the side bar shows the places that are shown.
         if panel.has_searched() {
-            self.search_hits = panel.hits().to_vec();
+            self.search_state.search_hits = panel.hits().to_vec();
         }
-        self.search = Some(panel);
+        self.search_state.search = Some(panel);
         true
     }
 
@@ -16639,12 +16674,12 @@ impl NativeApplication {
     /// place of what is found: it replaces as well as it finds.
     fn open_search_panel(&mut self, replacing: bool) {
         let roots = self.the_roots_to_search();
-        self.sidebar.show(Section::Builtin(Activity::Search));
+        self.layout_state.sidebar.show(Section::Builtin(Activity::Search));
         if roots.is_empty() {
             self.status = Some("打开文件夹后即可搜索或替换".to_owned());
             return;
         }
-        let needle = self.search_needle.clone();
+        let needle = self.search_state.search_needle.clone();
         // A workspace that names more than one folder is searched in all of
         // them, and the person is told so.
         let where_ = if roots.len() > 1 {
@@ -16661,20 +16696,20 @@ impl NativeApplication {
         // The index of the files is shared with the window: a search that is
         // started again reads the files that changed and leaves the rest
         // alone.
-        panel.share_the_index(Arc::clone(&self.search_index));
+        panel.share_the_index(Arc::clone(&self.search_state.search_index));
         // The index in vectors is shared for the same reason, and it is made
         // in the background: it takes a vector for every block of every file
         // of the project.
-        panel.share_the_semantic_index(self.semantic_index.clone());
+        panel.share_the_semantic_index(self.search_state.semantic_index.clone());
         // The door of the device: the index is background work, and it asks
         // the scheduler before it reads another file.
         panel.set_gate(self.gpu_gate.clone());
         // Where the model of the vectors is: the endpoints of the person come
         // first.
         panel.set_the_configured_endpoints(ai_endpoints::the_configured_endpoints(
-            &self.user_settings,
+            &self.settings_state.user_settings,
         ));
-        self.search = Some(panel);
+        self.search_state.search = Some(panel);
         self.start_the_semantic_index();
         self.status = Some(if replacing {
             format!("{where_}写要找的文字，回车开始找；Tab 换到替换那一栏")
@@ -16728,7 +16763,7 @@ impl NativeApplication {
         if roots.is_empty() {
             return;
         }
-        let shared = self.semantic_index.clone();
+        let shared = self.search_state.semantic_index.clone();
         // The file the index is written to. It is known here and not in the
         // thread, because the thread does not have the window.
         let path = self.the_path_of_the_semantic_index();
@@ -16739,11 +16774,11 @@ impl NativeApplication {
         // The model of the vectors is worked out before the thread starts: the
         // thread does not have the settings of the person.
         let backend =
-            ai_endpoints::the_embedding_backend_on(&self.user_settings, self.agent_state.device_state);
+            ai_endpoints::the_embedding_backend_on(&self.settings_state.user_settings, self.agent_state.device_state);
         // Where the vectors come from, in the words of the program that is
         // started: the address of the endpoint and the model to ask for.
         let endpoint =
-            ai_endpoints::the_endpoint_of_the_semantic_index(&self.user_settings, self.agent_state.device_state);
+            ai_endpoints::the_endpoint_of_the_semantic_index(&self.settings_state.user_settings, self.agent_state.device_state);
         // The file the program of the index writes down, and the editor reads
         // back.
         let building = index_process::the_file_of_the_building_index(path.as_deref());
@@ -16831,7 +16866,7 @@ impl NativeApplication {
     /// project has a cache of its own, so opening another project does not
     /// throw this one away.
     fn the_path_of_the_semantic_index(&self) -> Option<PathBuf> {
-        let settings = self.settings_path.as_ref()?;
+        let settings = self.settings_state.settings_path.as_ref()?;
         let roots = self.the_roots_to_search();
         let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
         Some(folder.join(codeweaver_workspace::semantic::THE_FILE))
@@ -16842,7 +16877,7 @@ impl NativeApplication {
     /// Ctrl+Shift+O opens the panel. While the panel is open it takes every
     /// key: nothing may happen behind it that the user cannot see.
     fn handle_symbol_panel_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut panel) = self.symbol_panel.take() else {
+        let Some(mut panel) = self.search_state.symbol_panel.take() else {
             // The panel is not open: Ctrl+Shift+O opens it.
             // A panel that takes every key does not open over another one.
             if self.a_modal_is_open() {
@@ -16885,7 +16920,7 @@ impl NativeApplication {
                 self.request_the_workspace_symbols(&query);
             }
         }
-        self.symbol_panel = Some(panel);
+        self.search_state.symbol_panel = Some(panel);
         true
     }
 
@@ -16908,13 +16943,12 @@ impl NativeApplication {
         // The server may know the symbols of the project better than the
         // index does: it knows what the code says, not only what it looks
         // like.
-        let from_the_server = self
-            .server
+        let from_the_server = self.language_state.server
             .as_ref()
             .is_some_and(|server| server.supports_workspace_symbols());
-        self.symbol_panel = Some(if from_the_server {
+        self.search_state.symbol_panel = Some(if from_the_server {
             SymbolPanel::from_the_server(roots.clone())
-        } else if let Some(index) = self.symbol_index.take() {
+        } else if let Some(index) = self.search_state.symbol_index.take() {
             // The index of the last look is still there: it is refreshed
             // instead of being built again, and only the files that changed
             // are read.
@@ -16936,18 +16970,18 @@ impl NativeApplication {
         }
         self.take_the_keyboard_from_the_terminal();
         let worktree = self.explorer_state.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
-        self.quick_open = Some(QuickOpen::with_worktree_and_recent(
+        self.search_state.quick_open = Some(QuickOpen::with_worktree_and_recent(
             roots,
             &worktree,
-            self.recent.the_files(),
+            self.session_state.recent.the_files(),
         ));
         self.status = Some("输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭".to_owned());
     }
 
     fn handle_quick_open_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut panel) = self.quick_open.take() else { return false; };
+        let Some(mut panel) = self.search_state.quick_open.take() else { return false; };
         match panel.handle(key, text, self.modifiers.control_key()) {
-            QuickOpenCommand::None => self.quick_open = Some(panel),
+            QuickOpenCommand::None => self.search_state.quick_open = Some(panel),
             QuickOpenCommand::Close => self.status = Some("快速打开已关闭".to_owned()),
             QuickOpenCommand::Open(path) => {
                 self.open_file(&path);
@@ -16964,7 +16998,7 @@ impl NativeApplication {
     /// so a click that missed a row does not move the caret in the text that
     /// happens to be under the picker.
     fn press_quick_open(&mut self, cursor: Point, size: Size) {
-        let Some(panel) = self.quick_open.take() else { return; };
+        let Some(panel) = self.search_state.quick_open.take() else { return; };
         let viewport = Rect::new(0.0, 0.0, size.width, size.height);
         let layout = self.window_layout(size);
         let body = layout
@@ -16981,7 +17015,7 @@ impl NativeApplication {
         }
         if quick_open::contains(viewport, body, &panel, cursor) {
             // The box itself was clicked: it is not the document.
-            self.quick_open = Some(panel);
+            self.search_state.quick_open = Some(panel);
         } else {
             self.status = Some("快速打开已关闭".to_owned());
         }
@@ -17017,7 +17051,7 @@ impl NativeApplication {
     /// The index is built on a thread of its own, so the window has to wake
     /// up to hear what it found.
     fn pump_symbol_panel(&mut self) -> bool {
-        let Some(panel) = self.symbol_panel.as_mut() else {
+        let Some(panel) = self.search_state.symbol_panel.as_mut() else {
             return false;
         };
         let arrived = panel.pump();
@@ -17046,7 +17080,7 @@ impl NativeApplication {
         {
             self.status = Some(format!("符号索引没有写下来：{error}"));
         }
-        self.symbol_index = Some(index);
+        self.search_state.symbol_index = Some(index);
     }
 
     /// The file the index of the symbols is written to.
@@ -17055,7 +17089,7 @@ impl NativeApplication {
     /// project has a cache of its own, so opening another project does not
     /// throw this one away.
     fn the_path_of_the_symbol_index(&self) -> Option<PathBuf> {
-        let settings = self.settings_path.as_ref()?;
+        let settings = self.settings_state.settings_path.as_ref()?;
         let roots = self.the_roots_to_search();
         let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
         Some(folder.join(codeweaver_workspace::index::THE_FILE))
@@ -17066,7 +17100,7 @@ impl NativeApplication {
     /// A workspace that is open names the folders of the project, and the
     /// search looks in every one of them. A project without a workspace has
     /// one folder: the one the open file belongs to.
-    fn the_roots_to_search(&self) -> Vec<PathBuf> {        if let Some(workspace) = self.open_workspace.as_ref() {
+    fn the_roots_to_search(&self) -> Vec<PathBuf> {        if let Some(workspace) = self.session_state.open_workspace.as_ref() {
             let roots: Vec<PathBuf> = workspace
                 .roots
                 .iter()
@@ -17145,12 +17179,12 @@ impl NativeApplication {
         if files.is_empty() {
             self.status = Some(format!("没有可替换的内容，跳过 {skipped} 个文件"));
         } else {
-            self.replace_review = Some(ReplaceReview { files, file: 0, edit: 0, skipped });
+            self.search_state.replace_review = Some(ReplaceReview { files, file: 0, edit: 0, skipped });
         }
     }
 
     fn handle_replace_review<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut review) = self.replace_review.take() else { return false; };
+        let Some(mut review) = self.search_state.replace_review.take() else { return false; };
         if matches!(key, Key::Named(NamedKey::Escape)) {
             self.status = Some("已取消替换，没有写入文件".to_owned());
             return true;
@@ -17170,7 +17204,7 @@ impl NativeApplication {
                 review.edit = 0;
             }
         }
-        self.replace_review = Some(review);
+        self.search_state.replace_review = Some(review);
         true
     }
 
@@ -17196,7 +17230,7 @@ impl NativeApplication {
         }
         self.sync_dirty_flags();
         for index in 0..self.panes.len() { self.tell_server_about_the_change_of(index); }
-        if let Some(search) = self.search.as_mut() { search.start_search(); }
+        if let Some(search) = self.search_state.search.as_mut() { search.start_search(); }
         if entries.is_empty() {
             self.status = Some(format!("已替换 {applied} 处，跳过 {skipped} 个无法写入或已变化的文件"));
             return;
@@ -17410,10 +17444,10 @@ impl NativeApplication {
     /// with tabs, and a file that is indented with two spaces is indented
     /// with two spaces.
     fn the_indentation_of_the_front_pane(&self) -> Indent {
-        if let Some(indent) = self.indent {
+        if let Some(indent) = self.settings_state.indent {
             return indent;
         }
-        if self.detect_indentation {
+        if self.settings_state.detect_indentation {
             return indent::detect(self.panes[front_tab(&self.groups)].editor.buffer());
         }
         Indent::default()
@@ -17768,23 +17802,23 @@ impl NativeApplication {
         // What happened to the index of the meaning is said out loud: an
         // index that could not be written down is an index the next run of
         // the editor has to make again.
-        if let Some(problem) = self.semantic_index.take_the_problem() {
+        if let Some(problem) = self.search_state.semantic_index.take_the_problem() {
             self.status = Some(problem);
         }
         // The facts of the work of the index are written down: the kind of
         // work, where it went, how many tokens it was, how long it took
         // ([ADR-0013] §6).
-        for work in self.semantic_index.take_the_works() {
-            self.telemetry.record(work.to_event("ai.embedding"));
+        for work in self.search_state.semantic_index.take_the_works() {
+            self.settings_state.telemetry.record(work.to_event("ai.embedding"));
         }
-        let Some(panel) = self.search.as_mut() else {
+        let Some(panel) = self.search_state.search.as_mut() else {
             return false;
         };
         let arrived = panel.pump();
         if arrived {
             // The places that were found are kept: the panel of the search
             // can be closed, and the side bar still shows what was found.
-            self.search_hits = panel.hits().to_vec();
+            self.search_state.search_hits = panel.hits().to_vec();
         }
         arrived
     }
@@ -17800,10 +17834,10 @@ impl NativeApplication {
         // extension**, so the editor has to hear from all of them — and it
         // has to know which one each word came from: the permission of an
         // extension is what the editor holds it to.
-        let names: Vec<String> = self.extension_hosts.keys().cloned().collect();
+        let names: Vec<String> = self.extensions_state.extension_hosts.keys().cloned().collect();
         let mut changed = false;
         for name in names {
-            let events = match self.extension_hosts.get_mut(&name) {
+            let events = match self.extensions_state.extension_hosts.get_mut(&name) {
                 Some(session) => session.pump(),
                 None => continue,
             };
@@ -17890,15 +17924,15 @@ impl NativeApplication {
     /// process ends, the editor says so and lets it go.
     fn reap_the_extension_processes(&mut self) {
         let mut ended: Vec<String> = Vec::new();
-        let mut alive = Vec::with_capacity(self.extension_processes.len());
-        for mut spawned in std::mem::take(&mut self.extension_processes) {
+        let mut alive = Vec::with_capacity(self.extensions_state.extension_processes.len());
+        for mut spawned in std::mem::take(&mut self.extensions_state.extension_processes) {
             if spawned.is_running() {
                 alive.push(spawned);
             } else {
                 ended.push(spawned.extension);
             }
         }
-        self.extension_processes = alive;
+        self.extensions_state.extension_processes = alive;
         for extension in ended {
             self.note(&format!("扩展 {extension} 的进程结束了"));
         }
@@ -17930,7 +17964,7 @@ impl NativeApplication {
             // thread of its own, and the answer comes back later.
             return;
         };
-        let Some(session) = self.extension_hosts.get_mut(extension) else {
+        let Some(session) = self.extensions_state.extension_hosts.get_mut(extension) else {
             return;
         };
         let said = match answer {
@@ -18039,7 +18073,7 @@ impl NativeApplication {
         let spawned = extension_process::spawn(extension, &command, &args, cwd)?;
         let pid = spawned.pid();
         let command = spawned.command.clone();
-        self.extension_processes.push(spawned);
+        self.extensions_state.extension_processes.push(spawned);
         Ok(serde_json::json!({ "pid": pid, "command": command }))
     }
 
@@ -18075,7 +18109,7 @@ impl NativeApplication {
             .get("body")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        let sender = self.extension_net.sender().clone();
+        let sender = self.extensions_state.extension_net.sender().clone();
         let extension = extension.to_owned();
         std::thread::spawn(move || {
             let answer =
@@ -18106,9 +18140,9 @@ impl NativeApplication {
     fn answer_the_hosts_that_went_to_the_network(
         &mut self,
     ) -> Vec<extension_net::Answered> {
-        let answered = self.extension_net.drain();
+        let answered = self.extensions_state.extension_net.drain();
         for one in &answered {
-            let Some(session) = self.extension_hosts.get_mut(&one.extension) else {
+            let Some(session) = self.extensions_state.extension_hosts.get_mut(&one.extension) else {
                 continue;
             };
             let said = match &one.answer {
@@ -18128,7 +18162,7 @@ impl NativeApplication {
     /// an extension only the permissions it really has, and a permission the
     /// editor does not have is said out loud when the manifest is read.
     fn extension_asks_for(&self, extension: &str, permission: &str) -> bool {
-        self.extensions
+        self.extensions_state.extensions
             .iter()
             .find(|installed| installed.manifest.id() == extension)
             .is_some_and(|installed| {
@@ -18224,12 +18258,12 @@ impl NativeApplication {
         params: &serde_json::Value,
     ) -> Result<(), String> {
         let view = extension_host::view_id_from(params)?;
-        if !self.extension_views.iter().any(|one| one.id == view) {
+        if !self.extensions_state.extension_views.iter().any(|one| one.id == view) {
             return Err(format!("没有这个视图：{view}"));
         }
         let items = extension_host::view_items_from(params)?;
         let count = items.len();
-        self.extension_view_items.insert(view.clone(), items);
+        self.extensions_state.extension_view_items.insert(view.clone(), items);
         self.status = Some(format!("视图 {view} 放了 {count} 行"));
         Ok(())
     }
@@ -18370,8 +18404,7 @@ impl ApplicationHandler for NativeApplication {
         // covered by other windows, and it throws away the first frames of a
         // window that has just been shown: a window that shows nothing until
         // the mouse moves over it is a window that looks broken.
-        if self
-            .window_made_at
+        if self.session_state.window_made_at
             .is_some_and(|made| made.elapsed() < Duration::from_millis(1000))
         {
             self.ask_the_windows_to_be_drawn();
@@ -18461,7 +18494,7 @@ impl ApplicationHandler for NativeApplication {
         {
             self.ask_the_windows_to_be_drawn();
         }
-        if self.quick_open.as_mut().is_some_and(|panel| panel.poll_refresh(Instant::now()))
+        if self.search_state.quick_open.as_mut().is_some_and(|panel| panel.poll_refresh(Instant::now()))
         {
             self.ask_the_windows_to_be_drawn();
         }
@@ -18568,7 +18601,7 @@ impl ApplicationHandler for NativeApplication {
                 window.request_redraw();
             }
             WindowEvent::Ime(ime) => {
-                if self.document_preview.is_some() {
+                if self.language_state.document_preview.is_some() {
                     return;
                 }
                 match ime {
@@ -18590,13 +18623,13 @@ impl ApplicationHandler for NativeApplication {
                             rename.type_text(&text);
                         } else if let Some(save_as) = self.save_as_box.as_mut() {
                             save_as.type_text(&text);
-                        } else if let Some(extension) = self.extension_box.as_mut() {
+                        } else if let Some(extension) = self.extensions_state.extension_box.as_mut() {
                             extension.type_text(&text);
                         } else if let Some(commit) = self.git_state.commit_box.as_mut() {
                             commit.type_text(&text);
                         } else if let Some(command) = self.command_box.as_mut() {
                             command.type_text(&text);
-                        } else if let Some(palette) = self.palette.as_mut() {
+                        } else if let Some(palette) = self.search_state.palette.as_mut() {
                             palette.type_text(&text);
                         } else if let Some(condition) = self.debug_state.breakpoint_box.as_mut() {
                             condition.type_text(&text);
@@ -18611,9 +18644,9 @@ impl ApplicationHandler for NativeApplication {
                             if let ConsoleCommand::AskForCompletions { text, column } = command {
                                 self.ask_for_the_names(&text, column);
                             }
-                        } else if let Some(search) = self.search.as_mut() {
+                        } else if let Some(search) = self.search_state.search.as_mut() {
                             search.type_text(&text);
-                        } else if self.terminal_has_focus {
+                        } else if self.tasks_state.terminal_has_focus {
                             self.write_terminal_input(&text);
                         } else {
                             // The text may end the item that is picked: the
@@ -18661,13 +18694,13 @@ impl ApplicationHandler for NativeApplication {
                 self.cursor = Some(point);
                 let size = self.window_size(scale_factor);
                 if let Some(area) = self.document_preview_area(size)
-                    && let Some(preview) = &mut self.document_preview
+                    && let Some(preview) = &mut self.language_state.document_preview
                 {
                     preview.drag(Point { x: point.x - area.origin.x, y: point.y - area.origin.y }, area.size);
                     window.request_redraw();
                     return;
                 }
-                let edge = self.resizing_panel.or_else(|| {
+                let edge = self.layout_state.resizing_panel.or_else(|| {
                     if self.a_modal_is_open() {
                         return None;
                     }
@@ -18684,14 +18717,14 @@ impl ApplicationHandler for NativeApplication {
             WindowEvent::Focused(focused) => {
                 self.window_focused = focused;
                 if !focused {
-                    self.resizing_panel = None;
+                    self.layout_state.resizing_panel = None;
                     self.tab_drag = None;
                     self.explorer_state.explorer_drag = None;
                     self.panes[front_tab(&self.groups)].view.release();
                     // The window is not in front any more: the work that is
                     // not on the screen is written to disk, when that is how
                     // the person asked for it to be written.
-                    if self.auto_save_mode == auto_save::Mode::OnWindowChange {
+                    if self.settings_state.auto_save_mode == auto_save::Mode::OnWindowChange {
                         self.save_the_dirty_ones("窗口失去焦点");
                     }
                 }
@@ -18711,7 +18744,7 @@ impl ApplicationHandler for NativeApplication {
                 let size = self.window_size(window.scale_factor());
                 if let Some(area) = self.document_preview_area(size) {
                     if button == MouseButton::Left && state == ElementState::Released {
-                        if let Some(preview) = &mut self.document_preview {
+                        if let Some(preview) = &mut self.language_state.document_preview {
                             preview.release();
                         }
                         window.request_redraw();
@@ -18719,11 +18752,11 @@ impl ApplicationHandler for NativeApplication {
                     }
                     if let Some(point) = self.cursor.filter(|point| area.contains(*point)) {
                         if button == MouseButton::Left
-                            && let Some(preview) = &mut self.document_preview
+                            && let Some(preview) = &mut self.language_state.document_preview
                         {
                             let local = Point { x: point.x - area.origin.x, y: point.y - area.origin.y };
                             if document_preview::Preview::close_hit(local, area.size) {
-                                self.document_preview = None;
+                                self.language_state.document_preview = None;
                             } else {
                                 preview.press(local, area.size);
                             }
@@ -18732,7 +18765,7 @@ impl ApplicationHandler for NativeApplication {
                         return;
                     }
                     if state == ElementState::Pressed {
-                        self.document_preview = None;
+                        self.language_state.document_preview = None;
                     }
                 }
                 if button == MouseButton::Left {
@@ -18740,7 +18773,7 @@ impl ApplicationHandler for NativeApplication {
                     match state {
                         ElementState::Pressed => self.press_body(scale_factor),
                         ElementState::Released => {
-                            if let Some(edge) = self.resizing_panel.take() {
+                            if let Some(edge) = self.layout_state.resizing_panel.take() {
                                 if matches!(edge, PanelEdge::Bottom) { self.save_bottom_panel(); }
                                 self.save_session();
                             }
@@ -18779,7 +18812,7 @@ impl ApplicationHandler for NativeApplication {
                     return;
                 }
                 if self.visible_bottom_tab() == Some(BottomTab::Terminal)
-                    && let Some(terminal) = self.terminal_task.as_ref()
+                    && let Some(terminal) = self.tasks_state.terminal_task.as_ref()
                     && let Some(point) = self.cursor
                 {
                     let size = self.window_size(window.scale_factor());
@@ -18798,7 +18831,7 @@ impl ApplicationHandler for NativeApplication {
                 }
                 if let Some(area) = self.document_preview_area(size)
                     && self.cursor.is_some_and(|point| area.contains(point))
-                    && let Some(preview) = &mut self.document_preview
+                    && let Some(preview) = &mut self.language_state.document_preview
                 {
                     let lines = match delta {
                         MouseScrollDelta::LineDelta(_, y) => (y * 3.0).round() as isize,
@@ -18810,7 +18843,7 @@ impl ApplicationHandler for NativeApplication {
                     window.request_redraw();
                     return;
                 }
-                if self.sidebar.section == Section::Builtin(Activity::Files)
+                if self.layout_state.sidebar.section == Section::Builtin(Activity::Files)
                     && let Some(point) = self.cursor
                     && let Some(tree) = &self.explorer_state.tree
                 {
@@ -18838,7 +18871,7 @@ impl ApplicationHandler for NativeApplication {
                         };
                         let visible = (area.size.height / sidebar::ROW_HEIGHT).floor() as usize;
                         let maximum = self.diagnostic_rows().len().saturating_sub(visible.max(1));
-                        self.problem_scroll = self.problem_scroll.min(maximum)
+                        self.layout_state.problem_scroll = self.layout_state.problem_scroll.min(maximum)
                             .saturating_add_signed(-lines).min(maximum);
                         window.request_redraw();
                         return;
@@ -18853,9 +18886,9 @@ impl ApplicationHandler for NativeApplication {
                     };
                     if notches != 0.0 {
                         let zoom = if notches > 0.0 {
-                            self.user_zoom.bigger()
+                            self.settings_state.user_zoom.bigger()
                         } else {
-                            self.user_zoom.smaller()
+                            self.settings_state.user_zoom.smaller()
                         };
                         self.set_zoom(zoom);
                         self.say_the_size();
@@ -18872,14 +18905,14 @@ impl ApplicationHandler for NativeApplication {
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 if let Some(area) = self.document_preview_area(self.window_size(window.scale_factor())) {
                     if self.command_of_the_key(&event.logical_key.as_ref()).as_deref() == Some("editor.documentPreview") {
-                        self.document_preview = None;
+                        self.language_state.document_preview = None;
                         window.request_redraw();
                         return;
                     }
-                    let preview = self.document_preview.as_mut().expect("preview area belongs to an open preview");
+                    let preview = self.language_state.document_preview.as_mut().expect("preview area belongs to an open preview");
                     let height = area.size.height;
                     match event.logical_key.as_ref() {
-                        Key::Named(NamedKey::Escape) => self.document_preview = None,
+                        Key::Named(NamedKey::Escape) => self.language_state.document_preview = None,
                         Key::Named(NamedKey::ArrowDown) => preview.scroll(1, height),
                         Key::Named(NamedKey::ArrowUp) => preview.scroll(-1, height),
                         Key::Named(NamedKey::PageDown) => preview.scroll(15, height),
@@ -18891,7 +18924,7 @@ impl ApplicationHandler for NativeApplication {
                     window.request_redraw();
                     return;
                 }
-                if self.replace_review.is_some() {
+                if self.search_state.replace_review.is_some() {
                     if !event.repeat {
                         self.handle_replace_review(&event.logical_key.as_ref());
                     }
@@ -19352,24 +19385,24 @@ impl ApplicationHandler for NativeApplication {
                 // borrowed as well.
                 let bottom_tab = self.visible_bottom_tab();
                 let task_panel = match bottom_tab {
-                    Some(BottomTab::Output) if !self.task_title.is_empty() => Some(TaskPanel {
+                    Some(BottomTab::Output) if !self.tasks_state.task_title.is_empty() => Some(TaskPanel {
                         terminal: false,
                         terminal_cursor: None,
-                        lines: &self.task_output.lines,
-                        state: &self.task_output.state,
-                        title: &self.task_title,
+                        lines: &self.tasks_state.task_output.lines,
+                        state: &self.tasks_state.task_output.state,
+                        title: &self.tasks_state.task_title,
                         input: None,
                         focused: false,
                     }),
-                    Some(BottomTab::Terminal) if self.terminal_task.is_some()
-                        || !self.terminal_output.lines.is_empty() => Some(TaskPanel {
+                    Some(BottomTab::Terminal) if self.tasks_state.terminal_task.is_some()
+                        || !self.tasks_state.terminal_output.lines.is_empty() => Some(TaskPanel {
                         terminal: true,
-                        terminal_cursor: self.terminal_cursor,
-                        lines: &self.terminal_output.lines,
-                        state: &self.terminal_output.state,
+                        terminal_cursor: self.tasks_state.terminal_cursor,
+                        lines: &self.tasks_state.terminal_output.lines,
+                        state: &self.tasks_state.terminal_output.state,
                         title: "终端",
                         input: None,
-                        focused: self.terminal_has_focus,
+                        focused: self.tasks_state.terminal_has_focus,
                     }),
                     _ => None,
                 };
@@ -19398,9 +19431,9 @@ impl ApplicationHandler for NativeApplication {
                     None
                 } else if self.agent_state.agent_input_focused {
                     Some(layout.agent_panel)
-                } else if self.activity_focus {
+                } else if self.layout_state.activity_focus {
                     Some(layout.activity_bar)
-                } else if self.terminal_has_focus || self.console_receives_input() {
+                } else if self.tasks_state.terminal_has_focus || self.console_receives_input() {
                     Some(layout.bottom_panel)
                 } else {
                     layout.column(self.groups.active()).map(|column| column.tab_bar)
@@ -19420,9 +19453,9 @@ impl ApplicationHandler for NativeApplication {
                 // The title of the window says which file is on screen: two
                 // editors open on the same machine are told apart by it.
                 let title = self.window_title();
-                if self.last_title.as_deref() != Some(title.as_str()) {
+                if self.session_state.last_title.as_deref() != Some(title.as_str()) {
                     window.set_title(&title);
-                    self.last_title = Some(title);
+                    self.session_state.last_title = Some(title);
                 }
                 let badges = self.badges();
                 // The views of the extensions are sections of the side bar:
@@ -19431,8 +19464,8 @@ impl ApplicationHandler for NativeApplication {
                 // The columns of the window: each of them shows a file of its
                 // own. They are worked out before the renderer is borrowed.
                 let columns = self.columns_of_the_window();
-                let completion_is_current = self.completion.is_some()
-                    && self.completion_origin == self.completion_target();
+                let completion_is_current = self.language_state.completion.is_some()
+                    && self.language_state.completion_origin == self.completion_target();
                 // The suggestion of the model belongs to the file that is on
                 // screen: it is worked out before the panes are borrowed.
                 let ghost_tab = front_tab(&self.groups);
@@ -19471,12 +19504,12 @@ impl ApplicationHandler for NativeApplication {
                     &columns,
                     &self.input,
                     Chrome {
-                        document_preview: self.document_preview.as_mut(),
+                        document_preview: self.language_state.document_preview.as_mut(),
                         theme: &self.theme.palette,
-                        replace_review: self.replace_review.as_ref(),
+                        replace_review: self.search_state.replace_review.as_ref(),
                         bottom_tab,
                         problems: &problems,
-                        problem_filter: &self.problem_filter,
+                        problem_filter: &self.layout_state.problem_filter,
                         focus_bounds,
                         agent: self.agent_state.agent.as_ref(),
                         agent_error: self.agent_state.agent_error.as_deref(),
@@ -19487,27 +19520,27 @@ impl ApplicationHandler for NativeApplication {
                         agent_scroll: &self.agent_state.agent_scroll,
                         agent_scroll_limit: &self.agent_state.agent_scroll_limit,
                         status,
-                        sidebar: self.sidebar.clone(),
+                        sidebar: self.layout_state.sidebar.clone(),
                         sidebar_title,
-                        translator: &self.translator,
+                        translator: &self.settings_state.translator,
                         sidebar_rows: &sidebar_rows,
                         sidebar_actions: &sidebar_actions,
                         badges,
                         extension_views: &extension_views,
                         find: self.find.as_ref(),
                         rename: self.rename_box.as_ref(),
-        rename_preview: self.rename_preview.as_ref(),
-                        completion: self.completion.as_ref().filter(|_| completion_is_current),
+        rename_preview: self.language_state.rename_preview.as_ref(),
+                        completion: self.language_state.completion.as_ref().filter(|_| completion_is_current),
                         ghost: ghost.as_deref(),
-                        hover: self.hover.as_deref(),
-                        signature_help: self.signature_help.text(),
-                        actions: self.actions.as_ref(),
+                        hover: self.language_state.hover.as_deref(),
+                        signature_help: self.language_state.signature_help.text(),
+                        actions: self.language_state.actions.as_ref(),
                         task_panel,
                         active_column: self.groups.active(),
                         prompt: prompt_text.as_deref(),
-                        settings_page: self.settings_page.as_ref(),
-                        recent_projects: &self.recent_projects,
-                        shortcuts_page: self.shortcuts_page.as_ref(),
+                        settings_page: self.settings_state.settings_page.as_ref(),
+                        recent_projects: &self.session_state.recent_projects,
+                        shortcuts_page: self.settings_state.shortcuts_page.as_ref(),
                         git: self.git_state.git.as_ref(),
                         commit: self.git_state.commit_box.as_ref(),
                         git_box: self.git_state.git_box.as_ref(),
@@ -19528,13 +19561,13 @@ impl ApplicationHandler for NativeApplication {
                         tab_menu: self.tab_menu.as_ref(),
                         app_menu: self.app_menu.as_ref(),
                         remove_root: self.remove_root_box.as_ref(),
-                        extension_box: self.extension_box.as_ref(),
-                        extension_pick: self.extension_pick_box.as_ref(),
-                        market: self.market_box.as_ref(),
-                        search: self.search.as_ref(),
-            symbol_panel: self.symbol_panel.as_ref(),
-            quick_open: self.quick_open.as_ref(),
-                        palette: self.palette.as_ref(),
+                        extension_box: self.extensions_state.extension_box.as_ref(),
+                        extension_pick: self.extensions_state.extension_pick_box.as_ref(),
+                        market: self.extensions_state.market_box.as_ref(),
+                        search: self.search_state.search.as_ref(),
+            symbol_panel: self.search_state.symbol_panel.as_ref(),
+            quick_open: self.search_state.quick_open.as_ref(),
+                        palette: self.search_state.palette.as_ref(),
                         developer: self.developer.as_ref(),
                         developer_lines: developer_lines.as_deref().unwrap_or(&[]),
                         debug: debug_panel,
@@ -23254,11 +23287,11 @@ mod tests {
             app.status
         );
         let deadline = Instant::now() + Duration::from_secs(30);
-        while app.installing_extension.is_some() && Instant::now() < deadline {
+        while app.extensions_state.installing_extension.is_some() && Instant::now() < deadline {
             app.pump_extension_install();
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(app.installing_extension.is_none());
+        assert!(app.extensions_state.installing_extension.is_none());
         assert!(
             app.status
                 .as_deref()
@@ -23283,7 +23316,7 @@ mod tests {
         )
         .expect("the market is written");
         let mut app = an_editor_with_settings_in(directory.join("settings.json"));
-        let _ = app.user_settings.set(
+        let _ = app.settings_state.user_settings.set(
             EXTENSION_MARKETPLACES,
             serde_json::json!([market.display().to_string()]),
         );
@@ -23296,7 +23329,7 @@ mod tests {
         let market = directory.join("market.json");
         std::fs::write(&market, "{ \"extensions\": [] }").expect("the market is written");
         let mut app = an_editor_with_settings_in(directory.join("settings.json"));
-        let _ = app.user_settings.set(
+        let _ = app.settings_state.user_settings.set(
             EXTENSION_MARKETPLACES,
             serde_json::json!([market.display().to_string()]),
         );
@@ -23306,7 +23339,7 @@ mod tests {
     /// Waits for the thread that reads the markets.
     fn wait_for_the_market(app: &mut NativeApplication) {
         let deadline = Instant::now() + Duration::from_secs(30);
-        while app.loading_market.is_some() && Instant::now() < deadline {
+        while app.extensions_state.loading_market.is_some() && Instant::now() < deadline {
             app.pump_extension_market();
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -23350,9 +23383,9 @@ mod tests {
         let mut app = an_editor_with_a_market("market-box");
         assert!(app.run_named_command("extension.market"));
         wait_for_the_market(&mut app);
-        assert!(app.loading_market.is_none());
+        assert!(app.extensions_state.loading_market.is_none());
 
-        let box_ = app.market_box.as_ref().expect("the box lists the market");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
         assert_eq!(box_.items().len(), 1);
         assert_eq!(box_.items()[0].name, "Rust Tools");
         assert_eq!(box_.items()[0].id, "codeweaver.rust-tools");
@@ -23381,7 +23414,7 @@ mod tests {
 
         let (mut app, folder) =
             an_editor_with_its_own_extension_folder("extension-market-install");
-        let _ = app.user_settings.set(
+        let _ = app.settings_state.user_settings.set(
             EXTENSION_MARKETPLACES,
             serde_json::json!([market.display().to_string()]),
         );
@@ -23389,31 +23422,31 @@ mod tests {
         // The market is read, and what it has is shown.
         assert!(app.run_named_command("extension.market"));
         wait_for_the_market(&mut app);
-        let box_ = app.market_box.as_ref().expect("the box lists the market");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
         assert_eq!(box_.items().len(), 1);
         assert_eq!(box_.items()[0].name, "My Tool");
 
         // The picked extension is installed.
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
         assert!(
-            app.installing_extension.is_some(),
+            app.extensions_state.installing_extension.is_some(),
             "the install is on its way"
         );
         let deadline = Instant::now() + Duration::from_secs(30);
-        while app.installing_extension.is_some() && Instant::now() < deadline {
+        while app.extensions_state.installing_extension.is_some() && Instant::now() < deadline {
             app.pump_extension_install();
             std::thread::sleep(Duration::from_millis(20));
         }
         server.join().expect("the server stops");
-        assert!(app.installing_extension.is_none(), "the install is done");
-        assert_eq!(app.extensions.len(), 1, "the extension is installed");
+        assert!(app.extensions_state.installing_extension.is_none(), "the install is done");
+        assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is installed");
         assert!(
             folder.join("my-tool").is_dir(),
             "the extension is in the folder of the user"
         );
 
         // The market it came from is written down.
-        let store = app.extension_store_path.clone().expect("the switches have a place");
+        let store = app.extensions_state.extension_store_path.clone().expect("the switches have a place");
         let loaded = extensions::read_store(&store);
         assert_eq!(
             loaded.store.source_of("my-tool"),
@@ -23465,7 +23498,7 @@ mod tests {
         .expect("the manifest is written");
         fs::write(installed.join("main.js"), "// the 1.0.0 one\n").expect("the program is written");
         app.load_extensions_from(vec![folder.clone()]);
-        assert_eq!(app.extensions.len(), 1, "the extension is installed");
+        assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is installed");
 
         // The market has a newer one.
         let bytes = a_package_of_a_version("market-upgrade", "2.0.0");
@@ -23481,7 +23514,7 @@ mod tests {
             ),
         )
         .expect("the market is written");
-        let _ = app.user_settings.set(
+        let _ = app.settings_state.user_settings.set(
             EXTENSION_MARKETPLACES,
             serde_json::json!([market.display().to_string()]),
         );
@@ -23490,7 +23523,7 @@ mod tests {
         // brought up to date.
         assert!(app.run_named_command("extension.market"));
         wait_for_the_market(&mut app);
-        let box_ = app.market_box.as_ref().expect("the box lists the market");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
         assert_eq!(box_.items().len(), 1);
         assert_eq!(box_.items()[0].state, MarketState::Upgradable);
         assert_eq!(
@@ -23502,20 +23535,20 @@ mod tests {
         // The picked extension is brought up to date.
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
         assert!(
-            app.installing_extension.is_some(),
+            app.extensions_state.installing_extension.is_some(),
             "the upgrade is on its way"
         );
         let deadline = Instant::now() + Duration::from_secs(30);
-        while app.installing_extension.is_some() && Instant::now() < deadline {
+        while app.extensions_state.installing_extension.is_some() && Instant::now() < deadline {
             app.pump_extension_install();
             std::thread::sleep(Duration::from_millis(20));
         }
         server.join().expect("the server stops");
-        assert!(app.installing_extension.is_none(), "the upgrade is done");
+        assert!(app.extensions_state.installing_extension.is_none(), "the upgrade is done");
 
         // The new version is the one that is installed now.
-        assert_eq!(app.extensions.len(), 1, "the extension is still there");
-        assert_eq!(app.extensions[0].manifest.version, "2.0.0");
+        assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is still there");
+        assert_eq!(app.extensions_state.extensions[0].manifest.version, "2.0.0");
         assert_eq!(
             fs::read_to_string(installed.join("main.js")).expect("the program is there"),
             "// the 2.0.0 one\n",
@@ -23530,20 +23563,20 @@ mod tests {
         assert!(app.run_named_command("extension.market"));
         wait_for_the_market(&mut app);
 
-        let box_ = app.market_box.as_ref().expect("the box lists the market");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
         assert_eq!(box_.items().len(), 1);
         assert_eq!(box_.visible().len(), 1);
 
         // Writing something that is not there leaves nothing to pick.
         app.handle_extension_box_key(&character("z"), None);
-        let box_ = app.market_box.as_ref().expect("the box is still open");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
         assert_eq!(box_.filter(), "z");
         assert_eq!(box_.visible().len(), 0);
         assert!(box_.selected_item().is_none(), "there is nothing to pick");
 
         // Taking it away brings the list back.
         app.handle_extension_box_key(&named(NamedKey::Backspace), None);
-        let box_ = app.market_box.as_ref().expect("the box is still open");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
         assert_eq!(box_.filter(), "");
         assert_eq!(box_.visible().len(), 1);
     }
@@ -23567,7 +23600,7 @@ mod tests {
         )
         .expect("the market is written");
         let mut app = an_editor_with_settings_in(directory.join("settings.json"));
-        let _ = app.user_settings.set(
+        let _ = app.settings_state.user_settings.set(
             EXTENSION_MARKETPLACES,
             serde_json::json!([market.display().to_string()]),
         );
@@ -23581,24 +23614,24 @@ mod tests {
         wait_for_the_market(&mut app);
 
         // The categories of the market are there to be picked.
-        let box_ = app.market_box.as_ref().expect("the box lists the market");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
         assert_eq!(box_.categories(), vec!["programming", "formatters"]);
         assert_eq!(box_.visible().len(), 2);
         assert_eq!(box_.items()[0].categories, vec!["programming"]);
 
         // Tab picks the first category, and the list narrows down to it.
         app.handle_extension_box_key(&named(NamedKey::Tab), None);
-        let box_ = app.market_box.as_ref().expect("the box is still open");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
         assert_eq!(box_.category(), Some("programming"));
         assert_eq!(box_.visible().len(), 1);
         assert_eq!(box_.visible()[0].id, "codeweaver.rust-tools");
 
         // The next one, and then every category again.
         app.handle_extension_box_key(&named(NamedKey::Tab), None);
-        let box_ = app.market_box.as_ref().expect("the box is still open");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
         assert_eq!(box_.category(), Some("formatters"));
         app.handle_extension_box_key(&named(NamedKey::Tab), None);
-        let box_ = app.market_box.as_ref().expect("the box is still open");
+        let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
         assert_eq!(box_.category(), None, "every category comes back");
         assert_eq!(box_.visible().len(), 2);
     }
@@ -23608,13 +23641,12 @@ mod tests {
         let mut app = app_with_search("search-boxes");
         let content = Rect::new(0.0, 28.0, 220.0, 600.0);
         assert!(app.sidebar_rows(content).is_empty());
-        app.search.as_mut().unwrap().type_text("needle");
+        app.search_state.search.as_mut().unwrap().type_text("needle");
         let rows = app.sidebar_rows(content);
         assert!(!rows.is_empty(), "the side bar has something in it");
         // The box the text is looked for in stands at the top of the side bar,
         // and the places that were found are the rows under it.
-        let room = app
-            .search
+        let room = app.search_state.search
             .as_ref()
             .map(search::sidebar_boxes_height)
             .unwrap_or(0.0);
@@ -23630,16 +23662,16 @@ mod tests {
         let mut app = app_with_search("search-replace");
         // The panel replaces as well as finds.
         assert!(app.run_named_command("search.replaceInFiles"));
-        let panel = app.search.as_ref().expect("the panel of the search is open");
+        let panel = app.search_state.search.as_ref().expect("the panel of the search is open");
         assert!(panel.is_replacing());
         let room = search::sidebar_boxes_height(panel);
         assert!(room > 40.0, "there are two boxes");
 
         let content = Rect::new(0.0, 28.0, 220.0, 600.0);
         app.press_the_side_bar(Point { x: 24.0, y: content.origin.y + room - 14.0 }, content, &[]);
-        assert_eq!(app.search.as_ref().unwrap().focus(), search::SearchFocus::Replace);
+        assert_eq!(app.search_state.search.as_ref().unwrap().focus(), search::SearchFocus::Replace);
         app.press_the_side_bar(Point { x: 24.0, y: content.origin.y + 14.0 }, content, &[]);
-        app.search.as_mut().unwrap().type_text("needle");
+        app.search_state.search.as_mut().unwrap().type_text("needle");
         let rows = app.sidebar_rows(content);
         assert!(
             rows[0].rect.origin.y >= content.origin.y + room,
@@ -23658,7 +23690,7 @@ mod tests {
             "got {:?}",
             app.status
         );
-        assert!(app.market_box.is_none(), "there is no market to show");
+        assert!(app.extensions_state.market_box.is_none(), "there is no market to show");
     }
 
     #[test]
@@ -23668,12 +23700,12 @@ mod tests {
         wait_for_the_market(&mut app);
 
         // The extension is installed by hand: the market says it is there.
-        let box_ = app.market_box.as_mut().expect("the box lists the market");
+        let box_ = app.extensions_state.market_box.as_mut().expect("the box lists the market");
         assert!(box_.mark_installed("codeweaver.rust-tools"));
 
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
         assert!(
-            app.installing_extension.is_none(),
+            app.extensions_state.installing_extension.is_none(),
             "nothing is installed: it is already there"
         );
         assert!(
@@ -23851,7 +23883,7 @@ mod tests {
             menu.items().iter().any(|item| item.command == Some("workbench.save")),
             "saving is in the file menu"
         );
-        assert!(app.palette.is_none(), "the menu is not the panel of the commands");
+        assert!(app.search_state.palette.is_none(), "the menu is not the panel of the commands");
     }
 
     #[test]
@@ -23880,7 +23912,7 @@ mod tests {
         app.press_app_menu(point, &layout, viewport);
 
         assert!(app.app_menu.is_none(), "the menu is closed");
-        assert!(app.palette.is_some(), "the command palette is open");
+        assert!(app.search_state.palette.is_some(), "the command palette is open");
     }
 
     /// The place of one thing of an open menu.
@@ -23975,7 +24007,7 @@ mod tests {
     fn the_picker_lists_the_files_of_the_project() {
         let mut app = app_with_a_folder("quick-open-app-list");
         app.open_quick_open();
-        let panel = app.quick_open.as_ref().expect("the picker is open");
+        let panel = app.search_state.quick_open.as_ref().expect("the picker is open");
         let names: Vec<_> = panel
             .shown()
             .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
@@ -23995,14 +24027,14 @@ mod tests {
             .get(app.groups.active())
             .map(|column| column.body)
             .expect("the column has a body");
-        let panel = app.quick_open.as_ref().expect("the picker is open");
+        let panel = app.search_state.quick_open.as_ref().expect("the picker is open");
         let rect = quick_open::panel_bounds(viewport, body, panel);
         // The first row, under the text that is written in.
         let point = Point { x: rect.origin.x + 20.0, y: rect.origin.y + 52.0 };
 
         app.press_quick_open(point, size);
 
-        assert!(app.quick_open.is_none(), "the picker is closed");
+        assert!(app.search_state.quick_open.is_none(), "the picker is closed");
         assert_eq!(app.editor().text(), "alpha\n", "the file of the first row is open");
     }
 
@@ -24014,7 +24046,7 @@ mod tests {
 
         app.press_quick_open(Point { x: 4.0, y: 4.0 }, size);
 
-        assert!(app.quick_open.is_none(), "the picker is closed");
+        assert!(app.search_state.quick_open.is_none(), "the picker is closed");
         assert_eq!(app.editor().text(), "", "the click did not go into the text");
     }
 
@@ -24029,8 +24061,8 @@ mod tests {
             y: layout.activity_bar.origin.y + 60.0,
         };
         app.press_activity_bar(point, &layout);
-        assert_eq!(app.sidebar.section, Section::Builtin(Activity::Search));
-        assert!(app.sidebar.is_open(), "the side bar is shown");
+        assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Search));
+        assert!(app.layout_state.sidebar.is_open(), "the side bar is shown");
     }
 
     #[test]
@@ -24045,10 +24077,10 @@ mod tests {
             y: layout.activity_bar.origin.y + 60.0,
         };
         app.press_activity_bar(point, &layout);
-        assert!(app.sidebar.is_open());
+        assert!(app.layout_state.sidebar.is_open());
         // Picking it again hides the side bar.
         app.press_activity_bar(point, &layout);
-        assert!(!app.sidebar.is_open(), "the side bar is hidden");
+        assert!(!app.layout_state.sidebar.is_open(), "the side bar is hidden");
     }
 
     #[test]
@@ -24085,7 +24117,7 @@ mod tests {
         app.editor_mut().insert("abcdefgh").unwrap();
         // The places of a snippet, and the place where the caret ends up when
         // there is nothing left to fill in.
-        app.snippet = Some(
+        app.language_state.snippet = Some(
             completion::SnippetSession::new(vec![
                 completion::SnippetPlaceholder {
                     index: 1,
@@ -24119,7 +24151,7 @@ mod tests {
     fn the_tab_key_at_the_end_of_a_snippet_finishes_it() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.editor_mut().insert("abcdefgh").unwrap();
-        app.snippet = Some(
+        app.language_state.snippet = Some(
             completion::SnippetSession::new(vec![
                 completion::SnippetPlaceholder {
                     index: 1,
@@ -24139,7 +24171,7 @@ mod tests {
         // snippet is done.
         assert!(app.handle_snippet_key(&named(NamedKey::Tab)));
         assert_eq!(app.editor().selection_ranges(), [TextOffset(8)..TextOffset(8)]);
-        assert!(app.snippet.is_none(), "the snippet is finished");
+        assert!(app.language_state.snippet.is_none(), "the snippet is finished");
         // The tab key does not belong to the snippet any more.
         assert!(!app.handle_snippet_key(&named(NamedKey::Tab)));
     }
@@ -24161,8 +24193,8 @@ mod tests {
 
         app.press_activity_bar(files, &layout);
 
-        assert_eq!(app.sidebar.selected(), Some(&Section::Builtin(Activity::Files)));
-        assert!(app.search.is_none());
+        assert_eq!(app.layout_state.sidebar.selected(), Some(&Section::Builtin(Activity::Files)));
+        assert!(app.search_state.search.is_none());
         assert!(!app.handle_search_key(&character("x"), Some("x")));
     }
 
@@ -24173,17 +24205,17 @@ mod tests {
         // Ctrl+Shift+E gives the keyboard to the activity bar.
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.run_the_command_of_the_key(&character("e")));
-        assert!(app.activity_focus, "the activity bar has the keyboard");
+        assert!(app.layout_state.activity_focus, "the activity bar has the keyboard");
 
         app.modifiers = ModifiersState::default();
         assert!(app.handle_activity_key(&named(NamedKey::ArrowDown)));
-        assert_eq!(app.sidebar.section, Section::Builtin(Activity::Search));
+        assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Search));
         assert!(app.handle_activity_key(&named(NamedKey::ArrowUp)));
-        assert_eq!(app.sidebar.section, Section::Builtin(Activity::Files));
+        assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Files));
 
         // The keyboard goes back to the document.
         assert!(app.handle_activity_key(&named(NamedKey::Escape)));
-        assert!(!app.activity_focus);
+        assert!(!app.layout_state.activity_focus);
     }
 
     #[test]
@@ -24204,9 +24236,9 @@ mod tests {
 
         app.modifiers = ModifiersState::CONTROL;
         assert!(app.run_the_command_of_the_key(&character("b")));
-        assert!(!app.sidebar.is_open(), "the side bar is hidden");
+        assert!(!app.layout_state.sidebar.is_open(), "the side bar is hidden");
         assert!(app.run_the_command_of_the_key(&character("b")));
-        assert!(app.sidebar.is_open(), "the side bar is shown");
+        assert!(app.layout_state.sidebar.is_open(), "the side bar is shown");
     }
 
     #[test]
@@ -24292,7 +24324,7 @@ mod tests {
             .expect("the tree looks at one folder")
             .to_path_buf();
         assert_eq!(root, folder, "the tree looks at the folder of the path");
-        assert!(app.sidebar.is_open(), "the side bar shows the files");
+        assert!(app.layout_state.sidebar.is_open(), "the side bar shows the files");
     }
 
     #[test]
@@ -24472,11 +24504,11 @@ mod tests {
             10,
             400.0,
             16.0,
-            app.zoom.line_height(),
+            app.settings_state.zoom.line_height(),
             &[],
             &mut measurer,
         );
-        let numbers = gutter::lines(buffer, &text.lines, window.column(0).expect("there is a column").gutter, 0, app.zoom.line_height(), &[]);
+        let numbers = gutter::lines(buffer, &text.lines, window.column(0).expect("there is a column").gutter, 0, app.settings_state.zoom.line_height(), &[]);
         assert_eq!(
             numbers.iter().map(|line| line.number).collect::<Vec<_>>(),
             vec![1, 2, 3]
@@ -24491,11 +24523,11 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         // The size is remembered in the file of the check, not in the file of
         // the person who runs the checks.
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
 
-        assert_eq!(app.zoom.percent, 100.0);
+        assert_eq!(app.settings_state.zoom.percent, 100.0);
         assert!(app.run_named_command("view.zoomIn"));
-        assert_eq!(app.zoom.percent, 110.0);
+        assert_eq!(app.settings_state.zoom.percent, 110.0);
         let size = app.panes[0].view.zoom().font_size();
         assert!((size - 15.4).abs() < 0.01, "the text is bigger, got {size}");
         let written = fs::read_to_string(directory.join("settings.json"))
@@ -24507,9 +24539,9 @@ mod tests {
         assert!(written.contains("15.4"), "got {written}");
 
         assert!(app.run_named_command("view.zoomOut"));
-        assert_eq!(app.zoom.percent, 100.0);
+        assert_eq!(app.settings_state.zoom.percent, 100.0);
         assert!(app.run_named_command("view.zoomReset"));
-        assert_eq!(app.zoom.percent, 100.0);
+        assert_eq!(app.settings_state.zoom.percent, 100.0);
     }
 
     #[test]
@@ -24518,18 +24550,18 @@ mod tests {
         let file = directory.join("main.rs");
         fs::write(&file, "one\ntwo\nthree").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
 
         app.open_settings();
         // The size of the text is found by its name.
-        let page = app.settings_page.as_mut().expect("the page is open");
+        let page = app.settings_state.settings_page.as_mut().expect("the page is open");
         page.type_text("字号");
         assert_eq!(page.visible().len(), 1, "only the size is left");
         app.handle_page_key(&named(NamedKey::ArrowRight), None);
         assert!(
-            (app.zoom.font_size() - 15.0).abs() < 0.01,
+            (app.settings_state.zoom.font_size() - 15.0).abs() < 0.01,
             "the text is bigger, got {}",
-            app.zoom.font_size()
+            app.settings_state.zoom.font_size()
         );
         let size = app.panes[0].view.zoom().font_size();
         assert!((size - 15.0).abs() < 0.01, "the text is drawn bigger, got {size}");
@@ -24546,7 +24578,7 @@ mod tests {
             &Key::Character("e"),
             Some("editor.maxTokenizationFileSize"),
         );
-        let page = app.settings_page.as_ref().expect("the page is open");
+        let page = app.settings_state.settings_page.as_ref().expect("the page is open");
         assert_eq!(page.visible().len(), 1, "only that setting is left");
         assert_eq!(
             page.selected_setting().map(|setting| setting.id),
@@ -24563,12 +24595,12 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         // The settings of the test are not the settings of the person who
         // runs the tests.
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
         assert!(!app.inline.is_ready(), "there is no model to ask");
 
         app.open_settings();
         // The endpoint is found by the name of the setting.
-        let page = app.settings_page.as_mut().expect("the page is open");
+        let page = app.settings_state.settings_page.as_mut().expect("the page is open");
         page.type_text("行内补全的端点");
         assert_eq!(page.visible().len(), 1, "only the endpoint is left");
         // Enter starts to write in the box of the setting.
@@ -24596,7 +24628,7 @@ mod tests {
         let file = directory.join("main.rs");
         fs::write(&file, "fn main() {}\n").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
 
         app.put_the_setting(
             ai_endpoints::COMPLETION_URL,
@@ -24617,7 +24649,7 @@ mod tests {
         fs::write(&first, "one\ntwo").unwrap();
         fs::write(&second, "three\nfour").unwrap();
         let mut app = NativeApplication::new(Some(first)).expect("the application starts");
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
         app.run_named_command("view.zoomIn");
 
         assert!(app.open_file(&second));
@@ -24635,19 +24667,19 @@ mod tests {
         let file = directory.join("main.rs");
         fs::write(&file, "one\ntwo\nthree").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
         app.run_named_command("view.zoomIn");
 
         let window = WindowLayout::of(Size::new(1280.0, 800.0), 0.0, true, &Shape::leaf());
         let buffer = app.panes[0].editor.buffer();
         let mut measurer = MonospaceMeasurer::new(8.0);
-        let line_height = app.zoom.line_height();
+        let line_height = app.settings_state.zoom.line_height();
         let text = codeweaver_ui::TextLayout::build(
             buffer,
             0,
             10,
             400.0,
-            app.zoom.font_size(),
+            app.settings_state.zoom.font_size(),
             line_height,
             &[],
             &mut measurer,
@@ -24814,7 +24846,7 @@ mod tests {
         let file = directory.join("main.rs");
         fs::write(&file, "one   \ntwo\n").unwrap();
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-        app.trim_trailing_whitespace = true;
+        app.settings_state.trim_trailing_whitespace = true;
 
         let tab = app.tabs.active().map(|tab| tab.id).expect("a tab is open");
         app.save_tab(tab);
@@ -25050,17 +25082,17 @@ mod tests {
         let mut app = app_with_a_folder("search-from-untitled");
         assert!(app.panes[front_tab(&app.groups)].document.is_none());
         assert!(app.run_named_command("search.findInFiles"));
-        assert!(app.search.is_some());
+        assert!(app.search_state.search.is_some());
         assert!(app.run_named_command("search.replaceInFiles"));
-        assert!(app.search.as_ref().unwrap().is_replacing());
+        assert!(app.search_state.search.as_ref().unwrap().is_replacing());
     }
 
     #[test]
     fn the_search_key_opens_the_panel() {
         let app = app_with_search("search-key-opens");
-        assert!(app.search.is_some(), "the panel of the search is open");
+        assert!(app.search_state.search.is_some(), "the panel of the search is open");
         assert_eq!(
-            app.sidebar.selected(),
+            app.layout_state.sidebar.selected(),
             Some(&Section::Builtin(Activity::Search)),
             "search lives in the side bar"
         );
@@ -25082,8 +25114,8 @@ mod tests {
     fn search_results_are_grouped_by_file() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         let path = PathBuf::from("src/main.rs");
-        app.sidebar.section = Section::Builtin(Activity::Search);
-        app.search_hits = vec![
+        app.layout_state.sidebar.section = Section::Builtin(Activity::Search);
+        app.search_state.search_hits = vec![
             codeweaver_workspace::search::SearchHit {
                 path: path.clone(),
                 line: 3,
@@ -25114,7 +25146,7 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
         let path = PathBuf::from("C:/project/src/main.rs");
         let uri = codeweaver_lsp::protocol::file_uri(&path);
-        app.diagnostics.insert(uri, vec![codeweaver_lsp::protocol::Diagnostic {
+        app.language_state.diagnostics.insert(uri, vec![codeweaver_lsp::protocol::Diagnostic {
             range: codeweaver_lsp::protocol::Range {
                 start: codeweaver_lsp::protocol::Position::new(4, 2),
                 end: codeweaver_lsp::protocol::Position::new(4, 5),
@@ -25126,7 +25158,7 @@ mod tests {
             tags: None,
             related_information: None,
         }]);
-        app.sidebar.section = Section::Builtin(Activity::Problems);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::Problems);
 
         let rows = app.sidebar_rows(Rect::new(0.0, 28.0, 300.0, 600.0));
 
@@ -25143,7 +25175,7 @@ mod tests {
         let path = root.join("definition.rs");
         fs::write(&path, "one\ntwo\nthree\n").expect("the definition file is written");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.navigation_request = Some(NavigationRequest::Definition);
+        app.language_state.navigation_request = Some(NavigationRequest::Definition);
 
         app.receive_navigation_answer(
             codeweaver_lsp::PlaceQuery::Definition,
@@ -25165,7 +25197,7 @@ mod tests {
         let first = PathBuf::from("C:/project/src/one.rs");
         let second = PathBuf::from("C:/project/src/two.rs");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.navigation_request = Some(NavigationRequest::References);
+        app.language_state.navigation_request = Some(NavigationRequest::References);
 
         app.receive_navigation_answer(
             codeweaver_lsp::PlaceQuery::References,
@@ -25187,24 +25219,24 @@ mod tests {
             ]),
         );
 
-        assert_eq!(app.search_hits.len(), 2);
-        assert_eq!(app.search_hits[0].line, 3);
-        assert_eq!(app.search_hits[1].line, 8);
-        assert_eq!(app.sidebar.section, Section::Builtin(Activity::Search));
+        assert_eq!(app.search_state.search_hits.len(), 2);
+        assert_eq!(app.search_state.search_hits[0].line, 3);
+        assert_eq!(app.search_state.search_hits[1].line, 8);
+        assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Search));
     }
 
     #[test]
     fn hover_answers_accept_markup_content_and_escape_closes_them() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.hover_pending = true;
+        app.language_state.hover_pending = true;
 
         app.receive_hover_answer(serde_json::json!({
             "contents": { "kind": "markdown", "value": "```rust\nfn answer() -> i32\n```" }
         }));
 
-        assert!(app.hover.as_deref().is_some_and(|text| text.contains("fn answer")));
+        assert!(app.language_state.hover.as_deref().is_some_and(|text| text.contains("fn answer")));
         assert!(app.handle_lsp_key(&named(NamedKey::Escape)));
-        assert!(app.hover.is_none());
+        assert!(app.language_state.hover.is_none());
     }
 
     /// A model that always says the same thing.
@@ -25274,19 +25306,19 @@ mod tests {
         let mut app = app_with_body("let val = 1;\n");
         // The caret stands after "val".
         app.editor_mut().set_carets(&[TextOffset(7)]);
-        app.completion = CompletionPopup::new(vec![an_item_that_ends_with_a_dot()], 4);
+        app.language_state.completion = CompletionPopup::new(vec![an_item_that_ends_with_a_dot()], 4);
         // The character is not a key of the list: it goes on to the editor,
         // and the item is in the document before it.
         assert!(!app.handle_lsp_key(&character(".")));
         assert_eq!(app.editor().text(), "let value = 1;\n");
-        assert!(app.completion.is_none(), "the list closes");
+        assert!(app.language_state.completion.is_none(), "the list closes");
     }
 
     #[test]
     fn a_character_that_does_not_end_the_item_leaves_the_document_alone() {
         let mut app = app_with_body("let val = 1;\n");
         app.editor_mut().set_carets(&[TextOffset(7)]);
-        app.completion = CompletionPopup::new(vec![an_item_that_ends_with_a_dot()], 4);
+        app.language_state.completion = CompletionPopup::new(vec![an_item_that_ends_with_a_dot()], 4);
         assert!(!app.handle_lsp_key(&character("x")));
         assert_eq!(app.editor().text(), "let val = 1;\n");
     }
@@ -25443,7 +25475,7 @@ mod tests {
     fn the_panel_of_the_search_takes_the_keys_while_it_is_open() {
         let mut app = app_with_search("search-takes-keys");
         assert!(app.handle_search_key(&character("n"), Some("n")));
-        let panel = app.search.as_ref().expect("the panel is open");
+        let panel = app.search_state.search.as_ref().expect("the panel is open");
         assert_eq!(panel.needle(), "n");
         assert_eq!(
             app.editor().text(),
@@ -25456,7 +25488,7 @@ mod tests {
     fn the_escape_key_closes_the_panel_of_the_search() {
         let mut app = app_with_search("search-escape");
         assert!(app.handle_search_key(&named(NamedKey::Escape), None));
-        assert!(app.search.is_none());
+        assert!(app.search_state.search.is_none());
     }
 
     #[test]
@@ -25493,12 +25525,12 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let panel = app.search.as_ref().expect("the panel is open");
+        let panel = app.search_state.search.as_ref().expect("the panel is open");
         assert_eq!(panel.hits().len(), 1, "the word was found");
 
         // The focus is on the places now, so the enter key opens one of them.
         assert!(app.handle_search_key(&named(NamedKey::Enter), None));
-        assert!(app.search.is_none(), "the panel is closed");
+        assert!(app.search_state.search.is_none(), "the panel is closed");
         let expected = app.editor().buffer().line_range(1).start.0;
         assert_eq!(
             app.editor().caret().0,
@@ -25514,9 +25546,9 @@ mod tests {
         fs::write(directory.join("second").join("two.txt"), "the needle is there\n").unwrap();
 
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.search_needle = "needle".to_owned();
+        app.search_state.search_needle = "needle".to_owned();
         app.open_search_panel(false);
-        let panel = app.search.as_mut().expect("the panel of the search is open");
+        let panel = app.search_state.search.as_mut().expect("the panel of the search is open");
         panel.start_search();
 
         // The answer comes in on the thread of the search.
@@ -25527,7 +25559,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
 
-        let panel = app.search.as_ref().expect("the panel is open");
+        let panel = app.search_state.search.as_ref().expect("the panel is open");
         let names: Vec<&str> = panel
             .hits()
             .iter()
@@ -25549,9 +25581,9 @@ mod tests {
         fs::write(other.join("two.txt"), "the needle is there\n").unwrap();
 
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.search_needle = "needle".to_owned();
+        app.search_state.search_needle = "needle".to_owned();
         app.open_search_panel(false);
-        let panel = app.search.as_mut().expect("the panel of the search is open");
+        let panel = app.search_state.search.as_mut().expect("the panel of the search is open");
         panel.start_search();
         for _ in 0..200 {
             if app.pump_search() {
@@ -25560,7 +25592,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
 
-        let panel = app.search.as_ref().expect("the panel is open");
+        let panel = app.search_state.search.as_ref().expect("the panel is open");
         assert_eq!(
             panel.hits().len(),
             2,
@@ -25600,13 +25632,13 @@ mod tests {
         let mut app = app_with_symbols("symbol-app-filter");
         wait_for_the_symbols(&mut app);
         {
-            let panel = app.symbol_panel.as_ref().expect("the panel is open");
+            let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
             assert_eq!(panel.shown().len(), 2, "the two symbols of the file are there");
         }
         for letter in ["s", "e", "c", "o", "n", "d"] {
             assert!(app.handle_symbol_panel_key(&character(letter), Some(letter)));
         }
-        let panel = app.symbol_panel.as_ref().expect("the panel is open");
+        let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
         assert_eq!(
             panel.shown().len(),
             1,
@@ -25622,7 +25654,7 @@ mod tests {
             assert!(app.handle_symbol_panel_key(&character(letter), Some(letter)));
         }
         wait_for_the_symbols(&mut app);
-        let panel = app.symbol_panel.as_ref().expect("the panel is open");
+        let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
         assert_eq!(
             panel.shown().len(),
             1,
@@ -25634,7 +25666,7 @@ mod tests {
     #[test]
     fn the_symbol_key_opens_the_panel() {
         let app = app_with_symbols("symbol-app-key");
-        assert!(app.symbol_panel.is_some(), "the panel of the symbols is open");
+        assert!(app.search_state.symbol_panel.is_some(), "the panel of the symbols is open");
     }
 
     #[test]
@@ -25644,14 +25676,14 @@ mod tests {
         fs::write(&file, "fn first() {}\n").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.run_named_command("workspace.gotoSymbol");
-        assert!(app.symbol_panel.is_some(), "the panel of the symbols is open");
+        assert!(app.search_state.symbol_panel.is_some(), "the panel of the symbols is open");
     }
 
     #[test]
     fn the_panel_of_the_symbols_takes_the_keys_while_it_is_open() {
         let mut app = app_with_symbols("symbol-app-panel-keys");
         assert!(app.handle_symbol_panel_key(&character("s"), Some("s")));
-        let panel = app.symbol_panel.as_ref().expect("the panel is open");
+        let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
         assert_eq!(panel.field().text(), "s");
     }
 
@@ -25659,7 +25691,7 @@ mod tests {
     fn the_escape_key_closes_the_panel_of_the_symbols() {
         let mut app = app_with_symbols("symbol-app-escape");
         assert!(app.handle_symbol_panel_key(&named(NamedKey::Escape), None));
-        assert!(app.symbol_panel.is_none());
+        assert!(app.search_state.symbol_panel.is_none());
     }
 
     #[test]
@@ -25667,7 +25699,7 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         app.handle_symbol_panel_key(&character("o"), None);
-        assert!(app.symbol_panel.is_none(), "no panel is opened");
+        assert!(app.search_state.symbol_panel.is_none(), "no panel is opened");
         let said = app.status.clone().unwrap_or_default();
         assert!(
             said.contains("没有打开的文件"),
@@ -25705,7 +25737,7 @@ mod tests {
         let file = directory.join("main.rs");
         fs::write(&file, "fn first() {}\n").unwrap();
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-        app.outline_request = Some(codeweaver_lsp::protocol::file_uri(&file));
+        app.language_state.outline_request = Some(codeweaver_lsp::protocol::file_uri(&file));
 
         let inner = codeweaver_lsp::protocol::DocumentSymbol {
             name: "inner".to_owned(),
@@ -25725,7 +25757,7 @@ mod tests {
         };
         assert!(app.receive_the_document_symbols(Ok(vec![outer])));
 
-        let panel = app.symbol_panel.as_ref().expect("the outline is open");
+        let panel = app.search_state.symbol_panel.as_ref().expect("the outline is open");
         let shown = panel.shown();
         assert_eq!(shown.len(), 2, "the symbol and the one inside it");
         assert_eq!(shown[0].name, "first");
@@ -25761,7 +25793,7 @@ mod tests {
             .editor
             .select_range(TextOffset(5), TextOffset(5));
         let uri = codeweaver_lsp::protocol::file_uri(&file);
-        app.highlight_request = Some((uri, 4..9));
+        app.language_state.highlight_request = Some((uri, 4..9));
 
         let answer = Ok(vec![codeweaver_lsp::protocol::DocumentHighlight {
             range: codeweaver_lsp::protocol::Range {
@@ -25781,9 +25813,9 @@ mod tests {
         let file = directory.join("main.rs");
         fs::write(&file, "fn first() {}\n").unwrap();
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-        app.symbol_panel = Some(SymbolPanel::from_the_server(vec![directory.clone()]));
-        app.workspace_symbol_request = Some("first".to_owned());
-        app.workspace_symbol_asked = Some("first".to_owned());
+        app.search_state.symbol_panel = Some(SymbolPanel::from_the_server(vec![directory.clone()]));
+        app.language_state.workspace_symbol_request = Some("first".to_owned());
+        app.language_state.workspace_symbol_asked = Some("first".to_owned());
 
         let answer = Ok(vec![codeweaver_lsp::protocol::SymbolInformation {
             name: "first".to_owned(),
@@ -25796,7 +25828,7 @@ mod tests {
         }]);
         assert!(app.receive_the_workspace_symbols(answer));
 
-        let panel = app.symbol_panel.as_ref().expect("the panel is open");
+        let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
         let shown = panel.shown();
         assert_eq!(shown.len(), 1, "the symbol the server found");
         assert_eq!(shown[0].name, "first");
@@ -25812,7 +25844,7 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.run_named_command("workspace.gotoSymbol");
         wait_for_the_symbols(&mut app);
-        let panel = app.symbol_panel.as_ref().expect("the panel is open");
+        let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
         let names: Vec<&str> = panel
             .shown()
             .iter()
@@ -26007,7 +26039,7 @@ mod tests {
         let uri = app.uri_of_the_open_file().expect("the file has an address");
         app.toggle_breakpoint();
         app.debug_state.breakpoints.set_hit_count(&uri, 1, 3);
-        app.sidebar.section = Section::Builtin(activity_bar::Activity::Debug);
+        app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Debug);
 
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         let row = rows
@@ -26108,8 +26140,7 @@ mod tests {
         }
         app.handle_search_key(&named(NamedKey::Enter), None);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while app
-            .search
+        while app.search_state.search
             .as_ref()
             .is_some_and(|panel| panel.is_running())
         {
@@ -26125,11 +26156,11 @@ mod tests {
             app.handle_search_key(&character(letter), Some(letter));
         }
         app.handle_search_key(&named(NamedKey::Enter), None);
-        assert!(app.replace_review.is_some());
+        assert!(app.search_state.replace_review.is_some());
         for _ in 0..3 {
             app.handle_search_key(&named(NamedKey::Enter), None);
         }
-        assert!(app.replace_review.is_none());
+        assert!(app.search_state.replace_review.is_none());
         assert_eq!(app.editor().text(), "the pin is here\n");
 
         // The change goes back, and it is made again.
@@ -26210,8 +26241,7 @@ mod tests {
 
         // The search runs on a thread of its own: the answer comes later.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while app
-            .search
+        while app.search_state.search
             .as_ref()
             .is_some_and(|panel| panel.is_running())
         {
@@ -26222,8 +26252,7 @@ mod tests {
             app.pump_search();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let hits = app
-            .search
+        let hits = app.search_state.search
             .as_ref()
             .expect("the panel is open")
             .hits()
@@ -26241,12 +26270,12 @@ mod tests {
             app.handle_search_key(&character(letter), Some(letter));
         }
         app.handle_search_key(&named(NamedKey::Enter), None);
-        assert!(app.replace_review.is_some());
+        assert!(app.search_state.replace_review.is_some());
         assert_eq!(fs::read_to_string(&other).unwrap(), "a needle here\n");
         for _ in 0..4 {
             app.handle_search_key(&named(NamedKey::Enter), None);
         }
-        assert!(app.replace_review.is_none());
+        assert!(app.search_state.replace_review.is_none());
 
         // The file that is open changes in its buffer.
         assert_eq!(
@@ -26286,8 +26315,7 @@ mod tests {
         }
         app.handle_search_key(&named(NamedKey::Enter), None);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while app
-            .search
+        while app.search_state.search
             .as_ref()
             .is_some_and(|panel| panel.is_running())
         {
@@ -26303,11 +26331,11 @@ mod tests {
             app.handle_search_key(&character(letter), Some(letter));
         }
         app.handle_search_key(&named(NamedKey::Enter), None);
-        assert!(app.replace_review.is_some());
+        assert!(app.search_state.replace_review.is_some());
         for _ in 0..2 {
             app.handle_search_key(&named(NamedKey::Enter), None);
         }
-        assert!(app.replace_review.is_none());
+        assert!(app.search_state.replace_review.is_none());
         assert_eq!(app.editor().text(), "the pin is here\n");
 
         // The person changes the document after the bulk edit: that change
@@ -26348,8 +26376,7 @@ mod tests {
         }
         app.handle_search_key(&named(NamedKey::Enter), None);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while app
-            .search
+        while app.search_state.search
             .as_ref()
             .is_some_and(|panel| panel.is_running())
         {
@@ -26360,8 +26387,7 @@ mod tests {
             app.pump_search();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let hits = app
-            .search
+        let hits = app.search_state.search
             .as_ref()
             .expect("the panel is open")
             .hits()
@@ -26376,8 +26402,7 @@ mod tests {
         for letter in ["r", "s"] {
             app.handle_search_key(&character(letter), Some(letter));
         }
-        let hits = app
-            .search
+        let hits = app.search_state.search
             .as_ref()
             .expect("the panel is open")
             .hits()
@@ -26394,11 +26419,11 @@ mod tests {
             app.handle_search_key(&character(letter), Some(letter));
         }
         app.handle_search_key(&named(NamedKey::Enter), None);
-        assert!(app.replace_review.is_some(), "the replacement is shown first");
+        assert!(app.search_state.replace_review.is_some(), "the replacement is shown first");
         for _ in 0..4 {
             app.handle_search_key(&named(NamedKey::Enter), None);
         }
-        assert!(app.replace_review.is_none());
+        assert!(app.search_state.replace_review.is_none());
         assert_eq!(
             app.editor().text(),
             "the pin is here\n",
@@ -26427,8 +26452,7 @@ mod tests {
         }
         app.handle_search_key(&named(NamedKey::Enter), None);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while app
-            .search
+        while app.search_state.search
             .as_ref()
             .is_some_and(|panel| panel.is_running())
         {
@@ -26443,9 +26467,9 @@ mod tests {
         // The file changes after the search: it does not hold the text any
         // more, and the replacement leaves it alone rather than change it in
         // the wrong place.
-        let panel = app.search.take().expect("the panel is open");
+        let panel = app.search_state.search.take().expect("the panel is open");
         app.begin_replace_review(&panel, "needle", "pin");
-        assert!(app.replace_review.is_some());
+        assert!(app.search_state.replace_review.is_some());
         app.editor_mut().load_text("something else\n");
         app.handle_replace_review(&named(NamedKey::Enter));
         app.handle_replace_review(&named(NamedKey::Enter));
@@ -26559,8 +26583,8 @@ mod tests {
         let mut app = app_with_file("terminal-opens");
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.handle_terminal_key(&character("t"), None));
-        assert!(app.terminal_task.is_some(), "the terminal is there");
-        assert!(app.terminal_has_focus, "the terminal has the keyboard");
+        assert!(app.tasks_state.terminal_task.is_some(), "the terminal is there");
+        assert!(app.tasks_state.terminal_has_focus, "the terminal has the keyboard");
         assert_eq!(app.visible_bottom_tab(), Some(BottomTab::Terminal));
     }
 
@@ -26588,11 +26612,11 @@ mod tests {
 
         assert!(app.handle_terminal_key(&named(NamedKey::Escape), None));
         assert!(
-            !app.terminal_has_focus,
+            !app.tasks_state.terminal_has_focus,
             "the keyboard is the document's again"
         );
         assert!(
-            app.terminal_task.is_some(),
+            app.tasks_state.terminal_task.is_some(),
             "the terminal is still there: the shell goes on"
         );
 
@@ -26632,11 +26656,11 @@ mod tests {
         app.handle_terminal_key(&character("t"), None);
         app.modifiers = ModifiersState::default();
         app.handle_terminal_key(&named(NamedKey::Escape), None);
-        assert!(!app.terminal_has_focus);
+        assert!(!app.tasks_state.terminal_has_focus);
 
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.handle_terminal_key(&character("t"), None));
-        assert!(app.terminal_has_focus, "the keyboard is in the terminal again");
+        assert!(app.tasks_state.terminal_has_focus, "the keyboard is in the terminal again");
         app.modifiers = ModifiersState::default();
         assert!(app.handle_terminal_key(&character("e"), Some("e")));
     }
@@ -26649,15 +26673,15 @@ mod tests {
 
         app.run_command("cmd /c echo task-output");
         assert_eq!(app.visible_bottom_tab(), Some(BottomTab::Output));
-        assert!(app.task.is_some());
-        assert!(app.terminal_task.is_some());
-        assert!(!app.terminal_has_focus);
+        assert!(app.tasks_state.task.is_some());
+        assert!(app.tasks_state.terminal_task.is_some());
+        assert!(!app.tasks_state.terminal_has_focus);
         app.open_terminal();
         assert_eq!(app.visible_bottom_tab(), Some(BottomTab::Terminal));
-        assert!(app.terminal_has_focus);
+        assert!(app.tasks_state.terminal_has_focus);
         app.hide_bottom_panel();
-        assert!(app.terminal_task.is_some());
-        assert!(app.task.is_some());
+        assert!(app.tasks_state.terminal_task.is_some());
+        assert!(app.tasks_state.task.is_some());
     }
 
     #[test]
@@ -26671,7 +26695,7 @@ mod tests {
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(!app.handle_terminal_key(&character("f"), Some("f")));
         assert!(
-            !app.terminal_has_focus,
+            !app.tasks_state.terminal_has_focus,
             "the keyboard is the editor's again, so what is typed goes where the shortcut opened"
         );
     }
@@ -26696,8 +26720,7 @@ mod tests {
         // The shell says it on a thread of its own.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {
-            let output = app
-                .terminal_task
+            let output = app.tasks_state.terminal_task
                 .as_mut()
                 .expect("the shell is running")
                 .output();
@@ -26714,13 +26737,13 @@ mod tests {
 
         app.write_terminal_input("echo pty-final-line\rexit\r");
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.terminal_task.is_some() {
+        while app.tasks_state.terminal_task.is_some() {
             app.pump_terminal();
             assert!(Instant::now() < deadline, "the PTY did not drain after the shell exited");
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(app.terminal_output.state, TaskState::Finished(0));
-        assert!(app.terminal_output.lines.iter().any(|line| line.trim() == "pty-final-line"));
+        assert_eq!(app.tasks_state.terminal_output.state, TaskState::Finished(0));
+        assert!(app.tasks_state.terminal_output.lines.iter().any(|line| line.trim() == "pty-final-line"));
     }
 
     #[test]
@@ -26825,8 +26848,8 @@ mod tests {
         fs::write(&file, "original\n").unwrap();
 
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-        app.auto_save_mode = auto_save::Mode::AfterDelay;
-        app.auto_save_delay = Duration::from_millis(0);
+        app.settings_state.auto_save_mode = auto_save::Mode::AfterDelay;
+        app.settings_state.auto_save_delay = Duration::from_millis(0);
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
 
@@ -26848,8 +26871,8 @@ mod tests {
         fs::write(&file, "original\n").unwrap();
 
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-        app.auto_save_mode = auto_save::Mode::AfterDelay;
-        app.auto_save_delay = Duration::from_secs(60);
+        app.settings_state.auto_save_mode = auto_save::Mode::AfterDelay;
+        app.settings_state.auto_save_delay = Duration::from_secs(60);
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
 
@@ -26871,7 +26894,7 @@ mod tests {
         fs::write(&file, "original\n").unwrap();
 
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-        app.auto_save_mode = auto_save::Mode::OnFocusChange;
+        app.settings_state.auto_save_mode = auto_save::Mode::OnFocusChange;
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
 
@@ -26895,7 +26918,7 @@ mod tests {
         fs::write(&file, "original\n").unwrap();
 
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-        app.auto_save_mode = auto_save::Mode::Off;
+        app.settings_state.auto_save_mode = auto_save::Mode::Off;
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
 
@@ -26917,10 +26940,10 @@ mod tests {
         let file = directory.join("main.rs");
         fs::write(&file, "one\n").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
 
         app.open_settings();
-        let page = app.settings_page.as_mut().expect("the page is open");
+        let page = app.settings_state.settings_page.as_mut().expect("the page is open");
         let index = page
             .settings()
             .iter()
@@ -26935,7 +26958,7 @@ mod tests {
         app.handle_page_key(&named(NamedKey::Enter), None);
 
         assert_eq!(
-            app.auto_save_mode,
+            app.settings_state.auto_save_mode,
             auto_save::Mode::AfterDelay,
             "the editor saves by itself after a pause"
         );
@@ -26950,8 +26973,8 @@ mod tests {
     #[test]
     fn a_tab_that_has_no_file_is_not_written_by_itself() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.auto_save_mode = auto_save::Mode::AfterDelay;
-        app.auto_save_delay = Duration::from_millis(0);
+        app.settings_state.auto_save_mode = auto_save::Mode::AfterDelay;
+        app.settings_state.auto_save_delay = Duration::from_millis(0);
         app.editor_mut().insert("written nowhere").unwrap();
         app.sync_dirty_flags();
 
@@ -26972,7 +26995,7 @@ mod tests {
 
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
         app.set_hot_exit_folder(backups.clone());
-        app.hot_exit_mode = hot_exit::Mode::OnExit;
+        app.settings_state.hot_exit_mode = hot_exit::Mode::OnExit;
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
 
@@ -26998,7 +27021,7 @@ mod tests {
 
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
         app.set_hot_exit_folder(backups.clone());
-        app.hot_exit_mode = hot_exit::Mode::Off;
+        app.settings_state.hot_exit_mode = hot_exit::Mode::Off;
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
 
@@ -27021,7 +27044,7 @@ mod tests {
 
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.set_hot_exit_folder(backups);
-        app.hot_exit_mode = hot_exit::Mode::OnExit;
+        app.settings_state.hot_exit_mode = hot_exit::Mode::OnExit;
 
         let restored = app.restore_the_hot_exit();
 
@@ -27047,7 +27070,7 @@ mod tests {
 
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.set_hot_exit_folder(backups);
-        app.hot_exit_mode = hot_exit::Mode::OnExit;
+        app.settings_state.hot_exit_mode = hot_exit::Mode::OnExit;
 
         let restored = app.restore_the_hot_exit();
 
@@ -27076,7 +27099,7 @@ mod tests {
 
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.set_hot_exit_folder(backups);
-        app.hot_exit_mode = hot_exit::Mode::OnExit;
+        app.settings_state.hot_exit_mode = hot_exit::Mode::OnExit;
 
         app.restore_the_hot_exit();
 
@@ -27093,7 +27116,7 @@ mod tests {
 
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
         app.set_hot_exit_folder(backups.clone());
-        app.hot_exit_mode = hot_exit::Mode::OnExit;
+        app.settings_state.hot_exit_mode = hot_exit::Mode::OnExit;
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
         app.pump_hot_exit();
@@ -27599,11 +27622,11 @@ mod tests {
             "{ \"editor.fontSize\": 20 }",
         );
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.settings_path = Some(scratch_dir("workspace-settings-user").join("settings.json"));
+        app.settings_state.settings_path = Some(scratch_dir("workspace-settings-user").join("settings.json"));
 
         app.open_file(&file);
 
-        assert_eq!(app.zoom.percent, 20.0 / 14.0 * 100.0, "the workspace size is converted from pixels");
+        assert_eq!(app.settings_state.zoom.percent, 20.0 / 14.0 * 100.0, "the workspace size is converted from pixels");
         let said = app.status.clone().expect("the editor says what happened");
         assert!(said.contains("工作区定的"), "got {said}");
         // The state line says it too: the size on the screen is not the size
@@ -27618,7 +27641,7 @@ mod tests {
             a_workspace_file_with_settings("workspace-settings-user", "{ \"editor.fontSize\": 20 }");
         let mut app = NativeApplication::new(None).expect("the application starts");
         let user_settings = directory.join("user-settings.json");
-        app.settings_path = Some(user_settings.clone());
+        app.settings_state.settings_path = Some(user_settings.clone());
 
         app.open_file(&file);
 
@@ -27626,7 +27649,7 @@ mod tests {
             !user_settings.exists(),
             "the settings of the user are not written by the workspace"
         );
-        assert_eq!(app.user_zoom.percent, 100.0, "the size of the user did not move");
+        assert_eq!(app.settings_state.user_zoom.percent, 100.0, "the size of the user did not move");
     }
 
     #[test]
@@ -27634,13 +27657,13 @@ mod tests {
         let (_, file) =
             a_workspace_file_with_settings("workspace-no-settings", "{ \"editor.tabSize\": 4 }");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.user_zoom = Zoom::of(120.0);
-        app.zoom = Zoom::of(120.0);
+        app.settings_state.user_zoom = Zoom::of(120.0);
+        app.settings_state.zoom = Zoom::of(120.0);
 
         app.open_file(&file);
 
-        assert_eq!(app.zoom.percent, 120.0, "the size of the user is in force");
-        assert_eq!(app.settings_in_force.source, workspace_settings::Source::User);
+        assert_eq!(app.settings_state.zoom.percent, 120.0, "the size of the user is in force");
+        assert_eq!(app.settings_state.settings_in_force.source, workspace_settings::Source::User);
     }
 
     #[test]
@@ -27648,14 +27671,14 @@ mod tests {
         let (_, file) =
             a_workspace_file_with_settings("workspace-broken-size", "{ \"editor.fontSize\": \"big\" }");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.user_zoom = Zoom::of(120.0);
-        app.zoom = Zoom::of(120.0);
+        app.settings_state.user_zoom = Zoom::of(120.0);
+        app.settings_state.zoom = Zoom::of(120.0);
 
         app.open_file(&file);
 
         let said = app.status.clone().expect("the editor says what happened");
         assert!(said.contains("不是一个数字"), "got {said}");
-        assert_eq!(app.zoom.percent, 120.0, "the size of the user is in force");
+        assert_eq!(app.settings_state.zoom.percent, 120.0, "the size of the user is in force");
     }
 
     #[test]
@@ -27678,16 +27701,16 @@ mod tests {
         let (_, file) =
             a_workspace_file_with_settings("workspace-fixed-size", "{ \"editor.fontSize\": 20 }");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.settings_path = Some(scratch_dir("workspace-fixed-user").join("settings.json"));
+        app.settings_state.settings_path = Some(scratch_dir("workspace-fixed-user").join("settings.json"));
         app.open_file(&file);
 
         assert!(app.run_named_command("view.zoomIn"));
 
         assert_eq!(
-            app.zoom.percent, 20.0 / 14.0 * 100.0,
+            app.settings_state.zoom.percent, 20.0 / 14.0 * 100.0,
             "the size of the workspace is still the one in force"
         );
-        assert_eq!(app.user_zoom.percent, 110.0, "the size of the user did change");
+        assert_eq!(app.settings_state.user_zoom.percent, 110.0, "the size of the user did change");
         let said = app.status.clone().expect("the editor says what happened");
         assert!(said.contains("工作区"), "got {said}");
         assert!(said.contains("用不上"), "got {said}");
@@ -27715,17 +27738,17 @@ mod tests {
             "{}",
         );
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.user_zoom = Zoom::of(120.0);
-        app.zoom = Zoom::of(120.0);
+        app.settings_state.user_zoom = Zoom::of(120.0);
+        app.settings_state.zoom = Zoom::of(120.0);
 
         app.open_file(&file);
 
         assert_eq!(
-            app.zoom.percent,
+            app.settings_state.zoom.percent,
             20.0 / 14.0 * 100.0,
             "the folder says what the size is"
         );
-        assert_eq!(app.settings_in_force.source, workspace_settings::Source::Folder);
+        assert_eq!(app.settings_state.settings_in_force.source, workspace_settings::Source::Folder);
         let said = app.status.clone().expect("the editor says what happened");
         assert!(said.contains("文件夹定的"), "got {said}");
         let status = app.status_bar_text();
@@ -27744,12 +27767,12 @@ mod tests {
         app.open_file(&file);
 
         assert_eq!(
-            app.zoom.percent,
+            app.settings_state.zoom.percent,
             22.0 / 14.0 * 100.0,
             "the workspace says what the size is"
         );
         assert_eq!(
-            app.settings_in_force.source,
+            app.settings_state.settings_in_force.source,
             workspace_settings::Source::Workspace
         );
     }
@@ -27761,7 +27784,7 @@ mod tests {
         app.open_file(&file);
         app.open_settings();
 
-        let page = app.settings_page.as_mut().expect("the page is open");
+        let page = app.settings_state.settings_page.as_mut().expect("the page is open");
         page.set_scope(SettingScope::Folder);
         app.write_the_setting(settings::TAB_SIZE, &SettingValue::Number(8.0))
             .expect("the setting is written");
@@ -27786,11 +27809,11 @@ mod tests {
         app.open_file(&file);
         app.open_settings();
 
-        let page = app.settings_page.as_mut().expect("the page is open");
+        let page = app.settings_state.settings_page.as_mut().expect("the page is open");
         page.set_scope(SettingScope::Folder);
         app.reload_the_settings_page();
 
-        let page = app.settings_page.as_ref().expect("the page is open");
+        let page = app.settings_state.settings_page.as_ref().expect("the page is open");
         assert_eq!(
             page.value_of(settings::FORMAT_ON_SAVE),
             Some(SettingValue::Flag(true)),
@@ -27806,11 +27829,11 @@ mod tests {
         app.open_file(&file);
         app.open_settings();
 
-        let page = app.settings_page.as_mut().expect("the page is open");
+        let page = app.settings_state.settings_page.as_mut().expect("the page is open");
         page.set_scope(SettingScope::Workspace);
         app.reload_the_settings_page();
 
-        let page = app.settings_page.as_ref().expect("the page is open");
+        let page = app.settings_state.settings_page.as_ref().expect("the page is open");
         assert_eq!(
             page.value_of(settings::FONT_SIZE),
             Some(SettingValue::Number(20.0)),
@@ -27840,7 +27863,7 @@ mod tests {
         let directory = scratch_dir("user-settings-json");
         let path = directory.join("settings.json");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.settings_path = Some(path.clone());
+        app.settings_state.settings_path = Some(path.clone());
 
         assert!(app.run_named_command("workbench.openSettingsJson"));
 
@@ -27869,11 +27892,11 @@ mod tests {
         let (directory, file) =
             a_workspace_file_with_settings("workspace-lets-go", "{ \"editor.fontSize\": 20 }");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.settings_path = Some(directory.join("user-settings.json"));
-        app.user_zoom = Zoom::of(120.0);
-        app.zoom = Zoom::of(120.0);
+        app.settings_state.settings_path = Some(directory.join("user-settings.json"));
+        app.settings_state.user_zoom = Zoom::of(120.0);
+        app.settings_state.zoom = Zoom::of(120.0);
         app.open_file(&file);
-        assert_eq!(app.zoom.percent, 20.0 / 14.0 * 100.0, "the workspace says what the size is");
+        assert_eq!(app.settings_state.zoom.percent, 20.0 / 14.0 * 100.0, "the workspace says what the size is");
 
         // The folder of the path is clicked on, and the tree of the workspace
         // does not hold it: the workspace lets go of the tree, and of the
@@ -27892,9 +27915,9 @@ mod tests {
         };
         app.go_to_the_place_of_the_path(&strip, Point { x: 10.0, y: 10.0 });
 
-        assert!(app.open_workspace.is_none(), "the workspace let go");
+        assert!(app.session_state.open_workspace.is_none(), "the workspace let go");
         assert_eq!(
-            app.zoom.percent, 120.0,
+            app.settings_state.zoom.percent, 120.0,
             "the size of the user is in force again"
         );
     }
@@ -27904,9 +27927,9 @@ mod tests {
         let (directory, file) =
             a_workspace_file_with_settings("workspace-keeps-tree", "{ \"editor.fontSize\": 20 }");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.settings_path = Some(directory.join("user-settings.json"));
-        app.user_zoom = Zoom::of(120.0);
-        app.zoom = Zoom::of(120.0);
+        app.settings_state.settings_path = Some(directory.join("user-settings.json"));
+        app.settings_state.user_zoom = Zoom::of(120.0);
+        app.settings_state.zoom = Zoom::of(120.0);
         app.open_file(&file);
 
         // The folder of the path is clicked on, and the tree of the workspace
@@ -27925,9 +27948,9 @@ mod tests {
         };
         app.go_to_the_place_of_the_path(&strip, Point { x: 10.0, y: 10.0 });
 
-        assert!(app.open_workspace.is_some(), "the workspace stays");
+        assert!(app.session_state.open_workspace.is_some(), "the workspace stays");
         assert_eq!(
-            app.zoom.percent, 20.0 / 14.0 * 100.0,
+            app.settings_state.zoom.percent, 20.0 / 14.0 * 100.0,
             "the size of the workspace is still the one in force"
         );
     }
@@ -28354,7 +28377,7 @@ mod tests {
     fn the_setting_that_turns_the_formatting_while_typing_off_is_in_the_page() {
         let app = NativeApplication::new(None).expect("the application starts");
         let values = app.settings_values();
-        let page = settings::catalog(&values, &app.theme_registry);
+        let page = settings::catalog(&values, &app.extensions_state.theme_registry);
         let setting = page
             .iter()
             .find(|setting| setting.id == settings::FORMAT_ON_TYPE)
@@ -28380,11 +28403,11 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         // The settings of the person are written into a file of this test,
         // not into the file of the person who is running the tests.
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
 
         app.put_the_setting(settings::FORMAT_ON_TYPE, &SettingValue::Flag(false));
 
-        assert!(!app.format_on_type, "the editor does not ask the server");
+        assert!(!app.settings_state.format_on_type, "the editor does not ask the server");
         let written = fs::read_to_string(directory.join("settings.json")).unwrap();
         assert!(
             written.contains("editor.formatOnType"),
@@ -28398,7 +28421,7 @@ mod tests {
         fs::write(&path, "fn main( ){}\n").unwrap();
 
         let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-        app.format_on_save = true;
+        app.settings_state.format_on_save = true;
         let tab = app.tabs.active().map(|tab| tab.id).expect("there is a tab");
         app.save_tab(tab);
 
@@ -28427,7 +28450,7 @@ mod tests {
         }];
         assert!(app.apply_formatting(edits, before), "the text changed");
         assert_eq!(
-            app.formatted_at,
+            app.settings_state.formatted_at,
             Some(app.editor().version()),
             "the editor knows that the text is formatted"
         );
@@ -28438,7 +28461,7 @@ mod tests {
         let tab = app.tabs.active().map(|tab| tab.id).expect("there is a tab");
         app.format_the_file_that_was_saved(tab);
         assert!(
-            app.formatting.is_none(),
+            app.language_state.formatting.is_none(),
             "the server is not asked to format the same text twice"
         );
     }
@@ -28453,7 +28476,7 @@ mod tests {
         // The server says there is nothing to change.
         assert!(!app.apply_formatting(Vec::new(), before));
         assert_eq!(
-            app.formatted_at,
+            app.settings_state.formatted_at,
             Some(app.editor().version()),
             "the editor knows that the text is formatted"
         );
@@ -28462,7 +28485,7 @@ mod tests {
     #[test]
     fn a_second_format_request_is_not_sent_while_one_is_on_its_way() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.formatting = Some(app.editor().version());
+        app.language_state.formatting = Some(app.editor().version());
 
         app.request_format();
         assert!(
@@ -28557,7 +28580,7 @@ mod tests {
         app.format_on_type("}");
         assert!(app.status.is_none(), "the editor must not ask anybody");
         assert!(
-            app.on_type_formatting.is_none(),
+            app.language_state.on_type_formatting.is_none(),
             "no request may be on its way"
         );
         assert_eq!(app.editor().text(), "fn main() {}\n", "the text is untouched");
@@ -28571,12 +28594,12 @@ mod tests {
         let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
         app.panes[0].document_uri = Some(codeweaver_lsp::protocol::file_uri(&path));
         // The server has said that it does not do this.
-        app.on_type_off = true;
+        app.language_state.on_type_off = true;
 
         app.format_on_type("}");
         assert!(app.status.is_none(), "the editor must not ask again");
         assert!(
-            app.on_type_formatting.is_none(),
+            app.language_state.on_type_formatting.is_none(),
             "no request may be on its way"
         );
     }
@@ -28589,11 +28612,11 @@ mod tests {
         let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
         app.panes[0].document_uri = Some(codeweaver_lsp::protocol::file_uri(&path));
         // A request is on its way.
-        app.on_type_formatting = Some(7);
+        app.language_state.on_type_formatting = Some(7);
 
         app.format_on_type("}");
         assert_eq!(
-            app.on_type_formatting,
+            app.language_state.on_type_formatting,
             Some(7),
             "the request that is on its way is left alone"
         );
@@ -28730,10 +28753,10 @@ mod tests {
             old_name: "main".to_owned(),
         };
         app.apply_rename(rename_edit(&uri, "run"), &request);
-        assert!(app.rename_preview.is_some(), "the renaming waits");
+        assert!(app.language_state.rename_preview.is_some(), "the renaming waits");
 
         app.handle_rename_preview_key(&named(NamedKey::Escape));
-        assert!(app.rename_preview.is_none(), "the renaming is over");
+        assert!(app.language_state.rename_preview.is_none(), "the renaming is over");
         assert_eq!(app.editor().text(), "fn main() {}\n", "nothing was changed");
         assert_eq!(app.editor().version(), before, "the text is untouched");
     }
@@ -28741,7 +28764,7 @@ mod tests {
     #[test]
     fn a_rename_that_waits_takes_every_key() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.rename_preview = Some(RenamePreview {
+        app.language_state.rename_preview = Some(RenamePreview {
             edit: WorkspaceEdit::default(),
             request: RenameRequest {
                 uri: "file:///C:/work/main.rs".to_owned(),
@@ -28755,7 +28778,7 @@ mod tests {
 
         // Nothing may happen behind the renaming that the user cannot see.
         assert!(app.handle_rename_preview_key(&character("x")));
-        assert!(app.rename_preview.is_some(), "the renaming still waits");
+        assert!(app.language_state.rename_preview.is_some(), "the renaming still waits");
         assert!(
             app.status
                 .as_ref()
@@ -28769,7 +28792,7 @@ mod tests {
     fn a_rename_that_waits_is_a_modal_box() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         assert!(!app.a_modal_is_open(), "there is no box at the start");
-        app.rename_preview = Some(RenamePreview {
+        app.language_state.rename_preview = Some(RenamePreview {
             edit: WorkspaceEdit::default(),
             request: RenameRequest {
                 uri: "file:///C:/work/main.rs".to_owned(),
@@ -29174,16 +29197,16 @@ mod tests {
     fn the_list_of_actions_is_picked_with_the_arrow_keys() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         let uri = "file:///tmp/main.rs";
-        app.actions = Some(
+        app.language_state.actions = Some(
             ActionPopup::new(vec![code_action(uri, "one"), code_action(uri, "two")])
                 .expect("there is a list"),
         );
 
         app.handle_action_key(&named(NamedKey::ArrowDown));
-        let actions = app.actions.as_ref().expect("the list is open");
+        let actions = app.language_state.actions.as_ref().expect("the list is open");
         assert_eq!(actions.selected(), 1);
         app.handle_action_key(&named(NamedKey::ArrowUp));
-        let actions = app.actions.as_ref().expect("the list is open");
+        let actions = app.language_state.actions.as_ref().expect("the list is open");
         assert_eq!(actions.selected(), 0);
     }
 
@@ -29204,7 +29227,7 @@ mod tests {
                 .contains("没有可以跑的命令"),
             "the editor has to say that there is nothing to run"
         );
-        assert!(!app.task_panel, "there is no output without a task");
+        assert!(!app.tasks_state.task_panel, "there is no output without a task");
     }
 
     #[test]
@@ -29213,7 +29236,7 @@ mod tests {
         let file = directory.join("notes.txt");
         fs::write(&file, "notes\n").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.task = Some(
+        app.tasks_state.task = Some(
             Task::start(
                 "cmd",
                 &["/c".to_owned(), "ping -n 20 127.0.0.1 > nul".to_owned()],
@@ -29266,7 +29289,7 @@ mod tests {
     fn the_output_panel_takes_the_room_at_the_bottom() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         assert_eq!(app.task_panel_height(), 0.0);
-        app.task_panel = true;
+        app.tasks_state.task_panel = true;
         assert_eq!(app.task_panel_height(), TASK_PANEL_HEIGHT);
     }
 
@@ -29274,7 +29297,7 @@ mod tests {
     fn the_output_of_the_task_is_collected() {
         let directory = scratch_dir("task-collect");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.task = Some(
+        app.tasks_state.task = Some(
             Task::start(
                 "cmd",
                 &[
@@ -29292,8 +29315,7 @@ mod tests {
             if app.pump_task() {
                 noticed = true;
             }
-            if app
-                .task_output
+            if app.tasks_state.task_output
                 .lines
                 .iter()
                 .any(|line| line.contains("the task says hello"))
@@ -29304,12 +29326,12 @@ mod tests {
         }
         assert!(noticed, "the editor has to notice what the task said");
         assert!(
-            app.task_output
+            app.tasks_state.task_output
                 .lines
                 .iter()
                 .any(|line| line.contains("the task says hello")),
             "got {:?}",
-            app.task_output.lines
+            app.tasks_state.task_output.lines
         );
     }
 
@@ -29320,7 +29342,7 @@ mod tests {
         let mut app = NativeApplication::new(None).unwrap();
         app.set_session_path(session.clone());
         app.select_bottom_tab(BottomTab::Output);
-        app.bottom_height = Some(310.0);
+        app.layout_state.bottom_height = Some(310.0);
         app.hide_bottom_panel();
 
         let mut restored = NativeApplication::new(None).unwrap();
@@ -29348,10 +29370,10 @@ mod tests {
     #[test]
     fn the_escape_key_closes_the_output_of_the_task() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.task_panel = true;
+        app.tasks_state.task_panel = true;
 
         assert!(app.handle_task_key(&named(NamedKey::Escape)));
-        assert!(!app.task_panel, "the panel is closed");
+        assert!(!app.tasks_state.task_panel, "the panel is closed");
     }
 
     #[test]
@@ -29366,7 +29388,7 @@ mod tests {
         let first_uri = codeweaver_lsp::protocol::file_uri(&first);
         app.panes[0].document_uri = Some(first_uri.clone());
         // The operations were asked about the first file.
-        app.action_target = Some((first_uri.clone(), app.editor().version()));
+        app.language_state.action_target = Some((first_uri.clone(), app.editor().version()));
 
         // The user looks at the other file before picking one.
         assert!(app.open_file(&second));
@@ -29414,12 +29436,12 @@ mod tests {
     fn the_list_of_actions_goes_away_when_it_is_cancelled() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         let uri = "file:///tmp/main.rs";
-        app.actions = Some(
+        app.language_state.actions = Some(
             ActionPopup::new(vec![code_action(uri, "one")]).expect("there is a list"),
         );
 
         app.handle_action_key(&named(NamedKey::Escape));
-        assert!(app.actions.is_none());
+        assert!(app.language_state.actions.is_none());
         assert!(
             app.status
                 .as_ref()
@@ -29487,7 +29509,7 @@ mod tests {
 
         app.modifiers = ModifiersState::default();
         // The limit of the size of a file is found by its name.
-        let page = app.settings_page.as_mut().expect("the page is open");
+        let page = app.settings_state.settings_page.as_mut().expect("the page is open");
         page.type_text("语法高亮的大小上限");
         assert_eq!(page.visible().len(), 1, "only the limit is left");
         assert!(app.handle_page_key(&named(NamedKey::ArrowRight), None));
@@ -29510,7 +29532,7 @@ mod tests {
         // page, and not into the document behind it.
         assert!(app.handle_page_key(&character("x"), Some("x")));
         assert_eq!(app.editor().text(), "", "the text is not touched");
-        let page = app.settings_page.as_ref().expect("the page stays open");
+        let page = app.settings_state.settings_page.as_ref().expect("the page stays open");
         assert_eq!(page.search(), "x", "the letter is in the search box");
     }
 
@@ -29947,7 +29969,7 @@ mod tests {
         // not know where to run it -- and the command is kept anyway.
         app.handle_command_key(&named(NamedKey::Enter), None);
         assert!(app.command_box.is_none(), "the box is closed");
-        assert_eq!(app.command_history, vec!["cat".to_owned()]);
+        assert_eq!(app.search_state.command_history, vec!["cat".to_owned()]);
         let status = app.status.clone().unwrap_or_default();
         assert!(status.contains("不知道在哪儿跑"), "got {status}");
 
@@ -29974,7 +29996,7 @@ mod tests {
         app.modifiers = ModifiersState::default();
 
         app.handle_command_key(&named(NamedKey::Enter), None);
-        assert!(app.command_history.is_empty(), "nothing was run");
+        assert!(app.search_state.command_history.is_empty(), "nothing was run");
         let status = app.status.clone().unwrap_or_default();
         assert!(status.contains("不能是空的"), "got {status}");
     }
@@ -30016,13 +30038,13 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.handle_palette_key(&character("p"), None));
-        let palette = app.palette.as_ref().expect("the panel is open");
+        let palette = app.search_state.palette.as_ref().expect("the panel is open");
         assert!(!palette.is_empty(), "the editor has commands to show");
 
         // The keys go to the panel while it is open.
         app.modifiers = ModifiersState::default();
         assert!(app.handle_palette_key(&character("x"), Some("x")));
-        let palette = app.palette.as_ref().expect("the panel is open");
+        let palette = app.search_state.palette.as_ref().expect("the panel is open");
         assert_eq!(palette.input().text(), "x");
     }
 
@@ -30037,7 +30059,7 @@ mod tests {
         for letter in ["s", "e", "t", "t"] {
             app.handle_palette_key(&character(letter), Some(letter));
         }
-        let palette = app.palette.as_ref().expect("the panel is open");
+        let palette = app.search_state.palette.as_ref().expect("the panel is open");
         // The word is found in more than one command — the panel is fuzzy —
         // but the command that opens the settings is the one that matches the
         // word best, so it is the one that is picked.
@@ -30049,8 +30071,8 @@ mod tests {
 
         // Enter runs it: the settings panel opens.
         app.handle_palette_key(&named(NamedKey::Enter), None);
-        assert!(app.palette.is_none(), "the panel of the commands is closed");
-        assert!(app.settings_page.is_some(), "the command ran");
+        assert!(app.search_state.palette.is_none(), "the panel of the commands is closed");
+        assert!(app.settings_state.settings_page.is_some(), "the command ran");
     }
 
     #[test]
@@ -30061,7 +30083,7 @@ mod tests {
         app.modifiers = ModifiersState::default();
 
         assert!(app.handle_palette_key(&named(NamedKey::Escape), None));
-        assert!(app.palette.is_none(), "the panel is closed");
+        assert!(app.search_state.palette.is_none(), "the panel is closed");
     }
 
     #[test]
@@ -30072,7 +30094,7 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         // A `$1` that is written twice: the two places are one step of the
         // walk, and what is typed stands in both of them.
-        app.snippet = completion::SnippetSession::new(vec![
+        app.language_state.snippet = completion::SnippetSession::new(vec![
             completion::SnippetPlaceholder {
                 index: 1,
                 start: 4,
@@ -30205,7 +30227,7 @@ mod tests {
     fn the_page_of_the_keys_lists_the_commands_with_their_keys() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.open_shortcuts();
-        let page = app.shortcuts_page.as_ref().expect("the page is open");
+        let page = app.settings_state.shortcuts_page.as_ref().expect("the page is open");
         let rows = page.rows();
         assert!(rows.len() > 2, "the commands are there");
         assert!(
@@ -30233,7 +30255,7 @@ mod tests {
             "the chord is the command's"
         );
         assert_eq!(
-            app.settings_page
+            app.settings_state.settings_page
                 .as_ref()
                 .expect("the page is open")
                 .search(),
@@ -30247,22 +30269,21 @@ mod tests {
     fn a_key_is_given_to_a_command_on_the_page_of_the_keys() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.open_shortcuts();
-        let index = app
-            .shortcuts_page
+        let index = app.settings_state.shortcuts_page
             .as_ref()
             .expect("the page is open")
             .rows()
             .iter()
             .position(|row| row.title.contains("格式化文档"))
             .expect("the command is listed");
-        let page = app.shortcuts_page.as_mut().expect("the page is open");
+        let page = app.settings_state.shortcuts_page.as_mut().expect("the page is open");
         for _ in 0..index {
             page.move_selection(1);
         }
         // Enter waits for the new key.
         app.handle_page_key(&named(NamedKey::Enter), None);
         assert!(
-            app.shortcuts_page
+            app.settings_state.shortcuts_page
                 .as_ref()
                 .expect("the page is open")
                 .recording(),
@@ -30286,7 +30307,7 @@ mod tests {
         let said = app.status.clone().expect("the editor says what it did");
         assert!(said.contains("Ctrl+Alt+K"), "got {said}");
         assert!(
-            !app.shortcuts_page
+            !app.settings_state.shortcuts_page
                 .as_ref()
                 .expect("the page is open")
                 .recording(),
@@ -30297,15 +30318,14 @@ mod tests {
     /// Opens the page of the keys, with the command that is named picked.
     fn the_page_of_the_keys(app: &mut NativeApplication, title: &str) {
         app.open_shortcuts();
-        let index = app
-            .shortcuts_page
+        let index = app.settings_state.shortcuts_page
             .as_ref()
             .expect("the page is open")
             .rows()
             .iter()
             .position(|row| row.title.contains(title))
             .expect("the command is listed");
-        let page = app.shortcuts_page.as_mut().expect("the page is open");
+        let page = app.settings_state.shortcuts_page.as_mut().expect("the page is open");
         for _ in 0..index {
             page.move_selection(1);
         }
@@ -30319,7 +30339,7 @@ mod tests {
         // The file of the keys of the user is not the file of the project.
         let user = scratch_dir("keybindings-written-user").join("keybindings.json");
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.keybindings_path = Some(user.clone());
+        app.settings_state.keybindings_path = Some(user.clone());
 
         the_page_of_the_keys(&mut app, "格式化文档");
         // Enter waits for the new key.
@@ -30342,7 +30362,7 @@ mod tests {
         fs::write(&file, "the first line\n").expect("the file is written");
         let user = scratch_dir("keybindings-next-run-user").join("keybindings.json");
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-        app.keybindings_path = Some(user.clone());
+        app.settings_state.keybindings_path = Some(user.clone());
 
         the_page_of_the_keys(&mut app, "格式化文档");
         app.handle_page_key(&named(NamedKey::Enter), None);
@@ -30377,7 +30397,7 @@ mod tests {
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
         // The folder of the file of the keys is the file itself: the key
         // cannot be written there.
-        app.keybindings_path = Some(file.join("keybindings.json"));
+        app.settings_state.keybindings_path = Some(file.join("keybindings.json"));
 
         the_page_of_the_keys(&mut app, "格式化文档");
         app.handle_page_key(&named(NamedKey::Enter), None);
@@ -30516,7 +30536,7 @@ mod tests {
     #[test]
     fn the_context_keys_say_how_many_folders_the_workspace_has() {
         let mut app = app_with_file("context-keys-workspace");
-        app.open_workspace = Some(workspace_file::Workspace {
+        app.session_state.open_workspace = Some(workspace_file::Workspace {
             path: scratch_dir("context-keys-workspace-file").join("thing.code-workspace"),
             name: "Thing".to_owned(),
             roots: vec![
@@ -31501,7 +31521,7 @@ mod tests {
             "the key belongs to the command, not to the console"
         );
         assert!(
-            !app.console_has_focus,
+            !app.layout_state.console_has_focus,
             "the keyboard went back to the editor"
         );
     }
@@ -31646,13 +31666,13 @@ mod tests {
     fn the_extensions_section_lists_what_is_installed() {
         let (directory, _) = a_project_with_an_extension("extensions-view");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
-        assert_eq!(app.extensions.len(), 1);
-        assert!(app.extensions[0].enabled, "an extension is on by default");
+        assert_eq!(app.extensions_state.extensions.len(), 1);
+        assert!(app.extensions_state.extensions[0].enabled, "an extension is on by default");
 
-        app.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
+        app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].title, "浏览扩展市场…");
@@ -31666,18 +31686,18 @@ mod tests {
         let (directory, _) = a_project_with_an_extension("extensions-toggle");
         let store = directory.join("extensions.json");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(store.clone());
+        app.extensions_state.extension_store_path = Some(store.clone());
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
         app.toggle_extension("one");
-        assert!(!app.extensions[0].enabled, "the extension is off");
+        assert!(!app.extensions_state.extensions[0].enabled, "the extension is off");
         let loaded = extensions::read_store(&store);
         assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
         assert!(loaded.store.is_disabled("one"), "the switch is on disk");
 
         // Switching it on again takes the entry out of the file.
         app.toggle_extension("one");
-        assert!(app.extensions[0].enabled);
+        assert!(app.extensions_state.extensions[0].enabled);
         let loaded = extensions::read_store(&store);
         assert!(!loaded.store.is_disabled("one"));
     }
@@ -31688,14 +31708,14 @@ mod tests {
         let (mut app, _) = an_editor_with_its_own_extension_folder("extensions-toggle-host");
         assert!(app.install_the_extension(&source.display().to_string()));
         assert_eq!(
-            extension_host::specs_of(&app.extensions).len(),
+            extension_host::specs_of(&app.extensions_state.extensions).len(),
             1,
             "the host is told about the extension"
         );
 
         app.toggle_extension("my-tool");
         assert!(
-            extension_host::specs_of(&app.extensions).is_empty(),
+            extension_host::specs_of(&app.extensions_state.extensions).is_empty(),
             "the host is not told about an extension that is off"
         );
 
@@ -31707,7 +31727,7 @@ mod tests {
         });
         app.toggle_extension("my-tool");
         assert!(
-            app.extension_host_problem.is_some(),
+            app.extensions_state.extension_host_problem.is_some(),
             "the host was started again"
         );
     }
@@ -31716,9 +31736,9 @@ mod tests {
     fn an_empty_extensions_section_says_where_to_put_one() {
         let directory = scratch_dir("extensions-empty-section");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(Vec::new());
-        app.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
+        app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
 
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         assert_eq!(rows.len(), 3);
@@ -31752,7 +31772,7 @@ mod tests {
 
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
-        app.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
+        app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
 
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         assert_eq!(rows.len(), 3, "the error has a row of its own");
@@ -31797,7 +31817,7 @@ mod tests {
     fn the_command_of_an_extension_is_in_the_command_table() {
         let directory = a_project_with_an_extension_that_has_commands("extension-command", true);
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
         let command = app
@@ -31812,11 +31832,11 @@ mod tests {
     fn the_command_of_an_extension_is_in_the_panel() {
         let directory = a_project_with_an_extension_that_has_commands("extension-panel", true);
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
         app.open_palette();
-        let palette = app.palette.as_ref().expect("the panel is open");
+        let palette = app.search_state.palette.as_ref().expect("the panel is open");
         let found = palette
             .rows()
             .into_iter()
@@ -31829,7 +31849,7 @@ mod tests {
     fn an_extension_that_is_switched_off_takes_its_command_with_it() {
         let directory = a_project_with_an_extension_that_has_commands("extension-switch-off", true);
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
         assert!(app.commands.get("one.go").is_some(), "the command is there");
 
@@ -31838,14 +31858,14 @@ mod tests {
             app.commands.get("one.go").is_none(),
             "the command of an extension that is off is gone"
         );
-        assert!(app.extension_commands.is_empty());
+        assert!(app.extensions_state.extension_commands.is_empty());
     }
 
     #[test]
     fn the_command_of_an_extension_without_a_program_says_that_it_cannot_run() {
         let directory = a_project_with_an_extension_that_has_commands("extension-no-main", false);
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
         assert!(app.run_named_command("one.go"));
@@ -31857,9 +31877,9 @@ mod tests {
     fn the_command_of_an_extension_without_a_host_says_that_there_is_none() {
         let directory = a_project_with_an_extension_that_has_commands("extension-no-host", true);
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
-        assert!(app.extension_hosts.is_empty(), "there is no host");
+        assert!(app.extensions_state.extension_hosts.is_empty(), "there is no host");
 
         assert!(app.run_named_command("one.go"));
         let status = app.status.clone().expect("the editor says something");
@@ -31879,9 +31899,8 @@ mod tests {
         });
         app.start_extension_host();
 
-        assert!(app.extension_hosts.is_empty(), "there is no host");
-        let problem = app
-            .extension_host_problem
+        assert!(app.extensions_state.extension_hosts.is_empty(), "there is no host");
+        let problem = app.extensions_state.extension_host_problem
             .clone()
             .expect("the editor says why");
         assert!(problem.contains("宿主起不来"), "got {problem}");
@@ -32212,7 +32231,7 @@ mod tests {
 
         let mut second = NativeApplication::new(None).unwrap();
         second.set_session_path(session);
-        assert_eq!(second.recent_projects, vec![selected.clone()]);
+        assert_eq!(second.session_state.recent_projects, vec![selected.clone()]);
         let rows = second.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 300.0));
         assert!(rows.iter().any(|row| row.action == SideBarAction::OpenFolder(selected.clone())));
     }
@@ -32226,7 +32245,7 @@ mod tests {
 
         assert!(app.run_named_command("workbench.commandPalette"));
         assert_eq!(
-            app.recent.commands.first().map(String::as_str),
+            app.session_state.recent.commands.first().map(String::as_str),
             Some("workbench.commandPalette"),
             "the command that ran is one of the commands that were used lately"
         );
@@ -32235,7 +32254,7 @@ mod tests {
         let mut second = NativeApplication::new(None).unwrap();
         second.set_session_path(session);
         assert_eq!(
-            second.recent.commands.first().map(String::as_str),
+            second.session_state.recent.commands.first().map(String::as_str),
             Some("workbench.commandPalette")
         );
     }
@@ -32255,7 +32274,7 @@ mod tests {
         assert!(app.open_file(&second_file));
         // A file that is opened again comes back to the front.
         assert!(app.open_file(&first));
-        let files = app.recent.files.clone();
+        let files = app.session_state.recent.files.clone();
         assert_eq!(
             files,
             vec![
@@ -32266,7 +32285,7 @@ mod tests {
 
         let mut second = NativeApplication::new(None).unwrap();
         second.set_session_path(session);
-        assert_eq!(second.recent.files, files);
+        assert_eq!(second.session_state.recent.files, files);
     }
 
     #[test]
@@ -32291,9 +32310,9 @@ mod tests {
         app.resume(&window);
 
         assert!(
-            app.recent.files.is_empty(),
+            app.session_state.recent.files.is_empty(),
             "the file of a window that is put back was not opened now: {:?}",
-            app.recent.files
+            app.session_state.recent.files
         );
     }
 
@@ -32585,17 +32604,17 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
         let panel = Rect::new(0.0, 0.0, 220.0, 600.0);
 
-        app.sidebar.section = Section::Builtin(Activity::Search);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::Search);
         assert_eq!(
             app.sidebar_rows(panel)[0].action,
             SideBarAction::RunCommand("workspace.openFolder".to_owned())
         );
-        app.sidebar.section = Section::Builtin(Activity::SourceControl);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
         assert_eq!(
             app.sidebar_rows(panel)[0].action,
             SideBarAction::RunCommand("git.showChanges".to_owned())
         );
-        app.sidebar.section = Section::Builtin(Activity::Debug);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::Debug);
         assert_eq!(
             app.sidebar_rows(panel)[0].action,
             SideBarAction::RunCommand("debug.start".to_owned())
@@ -32619,7 +32638,7 @@ mod tests {
                 },
             ],
         });
-        app.sidebar.section = Section::Builtin(Activity::SourceControl);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
 
         let rows = app.sidebar_rows(Rect::new(0.0, 28.0, 220.0, 600.0));
 
@@ -33007,8 +33026,8 @@ mod tests {
         let folder = directory.join("extensions");
         fs::create_dir_all(&folder).expect("the folder is made");
         let mut app = an_editor_with_settings_in(directory.join("settings.json"));
-        app.extension_folder = Some(folder.clone());
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_folder = Some(folder.clone());
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![folder.clone()]);
         (app, folder)
     }
@@ -33030,11 +33049,11 @@ mod tests {
     /// An editor whose settings are in the file that is named.
     fn an_editor_with_settings_in(path: PathBuf) -> NativeApplication {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.settings_path = Some(path.clone());
-        app.user_settings = UserSettings::read(Some(path.clone()));
+        app.settings_state.settings_path = Some(path.clone());
+        app.settings_state.user_settings = UserSettings::read(Some(path.clone()));
         // The secrets live next to the settings: a check must not read or
         // write the secrets of the person who runs it.
-        app.secrets = secrets::SecretStore::read(Some(&path));
+        app.settings_state.secrets = secrets::SecretStore::read(Some(&path));
         app
     }
 
@@ -33045,15 +33064,15 @@ mod tests {
 
         // The command opens the box that asks for the folder.
         assert!(app.run_named_command("extension.install"));
-        assert!(app.extension_box.is_some(), "the box asks for the path");
+        assert!(app.extensions_state.extension_box.is_some(), "the box asks for the path");
 
-        app.extension_box
+        app.extensions_state.extension_box
             .as_mut()
             .expect("the box is open")
             .set_text(&source.display().to_string());
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
 
-        assert_eq!(app.extensions.len(), 1, "the extension is installed");
+        assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is installed");
         assert!(
             app.commands.get("my-tool.go").is_some(),
             "its command is in the command table"
@@ -33062,7 +33081,7 @@ mod tests {
             folder.join("my-tool").is_dir(),
             "the extension is in the folder of the user"
         );
-        assert!(app.extension_box.is_none(), "the box is closed");
+        assert!(app.extensions_state.extension_box.is_none(), "the box is closed");
         let said = app.status.clone().expect("the editor says what it did");
         assert!(said.contains("装好了"), "got {said}");
     }
@@ -33076,11 +33095,11 @@ mod tests {
         app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
 
         assert_eq!(
-            app.secrets.get("github.token"),
+            app.settings_state.secrets.get("github.token"),
             Some("ghp_abcdefghijklmnop"),
             "the secret is in the store"
         );
-        assert!(app.secrets.has("github.token"), "the secret is in the store");
+        assert!(app.settings_state.secrets.has("github.token"), "the secret is in the store");
         // The store is next to the settings of the person.
         let file = settings
             .parent()
@@ -33098,7 +33117,7 @@ mod tests {
         let (mut app, _directory) = an_editor_with_its_own_settings("secrets-mask");
         app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
 
-        let masked = app.secrets.mask("the token is ghp_abcdefghijklmnop");
+        let masked = app.settings_state.secrets.mask("the token is ghp_abcdefghijklmnop");
 
         assert!(!masked.contains("ghp_abcdefghijklmnop"), "got {masked}");
         assert!(masked.contains("{github.token}"), "got {masked}");
@@ -33111,7 +33130,7 @@ mod tests {
 
         app.put_a_secret("github.token", "");
 
-        assert!(!app.secrets.has("github.token"), "the secret is gone");
+        assert!(!app.settings_state.secrets.has("github.token"), "the secret is gone");
         let said = app.status.clone().expect("the editor says what it did");
         assert!(said.contains("拿掉了"), "got {said}");
     }
@@ -33123,7 +33142,7 @@ mod tests {
 
         app.open_settings();
 
-        let page = app.settings_page.as_ref().expect("the page is open");
+        let page = app.settings_state.settings_page.as_ref().expect("the page is open");
         let secret = page
             .settings()
             .iter()
@@ -33144,7 +33163,7 @@ mod tests {
         let (mut app, _directory) = an_editor_with_its_own_settings("secrets-terminal");
         app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
 
-        let variables = app.secrets.environment();
+        let variables = app.settings_state.secrets.environment();
 
         assert!(
             variables.contains(&("GITHUB_TOKEN".to_owned(), "ghp_abcdefghijklmnop".to_owned())),
@@ -33211,7 +33230,7 @@ mod tests {
             &[],
             &codeweaver_context::BudgetPolicy::default(),
             &mut cache,
-            &|text| app.secrets.mask(text),
+            &|text| app.settings_state.secrets.mask(text),
         );
 
         let text: String = snapshot
@@ -33271,13 +33290,13 @@ mod tests {
 
         // The command opens the box that asks for the path.
         assert!(app.run_named_command("extension.install"));
-        app.extension_box
+        app.extensions_state.extension_box
             .as_mut()
             .expect("the box is open")
             .set_text(&package.display().to_string());
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
 
-        assert_eq!(app.extensions.len(), 1, "the extension is installed");
+        assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is installed");
         assert!(
             app.commands.get("my-tool.go").is_some(),
             "its command is in the command table"
@@ -33290,7 +33309,7 @@ mod tests {
             folder.join("my-tool").join("main.js").is_file(),
             "the program came along"
         );
-        assert!(app.extension_box.is_none(), "the box is closed");
+        assert!(app.extensions_state.extension_box.is_none(), "the box is closed");
         let said = app.status.clone().expect("the editor says what it did");
         assert!(said.contains("装好了"), "got {said}");
         assert!(said.contains("zip"), "the package is named: got {said}");
@@ -33305,16 +33324,16 @@ mod tests {
             an_editor_with_its_own_extension_folder("extension-install-not-an-extension-editor");
 
         assert!(app.run_named_command("extension.install"));
-        app.extension_box
+        app.extensions_state.extension_box
             .as_mut()
             .expect("the box is open")
             .set_text(&source.display().to_string());
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
 
-        assert!(app.extensions.is_empty(), "nothing was installed");
+        assert!(app.extensions_state.extensions.is_empty(), "nothing was installed");
         let said = app.status.clone().expect("the editor says why");
         assert!(said.contains("extension.json"), "got {said}");
-        assert!(app.extension_box.is_some(), "the box stays open");
+        assert!(app.extensions_state.extension_box.is_some(), "the box stays open");
     }
 
     #[test]
@@ -33322,12 +33341,12 @@ mod tests {
         let source = an_extension_to_install("twice");
         let (mut app, _) = an_editor_with_its_own_extension_folder("extension-install-twice");
         assert!(app.install_the_extension(&source.display().to_string()));
-        assert_eq!(app.extensions.len(), 1);
+        assert_eq!(app.extensions_state.extensions.len(), 1);
 
         assert!(!app.install_the_extension(&source.display().to_string()));
         let said = app.status.clone().expect("the editor says why");
         assert!(said.contains("已经装过"), "got {said}");
-        assert_eq!(app.extensions.len(), 1, "there is still one extension");
+        assert_eq!(app.extensions_state.extensions.len(), 1, "there is still one extension");
     }
 
     #[test]
@@ -33338,8 +33357,7 @@ mod tests {
         assert!(app.commands.get("my-tool.go").is_some(), "the command is there");
 
         assert!(app.run_named_command("extension.uninstall"));
-        let box_ = app
-            .extension_pick_box
+        let box_ = app.extensions_state.extension_pick_box
             .as_ref()
             .expect("the box lists the extensions");
         assert_eq!(box_.items().len(), 1);
@@ -33360,7 +33378,7 @@ mod tests {
         // The second Enter takes it away.
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
         assert!(!folder.join("my-tool").exists(), "the folder is gone");
-        assert!(app.extensions.is_empty(), "the extension is not there anymore");
+        assert!(app.extensions_state.extensions.is_empty(), "the extension is not there anymore");
         assert!(
             app.commands.get("my-tool.go").is_none(),
             "its command is gone with it"
@@ -33372,8 +33390,7 @@ mod tests {
         let source = an_extension_to_install("forget-source");
         let (mut app, _folder) = an_editor_with_its_own_extension_folder("extension-uninstall-source");
         assert!(app.install_the_extension(&source.display().to_string()));
-        let store_path = app
-            .extension_store_path
+        let store_path = app.extensions_state.extension_store_path
             .clone()
             .expect("the switches have a place");
 
@@ -33385,7 +33402,7 @@ mod tests {
         assert!(app.run_named_command("extension.uninstall"));
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
         app.handle_extension_box_key(&named(NamedKey::Enter), None);
-        assert!(app.extensions.is_empty(), "the extension is gone");
+        assert!(app.extensions_state.extensions.is_empty(), "the extension is gone");
 
         let loaded = extensions::read_store(&store_path);
         assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
@@ -33400,13 +33417,12 @@ mod tests {
     fn the_extension_of_the_project_is_not_taken_away() {
         let (directory, extension) = a_project_with_an_extension("extension-project-stays");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_folder = Some(directory.join("extensions"));
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_folder = Some(directory.join("extensions"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
         assert!(app.run_named_command("extension.uninstall"));
-        let box_ = app
-            .extension_pick_box
+        let box_ = app.extensions_state.extension_pick_box
             .as_ref()
             .expect("the box lists the extensions");
         assert_eq!(box_.items().len(), 1);
@@ -33419,14 +33435,14 @@ mod tests {
         assert!(extension.is_dir(), "the source is still there");
         let said = app.status.clone().expect("the editor says why");
         assert!(said.contains("关掉"), "got {said}");
-        assert!(app.extension_pick_box.is_none(), "the box is closed");
+        assert!(app.extensions_state.extension_pick_box.is_none(), "the box is closed");
     }
 
     #[test]
     fn the_extensions_are_read_again_when_they_are_reloaded() {
         let source = an_extension_to_install("undo");
         let (mut app, folder) = an_editor_with_its_own_extension_folder("extension-reload");
-        assert!(app.extensions.is_empty());
+        assert!(app.extensions_state.extensions.is_empty());
 
         // The extension is put into the folder by hand: the reload is what
         // finds it.
@@ -33438,7 +33454,7 @@ mod tests {
         .expect("the manifest is copied");
 
         assert!(app.run_named_command("extension.reload"));
-        assert_eq!(app.extensions.len(), 1, "the extension is found");
+        assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is found");
         assert!(
             app.commands.get("my-tool.go").is_some(),
             "its command is in the command table"
@@ -33457,14 +33473,13 @@ mod tests {
             args: Vec::new(),
         });
         app.start_extension_host();
-        assert!(app.extension_host_problem.is_some(), "the host could not start");
+        assert!(app.extensions_state.extension_host_problem.is_some(), "the host could not start");
 
         // The reload starts the host again: the reason it could not start is
         // said again, and not the one from before.
-        app.extension_host_problem = Some("the reason from before".to_owned());
+        app.extensions_state.extension_host_problem = Some("the reason from before".to_owned());
         app.reload_the_extensions();
-        let problem = app
-            .extension_host_problem
+        let problem = app.extensions_state.extension_host_problem
             .clone()
             .expect("the host was asked again");
         assert!(problem.contains("宿主起不来"), "got {problem}");
@@ -33521,7 +33536,7 @@ mod tests {
         // when the extension is there, and it is told about that extension.
         assert!(app.install_the_extension(&source.display().to_string()));
         app.start_extension_host();
-        assert!(!app.extension_hosts.is_empty(), "the host is running");
+        assert!(!app.extensions_state.extension_hosts.is_empty(), "the host is running");
 
         // What the host said about the extensions it was told is in the log.
         let mut said = String::new();
@@ -33607,7 +33622,7 @@ mod tests {
     fn an_editor_with_a_view(name: &str, with_main: bool) -> NativeApplication {
         let directory = a_project_with_an_extension_that_has_a_view(name, with_main);
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
         app
     }
@@ -33663,7 +33678,7 @@ mod tests {
         )
         .expect("the rows are put in the view");
 
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "第一条");
@@ -33692,7 +33707,7 @@ mod tests {
         )
         .expect("the rows are put in the view again");
 
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         assert_eq!(rows.len(), 1, "the second call replaced the first one");
         assert_eq!(rows[0].title, "只有这一条");
@@ -33724,7 +33739,7 @@ mod tests {
     fn an_editor_with_a_manifest(name: &str, manifest: &str) -> NativeApplication {
         let directory = a_project_with_a_manifest(name, manifest);
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
         app
     }
@@ -33801,7 +33816,7 @@ mod tests {
         .expect("the process starts");
         assert!(answer["pid"].as_u64().is_some_and(|pid| pid > 0), "got {answer}");
         assert_eq!(
-            app.extension_processes.len(),
+            app.extensions_state.extension_processes.len(),
             1,
             "the editor holds the process of the extension"
         );
@@ -33827,13 +33842,13 @@ mod tests {
         // asked, and the handle is taken back.
         for _ in 0..40 {
             app.reap_the_extension_processes();
-            if app.extension_processes.is_empty() {
+            if app.extensions_state.extension_processes.is_empty() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(
-            app.extension_processes.is_empty(),
+            app.extensions_state.extension_processes.is_empty(),
             "the editor does not keep the shell of a process that is gone"
         );
     }
@@ -33939,19 +33954,18 @@ mod tests {
         )
         .expect("the theme is written");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
-        assert_eq!(app.extension_contrib.themes.len(), 1);
-        let theme = app
-            .theme_registry
+        assert_eq!(app.extensions_state.extension_contrib.themes.len(), 1);
+        let theme = app.extensions_state.theme_registry
             .by_id("one.night")
             .expect("the theme of the extension is in the registry");
         assert_eq!(theme.label, "One Night");
 
         // The person can pick it in the settings.
         let values = app.settings_values();
-        let page = settings::catalog(&values, &app.theme_registry);
+        let page = settings::catalog(&values, &app.extensions_state.theme_registry);
         let choice = page
             .iter()
             .find(|setting| setting.id == settings::COLOR_THEME)
@@ -34005,11 +34019,11 @@ mod tests {
         )
         .expect("the snippets are written");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
-        assert_eq!(app.extension_contrib.snippets.len(), 1);
-        let items = app.extension_contrib.items_of("Rust");
+        assert_eq!(app.extensions_state.extension_contrib.snippets.len(), 1);
+        let items = app.extensions_state.extension_contrib.items_of("Rust");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].label, "dbg");
         assert_eq!(items[0].insert_text.as_deref(), Some("dbg!($1);"));
@@ -34030,10 +34044,10 @@ mod tests {
         fs::write(extension.join("extra.scm"), "(identifier) @function")
             .expect("the queries are written");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
-        let queries = app.extension_contrib.queries_of("Rust");
+        let queries = app.extensions_state.extension_contrib.queries_of("Rust");
         assert_eq!(queries.len(), 1);
         assert!(queries[0].contains("@function"), "got {}", queries[0]);
     }
@@ -34054,16 +34068,16 @@ mod tests {
         let picture = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255]));
         picture.save(extension.join("icon.png")).expect("the picture is written");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
-        assert_eq!(app.extension_views.len(), 1);
+        assert_eq!(app.extensions_state.extension_views.len(), 1);
         assert!(
-            app.extension_views[0].picture.is_some(),
+            app.extensions_state.extension_views[0].picture.is_some(),
             "the view knows the picture of the extension"
         );
         // The picture is read, and it is a square of the size the bar wants.
-        let path = app.extension_views[0]
+        let path = app.extensions_state.extension_views[0]
             .picture
             .clone()
             .expect("the picture is there");
@@ -34089,7 +34103,7 @@ mod tests {
     fn a_view_with_nothing_in_it_says_so() {
         let mut app = an_editor_with_a_view("extension-view-empty", true);
 
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         assert_eq!(rows.len(), 1);
         assert!(rows[0].title.contains("还没有内容"), "got {}", rows[0].title);
@@ -34108,7 +34122,7 @@ mod tests {
             }),
         )
         .expect("the rows are put in the view");
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
 
         app.press_the_side_bar(
             Point { x: 10.0, y: 10.0 },
@@ -34130,7 +34144,7 @@ mod tests {
             }),
         )
         .expect("the rows are put in the view");
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
 
         app.press_the_side_bar(
             Point { x: 10.0, y: 10.0 },
@@ -34155,7 +34169,7 @@ mod tests {
             }),
         )
         .expect("the rows are put in the view");
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
 
         app.press_the_side_bar(
             Point { x: 10.0, y: 10.0 },
@@ -34182,7 +34196,7 @@ mod tests {
         // any more once it is gone.
         app.restart_the_extension_host();
 
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         assert_eq!(rows.len(), 1);
         assert!(rows[0].title.contains("还没有内容"), "got {}", rows[0].title);
@@ -34191,7 +34205,7 @@ mod tests {
     #[test]
     fn the_extensions_section_says_that_an_extension_brings_a_view() {
         let mut app = an_editor_with_a_view("extension-view-listed", true);
-        app.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
+        app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
 
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
         assert_eq!(rows.len(), 2);
@@ -34216,7 +34230,7 @@ mod tests {
             args: Vec::new(),
         });
         app.start_extension_host();
-        assert!(!app.extension_hosts.is_empty(), "the host is running");
+        assert!(!app.extensions_state.extension_hosts.is_empty(), "the host is running");
 
         // The view is the sixth one on the bar: the five of the editor, and
         // then the view of the extension.
@@ -34228,7 +34242,7 @@ mod tests {
             },
             &layout,
         );
-        assert_eq!(app.sidebar.section, the_section_of_the_view());
+        assert_eq!(app.layout_state.sidebar.section, the_section_of_the_view());
 
         // The host was asked to load the extension of the view.
         let mut said = String::new();
@@ -34276,7 +34290,7 @@ mod tests {
     fn an_editor_with_a_button(name: &str) -> NativeApplication {
         let directory = a_project_with_an_extension_that_has_a_button(name);
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
         app
     }
@@ -34284,7 +34298,7 @@ mod tests {
     #[test]
     fn the_button_of_an_extension_is_in_the_title_bar_of_its_view() {
         let mut app = an_editor_with_a_button("extension-button");
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
 
         let actions = app.the_actions_of_the_title_bar();
         assert_eq!(actions.len(), 1, "the extension brought one button");
@@ -34296,7 +34310,7 @@ mod tests {
     #[test]
     fn an_extension_does_not_put_its_button_on_a_section_of_the_editor() {
         let mut app = an_editor_with_a_button("extension-button-other");
-        app.sidebar.section = Section::Builtin(activity_bar::Activity::Files);
+        app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Files);
 
         assert!(
             app.the_actions_of_the_title_bar()
@@ -34310,7 +34324,7 @@ mod tests {
     fn tool_sections_put_their_primary_actions_in_the_title_bar() {
         let mut app = NativeApplication::new(None).expect("the application starts");
 
-        app.sidebar.section = Section::Builtin(Activity::Files);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::Files);
         // The buttons of the resource manager are the ones of a folder that
         // is open: without a folder there is nothing to refresh and nothing
         // to collapse. The test opens one, so that it is about the buttons
@@ -34321,15 +34335,15 @@ mod tests {
         assert!(explorer.iter().any(|action| action.command == "explorer.refresh"));
         assert!(explorer.iter().any(|action| action.command == "explorer.collapseAll"));
 
-        app.sidebar.section = Section::Builtin(Activity::SourceControl);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
         assert_eq!(app.the_actions_of_the_title_bar()[0].command, "git.refreshSidebar");
 
-        app.sidebar.section = Section::Builtin(Activity::Debug);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::Debug);
         let debug = app.the_actions_of_the_title_bar();
         assert!(debug.iter().any(|action| action.command == "debug.start"));
         assert!(debug.iter().any(|action| action.command == "debug.stop"));
 
-        app.sidebar.section = Section::Builtin(Activity::Extensions);
+        app.layout_state.sidebar.section = Section::Builtin(Activity::Extensions);
         let extensions = app.the_actions_of_the_title_bar();
         assert!(extensions.iter().any(|action| action.command == "extension.install"));
         assert!(extensions.iter().any(|action| action.command == "extension.reload"));
@@ -34495,9 +34509,9 @@ mod tests {
         let session = root.join("session.json");
         let mut app = NativeApplication::new(Some(file.clone())).unwrap();
         app.set_session_path(session.clone());
-        app.sidebar_width = 280.0;
-        app.agent_width = Some(350.0);
-        app.centered_layout = true;
+        app.layout_state.sidebar_width = 280.0;
+        app.layout_state.agent_width = Some(350.0);
+        app.layout_state.centered_layout = true;
         let id = app.pane_mut().tab;
         app.run_tab_menu_action(&TabMenu::new(id, 0, Point { x: 0.0, y: 0.0 }), TabMenuAction::TogglePinned);
         let mut restored = NativeApplication::new(Some(file)).unwrap();
@@ -34556,7 +34570,7 @@ mod tests {
     #[test]
     fn pressing_the_button_of_a_view_runs_its_command() {
         let mut app = an_editor_with_a_button("extension-button-press");
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
         let layout = app.window_layout(Size::new(1280.0, 800.0));
 
         // The buttons of the title bar are worked out the way the window does
@@ -34604,10 +34618,10 @@ mod tests {
         )
         .expect("the manifest is written");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.extension_store_path = Some(directory.join("extensions.json"));
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
         app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
-        assert!(app.extension_menu_buttons.is_empty(), "the button is not there");
+        assert!(app.extensions_state.extension_menu_buttons.is_empty(), "the button is not there");
         let status = app.status.clone().expect("the editor says something");
         assert!(status.contains("somebody.else"), "got {status}");
     }
@@ -34615,7 +34629,7 @@ mod tests {
     #[test]
     fn an_extension_that_is_switched_off_takes_its_button_with_it() {
         let mut app = an_editor_with_a_button("extension-button-switch-off");
-        app.sidebar.section = the_section_of_the_view();
+        app.layout_state.sidebar.section = the_section_of_the_view();
         assert_eq!(app.the_actions_of_the_title_bar().len(), 1);
 
         app.toggle_extension("one");
@@ -34938,7 +34952,7 @@ mod tests {
         let file = project.join("main.rs");
         fs::write(&file, "fn main() {}\n").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
 
         let path = app
             .the_path_of_the_semantic_index()
@@ -35079,7 +35093,7 @@ mod tests {
         let settings = directory.join("settings.json");
 
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(settings.clone());
+        app.settings_state.settings_path = Some(settings.clone());
         let path = app
             .the_path_of_the_semantic_index()
             .expect("the path is there");
@@ -35113,14 +35127,14 @@ mod tests {
 
         // The first project is indexed.
         let mut app = NativeApplication::new(Some(file_of_one)).expect("the application starts");
-        app.settings_path = Some(settings.clone());
+        app.settings_state.settings_path = Some(settings.clone());
         app.start_the_semantic_index();
         let cache_of_one = the_cache_of(&settings, std::slice::from_ref(&one));
         wait_for_the_cache(&cache_of_one);
 
         // Another project is indexed: it has a cache of its own.
         let mut other = NativeApplication::new(Some(file_of_two)).expect("the application starts");
-        other.settings_path = Some(settings.clone());
+        other.settings_state.settings_path = Some(settings.clone());
         other.start_the_semantic_index();
         let cache_of_two = the_cache_of(&settings, std::slice::from_ref(&two));
         wait_for_the_cache(&cache_of_two);
@@ -35145,7 +35159,7 @@ mod tests {
     #[test]
     fn the_reason_the_index_of_the_meaning_was_not_written_is_said_out_loud() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.semantic_index
+        app.search_state.semantic_index
             .say_the_problem(Some("语义索引没有写下来：没有地方了".to_owned()));
 
         app.pump_search();
@@ -35174,7 +35188,7 @@ mod tests {
         let file = project.join("main.rs");
         fs::write(&file, "fn main() {}\n").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
 
         let path = app
             .the_path_of_the_symbol_index()
@@ -35195,7 +35209,7 @@ mod tests {
         let file = project.join("main.rs");
         fs::write(&file, "fn main() {}\n").unwrap();
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(directory.join("settings.json"));
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
 
         let symbols = app
             .the_path_of_the_symbol_index()
@@ -35251,7 +35265,7 @@ mod tests {
         let settings = directory.join("settings.json");
 
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-        app.settings_path = Some(settings.clone());
+        app.settings_state.settings_path = Some(settings.clone());
         app.open_symbol_panel();
         // The panel works on a thread of its own: the index comes when it
         // comes.

@@ -108,6 +108,12 @@ pub struct Session {
     /// of the file did not write it. Such a window is put back as a row of
     /// columns.
     pub shape: Option<Shape>,
+    /// The directories that were open in the file panel.
+    ///
+    /// The paths are the ones on disk. A person who opens a folder, closes
+    /// the window and comes back finds the folder open: the tree is put back
+    /// the way it was left.
+    pub expanded: Vec<String>,
 }
 
 impl Session {
@@ -332,6 +338,30 @@ pub fn parse(text: &str) -> Loaded {
         active
     };
 
+    let mut expanded: Vec<String> = Vec::new();
+    match object.get("expanded") {
+        None => {}
+        Some(Value::Array(items)) => {
+            for (index, item) in items.iter().enumerate() {
+                let number = index + 1;
+                let Some(path) = item.as_str() else {
+                    errors.push(format!("第 {number} 个展开的目录不是一个路径"));
+                    continue;
+                };
+                if path.is_empty() {
+                    errors.push(format!("第 {number} 个展开的目录是空的"));
+                    continue;
+                }
+                if expanded.iter().any(|kept| kept == path) {
+                    errors.push(format!("第 {number} 个展开的目录 {path} 写了两次，只记一次"));
+                    continue;
+                }
+                expanded.push(path.to_owned());
+            }
+        }
+        Some(_) => errors.push("expanded 不是一个列表".to_owned()),
+    }
+
     Loaded {
         session: Session {
             workspace,
@@ -339,6 +369,7 @@ pub fn parse(text: &str) -> Loaded {
             columns,
             active,
             shape,
+            expanded,
         },
         errors,
     }
@@ -488,6 +519,7 @@ pub fn write(path: &Path, session: &Session) -> Result<(), String> {
         "columns": columns,
         "active": session.active,
         "shape": session.shape.as_ref().map(shape_to_json),
+        "expanded": session.expanded,
     });
     let mut text = serde_json::to_string_pretty(&value)
         .map_err(|error| format!("会话文件写不出来：{error}"))?;

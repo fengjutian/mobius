@@ -204,6 +204,52 @@ impl FileTree {
             .unwrap_or(false)
     }
 
+    /// The directories that are open, below the root.
+    ///
+    /// The root is not in the list: it is always open, and saying it again
+    /// would say nothing.
+    ///
+    /// The list is what the window remembers: a person who opens a folder,
+    /// closes the window and comes back finds the folder open.
+    pub fn expanded_paths(&self) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        collect_expanded(&self.root, &mut paths);
+        paths
+    }
+
+    /// Opens a directory, and the directories above it.
+    ///
+    /// The tree is read lazily, so a directory inside a directory that was
+    /// never read is not in the tree yet: the ones above it are opened first.
+    /// Returns true when the tree changed.
+    pub fn expand(&mut self, path: &Path) -> bool {
+        let Ok(relative) = path.strip_prefix(&self.root.path) else {
+            return false;
+        };
+        let mut current = self.root.path.clone();
+        let mut changed = false;
+        for part in relative.components() {
+            current = current.join(part);
+            if self.is_expanded(&current) {
+                continue;
+            }
+            // The directory above it is open by now, so it is a row of the
+            // tree and it can be opened.
+            if !self.toggle(&current) {
+                break;
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    /// Opens the directories that are named.
+    pub fn expand_paths(&mut self, paths: &[PathBuf]) {
+        for path in paths {
+            self.expand(path);
+        }
+    }
+
     /// Re-reads the directories that are expanded, so files that appeared or
     /// disappeared show up. Returns an error when a directory cannot be read.
     ///
@@ -404,6 +450,47 @@ impl FileForest {
         self.rebuild();
     }
 
+    /// The directories that are open, in every folder of the forest.
+    ///
+    /// A folder of the forest is a row of its own: it is in the list when the
+    /// row is open, so that the list says which folders were open too.
+    pub fn expanded_paths(&self) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        for (index, tree) in self.trees.iter().enumerate() {
+            if !self.folders.is_empty() {
+                if !self.folders[index].open {
+                    continue;
+                }
+                paths.push(tree.root().to_path_buf());
+            }
+            paths.extend(tree.expanded_paths());
+        }
+        paths
+    }
+
+    /// Opens the directories that are named.
+    ///
+    /// A folder of the forest is open when its own path is in the list; a
+    /// directory inside it is open when its path is in the list too.
+    pub fn expand_paths(&mut self, paths: &[PathBuf]) {
+        for (index, tree) in self.trees.iter_mut().enumerate() {
+            if !self.folders.is_empty() {
+                let open = paths.iter().any(|path| same_path(path, tree.root()));
+                self.folders[index].open = open;
+                if !open {
+                    continue;
+                }
+            }
+            let inside: Vec<PathBuf> = paths
+                .iter()
+                .filter(|path| is_inside(tree.root(), path))
+                .cloned()
+                .collect();
+            tree.expand_paths(&inside);
+        }
+        self.rebuild();
+    }
+
     /// The index of the folder that is that path.
     fn index_of_the_folder(&self, path: &Path) -> Option<usize> {
         self.trees
@@ -537,6 +624,17 @@ fn collect_visible(node: &TreeNode, out: &mut Vec<TreeNode>) {
         if child.kind == NodeKind::Directory && child.expanded {
             collect_visible(child, out);
         }
+    }
+}
+
+/// Collects the directories that are open, below a node.
+fn collect_expanded(node: &TreeNode, out: &mut Vec<PathBuf>) {
+    for child in &node.children {
+        if child.kind != NodeKind::Directory || !child.expanded {
+            continue;
+        }
+        out.push(child.path.clone());
+        collect_expanded(child, out);
     }
 }
 
