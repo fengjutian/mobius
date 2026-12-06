@@ -84,7 +84,7 @@ impl Editor {
                 TextOffset((range.start.0 + column).min(range.end.0))
             })
             .collect();
-        self.set_carets(&moved);
+        self.put_the_carets(&moved);
         Ok(())
     }
 

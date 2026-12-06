@@ -561,6 +561,15 @@ pub fn default_registry() -> CommandRegistry {
         // read.
         command("editor.undo", "撤销", "编辑", "ctrl+z", When::Always),
         command("editor.redo", "重做", "编辑", "ctrl+y", When::Always),
+        // The undo of the caret alone: the text is not touched, the caret
+        // goes back to the place it was before the last move.
+        command(
+            "editor.cursorUndo",
+            "回到上次的光标位置",
+            "编辑",
+            "ctrl+u",
+            When::Always,
+        ),
         command("editor.documentPreview", "打开文档预览", "视图", "ctrl+shift+v", When::HasFile),
         command("window.exportPicture", "把窗口存成图片", "文件", "ctrl+alt+shift+s", When::Always),
         command("editor.rename", "重命名", "编辑", "f2", When::HasNameAtCaret),

@@ -99,6 +99,7 @@ pub const MENUS: [Menu; 8] = [
         entries: &[
             Entry::run("撤销", "editor.undo"),
             Entry::run("重做", "editor.redo"),
+            Entry::run("回到上次的光标位置", "editor.cursorUndo"),
             Entry::separator(),
             Entry::run("复制", "editor.copy"),
             Entry::run("剪切", "editor.cut"),

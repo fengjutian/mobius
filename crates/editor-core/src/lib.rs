@@ -123,7 +123,7 @@ impl Editor {
             last_change: None,
             cursor_undo: Vec::new(),
         };
-        editor.set_carets(&[TextOffset(0)]);
+        editor.put_the_carets(&[TextOffset(0)]);
         editor
     }
 

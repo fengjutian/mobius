@@ -15153,6 +15153,7 @@ impl NativeApplication {
                     self.sync_dirty_flags();
                 }
             }
+            "editor.cursorUndo" => self.undo_the_cursor(),
             "editor.indent" => self.indent_the_lines(),
             "editor.outdent" => self.outdent_the_lines(),
             "editor.toggleComment" => self.toggle_the_comment(),
@@ -16630,6 +16631,20 @@ impl NativeApplication {
             return Ok(());
         }
         self.panes[front_tab(&self.groups)].editor.redo()
+    }
+
+    /// Puts the caret back where it was before the last move.
+    ///
+    /// The text is not touched: this is the undo of the caret alone. It is
+    /// empty after the text changed, because a place in the old text is no
+    /// place in the new one.
+    fn undo_the_cursor(&mut self) {
+        let editor = &mut self.panes[front_tab(&self.groups)].editor;
+        if editor.cursor_undo() {
+            self.status = Some("回到了上次的光标位置".to_owned());
+        } else {
+            self.status = Some("没有可以回去的光标位置了".to_owned());
+        }
     }
 
     /// Puts the selection into the clipboard of the system.
