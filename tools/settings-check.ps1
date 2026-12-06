@@ -236,6 +236,25 @@ function Send-Key([int]$virtualKey) {
     Start-Sleep -Milliseconds 40
 }
 
+# The key of one character.
+function Get-VirtualKey([char]$character) {
+    if ($character -eq ' ') { return 0x20 }
+    if ($character -eq '/') { return 0xBF }
+    if ($character -eq '.') { return 0xBE }
+    if ($character -eq '-') { return 0xBD }
+    $code = [int][char]$character
+    if ($code -ge 97 -and $code -le 122) { return 0x41 + ($code - 97) }
+    if ($code -ge 48 -and $code -le 57) { return 0x30 + ($code - 48) }
+    throw "the check cannot press the key $character"
+}
+
+# Types a text.
+function Send-Text([string]$text) {
+    foreach ($character in $text.ToCharArray()) {
+        Send-Key (Get-VirtualKey $character)
+    }
+}
+
 function Save-Window([IntPtr]$handle, [string]$path) {
     # A minimised window has no client area to draw into, and a window that
     # was never shown does not redraw. The restore is retried: something else
@@ -524,12 +543,15 @@ try {
         Write-Host "bright pixels in the side bar: $sideBefore before, $sideAfter with the settings"
         Check 'the window is not dimmed under the settings' ($sideAfter -ge ($sideBefore - 4)) "the tree of files went from $sideBefore bright pixels to $sideAfter"
 
-        # The limit of the size of a file is raised in the page: the sixth
-        # setting of the list is the limit of the size of a file - the fifth
-        # one is the limit of the number of lines - and one step of it is a
-        # hundred kilobytes. Eight steps are enough for the file of one and
-        # a half megabytes to be coloured again.
-        for ($i = 0; $i -lt 5; $i++) { Send-Key $VK_DOWN }
+        # The limit of the size of a file is raised in the page: the setting
+        # is **found by its name** and not by counting the rows of the list.
+        # Counting the rows is a number written twice: the list of the
+        # settings grows, and the check then changes a setting that is not
+        # the one it means. One step of the limit is a hundred kilobytes,
+        # and eight steps are enough for the file of one and a half megabytes
+        # to be coloured again.
+        Send-Text 'editor.maxTokenizationFileSize'
+        Start-Sleep -Seconds 1
         for ($i = 0; $i -lt 8; $i++) { Send-Key $VK_RIGHT }
         Start-Sleep -Seconds 2
 

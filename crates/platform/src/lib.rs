@@ -22033,6 +22033,26 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_page_finds_a_setting_by_its_name() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.open_settings();
+        // The name of the setting is written in the search box of the page,
+        // and the list narrows down to that one setting. The window checks
+        // count on this: they do not count the rows of the list.
+        app.handle_page_key(
+            &Key::Character("e"),
+            Some("editor.maxTokenizationFileSize"),
+        );
+        let page = app.settings_page.as_ref().expect("the page is open");
+        assert_eq!(page.visible().len(), 1, "only that setting is left");
+        assert_eq!(
+            page.selected_setting().map(|setting| setting.id),
+            Some("editor.maxTokenizationFileSize"),
+            "the setting that is left is the one that is picked"
+        );
+    }
+
+    #[test]
     fn the_model_of_the_line_completion_is_asked_when_the_settings_say_where_it_is() {
         let directory = scratch_dir("ai-endpoint-setting");
         let file = directory.join("main.rs");
