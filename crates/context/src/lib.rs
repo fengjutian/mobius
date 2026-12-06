@@ -178,8 +178,7 @@ pub struct Piece {
     /// types: the top of the file, the imports, the conventions. They are
     /// put in front, so that the beginning of the prompt stays the same and
     /// a backend can keep what it has already computed for it.
-    pub stable: bool,
-    /// How far the piece is from the caret, in lines.
+    pub stable: bool,    /// How far the piece is from the caret, in lines.
     ///
     /// The pieces that are further away are dropped first when the budget is
     /// tight. A piece of another file has no line distance to the caret, so

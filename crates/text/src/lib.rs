@@ -15,12 +15,36 @@ pub mod tokens;
 pub use anchor::{Anchor, AnchorId, AnchorRange, Bias};
 pub use tokens::{TokenIndex, token_boundaries, token_count};
 
-use std::{collections::BTreeMap, ops::Range};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ropey::Rope;
 use thiserror::Error;
 
 pub type BufferVersion = u64;
+
+/// The number the next buffer gets.
+///
+/// Every buffer is given a number of its own, so that a caller can tell two
+/// buffers apart even when they hold the same text.
+static NEXT_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
+
+/// An identifier of a buffer.
+///
+/// Two buffers that were made separately have different identifiers, even when
+/// they hold the same text. A caller that keeps something about a buffer — a
+/// piece of text it has already read, for instance — needs to know whether it
+/// is looking at the same buffer as before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BufferId(pub u64);
+
+impl fmt::Display for BufferId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "buffer#{}", self.0)
+    }
+}
 
 /// A byte offset into the buffer text.
 ///
@@ -158,14 +182,47 @@ pub enum ApplyError {
     OverlappingEdits,
 }
 
+/// One change in the life of a buffer.
+///
+/// It says which byte ranges were written and how much the text after each of
+/// them moved. That is enough to tell a reader who remembers a range at an
+/// older version whether the text in that range is still the same text.
+///
+/// The ranges are the ones the edit had **before** the change was applied:
+/// that is the only coordinate space in which all the edits of one transaction
+/// can be written down, because they do not move each other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// The version the buffer is at after this change.
+    pub version: BufferVersion,
+    /// The ranges that were written, in the coordinates of the version before.
+    pub ranges: Vec<Range<usize>>,
+    /// How much the text after each of those ranges moved, in bytes.
+    pub deltas: Vec<isize>,
+}
+
 /// The text buffer.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Buffer {
     rope: Rope,
     version: BufferVersion,
+    /// The number that tells this buffer from another one.
+    id: BufferId,
     /// Anchor table: anchor id -> current state.
     anchors: BTreeMap<AnchorId, anchor::AnchorState>,
     next_anchor_id: u64,
+    /// The changes that were applied, oldest first.
+    ///
+    /// The log is bounded: a reader who remembers a version older than the log
+    /// cannot be told what happened, and it is told so rather than given a
+    /// wrong answer.
+    changes: Vec<Change>,
+}
+
+impl Default for Buffer {
+    fn default() -> Self {
+        Self::new(String::new())
+    }
 }
 
 impl Buffer {
@@ -173,9 +230,16 @@ impl Buffer {
         Self {
             rope: Rope::from_str(&text.into()),
             version: 0,
+            id: BufferId(NEXT_BUFFER_ID.fetch_add(1, Ordering::Relaxed)),
             anchors: BTreeMap::new(),
             next_anchor_id: 0,
+            changes: Vec::new(),
         }
+    }
+
+    /// The number that tells this buffer from another one.
+    pub fn id(&self) -> BufferId {
+        self.id
     }
 
     /// The full text of the buffer.
@@ -191,6 +255,7 @@ impl Buffer {
         Self {
             rope: self.rope.clone(),
             version: self.version,
+            id: self.id,
             ..Self::default()
         }
     }
@@ -470,6 +535,7 @@ impl Buffer {
         }
 
         self.version += 1;
+        self.remember_the_change(&transaction.edits);
         Ok(AppliedTransaction {
             inverse: Transaction::new(self.version, inverse_edits),
             version: self.version,
@@ -478,6 +544,91 @@ impl Buffer {
                 replaced,
             },
         })
+    }
+
+    /// Writes down what a change did, so that a reader who remembers an older
+    /// version can be told whether the text they care about changed.
+    fn remember_the_change(&mut self, edits: &[TextEdit]) {
+        let ranges: Vec<Range<usize>> = edits
+            .iter()
+            .map(|edit| edit.range.start.0..edit.range.end.0)
+            .collect();
+        let deltas: Vec<isize> = edits
+            .iter()
+            .map(|edit| {
+                edit.replacement.len() as isize - (edit.range.end.0 - edit.range.start.0) as isize
+            })
+            .collect();
+        self.changes.push(Change {
+            version: self.version,
+            ranges,
+            deltas,
+        });
+        if self.changes.len() > CHANGE_LOG_LIMIT {
+            let overflow = self.changes.len() - CHANGE_LOG_LIMIT;
+            self.changes.drain(0..overflow);
+        }
+    }
+
+    /// Where a range that was at `version` is now.
+    ///
+    /// The range is the one the caller remembers: the byte range it had at
+    /// `version`. The answer is where that same text is now, which is not the
+    /// same numbers when the text in front of it moved.
+    ///
+    /// The answer is `None` when the text in the range was written to since
+    /// `version`: what is there now is a different text, and a range that
+    /// points at a different text is worth nothing.
+    ///
+    /// A version older than the log cannot be answered either: the log does
+    /// not say what happened back then, and saying that nothing changed would
+    /// be a lie.
+    pub fn moved_range(
+        &self,
+        version: BufferVersion,
+        range: Range<TextOffset>,
+    ) -> Option<Range<TextOffset>> {
+        if version > self.version {
+            return None;
+        }
+        if version == self.version {
+            return Some(range);
+        }
+        let oldest = self.changes.first()?.version;
+        if version + 1 < oldest {
+            // The log does not reach back to the version the caller remembers.
+            return None;
+        }
+        let mut start = range.start.0;
+        let mut end = range.end.0.max(range.start.0);
+        for change in self.changes.iter().filter(|change| change.version > version) {
+            // The edits of one transaction are written down in the coordinates
+            // of the version before it; each of them moves the ones after it.
+            let mut shift: isize = 0;
+            for (written, delta) in change.ranges.iter().zip(change.deltas.iter()) {
+                let from = (written.start as isize + shift) as usize;
+                let to = (written.end as isize + shift) as usize;
+                let replacement_len = (to - from) as isize + delta;
+                match step_over(start, end, from, to, replacement_len) {
+                    Some((new_start, new_end)) => {
+                        start = new_start;
+                        end = new_end;
+                    }
+                    None => return None,
+                }
+                shift += delta;
+            }
+        }
+        Some(TextOffset(start)..TextOffset(end))
+    }
+
+    /// Whether the text in a range is still the text it was at `version`.
+    ///
+    /// This is the question the context builder asks before it reads a piece of
+    /// a file again: a piece whose text did not change is still the piece it
+    /// was, and reading it again would be work for nothing.
+    pub fn untouched_since(&self, version: BufferVersion, range: Range<TextOffset>) -> bool {
+        self.moved_range(version, range).is_some()
     }
 
     fn validate_edits(&self, edits: &[TextEdit]) -> Result<(), ApplyError> {
@@ -548,6 +699,61 @@ impl Buffer {
         let char_index = self.char_index(offset.0);
         TextOffset(self.char_to_byte(char_index + 1))
     }
+}
+
+/// How many changes a buffer remembers.
+///
+/// The log is there to answer one question — "did the text in this range
+/// change?" — and the answer is only useful for the recent past: a reader
+/// that remembers a version older than the log is told that it cannot know,
+/// which is the truth.
+const CHANGE_LOG_LIMIT: usize = 128;
+
+/// Where a range is after a write.
+///
+/// The write replaced the bytes `from..to` with `replacement_len` bytes. The
+/// answer is the range in the coordinates after the write, or `None` when the
+/// write touched the range: the text in it is then a different text, and
+/// pointing at it would be a lie.
+fn step_over(
+    start: usize,
+    end: usize,
+    from: usize,
+    to: usize,
+    replacement_len: isize,
+) -> Option<(usize, usize)> {
+    let removed = to - from;
+    if removed == 0 {
+        // A pure insertion. It either lands in front of the range, behind it,
+        // or inside it.
+        if from < start {
+            return Some((
+                (start as isize + replacement_len) as usize,
+                (end as isize + replacement_len) as usize,
+            ));
+        }
+        if from >= end {
+            // Behind the range: the text of the range is where it was.
+            return Some((start, end));
+        }
+        // Inside the range, or exactly at its start: the range now holds text
+        // that was not there before.
+        return None;
+    }
+    if to <= start {
+        // The write is in front of the range: the range moves with the text.
+        let delta = replacement_len - removed as isize;
+        return Some((
+            (start as isize + delta) as usize,
+            (end as isize + delta) as usize,
+        ));
+    }
+    if from >= end {
+        // The write is behind the range: the text of the range did not move.
+        return Some((start, end));
+    }
+    // The write is inside the range.
+    None
 }
 
 /// Folds the case of ASCII letters, so a search can ignore it.
@@ -996,5 +1202,91 @@ mod tests {
                 TextOffset(6)..TextOffset(8),
             ]
         );
+    }
+
+    #[test]
+    fn a_range_that_was_not_written_to_is_still_where_it_was() {
+        let mut buffer = Buffer::new("hello world");
+        let range = TextOffset(6)..TextOffset(11);
+        buffer
+            .apply(Transaction::new(
+                0,
+                vec![TextEdit::new(TextOffset(0)..TextOffset(0), "oh ")]
+            ))
+            .unwrap();
+        // The write was in front of the range, so the text of the range moved.
+        assert_eq!(
+            buffer.moved_range(0, range.clone()),
+            Some(TextOffset(9)..TextOffset(14))
+        );
+        assert!(buffer.untouched_since(0, range));
+    }
+
+    #[test]
+    fn a_range_that_was_written_to_has_no_honest_place() {
+        let mut buffer = Buffer::new("hello world");
+        let range = TextOffset(0)..TextOffset(5);
+        buffer
+            .apply(Transaction::new(
+                0,
+                vec![TextEdit::new(TextOffset(2)..TextOffset(4), "i")]
+            ))
+            .unwrap();
+        assert_eq!(buffer.moved_range(0, range.clone()), None);
+        assert!(!buffer.untouched_since(0, range));
+    }
+
+    #[test]
+    fn a_write_behind_a_range_leaves_it_where_it_was() {
+        let mut buffer = Buffer::new("hello world");
+        let range = TextOffset(0)..TextOffset(5);
+        buffer
+            .apply(Transaction::new(
+                0,
+                vec![TextEdit::new(TextOffset(6)..TextOffset(6), "big ")]
+            ))
+            .unwrap();
+        assert_eq!(
+            buffer.moved_range(0, range.clone()),
+            Some(TextOffset(0)..TextOffset(5))
+        );
+        assert!(buffer.untouched_since(0, range));
+    }
+
+    #[test]
+    fn a_range_at_the_version_of_the_buffer_is_where_it_is() {
+        let buffer = Buffer::new("hello world");
+        let range = TextOffset(0)..TextOffset(5);
+        assert_eq!(
+            buffer.moved_range(buffer.version(), range.clone()),
+            Some(range.clone())
+        );
+        assert!(buffer.untouched_since(buffer.version(), range));
+    }
+
+    #[test]
+    fn a_version_the_log_does_not_reach_cannot_be_answered() {
+        let mut buffer = Buffer::new("hello world");
+        let range = TextOffset(0)..TextOffset(5);
+        for index in 0..CHANGE_LOG_LIMIT + 2 {
+            buffer
+                .apply(Transaction::new(
+                    index as u64,
+                    vec![TextEdit::new(TextOffset(0)..TextOffset(0), "x")],
+                ))
+                .unwrap();
+        }
+        // The first version is older than the log: the buffer cannot say what
+        // happened, and it says so instead of guessing.
+        assert_eq!(buffer.moved_range(0, range.clone()), None);
+        assert!(!buffer.untouched_since(0, range));
+    }
+
+    #[test]
+    fn two_buffers_are_not_the_same_buffer() {
+        let one = Buffer::new("same text");
+        let another = Buffer::new("same text");
+        assert_ne!(one.id(), another.id());
+        assert_eq!(one.id(), one.text_reader().id());
     }
 }
