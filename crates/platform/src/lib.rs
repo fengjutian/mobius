@@ -1234,7 +1234,107 @@ pub struct LayoutState {
     activity_focus: bool,
 }
 
+/// 浮在正文上的面板：提示、比较、另存为、改名与冲突。
+pub struct PanelsState {
+    /// The question the window is asking the user, if it is asking one.
+    prompt: Option<Prompt>,
+    /// The comparison of the file on disk with the buffer, when it is shown.
+    ///
+    /// The file was changed on disk while it was open: the two versions are
+    /// put next to each other, so that the person can see what happened.
+    compare: Option<Compare>,
+    /// The box that asks for the path of the file to write.
+    ///
+    /// The path is a text, so the box is the one that asks for a name.
+    save_as_box: Option<RenameBox>,
+    /// The box that asks for the path of the folder to add to the workspace.
+    ///
+    /// The path is a text, so the box is the one that asks for a name.
+    add_folder_box: Option<RenameBox>,
+    /// The box that asks which folder of the workspace is taken out.
+    ///
+    /// A workspace may name several folders, so "take one out" cannot be
+    /// answered by a name that is already known: the box lists the roots.
+    remove_root_box: Option<RootBox>,
+    /// The box that asks for the new name, when it is open.
+    rename_box: Option<RenameBox>,
+    /// The box that asks for a command, when it is open.
+    command_box: Option<CommandBox>,
+    /// The change the agent proposed for the file that is open, and the
+    /// version of the buffer it was computed against.
+    ///
+    /// The version is what decides whether the change still fits: a change
+    /// that was computed against an older version of the text has to be
+    /// merged rather than applied.
+    pending_diff: Option<PendingDiff>,
+    /// The block of the proposed change the keys act on.
+    selected_hunk: usize,
+    /// The piece of context the keys act on.
+    selected_context: usize,
+    /// The conflicts between the buffer and the proposed change.
+    ///
+    /// They are settled one at a time; the merged text is written once they
+    /// all are.
+    conflicts: Option<PendingConflict>,
+}
+
+/// 开发模式：日志、开发面板与导出窗口图片。
+pub struct DevState {
+    /// Whether the editor was started in development mode.
+    ///
+    /// In development mode the editor writes what it says about itself into
+    /// a file, so that a run nobody watched can still be read afterwards.
+    dev: bool,
+    /// The log of this run, when the editor is in development mode.
+    ///
+    /// It is shared with the subscriber that writes the lines of the
+    /// libraries, so both end up in the same file.
+    dev_log: Option<Arc<DevLog>>,
+    /// The panel that shows what the editor is doing inside, when it is open.
+    developer: Option<DeveloperPanel>,
+    /// The status that was written to the log, so that it is written once.
+    logged_status: Option<String>,
+    /// The picture of the window that is asked for.
+    ///
+    /// The picture is taken from the frame that is on the screen: the editor
+    /// draws the frame into a texture of its own, reads the pixels back and
+    /// writes them as a PNG.
+    export_picture: Option<std::path::PathBuf>,
+}
+
+/// 标签页：标签栏、固定与预览、关闭与拖动，以及标签与窗口的菜单。
+pub struct TabsState {
+    /// The tabs that are open.
+    tabs: TabBar,
+    pinned_tabs: std::collections::HashSet<TabId>,
+    preview_tabs: std::collections::HashSet<TabId>,
+    closed_tabs: Vec<PathBuf>,
+    /// The context menu opened over an editor tab.
+    tab_menu: Option<TabMenu>,
+    /// The menu of the bar that is open.
+    app_menu: Option<MenuState>,
+    tab_drag: Option<(TabId, Point)>,
+    closing_all_tabs: bool,
+    /// Whether the window is waiting for an answer before it goes.
+    ///
+    /// The window asks about the files that have changes in them before it
+    /// closes, and the answer is given with the keyboard.
+    closing_the_window: bool,
+    /// Whether the window has to go once the answer is given.
+    ///
+    /// The window itself is closed by the event loop, and the event loop is
+    /// only at hand there: the answer says "yes, the window may go", and the
+    /// window goes in the next turn of the loop.
+    close_the_window_is_wanted: bool,
+}
+
 pub struct NativeApplication {
+    /// 标签页：标签栏、固定与预览、关闭与拖动，以及标签与窗口的菜单。
+    tabs_state: TabsState,
+    /// 开发模式：日志、开发面板与导出窗口图片。
+    dev_state: DevState,
+    /// 浮在正文上的面板：提示、比较、另存为、改名与冲突。
+    panels_state: PanelsState,
     /// 窗口布局：侧栏与面板的宽度、分栏比例、Zen 模式与焦点所在的面板。
     layout_state: LayoutState,
     /// 会话：最近打开、窗口布局的保存与恢复。
@@ -1307,28 +1407,6 @@ pub struct NativeApplication {
     pinned_paths: std::collections::HashSet<PathBuf>,
     /// The find bar, when it is open.
     find: Option<FindBar>,
-    /// The context menu opened over an editor tab.
-    tab_menu: Option<TabMenu>,
-    /// The menu of the bar that is open.
-    app_menu: Option<MenuState>,
-    tab_drag: Option<(TabId, Point)>,
-    closed_tabs: Vec<PathBuf>,
-    closing_all_tabs: bool,
-    /// Whether the window is waiting for an answer before it goes.
-    ///
-    /// The window asks about the files that have changes in them before it
-    /// closes, and the answer is given with the keyboard.
-    closing_the_window: bool,
-    /// Whether the window has to go once the answer is given.
-    ///
-    /// The window itself is closed by the event loop, and the event loop is
-    /// only at hand there: the answer says "yes, the window may go", and the
-    /// window goes in the next turn of the loop.
-    close_the_window_is_wanted: bool,
-    pinned_tabs: std::collections::HashSet<TabId>,
-    preview_tabs: std::collections::HashSet<TabId>,
-    /// The tabs that are open.
-    tabs: TabBar,
     /// The pane of every tab, in the order of the tabs.
     panes: Vec<EditorPane>,
     /// The columns of the window, and the tabs in them.
@@ -1338,28 +1416,8 @@ pub struct NativeApplication {
     /// front. The columns are the window: which column has the keyboard is
     /// asked of them, not remembered apart.
     groups: Groups,
-    /// The box that asks for the path of the folder to add to the workspace.
-    ///
-    /// The path is a text, so the box is the one that asks for a name.
-    add_folder_box: Option<RenameBox>,
-    /// The box that asks which folder of the workspace is taken out.
-    ///
-    /// A workspace may name several folders, so "take one out" cannot be
-    /// answered by a name that is already known: the box lists the roots.
-    remove_root_box: Option<RootBox>,
     /// The files that are watched for changes outside the editor.
     detector: ChangeDetector,
-    /// The question the window is asking the user, if it is asking one.
-    prompt: Option<Prompt>,
-    /// The comparison of the file on disk with the buffer, when it is shown.
-    ///
-    /// The file was changed on disk while it was open: the two versions are
-    /// put next to each other, so that the person can see what happened.
-    compare: Option<Compare>,
-    /// The box that asks for the path of the file to write.
-    ///
-    /// The path is a text, so the box is the one that asks for a name.
-    save_as_box: Option<RenameBox>,
     /// The undo stack of the workspace.
     ///
     /// One step in it is a change that touched several files at once: the
@@ -1368,45 +1426,11 @@ pub struct NativeApplication {
     /// the two stacks have to be told apart: the newest change is the one
     /// that goes back.
     workspace_undo: workspace_undo::WorkspaceUndo,
-    /// The box that asks for the new name, when it is open.
-    rename_box: Option<RenameBox>,
-    /// The box that asks for a command, when it is open.
-    command_box: Option<CommandBox>,
     /// The commands of the editor.
     ///
     /// They are registered once: everything that asks "which command does
     /// this key run?" or "what can be done here?" asks them.
     commands: CommandRegistry,
-    /// Whether the editor was started in development mode.
-    ///
-    /// In development mode the editor writes what it says about itself into
-    /// a file, so that a run nobody watched can still be read afterwards.
-    dev: bool,
-    /// The log of this run, when the editor is in development mode.
-    ///
-    /// It is shared with the subscriber that writes the lines of the
-    /// libraries, so both end up in the same file.
-    dev_log: Option<Arc<DevLog>>,
-    /// The panel that shows what the editor is doing inside, when it is open.
-    developer: Option<DeveloperPanel>,
-    /// The status that was written to the log, so that it is written once.
-    logged_status: Option<String>,
-    /// The change the agent proposed for the file that is open, and the
-    /// version of the buffer it was computed against.
-    ///
-    /// The version is what decides whether the change still fits: a change
-    /// that was computed against an older version of the text has to be
-    /// merged rather than applied.
-    pending_diff: Option<PendingDiff>,
-    /// The block of the proposed change the keys act on.
-    selected_hunk: usize,
-    /// The piece of context the keys act on.
-    selected_context: usize,
-    /// The conflicts between the buffer and the proposed change.
-    ///
-    /// They are settled one at a time; the merged text is written once they
-    /// all are.
-    conflicts: Option<PendingConflict>,
     /// The suggestion the model offers at the caret.
     ///
     /// It is `None` when no model is named: the editor does not write code
@@ -1419,12 +1443,6 @@ pub struct NativeApplication {
     /// device whether they may go, and the scheduler says no when the frame
     /// has no room for them.
     gpu_gate: gpu_gate::GpuGate,
-    /// The picture of the window that is asked for.
-    ///
-    /// The picture is taken from the frame that is on the screen: the editor
-    /// draws the frame into a texture of its own, reads the pixels back and
-    /// writes them as a PNG.
-    export_picture: Option<std::path::PathBuf>,
 }
 
 /// A change that conflicts with what the buffer holds.
@@ -1929,6 +1947,41 @@ impl NativeApplication {
 
         let mut application = NativeApplication {
             windows: Vec::new(),
+            tabs_state: TabsState {
+                tabs,
+                pinned_tabs: Default::default(),
+                preview_tabs: Default::default(),
+                closed_tabs: Vec::new(),
+                tab_menu: None,
+                app_menu: None,
+                tab_drag: None,
+                closing_all_tabs: false,
+                closing_the_window: false,
+                close_the_window_is_wanted: false,
+            },
+
+            dev_state: DevState {
+                dev,
+                dev_log,
+                developer: None,
+                logged_status: None,
+                export_picture: None,
+            },
+
+            panels_state: PanelsState {
+                prompt: None,
+                compare: None,
+                save_as_box: None,
+                add_folder_box: None,
+                remove_root_box: None,
+                rename_box: None,
+                command_box: None,
+                pending_diff: None,
+                selected_hunk: 0,
+                selected_context: 0,
+                conflicts: None,
+            },
+
             layout_state: LayoutState {
                 sidebar_width: layout::SIDEBAR_WIDTH,
                 agent_width: None,
@@ -2157,40 +2210,14 @@ impl NativeApplication {
             window_focused: true,
             pinned_paths: Default::default(),
             find: None,
-            tab_menu: None,
-            app_menu: None,
-            tab_drag: None,
-            closed_tabs: Vec::new(),
-            closing_all_tabs: false,
-            closing_the_window: false,
-            close_the_window_is_wanted: false,
-            pinned_tabs: Default::default(),
-            preview_tabs: Default::default(),
-            tabs,
             panes,
             groups,
-            add_folder_box: None,
-            remove_root_box: None,
             detector,
-            prompt: None,
-            compare: None,
-            save_as_box: None,
             workspace_undo: workspace_undo::WorkspaceUndo::new(),
-            rename_box: None,
-            command_box: None,
             commands,
             theme: theme::builtin::registry().default_theme().clone(),
-            dev,
-            dev_log,
-            developer: None,
-            logged_status: None,
-            pending_diff: None,
-            selected_hunk: 0,
-            selected_context: 0,
-            conflicts: None,
             inline: inline::Inline::with_backend(completion_backend),
     gpu_gate: gpu_gate::GpuGate::open(),
-    export_picture: None,
         };
 
         // The path of the file that is on screen is worked out once here and
@@ -2222,7 +2249,7 @@ impl NativeApplication {
 
         // What happened while the editor started is in the log too: a run
         // that failed to start is the run one wants to read about most.
-        if application.dev_log.is_some() {
+        if application.dev_state.dev_log.is_some() {
             let opened = match application.panes[front_tab(&application.groups)].document.as_ref() {
                 Some(document) => format!("打开了 {}", document.path().display()),
                 None => "没有打开文件".to_owned(),
@@ -2256,7 +2283,7 @@ impl NativeApplication {
     /// stays on purpose separate from the diagnostics of the libraries, so
     /// that a test can write a log of its own without a subscriber.
     fn note(&mut self, line: &str) {
-        if let Some(log) = self.dev_log.as_ref() {
+        if let Some(log) = self.dev_state.dev_log.as_ref() {
             log.write(line);
         }
     }
@@ -2277,16 +2304,16 @@ impl NativeApplication {
     /// status is looked at on every frame, and a log that says the same
     /// thing sixty times a second says nothing.
     fn log_the_status_if_it_changed(&mut self) {
-        if self.dev_log.is_none() {
+        if self.dev_state.dev_log.is_none() {
             return;
         }
         let Some(status) = self.status.clone() else {
             return;
         };
-        if self.logged_status.as_deref() == Some(status.as_str()) {
+        if self.dev_state.logged_status.as_deref() == Some(status.as_str()) {
             return;
         }
-        self.logged_status = Some(status.clone());
+        self.dev_state.logged_status = Some(status.clone());
         self.note(&status);
     }
 
@@ -2395,7 +2422,7 @@ impl NativeApplication {
     /// In development mode the editor writes what it says about itself into
     /// a file, so that a run nobody watched can still be read afterwards.
     pub fn is_development_mode(&self) -> bool {
-        self.dev
+        self.dev_state.dev
     }
 
     /// The editor's buffer.
@@ -2481,10 +2508,10 @@ impl NativeApplication {
     /// workspace: the person who asks for the text of it wants to see the
     /// text, and not to open the workspace again.
     fn open_the_text_of_the_file(&mut self, path: &Path, preview: bool) -> bool {
-        let before = self.tabs.len();
-        let tab = self.tabs.open(path.to_path_buf(), shell::title_of(path));
+        let before = self.tabs_state.tabs.len();
+        let tab = self.tabs_state.tabs.open(path.to_path_buf(), shell::title_of(path));
         if self.pinned_paths.contains(path) {
-            self.pinned_tabs.insert(tab);
+            self.tabs_state.pinned_tabs.insert(tab);
         }
         // What kind of file was opened is written down when the person allows
         // it. **The name of the file is not**: the name says which project the
@@ -2499,12 +2526,12 @@ impl NativeApplication {
                     .to_owned(),
             ),
         );
-        let index = self.tabs
+        let index = self.tabs_state.tabs
             .index_of(tab)
             .expect("the tab was just opened, so it is in the list");
-        if self.tabs.len() == before {
+        if self.tabs_state.tabs.len() == before {
             if !preview {
-                self.preview_tabs.remove(&tab);
+                self.tabs_state.preview_tabs.remove(&tab);
             }
             // The file was already open.
             self.activate_tab(index);
@@ -2516,7 +2543,7 @@ impl NativeApplication {
             Ok(document) => document,
             Err(error) => {
                 self.status = Some(format!("打不开 {}：{error}", path.display()));
-                self.tabs.close(tab);
+                self.tabs_state.tabs.close(tab);
                 return false;
             }
         };
@@ -2560,7 +2587,7 @@ impl NativeApplication {
         self.groups.add(index);
         let previous = if preview {
             self.groups.tabs_of(self.groups.active()).iter().copied()
-                .find(|other| self.preview_tabs.contains(&self.panes[*other].tab))
+                .find(|other| self.tabs_state.preview_tabs.contains(&self.panes[*other].tab))
         } else {
             None
         };
@@ -2582,12 +2609,12 @@ impl NativeApplication {
             self.git_state.current_branch = None;
         }
         if preview {
-            self.preview_tabs.insert(tab);
+            self.tabs_state.preview_tabs.insert(tab);
             if let Some(previous) = previous {
                 if !self.panes[previous].is_dirty() {
                     self.close_tab(previous);
                 } else {
-                    self.preview_tabs.remove(&self.panes[previous].tab);
+                    self.tabs_state.preview_tabs.remove(&self.panes[previous].tab);
                 }
             }
         }
@@ -2665,14 +2692,14 @@ impl NativeApplication {
         let column = self.groups.column_of(index);
         if column == Some(self.groups.active())
             && self.groups.front() == Some(index)
-            && self.tabs.active_index() == Some(index)
+            && self.tabs_state.tabs.active_index() == Some(index)
         {
             return;
         }
         // The tab belongs to a column: it comes to the front there, and that
         // column becomes the one that has the keyboard.
         self.groups.focus(index);
-        self.tabs.activate_index(index);
+        self.tabs_state.tabs.activate_index(index);
         // The language server is told about the document that is now on
         // screen; it knows nothing about the ones that were closed.
         self.tell_server_about_the_new_document();
@@ -2736,8 +2763,8 @@ impl NativeApplication {
     /// new one.
     fn split_the_window(&mut self, axis: Axis) {
         self.layout_state.split_ratios.clear();
-        let tab = self.tabs.open_scratch("untitled");
-        let index = self.tabs.len() - 1;
+        let tab = self.tabs_state.tabs.open_scratch("untitled");
+        let index = self.tabs_state.tabs.len() - 1;
         self.panes.push(EditorPane::scratch(tab, None));
         match axis {
             Axis::Side => self.groups.split(index),
@@ -2778,9 +2805,9 @@ impl NativeApplication {
                 self.layout_state.sidebar.hide();
             }
             self.agent_state.agent_panel_open = value["agentOpen"].as_bool().unwrap_or(false);
-            for tab in self.tabs.tabs() {
+            for tab in self.tabs_state.tabs.tabs() {
                 if tab.path.as_ref().is_some_and(|path| self.pinned_paths.contains(path)) {
-                    self.pinned_tabs.insert(tab.id);
+                    self.tabs_state.pinned_tabs.insert(tab.id);
                 }
             }
         }
@@ -2866,6 +2893,14 @@ impl NativeApplication {
             columns,
             active,
             shape,
+            // The folders that were open in the tree are part of the
+            // session: the window is put back the way it was left.
+            expanded: self
+                .explorer_state
+                .expanded_paths
+                .iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect(),
         }
     }
 
@@ -2876,6 +2911,13 @@ impl NativeApplication {
     /// put back.
     pub fn resume(&mut self, session: &Session) -> Vec<String> {
         let mut notes = Vec::new();
+        // The folders that were open are put back with the tree. The tree is
+        // made when the workspace is opened, which happens below.
+        self.explorer_state.expanded_paths = session
+            .expanded
+            .iter()
+            .map(PathBuf::from)
+            .collect();
         if let Some(path) = &session.workspace {
             let path = PathBuf::from(path);
             if path.is_file() {
@@ -2899,19 +2941,18 @@ impl NativeApplication {
                 places.push(None);
                 continue;
             }
-            let before = self.tabs.len();
+            let before = self.tabs_state.tabs.len();
             self.open_file(&path);
-            if self.tabs.len() == before {
+            if self.tabs_state.tabs.len() == before {
                 // The file was already open before the session asked for it:
                 // its place is the tab that is already there.
-                let place = self
-                    .tabs
+                let place = self.tabs_state.tabs
                     .tabs()
                     .iter()
                     .position(|tab| tab.path.as_deref() == Some(path.as_path()));
                 places.push(place);
             } else {
-                places.push(Some(self.tabs.len() - 1));
+                places.push(Some(self.tabs_state.tabs.len() - 1));
             }
             // The caret and the first line of the file are put back as soon
             // as the file is open: the lines are the same lines the text on
@@ -2953,7 +2994,7 @@ impl NativeApplication {
         if self.panes.is_empty() {
             // A session with a workspace and no file still needs something to
             // type into.
-            let tab = self.tabs.open_scratch("untitled");
+            let tab = self.tabs_state.tabs.open_scratch("untitled");
             self.panes.push(EditorPane::scratch(tab, None));
             self.groups = Groups::new();
             self.groups.add(0);
@@ -3165,15 +3206,15 @@ impl NativeApplication {
     /// A window that is being put back does not need the tab it was born
     /// with: it would sit in front of every file of the session.
     fn drop_the_empty_start(&mut self) {
-        if self.tabs.len() != 1 || self.panes.len() != 1 {
+        if self.tabs_state.tabs.len() != 1 || self.panes.len() != 1 {
             return;
         }
         if self.panes[0].document.is_some() || self.panes[0].is_dirty() {
             return;
         }
-        let tab = self.tabs.tabs()[0].id;
+        let tab = self.tabs_state.tabs.tabs()[0].id;
         self.panes.clear();
-        self.tabs.close(tab);
+        self.tabs_state.tabs.close(tab);
         self.groups = Groups::new();
     }
 
@@ -3317,20 +3358,20 @@ impl NativeApplication {
         if index >= self.panes.len() {
             return;
         }
-        let tab = self.tabs.tabs()[index].id;
-        self.pinned_tabs.remove(&tab);
-        let preview = self.preview_tabs.remove(&tab);
+        let tab = self.tabs_state.tabs.tabs()[index].id;
+        self.tabs_state.pinned_tabs.remove(&tab);
+        let preview = self.tabs_state.preview_tabs.remove(&tab);
         if let Some(document) = self.panes[index].document.as_ref() {
             if !preview {
-                self.closed_tabs.push(document.path().to_path_buf());
+                self.tabs_state.closed_tabs.push(document.path().to_path_buf());
             }
-            if self.closed_tabs.len() > 32 {
-                self.closed_tabs.remove(0);
+            if self.tabs_state.closed_tabs.len() > 32 {
+                self.tabs_state.closed_tabs.remove(0);
             }
             self.detector.forget(document.path());
         }
         self.panes.remove(index);
-        self.tabs.close(tab);
+        self.tabs_state.tabs.close(tab);
         // The column the tab was in loses it. A column that has no tabs left
         // goes away with it, unless it is the only column there is.
         let columns = self.groups.len();
@@ -3343,7 +3384,7 @@ impl NativeApplication {
             self.layout_state.split_ratios.clear();
             // The last tab was closed: an empty editor takes its place, so
             // there is always something to type into.
-            let tab = self.tabs.open_scratch("untitled");
+            let tab = self.tabs_state.tabs.open_scratch("untitled");
             self.panes.push(EditorPane::scratch(tab, None));
             self.groups = Groups::new();
             self.groups.add(0);
@@ -3352,14 +3393,14 @@ impl NativeApplication {
         }
         // The tab in front of the active column is the one that is on screen.
         if let Some(front) = self.groups.front() {
-            self.tabs.activate_index(front);
+            self.tabs_state.tabs.activate_index(front);
         }
         self.save_session();
     }
 
     /// Closes the tab with the given id, wherever it is.
     fn close_tab_by_id(&mut self, tab: TabId) {
-        if let Some(index) = self.tabs.index_of(tab) {
+        if let Some(index) = self.tabs_state.tabs.index_of(tab) {
             self.close_tab(index);
         }
         // A tab that is closed is not watched any more: the editor that
@@ -3368,9 +3409,9 @@ impl NativeApplication {
     }
 
     fn reopen_closed_tab(&mut self) {
-        if let Some(path) = self.closed_tabs.pop() {
+        if let Some(path) = self.tabs_state.closed_tabs.pop() {
             if !self.open_file(&path) {
-                self.closed_tabs.push(path);
+                self.tabs_state.closed_tabs.push(path);
             }
         } else {
             self.status = Some("没有可恢复的标签页".to_owned());
@@ -3379,10 +3420,10 @@ impl NativeApplication {
 
     fn save_all_tabs(&mut self) {
         self.sync_dirty_flags();
-        let dirty: Vec<_> = self.tabs.tabs().iter().filter(|tab| tab.dirty).map(|tab| tab.id).collect();
+        let dirty: Vec<_> = self.tabs_state.tabs.tabs().iter().filter(|tab| tab.dirty).map(|tab| tab.id).collect();
         for tab in dirty {
             self.save_tab(tab);
-            if self.tabs.index_of(tab).is_some_and(|index| self.panes[index].is_dirty()) {
+            if self.tabs_state.tabs.index_of(tab).is_some_and(|index| self.panes[index].is_dirty()) {
                 return;
             }
         }
@@ -3391,15 +3432,15 @@ impl NativeApplication {
 
     fn close_tabs_in_bulk(&mut self, saved_only: bool) {
         self.sync_dirty_flags();
-        let clean: Vec<_> = self.tabs.tabs().iter()
-            .filter(|tab| !tab.dirty && (!saved_only || !self.pinned_tabs.contains(&tab.id)))
+        let clean: Vec<_> = self.tabs_state.tabs.tabs().iter()
+            .filter(|tab| !tab.dirty && (!saved_only || !self.tabs_state.pinned_tabs.contains(&tab.id)))
             .map(|tab| tab.id).collect();
-        if !saved_only && let Some(index) = self.tabs.tabs().iter().position(|tab| tab.dirty) {
-            self.closing_all_tabs = true;
+        if !saved_only && let Some(index) = self.tabs_state.tabs.tabs().iter().position(|tab| tab.dirty) {
+            self.tabs_state.closing_all_tabs = true;
             self.request_close(index);
             return;
         }
-        self.closing_all_tabs = false;
+        self.tabs_state.closing_all_tabs = false;
         for tab in clean {
             self.close_tab_by_id(tab);
         }
@@ -3407,7 +3448,7 @@ impl NativeApplication {
 
     /// The first tab whose changes are not on disk.
     fn the_first_dirty_tab(&self) -> Option<TabId> {
-        self.tabs
+        self.tabs_state.tabs
             .tabs()
             .iter()
             .enumerate()
@@ -3427,11 +3468,11 @@ impl NativeApplication {
     fn ask_about_the_next_dirty_file(&mut self) {
         self.sync_dirty_flags();
         if let Some(tab) = self.the_first_dirty_tab() {
-            self.prompt = Some(Prompt::CloseDirty { tab });
+            self.panels_state.prompt = Some(Prompt::CloseDirty { tab });
             return;
         }
         // Every file has been dealt with: the window may go.
-        self.close_the_window_is_wanted = true;
+        self.tabs_state.close_the_window_is_wanted = true;
     }
 
     /// Asks the user whether a tab with unsaved changes may be closed.
@@ -3441,13 +3482,13 @@ impl NativeApplication {
     /// editor's decision to make.
     fn request_close(&mut self, index: usize) {
         self.sync_dirty_flags();
-        let Some(tab) = self.tabs.tabs().get(index) else {
+        let Some(tab) = self.tabs_state.tabs.tabs().get(index) else {
             return;
         };
         match close_decision(tab) {
             CloseDecision::Close => self.close_tab(index),
             CloseDecision::Ask => {
-                self.prompt = Some(Prompt::CloseDirty { tab: tab.id });
+                self.panels_state.prompt = Some(Prompt::CloseDirty { tab: tab.id });
             }
         }
     }
@@ -3455,16 +3496,16 @@ impl NativeApplication {
     /// Brings the dirty flags of the tabs up to date.
     fn sync_dirty_flags(&mut self) {
         for index in 0..self.panes.len() {
-            let Some(tab) = self.tabs.tabs().get(index) else {
+            let Some(tab) = self.tabs_state.tabs.tabs().get(index) else {
                 continue;
             };
             let id = tab.id;
             let dirty = self.panes[index].is_dirty();
             if dirty {
-                self.preview_tabs.remove(&id);
+                self.tabs_state.preview_tabs.remove(&id);
             }
             if tab.dirty != dirty {
-                self.tabs.mark_dirty(id, dirty);
+                self.tabs_state.tabs.mark_dirty(id, dirty);
             }
         }
         self.remember_what_the_editor_is_doing();
@@ -3506,7 +3547,7 @@ impl NativeApplication {
 
     /// Writes the buffer of a tab back to its file.
     fn save_tab(&mut self, tab: TabId) {
-        let Some(index) = self.tabs.index_of(tab) else {
+        let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
         if self.panes[index].document.is_none() {
@@ -3554,7 +3595,7 @@ impl NativeApplication {
                 // The file changed behind the editor's back: the user is
                 // asked what to do with it.
                 if let codeweaver_workspace::WorkspaceError::ChangedOnDisk { path } = &error {
-                    self.prompt = Some(Prompt::ChangedOnDisk {
+                    self.panels_state.prompt = Some(Prompt::ChangedOnDisk {
                         tab,
                         removed: false,
                     });
@@ -3572,8 +3613,7 @@ impl NativeApplication {
     /// person is asked about it instead.
     fn save_the_dirty_ones(&mut self, why: &str) -> bool {
         self.sync_dirty_flags();
-        let dirty: Vec<_> = self
-            .tabs
+        let dirty: Vec<_> = self.tabs_state.tabs
             .tabs()
             .iter()
             .filter(|tab| tab.dirty)
@@ -3581,7 +3621,7 @@ impl NativeApplication {
             .collect();
         let mut saved = 0;
         for tab in dirty {
-            let Some(index) = self.tabs.index_of(tab) else {
+            let Some(index) = self.tabs_state.tabs.index_of(tab) else {
                 continue;
             };
             // A tab that has no file behind it has nothing to be written
@@ -3625,8 +3665,7 @@ impl NativeApplication {
         // of a file is not compared with the disk ten times a second: a
         // hundred megabyte document is compared when it changes, not when
         // nothing happens.
-        let dirty: Vec<TabId> = self
-            .tabs
+        let dirty: Vec<TabId> = self.tabs_state.tabs
             .tabs()
             .iter()
             .filter(|tab| tab.dirty)
@@ -3634,7 +3673,7 @@ impl NativeApplication {
             .collect();
         let mut saved = false;
         for id in dirty {
-            let Some(index) = self.tabs.index_of(id) else {
+            let Some(index) = self.tabs_state.tabs.index_of(id) else {
                 continue;
             };
             // A tab that has no file behind it has nothing to be written
@@ -3674,7 +3713,7 @@ impl NativeApplication {
             && !self.console_receives_input()
             && !self.a_modal_is_open()
             && self.find.is_none()
-            && self.prompt.is_none()
+            && self.panels_state.prompt.is_none()
             && !matches!(
                 self.page_in_front(),
                 Some(TabKind::Welcome) | Some(TabKind::Settings) | Some(TabKind::Shortcuts)
@@ -3799,7 +3838,7 @@ impl NativeApplication {
 
     /// The place of a file that is open, if it is open.
     fn index_of_the_file(&self, path: &Path) -> Option<usize> {
-        self.tabs
+        self.tabs_state.tabs
             .tabs()
             .iter()
             .position(|tab| tab.path.as_ref().is_some_and(|open| open == path))
@@ -3926,7 +3965,7 @@ impl NativeApplication {
                 continue;
             };
             let tab = self.panes[index].tab;
-            self.prompt = Some(Prompt::ChangedOnDisk { tab, removed });
+            self.panels_state.prompt = Some(Prompt::ChangedOnDisk { tab, removed });
         }
         true
     }
@@ -3951,6 +3990,7 @@ impl NativeApplication {
             return;
         }
         self.explorer_state.tree = Some(FileForest::single(root.to_path_buf()));
+        self.open_the_folders_that_were_open();
     }
 
     /// Opens a workspace file.
@@ -3968,6 +4008,7 @@ impl NativeApplication {
                     .map(|root| (root.name.clone(), root.path.clone()))
                     .collect();
                 self.explorer_state.tree = Some(FileForest::many(roots));
+                self.open_the_folders_that_were_open();
                 let missing: Vec<String> = workspace
                     .missing()
                     .iter()
@@ -5248,6 +5289,9 @@ impl NativeApplication {
             .map(|root| (root.name.clone(), root.path.clone()))
             .collect();
         self.explorer_state.tree = Some(FileForest::many(roots));
+        // The tree is made again, so the folders that were open are opened
+        // again: the tree is put back the way it was left.
+        self.open_the_folders_that_were_open();
     }
 
     /// Writes the workspace that is open back into its file.
@@ -5275,7 +5319,7 @@ impl NativeApplication {
         // the keyboard, and a box nobody can see is a box nobody can use.
         self.git_state.git = None;
         self.search_state.search = None;
-        self.add_folder_box = Some(RenameBox::message("文件夹路径"));
+        self.panels_state.add_folder_box = Some(RenameBox::message("文件夹路径"));
         self.status = Some(
             "写文件夹的路径（相对工作区文件所在目录，或写全路径），回车确认，Esc 取消".to_owned(),
         );
@@ -5311,7 +5355,7 @@ impl NativeApplication {
     fn ask_for_a_folder_by_hand(&mut self) {
         self.git_state.git = None;
         self.search_state.search = None;
-        self.add_folder_box = Some(RenameBox::message("打开文件夹"));
+        self.panels_state.add_folder_box = Some(RenameBox::message("打开文件夹"));
         self.status = Some("输入文件夹路径，按 Enter 打开".to_owned());
     }
 
@@ -5375,6 +5419,7 @@ impl NativeApplication {
             }
         };
         self.explorer_state.tree = Some(FileForest::single(path.clone()));
+        self.open_the_folders_that_were_open();
         self.explorer_state.folder_opened_explicitly = true;
         self.explorer_state.explorer_selection.clear();
         self.explorer_state.explorer_anchor = None;
@@ -5418,7 +5463,7 @@ impl NativeApplication {
             .collect();
         self.git_state.git = None;
         self.search_state.search = None;
-        self.remove_root_box = Some(RootBox::new(roots));
+        self.panels_state.remove_root_box = Some(RootBox::new(roots));
         self.status = Some("挑一个要拿掉的文件夹，回车确认，Esc 取消".to_owned());
     }
 
@@ -5479,10 +5524,10 @@ impl NativeApplication {
     /// into the document is not a path, and a folder that is picked out of the
     /// document is not a folder of the workspace.
     fn handle_workspace_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        if self.add_folder_box.is_some() {
+        if self.panels_state.add_folder_box.is_some() {
             return self.handle_add_folder_box_key(key, text);
         }
-        if self.remove_root_box.is_some() {
+        if self.panels_state.remove_root_box.is_some() {
             return self.handle_remove_root_box_key(key);
         }
         false
@@ -5490,7 +5535,7 @@ impl NativeApplication {
 
     /// Gives a key to the box that asks for the path of a folder.
     fn handle_add_folder_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut box_) = self.add_folder_box.take() else {
+        let Some(mut box_) = self.panels_state.add_folder_box.take() else {
             return false;
         };
         // Whether the box stays open.
@@ -5517,14 +5562,14 @@ impl NativeApplication {
             }
         }
         if keep {
-            self.add_folder_box = Some(box_);
+            self.panels_state.add_folder_box = Some(box_);
         }
         true
     }
 
     /// Gives a key to the box that asks which folder is taken out.
     fn handle_remove_root_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut box_) = self.remove_root_box.take() else {
+        let Some(mut box_) = self.panels_state.remove_root_box.take() else {
             return false;
         };
         // Whether the box stays open.
@@ -5549,7 +5594,7 @@ impl NativeApplication {
             _ => {}
         }
         if keep {
-            self.remove_root_box = Some(box_);
+            self.panels_state.remove_root_box = Some(box_);
         }
         true
     }
@@ -5727,7 +5772,7 @@ impl NativeApplication {
     /// While the window is asking, it takes every key: a question that can be
     /// answered by typing into the document is not a question.
     fn handle_prompt_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(prompt) = self.prompt else {
+        let Some(prompt) = self.panels_state.prompt else {
             return false;
         };
         let letter = match key {
@@ -5740,34 +5785,34 @@ impl NativeApplication {
         };
         match (prompt, letter) {
             (Prompt::CloseDirty { tab }, Some('s')) => {
-                self.prompt = None;
+                self.panels_state.prompt = None;
                 self.save_tab(tab);
-                if self.tabs.index_of(tab).is_some_and(|index| !self.panes[index].is_dirty()) {
+                if self.tabs_state.tabs.index_of(tab).is_some_and(|index| !self.panes[index].is_dirty()) {
                     self.close_tab_by_id(tab);
-                    if self.closing_the_window {
+                    if self.tabs_state.closing_the_window {
                         // The window is waiting for the rest of the files.
                         self.ask_about_the_next_dirty_file();
-                    } else if self.closing_all_tabs {
+                    } else if self.tabs_state.closing_all_tabs {
                         self.close_tabs_in_bulk(false);
                     }
                 } else {
-                    self.closing_all_tabs = false;
+                    self.tabs_state.closing_all_tabs = false;
                     // The file could not be saved: the window stays, and the
                     // work of the person stays with it.
-                    self.closing_the_window = false;
+                    self.tabs_state.closing_the_window = false;
                 }
             }
             (Prompt::CloseDirty { tab }, Some('d')) => {
-                self.prompt = None;
+                self.panels_state.prompt = None;
                 self.close_tab_by_id(tab);
-                if self.closing_the_window {
+                if self.tabs_state.closing_the_window {
                     self.ask_about_the_next_dirty_file();
-                } else if self.closing_all_tabs {
+                } else if self.tabs_state.closing_all_tabs {
                     self.close_tabs_in_bulk(false);
                 }
             }
             (Prompt::ChangedOnDisk { tab, removed }, Some('r')) => {
-                self.prompt = None;
+                self.panels_state.prompt = None;
                 if removed {
                     self.close_tab_by_id(tab);
                 } else {
@@ -5775,24 +5820,24 @@ impl NativeApplication {
                 }
             }
             (Prompt::ChangedOnDisk { tab, .. }, Some('s')) => {
-                self.prompt = None;
+                self.panels_state.prompt = None;
                 self.save_over_tab(tab);
             }
             (Prompt::ChangedOnDisk { tab, .. }, Some('c')) => {
-                self.prompt = None;
+                self.panels_state.prompt = None;
                 self.compare_the_file_on_disk(tab);
             }
             (Prompt::ChangedOnDisk { tab, .. }, Some('a')) => {
-                self.prompt = None;
+                self.panels_state.prompt = None;
                 self.open_the_save_as_box(tab);
             }
             // Anything else leaves the question without an answer, which is
             // the same as saying "not now".
             _ => {
-                self.prompt = None;
-                self.closing_all_tabs = false;
+                self.panels_state.prompt = None;
+                self.tabs_state.closing_all_tabs = false;
                 // The window stays: the question was not answered.
-                self.closing_the_window = false;
+                self.tabs_state.closing_the_window = false;
             }
         }
         true
@@ -5864,8 +5909,8 @@ impl NativeApplication {
 
     /// Opens a fresh, unnamed text document from the welcome page.
     fn open_new_file(&mut self) {
-        let tab = self.tabs.open_scratch("untitled");
-        let index = self.tabs.len() - 1;
+        let tab = self.tabs_state.tabs.open_scratch("untitled");
+        let index = self.tabs_state.tabs.len() - 1;
         self.panes.push(EditorPane::scratch(tab, None));
         self.groups.add(index);
         self.activate_tab(index);
@@ -5886,9 +5931,8 @@ impl NativeApplication {
             self.activate_tab(index);
             return;
         }
-        let tab = self.tabs.open_page(title, kind);
-        let index = self
-            .tabs
+        let tab = self.tabs_state.tabs.open_page(title, kind);
+        let index = self.tabs_state.tabs
             .index_of(tab)
             .expect("the page was just opened, so it is in the strip");
         self.panes.push(EditorPane::scratch(tab, None));
@@ -5920,13 +5964,13 @@ impl NativeApplication {
 
     /// The place of the page of that kind, if it is open.
     fn page_tab(&self, kind: TabKind) -> Option<usize> {
-        self.tabs.tabs().iter().position(|tab| tab.kind == kind)
+        self.tabs_state.tabs.tabs().iter().position(|tab| tab.kind == kind)
     }
 
     /// The kind of page the tab in front is, when it is a page.
     fn page_in_front(&self) -> Option<TabKind> {
         let front = front_tab(&self.groups);
-        self.tabs.tabs().get(front).map(|tab| tab.kind)
+        self.tabs_state.tabs.tabs().get(front).map(|tab| tab.kind)
     }
 
     /// The commands of the editor, as the page of the keys shows them.
@@ -6576,7 +6620,7 @@ impl NativeApplication {
 
     /// Reads the file of a tab again, throwing away the changes in the buffer.
     fn reload_tab(&mut self, tab: TabId) {
-        let Some(index) = self.tabs.index_of(tab) else {
+        let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
         let Some(path) = self.panes[index]
@@ -6607,7 +6651,7 @@ impl NativeApplication {
     ///
     /// The user was asked and said so; this is the answer to that question.
     fn save_over_tab(&mut self, tab: TabId) {
-        let Some(index) = self.tabs.index_of(tab) else {
+        let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
         let Some(path) = self.panes[index]
@@ -6644,7 +6688,7 @@ impl NativeApplication {
     /// put next to each other, so that the person can see what happened
     /// before deciding what to do.
     fn compare_the_file_on_disk(&mut self, tab: TabId) {
-        let Some(index) = self.tabs.index_of(tab) else {
+        let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };        let Some(path) = self.panes[index]
             .document
@@ -6666,7 +6710,7 @@ impl NativeApplication {
         let buffer = self.panes[index].editor.text();
         let rows = compare::the_differences(&disk, &buffer);
         let changed = compare::how_many_changed(&rows);
-        self.compare = Some(Compare {
+        self.panels_state.compare = Some(Compare {
             path: path.display().to_string(),
             rows,
         });
@@ -6680,7 +6724,7 @@ impl NativeApplication {
     /// The box starts with the path the file has now, so that the name of
     /// the file is the first thing the person changes.
     fn open_the_save_as_box(&mut self, tab: TabId) {
-        let Some(index) = self.tabs.index_of(tab) else {
+        let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
         let path = self.panes[index]
@@ -6690,7 +6734,7 @@ impl NativeApplication {
             .unwrap_or_default();
         let mut box_ = RenameBox::message("另存为：写到哪个文件");
         box_.set_text(&path);
-        self.save_as_box = Some(box_);
+        self.panels_state.save_as_box = Some(box_);
     }
 
     /// Writes the buffer of a tab to another file.
@@ -6698,7 +6742,7 @@ impl NativeApplication {
     /// The tab keeps its place in the strip and points at the new file: the
     /// person is still working on the same text.
     fn save_as_tab(&mut self, index: usize, path: &Path) -> bool {
-        let Some(tab) = self.tabs.tabs().get(index).map(|tab| tab.id) else {
+        let Some(tab) = self.tabs_state.tabs.tabs().get(index).map(|tab| tab.id) else {
             return false;
         };
         let text = self.panes[index].editor.text();
@@ -6715,7 +6759,7 @@ impl NativeApplication {
                     self.detector.watch(document.path(), document.fingerprint());
                 }
                 // The tab points at the file that was written.
-                self.tabs
+                self.tabs_state.tabs
                     .set_the_file_of(tab, path.to_path_buf(), shell::title_of(path));
                 self.refresh_crumbs_of(index);
                 self.sync_dirty_flags();
@@ -6732,7 +6776,7 @@ impl NativeApplication {
 
     /// Gives a key to the box that asks for the path to write to.
     fn handle_save_as_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut box_) = self.save_as_box.take() else {
+        let Some(mut box_) = self.panels_state.save_as_box.take() else {
             return false;
         };
         // Whether the box stays open.
@@ -6756,7 +6800,7 @@ impl NativeApplication {
             }
         }
         if keep {
-            self.save_as_box = Some(box_);
+            self.panels_state.save_as_box = Some(box_);
         }
         true
     }
@@ -6768,7 +6812,7 @@ impl NativeApplication {
     /// column. That column becomes the one that has the keyboard.
     fn press_tab_bar(&mut self, point: Point, column: usize, layout: &WindowLayout) {
         let Some(strip) = self.tab_strip(column, layout) else { return; };
-        self.tab_drag = if strip.hit_close(point).is_none() {
+        self.tabs_state.tab_drag = if strip.hit_close(point).is_none() {
             strip.hit(point).map(|tab| (tab, point))
         } else {
             None
@@ -6777,11 +6821,11 @@ impl NativeApplication {
     }
 
     fn display_tabs(&self, column: usize) -> Vec<(Tab, bool)> {
-        let mut tabs = tabs_of_a_column(&self.tabs, &self.groups, column);
+        let mut tabs = tabs_of_a_column(&self.tabs_state.tabs, &self.groups, column);
         for (tab, _) in &mut tabs {
-            if self.pinned_tabs.contains(&tab.id) {
+            if self.tabs_state.pinned_tabs.contains(&tab.id) {
                 tab.title.insert_str(0, "固定 · ");
-            } else if self.preview_tabs.contains(&tab.id) {
+            } else if self.tabs_state.preview_tabs.contains(&tab.id) {
                 tab.title.insert_str(0, "预览 · ");
             }
         }
@@ -6798,7 +6842,7 @@ impl NativeApplication {
     }
 
     fn finish_tab_drag(&mut self, scale_factor: f64) {
-        let Some((tab, start)) = self.tab_drag.take() else { return; };
+        let Some((tab, start)) = self.tabs_state.tab_drag.take() else { return; };
         let Some(point) = self.cursor else { return; };
         if (point.x - start.x).hypot(point.y - start.y) < 5.0 {
             return;
@@ -6807,15 +6851,15 @@ impl NativeApplication {
         let Some(column) = layout.columns.iter().position(|place| place.tab_bar.contains(point)) else { return; };
         let Some(strip) = self.tab_strip(column, &layout) else { return; };
         let before = strip.items.iter().find(|item| point.x < item.rect.origin.x + item.rect.size.width * 0.5)
-            .and_then(|item| self.tabs.index_of(item.id));
+            .and_then(|item| self.tabs_state.tabs.index_of(item.id));
         let columns = self.groups.len();
-        if let Some(index) = self.tabs.index_of(tab)
+        if let Some(index) = self.tabs_state.tabs.index_of(tab)
             && self.groups.move_tab(index, column, before)
         {
             if self.groups.len() != columns {
                 self.layout_state.split_ratios.clear();
             }
-            self.preview_tabs.remove(&tab);
+            self.tabs_state.preview_tabs.remove(&tab);
             self.activate_tab(index);
             self.save_session();
         }
@@ -6826,13 +6870,13 @@ impl NativeApplication {
         // The close button is checked first: a click on it says "close this
         // one", not "show me this one".
         if let Some(id) = strip.hit_close(point)
-            && let Some(index) = self.tabs.index_of(id)
+            && let Some(index) = self.tabs_state.tabs.index_of(id)
         {
             self.request_close(index);
             return;
         }
         if let Some(id) = strip.hit(point)
-            && let Some(index) = self.tabs.index_of(id)
+            && let Some(index) = self.tabs_state.tabs.index_of(id)
         {
             self.activate_tab(index);
         }
@@ -7000,6 +7044,47 @@ impl NativeApplication {
         if let Some(tree) = self.explorer_state.tree.as_mut() {
             tree.toggle(path);
         }
+        self.the_tree_changed();
+    }
+
+    /// The tree changed: the open folders are remembered and the session is
+    /// written.
+    ///
+    /// A person who closes the window and comes back finds the folders open
+    /// the way they were left. That is what VS Code does.
+    fn the_tree_changed(&mut self) {
+        self.remember_the_open_folders();
+        self.save_session();
+    }
+
+    /// Reads the open folders out of the tree.
+    ///
+    /// The tree is the one that knows: the folders that are open are the ones
+    /// it shows.
+    fn remember_the_open_folders(&mut self) {
+        let Some(tree) = self.explorer_state.tree.as_ref() else {
+            return;
+        };
+        self.explorer_state.expanded_paths = tree.expanded_paths();
+    }
+
+    /// Opens the folders that were open when the window was closed.
+    ///
+    /// The tree is read lazily, so the folders are opened one layer at a
+    /// time: a folder inside a folder that was never read is not in the tree
+    /// yet.
+    fn open_the_folders_that_were_open(&mut self) {
+        let paths = self.explorer_state.expanded_paths.clone();
+        if paths.is_empty() {
+            return;
+        }
+        let Some(tree) = self.explorer_state.tree.as_mut() else {
+            return;
+        };
+        tree.expand_paths(&paths);
+        // What the tree could open is what is remembered: a folder that is
+        // not there any more is not remembered either.
+        self.explorer_state.expanded_paths = tree.expanded_paths();
     }
 
     /// Runs the command of a row or of a button of the side bar.
@@ -7127,6 +7212,7 @@ impl NativeApplication {
         // that was open lets go of the tree: the tree is that folder now, not
         // the folders of the workspace.
         self.explorer_state.tree = Some(FileForest::single(crumb.path.clone()));
+        self.open_the_folders_that_were_open();
         self.session_state.open_workspace = None;
         // The workspace lets go of the settings as well: the size of the text
         // is the size of the user again.
@@ -7170,6 +7256,9 @@ impl NativeApplication {
             tree.nodes().len(), content.size.height, sidebar::ROW_HEIGHT,
         );
         self.explorer_state.explorer_scroll = list.reveal(self.explorer_state.explorer_scroll, index);
+        // The folders that were opened to show the file are open now, and
+        // the next window finds them open too.
+        self.the_tree_changed();
         self.explorer_pick(path);
         true
     }
@@ -7425,8 +7514,7 @@ impl NativeApplication {
         let Some(path) = self.open_proposal() else {
             return;
         };
-        if self
-            .pending_diff
+        if self.panels_state.pending_diff
             .as_ref()
             .is_some_and(|pending| pending.path == path)
         {
@@ -7565,8 +7653,8 @@ impl NativeApplication {
         if count == 0 {
             return false;
         }
-        let next = (self.selected_context + 1) % count;
-        self.selected_context = next;
+        let next = (self.panels_state.selected_context + 1) % count;
+        self.panels_state.selected_context = next;
         self.toggle_agent_context(next);
         true
     }
@@ -7642,13 +7730,13 @@ impl NativeApplication {
         if index >= proposal.hunks.len() {
             return false;
         }
-        self.selected_hunk = index;
+        self.panels_state.selected_hunk = index;
         true
     }
 
     /// Decides about the block that is picked.
     fn decide_selected_hunk(&mut self, decision: HunkDecision) -> bool {
-        self.decide_hunk(self.selected_hunk, decision)
+        self.decide_hunk(self.panels_state.selected_hunk, decision)
     }
 
     /// Decides about every block of the proposed change.
@@ -7688,7 +7776,7 @@ impl NativeApplication {
                 ))
             });
         let (base_version, base_text) = baseline.unwrap_or((current_version, current_text));
-        self.pending_diff = Some(PendingDiff {
+        self.panels_state.pending_diff = Some(PendingDiff {
             patch,
             base_version,
             base_text,
@@ -7703,7 +7791,7 @@ impl NativeApplication {
     /// the two are merged; a merge that still disagrees is not written, and
     /// the conflicts are shown instead.
     fn apply_pending_diff(&mut self) {
-        let Some(pending) = self.pending_diff.take() else {
+        let Some(pending) = self.panels_state.pending_diff.take() else {
             return;
         };
         // A change is written into the file that is open. A change about
@@ -7711,7 +7799,7 @@ impl NativeApplication {
         let open = self.open_path();
         let open_paths = self.open_paths();
         if paths::resolve_file(&pending.path, &open_paths).as_deref() != open.as_deref() {
-            self.pending_diff = Some(pending);
+            self.panels_state.pending_diff = Some(pending);
             self.status = Some("这个改动不属于当前打开的文件".to_owned());
             return;
         }
@@ -7770,7 +7858,7 @@ impl NativeApplication {
                 // are settled one at a time, and the merged text is written
                 // once they all are.
                 let count = diff_review::conflict_count(&merge);
-                self.conflicts = Some(PendingConflict {
+                self.panels_state.conflicts = Some(PendingConflict {
                     path: pending.path.clone(),
                     merge,
                     selected: 0,
@@ -7790,7 +7878,7 @@ impl NativeApplication {
     /// The last conflict settles the whole thing: the merged text is
     /// written into the buffer as one transaction.
     fn settle_conflict(&mut self, choice: codeweaver_diff::Choice) -> bool {
-        let Some(pending) = self.conflicts.as_mut() else {
+        let Some(pending) = self.panels_state.conflicts.as_mut() else {
             return false;
         };
         let index = pending.selected;
@@ -7807,7 +7895,7 @@ impl NativeApplication {
         }
 
         let text = diff_review::merged_text(&pending.merge, &pending.choices);
-        let conflicts = self.conflicts.take();
+        let conflicts = self.panels_state.conflicts.take();
         let _ = conflicts;
 
         let pane = &mut self.panes[front_tab(&self.groups)];
@@ -8103,7 +8191,7 @@ impl NativeApplication {
             // formatted text is written to the disk now.
             if self.settings_state.save_after_format {
                 self.settings_state.save_after_format = false;
-                if let Some(tab) = self.tabs.active().map(|tab| tab.id) {
+                if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
                     self.save_tab(tab);
                 }
                 changed = true;
@@ -8210,7 +8298,7 @@ impl NativeApplication {
                     };
                     match name {
                         Some((start, name)) => {
-                            self.rename_box = Some(RenameBox::new(name, start));
+                            self.panels_state.rename_box = Some(RenameBox::new(name, start));
                             self.take_the_keyboard_from_the_terminal();
                             self.status = Some("输入新名字，回车确认，Esc 取消".to_owned());
                         }
@@ -8477,13 +8565,13 @@ impl NativeApplication {
         // The menu of the bar that is open takes the click: a click on one of
         // its things runs that thing, a click on another title opens that
         // menu, and a click anywhere else closes the menu.
-        if self.app_menu.is_some() {
+        if self.tabs_state.app_menu.is_some() {
             let viewport = Rect::new(0.0, 0.0, size.width, size.height);
             let layout = self.window_layout(size);
             self.press_app_menu(cursor, &layout, viewport);
             return;
         }
-        if let Some(menu) = self.tab_menu.take() {
+        if let Some(menu) = self.tabs_state.tab_menu.take() {
             let viewport = Rect::new(0.0, 0.0, size.width, size.height);
             if let Some(action) = menu.hit(cursor, viewport) {
                 self.run_tab_menu_action(&menu, action);
@@ -8615,7 +8703,7 @@ impl NativeApplication {
             // page, not to the document behind it.
             let front = self.groups.front_of(column);
             let kind = front
-                .and_then(|tab| self.tabs.tabs().get(tab))
+                .and_then(|tab| self.tabs_state.tabs.tabs().get(tab))
                 .map(|tab| tab.kind);
             if let Some(kind @ (TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts)) = kind {
                 self.press_the_page(cursor, place, kind);
@@ -8741,25 +8829,25 @@ impl NativeApplication {
         let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
         let Some(column) = layout.columns.iter().position(|place| place.tab_bar.contains(cursor)) else {
-            self.tab_menu = None;
+            self.tabs_state.tab_menu = None;
             return false;
         };
         let Some(strip) = self.tab_strip(column, &layout) else { return false; };
         let Some(tab) = strip.hit(cursor) else { return false; };
-        self.tab_menu = Some(TabMenu::new(tab, column, cursor));
+        self.tabs_state.tab_menu = Some(TabMenu::new(tab, column, cursor));
         self.explorer_state.explorer_menu = None;
         true
     }
 
     fn run_tab_menu_action(&mut self, menu: &TabMenu, action: TabMenuAction) {
-        let Some(target) = self.tabs.index_of(menu.tab) else { return; };
+        let Some(target) = self.tabs_state.tabs.index_of(menu.tab) else { return; };
         if action == TabMenuAction::TogglePinned {
-            self.preview_tabs.remove(&menu.tab);
-            if !self.pinned_tabs.remove(&menu.tab) {
-                self.pinned_tabs.insert(menu.tab);
+            self.tabs_state.preview_tabs.remove(&menu.tab);
+            if !self.tabs_state.pinned_tabs.remove(&menu.tab) {
+                self.tabs_state.pinned_tabs.insert(menu.tab);
             }
-            if let Some(path) = self.tabs.tab(menu.tab).and_then(|tab| tab.path.clone()) {
-                if self.pinned_tabs.contains(&menu.tab) {
+            if let Some(path) = self.tabs_state.tabs.tab(menu.tab).and_then(|tab| tab.path.clone()) {
+                if self.tabs_state.pinned_tabs.contains(&menu.tab) {
                     self.pinned_paths.insert(path);
                 } else {
                     self.pinned_paths.remove(&path);
@@ -8769,7 +8857,7 @@ impl NativeApplication {
             return;
         }
         if action == TabMenuAction::KeepPreview {
-            self.preview_tabs.remove(&menu.tab);
+            self.tabs_state.preview_tabs.remove(&menu.tab);
             return;
         }
         if action == TabMenuAction::Close {
@@ -8784,29 +8872,29 @@ impl NativeApplication {
                 TabMenuAction::CloseRight => index > place,
                 _ => false,
             };
-            let id = self.tabs.tabs().get(*tab)?.id;
-            (close && !self.pinned_tabs.contains(&id)).then_some(id)
+            let id = self.tabs_state.tabs.tabs().get(*tab)?.id;
+            (close && !self.tabs_state.pinned_tabs.contains(&id)).then_some(id)
         }).collect();
         self.sync_dirty_flags();
-        if let Some(dirty) = candidates.iter().find(|id| self.tabs.tab(**id).is_some_and(|tab| tab.dirty)) {
+        if let Some(dirty) = candidates.iter().find(|id| self.tabs_state.tabs.tab(**id).is_some_and(|tab| tab.dirty)) {
             self.status = Some("有未保存的标签页，请先确认是否保存".to_owned());
-            if let Some(index) = self.tabs.index_of(*dirty) { self.request_close(index); }
+            if let Some(index) = self.tabs_state.tabs.index_of(*dirty) { self.request_close(index); }
             return;
         }
         for tab in candidates { self.close_tab_by_id(tab); }
     }
 
     fn handle_tab_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut menu) = self.tab_menu.take() else { return false; };
+        let Some(mut menu) = self.tabs_state.tab_menu.take() else { return false; };
         match key {
             Key::Named(NamedKey::Escape) => {}
-            Key::Named(NamedKey::ArrowDown) => { menu.select_next(); self.tab_menu = Some(menu); }
-            Key::Named(NamedKey::ArrowUp) => { menu.select_previous(); self.tab_menu = Some(menu); }
+            Key::Named(NamedKey::ArrowDown) => { menu.select_next(); self.tabs_state.tab_menu = Some(menu); }
+            Key::Named(NamedKey::ArrowUp) => { menu.select_previous(); self.tabs_state.tab_menu = Some(menu); }
             Key::Named(NamedKey::Enter) => {
                 let action = menu.selected();
                 self.run_tab_menu_action(&menu, action);
             }
-            _ => self.tab_menu = Some(menu),
+            _ => self.tabs_state.tab_menu = Some(menu),
         }
         true
     }
@@ -9231,7 +9319,7 @@ impl NativeApplication {
 
         // Ctrl+Alt+Enter writes the approved blocks into the buffer.
         if control && alt && matches!(key, Key::Named(NamedKey::Enter)) {
-            if self.pending_diff.is_some() {
+            if self.panels_state.pending_diff.is_some() {
                 self.apply_pending_diff();
                 return true;
             }
@@ -10144,7 +10232,7 @@ impl NativeApplication {
     fn format_the_file_that_was_saved(&mut self, tab: TabId) {
         // The answer of the server is put into the file that is in front, so
         // that is the file that can be formatted.
-        if self.tabs.index_of(tab) != Some(front_tab(&self.groups)) {
+        if self.tabs_state.tabs.index_of(tab) != Some(front_tab(&self.groups)) {
             return;
         }
         let version = self.panes[front_tab(&self.groups)].editor.version();
@@ -10794,7 +10882,7 @@ impl NativeApplication {
             .buffer()
             .slice(TextOffset(start)..TextOffset(end))
             .to_owned();
-        self.rename_box = Some(RenameBox::new(name, start));
+        self.panels_state.rename_box = Some(RenameBox::new(name, start));
         self.take_the_keyboard_from_the_terminal();
         let mut status = String::from("输入新名字，回车确认，Esc 取消");
         if let Some(note) = note {
@@ -10810,7 +10898,7 @@ impl NativeApplication {
     ///
     /// Returns `true` when the key belonged to the box.
     fn handle_rename_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut rename) = self.rename_box.take() else {
+        let Some(mut rename) = self.panels_state.rename_box.take() else {
             return false;
         };
 
@@ -10837,7 +10925,7 @@ impl NativeApplication {
             }
         }
         if keep {
-            self.rename_box = Some(rename);
+            self.panels_state.rename_box = Some(rename);
         }
         handled
     }
@@ -11431,7 +11519,7 @@ impl NativeApplication {
                 .map(|uri| self.breakpoint_marks_of(&uri))
                 .unwrap_or_default();
             let kind = tab
-                .and_then(|tab| self.tabs.tabs().get(tab))
+                .and_then(|tab| self.tabs_state.tabs.tabs().get(tab))
                 .map(|tab| tab.kind)
                 .unwrap_or(TabKind::File);
             columns.push(ColumnData {
@@ -12784,7 +12872,7 @@ impl NativeApplication {
     fn swap_the_window_state(&mut self, other: &mut WindowState) {
         std::mem::swap(&mut self.panes, &mut other.panes);
         std::mem::swap(&mut self.groups, &mut other.groups);
-        std::mem::swap(&mut self.tabs, &mut other.tabs);
+        std::mem::swap(&mut self.tabs_state.tabs, &mut other.tabs);
         std::mem::swap(&mut self.layout_state.split_ratios, &mut other.split_ratios);
         std::mem::swap(&mut self.layout_state.sidebar_width, &mut other.sidebar_width);
         std::mem::swap(&mut self.layout_state.agent_width, &mut other.agent_width);
@@ -13124,7 +13212,7 @@ impl NativeApplication {
     fn open_the_git_panel(&mut self, view: GitView) {
         // Only one thing at a time: the box that asks for a new name and the
         // find bar give up their place to the panel of the changes.
-        self.rename_box = None;
+        self.panels_state.rename_box = None;
         self.find = None;
         let Some(path) = self.panes[front_tab(&self.groups)]
             .document
@@ -14035,12 +14123,12 @@ impl NativeApplication {
     /// top: two panels open at once means the one below is stuck and the
     /// person does not know which one he is typing into.
     fn a_modal_is_open(&self) -> bool {
-        self.rename_box.is_some()
+        self.panels_state.rename_box.is_some()
             || self.git_state.commit_box.is_some()
             || self.language_state.rename_preview.is_some()
-            || self.command_box.is_some()
+            || self.panels_state.command_box.is_some()
             || self.search_state.palette.is_some()
-            || self.developer.is_some()
+            || self.dev_state.developer.is_some()
             || self.search_state.search.is_some()
             || self.search_state.replace_review.is_some()
             || self.search_state.symbol_panel.is_some()
@@ -14049,14 +14137,14 @@ impl NativeApplication {
             || self.debug_state.debug_expression.is_some()
             || self.debug_state.launch_picker.is_some()
             || self.git_state.git_box.is_some()
-            || self.add_folder_box.is_some()
-            || self.save_as_box.is_some()
-            || self.compare.is_some()
+            || self.panels_state.add_folder_box.is_some()
+            || self.panels_state.save_as_box.is_some()
+            || self.panels_state.compare.is_some()
             || self.explorer_state.explorer_edit.is_some()
             || self.explorer_state.explorer_menu.is_some()
-            || self.tab_menu.is_some()
-            || self.app_menu.is_some()
-            || self.remove_root_box.is_some()
+            || self.tabs_state.tab_menu.is_some()
+            || self.tabs_state.app_menu.is_some()
+            || self.panels_state.remove_root_box.is_some()
             || self.extensions_state.extension_box.is_some()
             || self.extensions_state.extension_pick_box.is_some()
             || self.extensions_state.market_box.is_some()
@@ -15516,7 +15604,7 @@ impl NativeApplication {
     /// menu. The click is eaten either way: it did not belong to the
     /// document.
     fn press_app_menu(&mut self, cursor: Point, layout: &WindowLayout, viewport: Rect) {
-        let Some(menu) = self.app_menu.as_ref() else {
+        let Some(menu) = self.tabs_state.app_menu.as_ref() else {
             return;
         };
         let mut fallback = codeweaver_ui::MonospaceMeasurer::new(8.0);
@@ -15529,7 +15617,7 @@ impl NativeApplication {
         match menu_bar::hit(layout.menu_bar, menu, cursor, viewport, measurer) {
             menu_bar::Hit::Entry(index) => {
                 let command = menu.items().get(index).and_then(|item| item.command);
-                self.app_menu = None;
+                self.tabs_state.app_menu = None;
                 if let Some(id) = command {
                     self.run_named_command(id);
                 }
@@ -15538,7 +15626,7 @@ impl NativeApplication {
             menu_bar::Hit::Outside => {
                 match menu_bar::index_at(layout.menu_bar, cursor, measurer) {
                     Some(index) => self.open_app_menu(index),
-                    None => self.app_menu = None,
+                    None => self.tabs_state.app_menu = None,
                 }
             }
         }
@@ -15550,12 +15638,11 @@ impl NativeApplication {
     /// thing is the key that runs it, and a thing that cannot be used now is
     /// written dim. Clicking the title of the menu that is open closes it.
     fn open_app_menu(&mut self, menu: usize) {
-        if self
-            .app_menu
+        if self.tabs_state.app_menu
             .as_ref()
             .is_some_and(|state| state.index() == menu)
         {
-            self.app_menu = None;
+            self.tabs_state.app_menu = None;
             return;
         }
         // Only one thing at a time: the panel that lists the commands gives
@@ -15564,7 +15651,7 @@ impl NativeApplication {
         self.take_the_keyboard_from_the_terminal();
         let context = self.command_context();
         let state = MenuState::open(menu, &self.commands, &context);
-        self.app_menu = Some(state);
+        self.tabs_state.app_menu = Some(state);
     }
 
     /// Handles the keys of the menu of the bar that is open.
@@ -15572,27 +15659,27 @@ impl NativeApplication {
     /// While the menu is open it takes every key: what is typed then is not
     /// typed into the document.
     fn handle_app_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut menu) = self.app_menu.take() else {
+        let Some(mut menu) = self.tabs_state.app_menu.take() else {
             return false;
         };
         match key {
             Key::Named(NamedKey::Escape) => {}
             Key::Named(NamedKey::ArrowDown) => {
                 menu.select_next();
-                self.app_menu = Some(menu);
+                self.tabs_state.app_menu = Some(menu);
             }
             Key::Named(NamedKey::ArrowUp) => {
                 menu.select_previous();
-                self.app_menu = Some(menu);
+                self.tabs_state.app_menu = Some(menu);
             }
             Key::Named(NamedKey::Enter) => {
                 let command = menu.selected_command();
-                self.app_menu = None;
+                self.tabs_state.app_menu = None;
                 if let Some(id) = command {
                     self.run_named_command(id);
                 }
             }
-            _ => self.app_menu = Some(menu),
+            _ => self.tabs_state.app_menu = Some(menu),
         }
         true
     }
@@ -15605,8 +15692,8 @@ impl NativeApplication {
     fn open_palette(&mut self) {
         // Only one panel at a time: the box that asks for a new name and the
         // box that asks for a command give up their place.
-        self.rename_box = None;
-        self.command_box = None;
+        self.panels_state.rename_box = None;
+        self.panels_state.command_box = None;
         self.take_the_keyboard_from_the_terminal();
         let context = self.command_context();
         let keys = self.command_context_keys(&context);
@@ -15676,13 +15763,13 @@ impl NativeApplication {
         // Only one panel at a time: the panel that lists the commands and
         // the settings panel give up their place.
         self.search_state.palette = None;
-        self.developer = Some(DeveloperPanel::new());
+        self.dev_state.developer = Some(DeveloperPanel::new());
         self.status = Some("开发者面板：↑↓ 翻页，Esc 关掉".to_owned());
     }
 
     /// Handles the keys of the developer panel.
     fn handle_developer_key<T: AsRef<str>>(&mut self, key: &Key<T>, scale_factor: f64) -> bool {
-        let Some(mut panel) = self.developer.take() else {
+        let Some(mut panel) = self.dev_state.developer.take() else {
             return false;
         };
         let lines = self.developer_lines();
@@ -15694,7 +15781,7 @@ impl NativeApplication {
                 return true;
             }
         }
-        self.developer = Some(panel);
+        self.dev_state.developer = Some(panel);
         true
     }
 
@@ -15727,14 +15814,14 @@ impl NativeApplication {
         )));
 
         lines.push(DeveloperLine::section("开发模式"));
-        if self.dev {
+        if self.dev_state.dev {
             lines.push(DeveloperLine::good("开着".to_owned()));
         } else {
             lines.push(DeveloperLine::warning(
                 "没有以开发模式启动（加 --dev 再来）".to_owned(),
             ));
         }
-        match self.dev_log.as_ref() {
+        match self.dev_state.dev_log.as_ref() {
             Some(log) => {
                 lines.push(DeveloperLine::text(format!(
                     "日志：{}",
@@ -15805,7 +15892,7 @@ impl NativeApplication {
         }
 
         lines.push(DeveloperLine::section("日志"));
-        match self.dev_log.as_ref() {
+        match self.dev_state.dev_log.as_ref() {
             Some(log) => {
                 let tail = log.last(30);
                 if tail.is_empty() {
@@ -15870,7 +15957,7 @@ impl NativeApplication {
         // The bar of the find takes the keyboard away from the text, but the
         // editor still has it: that is the difference between `editorFocus`
         // and `editorTextFocus`.
-        let the_text_has_it = the_editor_has_it && self.find.is_none() && self.prompt.is_none();
+        let the_text_has_it = the_editor_has_it && self.find.is_none() && self.panels_state.prompt.is_none();
         let a_box_has_it = self.a_modal_is_open() || self.find.is_some();
         keys.set_bool("editorTextFocus", the_text_has_it);
         keys.set_bool("editorFocus", the_editor_has_it);
@@ -15919,7 +16006,7 @@ impl NativeApplication {
         );
         keys.set_bool(
             "editorIsDirty",
-            self.tabs.tab(pane.tab).is_some_and(|tab| tab.dirty),
+            self.tabs_state.tabs.tab(pane.tab).is_some_and(|tab| tab.dirty),
         );
         // The list of the server is on screen, or a snippet is being filled in.
         keys.set_bool("editorSuggestWidgetVisible", self.language_state.completion.is_some());
@@ -16099,13 +16186,13 @@ impl NativeApplication {
             "workbench.moveTabLeft" => self.move_the_tab_to_the_next_column(false),
             "workbench.moveTabRight" => self.move_the_tab_to_the_next_column(true),
             "workbench.save" => {
-                if let Some(tab) = self.tabs.active().map(|tab| tab.id) {
+                if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
                     self.save_tab(tab);
                     self.sync_dirty_flags();
                 }
             }
             "workbench.saveAs" => {
-                if let Some(tab) = self.tabs.active().map(|tab| tab.id) {
+                if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
                     self.open_the_save_as_box(tab);
                 }
             }
@@ -16245,7 +16332,7 @@ impl NativeApplication {
             "view.problemsPanel" => self.select_bottom_tab(BottomTab::Problems),
             "view.outputPanel" => self.select_bottom_tab(BottomTab::Output),
             "terminal.runCommand" => {
-                self.command_box = Some(CommandBox::new());
+                self.panels_state.command_box = Some(CommandBox::new());
                 self.status = Some("写命令，回车就跑，Esc 取消".to_owned());
             }
             "task.build" => self.start_build_task(),
@@ -16347,7 +16434,7 @@ impl NativeApplication {
     /// open it takes every key: a command that is typed into the document is
     /// not a command.
     fn handle_command_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut box_) = self.command_box.take() else {
+        let Some(mut box_) = self.panels_state.command_box.take() else {
             // The box is not open: the command route opens it.
             return false;
         };
@@ -16378,7 +16465,7 @@ impl NativeApplication {
             }
         }
         if keep {
-            self.command_box = Some(box_);
+            self.panels_state.command_box = Some(box_);
         }
         true
     }
@@ -16738,7 +16825,7 @@ impl NativeApplication {
             self.note("这台机器没有地方放图片");
             return;
         };
-        self.export_picture = Some(path);
+        self.dev_state.export_picture = Some(path);
         // The picture is taken from the next frame: the frame that is on the
         // screen is the one that is wanted.
         self.ask_the_windows_to_be_drawn();
@@ -18391,9 +18478,9 @@ impl ApplicationHandler for NativeApplication {
         // A window that may go goes now: the event loop is the only place
         // where a window can be closed. The window asked about the files that
         // had changes in them, and the person has answered.
-        if self.close_the_window_is_wanted {
-            self.close_the_window_is_wanted = false;
-            self.closing_the_window = false;
+        if self.tabs_state.close_the_window_is_wanted {
+            self.tabs_state.close_the_window_is_wanted = false;
+            self.tabs_state.closing_the_window = false;
             self.save_session();
             if let Some(index) = self.front_window {
                 self.close_the_window(index, event_loop);
@@ -18564,8 +18651,8 @@ impl ApplicationHandler for NativeApplication {
                 // away without giving them a chance to keep it.
                 self.sync_dirty_flags();
                 if let Some(tab) = self.the_first_dirty_tab() {
-                    self.closing_the_window = true;
-                    self.prompt = Some(Prompt::CloseDirty { tab });
+                    self.tabs_state.closing_the_window = true;
+                    self.panels_state.prompt = Some(Prompt::CloseDirty { tab });
                     window.request_redraw();
                     return;
                 }
@@ -18619,15 +18706,15 @@ impl ApplicationHandler for NativeApplication {
                             find.type_text(&self.panes[front_tab(&self.groups)].editor, &text);
                         } else if self.agent_state.agent_panel_open && self.agent_state.agent_input_focused {
                             self.agent_state.agent_input.type_text(&text);
-                        } else if let Some(rename) = self.rename_box.as_mut() {
+                        } else if let Some(rename) = self.panels_state.rename_box.as_mut() {
                             rename.type_text(&text);
-                        } else if let Some(save_as) = self.save_as_box.as_mut() {
+                        } else if let Some(save_as) = self.panels_state.save_as_box.as_mut() {
                             save_as.type_text(&text);
                         } else if let Some(extension) = self.extensions_state.extension_box.as_mut() {
                             extension.type_text(&text);
                         } else if let Some(commit) = self.git_state.commit_box.as_mut() {
                             commit.type_text(&text);
-                        } else if let Some(command) = self.command_box.as_mut() {
+                        } else if let Some(command) = self.panels_state.command_box.as_mut() {
                             command.type_text(&text);
                         } else if let Some(palette) = self.search_state.palette.as_mut() {
                             palette.type_text(&text);
@@ -18718,7 +18805,7 @@ impl ApplicationHandler for NativeApplication {
                 self.window_focused = focused;
                 if !focused {
                     self.layout_state.resizing_panel = None;
-                    self.tab_drag = None;
+                    self.tabs_state.tab_drag = None;
                     self.explorer_state.explorer_drag = None;
                     self.panes[front_tab(&self.groups)].view.release();
                     // The window is not in front any more: the work that is
@@ -18786,7 +18873,7 @@ impl ApplicationHandler for NativeApplication {
                 } else if button == MouseButton::Right && state == ElementState::Pressed {
                     // The menu of the bar gives up its place: two menus at
                     // once would have the person looking at the wrong one.
-                    self.app_menu = None;
+                    self.tabs_state.app_menu = None;
                     if !self.press_tab_context_menu(window.scale_factor()) {
                         self.press_explorer_context_menu(window.scale_factor());
                     }
@@ -18955,10 +19042,10 @@ impl ApplicationHandler for NativeApplication {
                 // The comparison of the file on disk with the buffer takes
                 // the escape key: the person is looking at the two versions,
                 // and the escape key is how they say they have seen enough.
-                if self.compare.is_some()
+                if self.panels_state.compare.is_some()
                     && matches!(event.logical_key.as_ref(), Key::Named(NamedKey::Escape))
                 {
-                    self.compare = None;
+                    self.panels_state.compare = None;
                     self.status = Some("比较关掉了".to_owned());
                     window.request_redraw();
                     return;
@@ -19380,7 +19467,7 @@ impl ApplicationHandler for NativeApplication {
                 let status = self.status_bar_text();
                 // The lines of the developer panel are read before the
                 // renderer is borrowed as well.
-                let developer_lines = self.developer.as_ref().map(|_| self.developer_lines());
+                let developer_lines = self.dev_state.developer.as_ref().map(|_| self.developer_lines());
                 // The output of the task is read before the renderer is
                 // borrowed as well.
                 let bottom_tab = self.visible_bottom_tab();
@@ -19481,8 +19568,8 @@ impl ApplicationHandler for NativeApplication {
                     return;
                 }
                 renderer.resize(size);
-                let prompt_text = self.prompt.as_ref().map(|prompt| prompt.text());
-                let conflict = self.conflicts.as_ref().map(|pending| ConflictView {
+                let prompt_text = self.panels_state.prompt.as_ref().map(|prompt| prompt.text());
+                let conflict = self.panels_state.conflicts.as_ref().map(|pending| ConflictView {
                     total: pending.merge.conflicts.len(),
                     selected: pending.selected,
                     items: pending
@@ -19528,7 +19615,7 @@ impl ApplicationHandler for NativeApplication {
                         badges,
                         extension_views: &extension_views,
                         find: self.find.as_ref(),
-                        rename: self.rename_box.as_ref(),
+                        rename: self.panels_state.rename_box.as_ref(),
         rename_preview: self.language_state.rename_preview.as_ref(),
                         completion: self.language_state.completion.as_ref().filter(|_| completion_is_current),
                         ghost: ghost.as_deref(),
@@ -19544,12 +19631,12 @@ impl ApplicationHandler for NativeApplication {
                         git: self.git_state.git.as_ref(),
                         commit: self.git_state.commit_box.as_ref(),
                         git_box: self.git_state.git_box.as_ref(),
-                        command: self.command_box.as_ref().map(|box_| box_.field()),
+                        command: self.panels_state.command_box.as_ref().map(|box_| box_.field()),
                         breakpoint_box: self.debug_state.breakpoint_box.as_ref().map(|box_| box_.field()),
                         expression: self.debug_state.debug_expression.as_ref().map(|box_| box_.field()),
-                        add_folder: self.add_folder_box.as_ref(),
-                        save_as: self.save_as_box.as_ref(),
-                        compare: self.compare.as_ref(),
+                        add_folder: self.panels_state.add_folder_box.as_ref(),
+                        save_as: self.panels_state.save_as_box.as_ref(),
+                        compare: self.panels_state.compare.as_ref(),
                         // The name of a new file or folder, and the new name of
                         // one that is there, are typed in the tree: only the
                         // question about a deletion floats over the text.
@@ -19558,9 +19645,9 @@ impl ApplicationHandler for NativeApplication {
                             .filter(|(edit, _)| matches!(edit, ExplorerEdit::Delete(_)))
                             .map(|(_, box_)| box_),
                         explorer_menu: self.explorer_state.explorer_menu.as_ref(),
-                        tab_menu: self.tab_menu.as_ref(),
-                        app_menu: self.app_menu.as_ref(),
-                        remove_root: self.remove_root_box.as_ref(),
+                        tab_menu: self.tabs_state.tab_menu.as_ref(),
+                        app_menu: self.tabs_state.app_menu.as_ref(),
+                        remove_root: self.panels_state.remove_root_box.as_ref(),
                         extension_box: self.extensions_state.extension_box.as_ref(),
                         extension_pick: self.extensions_state.extension_pick_box.as_ref(),
                         market: self.extensions_state.market_box.as_ref(),
@@ -19568,7 +19655,7 @@ impl ApplicationHandler for NativeApplication {
             symbol_panel: self.search_state.symbol_panel.as_ref(),
             quick_open: self.search_state.quick_open.as_ref(),
                         palette: self.search_state.palette.as_ref(),
-                        developer: self.developer.as_ref(),
+                        developer: self.dev_state.developer.as_ref(),
                         developer_lines: developer_lines.as_deref().unwrap_or(&[]),
                         debug: debug_panel,
                         console: self.debug_state.console.as_ref(),
@@ -19593,7 +19680,7 @@ impl ApplicationHandler for NativeApplication {
                 // The picture of the window, when it was asked for: the frame
                 // that is on the screen is drawn into a texture of its own,
                 // read back and written as a PNG.
-                if let Some(path) = self.export_picture.take() {
+                if let Some(path) = self.dev_state.export_picture.take() {
                     match screenshot::save(renderer, &scene, scale_factor, &path) {
                         Ok(()) => {
                             let said = format!("窗口已经存成 {}", path.display());
@@ -23153,7 +23240,7 @@ mod tests {
 
     /// The tab that is on screen.
     fn active_tab(app: &NativeApplication) -> TabId {
-        app.tabs.active().expect("a tab is open").id
+        app.tabs_state.tabs.active().expect("a tab is open").id
     }
 
     #[test]
@@ -23877,7 +23964,7 @@ mod tests {
     fn the_menu_of_the_bar_opens_and_holds_the_commands_of_the_editor() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.open_app_menu(0);
-        let menu = app.app_menu.as_ref().expect("the menu of the file is open");
+        let menu = app.tabs_state.app_menu.as_ref().expect("the menu of the file is open");
         assert_eq!(menu.index(), 0);
         assert!(
             menu.items().iter().any(|item| item.command == Some("workbench.save")),
@@ -23896,8 +23983,7 @@ mod tests {
         // the menu grows a thing above it now and then, and the palette is
         // not always the first thing of the view menu.
         app.open_app_menu(3);
-        let menu = app
-            .app_menu
+        let menu = app.tabs_state.app_menu
             .as_ref()
             .expect("the menu of the view is open")
             .clone();
@@ -23911,7 +23997,7 @@ mod tests {
 
         app.press_app_menu(point, &layout, viewport);
 
-        assert!(app.app_menu.is_none(), "the menu is closed");
+        assert!(app.tabs_state.app_menu.is_none(), "the menu is closed");
         assert!(app.search_state.palette.is_some(), "the command palette is open");
     }
 
@@ -23957,16 +24043,16 @@ mod tests {
         let point = Point { x: 640.0, y: 400.0 };
         app.press_app_menu(point, &layout, viewport);
 
-        assert!(app.app_menu.is_none(), "the menu is closed");
+        assert!(app.tabs_state.app_menu.is_none(), "the menu is closed");
     }
 
     #[test]
     fn clicking_the_title_of_the_menu_that_is_open_closes_it() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.open_app_menu(0);
-        assert!(app.app_menu.is_some());
+        assert!(app.tabs_state.app_menu.is_some());
         app.open_app_menu(0);
-        assert!(app.app_menu.is_none(), "the menu is closed");
+        assert!(app.tabs_state.app_menu.is_none(), "the menu is closed");
     }
 
     #[test]
@@ -23974,20 +24060,20 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.open_app_menu(0);
         assert!(app.handle_app_menu_key(&named(NamedKey::Escape)));
-        assert!(app.app_menu.is_none(), "the menu is closed");
+        assert!(app.tabs_state.app_menu.is_none(), "the menu is closed");
     }
 
     #[test]
     fn the_keys_walk_through_the_menu_of_the_bar() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.open_app_menu(1);
-        let first = app.app_menu.as_ref().expect("the menu is open").selected();
+        let first = app.tabs_state.app_menu.as_ref().expect("the menu is open").selected();
         assert!(app.handle_app_menu_key(&named(NamedKey::ArrowDown)));
-        let second = app.app_menu.as_ref().expect("the menu is open").selected();
+        let second = app.tabs_state.app_menu.as_ref().expect("the menu is open").selected();
         assert_ne!(first, second, "the pick moved");
         assert!(app.handle_app_menu_key(&named(NamedKey::ArrowUp)));
         assert_eq!(
-            app.app_menu.as_ref().expect("the menu is open").selected(),
+            app.tabs_state.app_menu.as_ref().expect("the menu is open").selected(),
             first,
             "the pick came back"
         );
@@ -24823,21 +24909,21 @@ mod tests {
         app.sync_dirty_flags();
 
         // The window asks, and it does not go while the question stands.
-        app.closing_the_window = true;
+        app.tabs_state.closing_the_window = true;
         app.ask_about_the_next_dirty_file();
-        assert!(app.prompt.is_some(), "the window asks before it goes");
-        assert!(!app.close_the_window_is_wanted);
+        assert!(app.panels_state.prompt.is_some(), "the window asks before it goes");
+        assert!(!app.tabs_state.close_the_window_is_wanted);
 
         // An answer that is not one of the two keeps the window open.
         app.handle_prompt_key(&character("x"));
-        assert!(!app.closing_the_window, "the window stays");
-        assert!(!app.close_the_window_is_wanted);
+        assert!(!app.tabs_state.closing_the_window, "the window stays");
+        assert!(!app.tabs_state.close_the_window_is_wanted);
 
         // Answering "not now" about the changes lets the window go.
-        app.closing_the_window = true;
+        app.tabs_state.closing_the_window = true;
         app.ask_about_the_next_dirty_file();
         app.handle_prompt_key(&character("d"));
-        assert!(app.close_the_window_is_wanted, "the window may go");
+        assert!(app.tabs_state.close_the_window_is_wanted, "the window may go");
     }
 
     #[test]
@@ -24848,7 +24934,7 @@ mod tests {
         let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
         app.settings_state.trim_trailing_whitespace = true;
 
-        let tab = app.tabs.active().map(|tab| tab.id).expect("a tab is open");
+        let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
         app.save_tab(tab);
         assert_eq!(fs::read_to_string(&file).unwrap(), "one\ntwo\n");
     }
@@ -25334,10 +25420,10 @@ mod tests {
 
         // The command opens the box that asks for the path.
         app.run_named_command("workbench.saveAs");
-        assert!(app.save_as_box.is_some(), "the box asks for the path");
+        assert!(app.panels_state.save_as_box.is_some(), "the box asks for the path");
 
         // The path is written into the box, and the box writes the file.
-        app.save_as_box
+        app.panels_state.save_as_box
             .as_mut()
             .expect("the box is open")
             .set_text(&other.display().to_string());
@@ -25362,7 +25448,7 @@ mod tests {
         app.editor_mut().load_text("hello world\n");
 
         app.run_named_command("workbench.saveAs");
-        app.save_as_box
+        app.panels_state.save_as_box
             .as_mut()
             .expect("the box is open")
             .set_text(&other.display().to_string());
@@ -25377,13 +25463,12 @@ mod tests {
         fs::write(&path, "one\ntwo\n").unwrap();
         let mut app = NativeApplication::new(Some(path)).expect("the application starts");
         app.editor_mut().load_text("one\nTWO\n");
-        let tab = app.tabs.active().map(|tab| tab.id).expect("a tab is open");
+        let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
 
         // The file changed on disk, and the question is asked.
-        app.prompt = Some(Prompt::ChangedOnDisk { tab, removed: false });
+        app.panels_state.prompt = Some(Prompt::ChangedOnDisk { tab, removed: false });
         assert!(app.handle_prompt_key(&character("c")));
-        let comparison = app
-            .compare
+        let comparison = app.panels_state.compare
             .as_ref()
             .expect("the two versions are put next to each other");
         assert_eq!(comparison.rows.len(), 2);
@@ -25399,14 +25484,14 @@ mod tests {
         let mut app =
             NativeApplication::new(Some(path.clone())).expect("the application starts");
         app.editor_mut().load_text("two\n");
-        let tab = app.tabs.active().map(|tab| tab.id).expect("a tab is open");
+        let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
 
         // The file changed on disk, and the answer is to write the buffer
         // somewhere else.
-        app.prompt = Some(Prompt::ChangedOnDisk { tab, removed: false });
+        app.panels_state.prompt = Some(Prompt::ChangedOnDisk { tab, removed: false });
         assert!(app.handle_prompt_key(&character("a")));
-        assert!(app.save_as_box.is_some(), "the box asks for the path");
-        app.save_as_box
+        assert!(app.panels_state.save_as_box.is_some(), "the box asks for the path");
+        app.panels_state.save_as_box
             .as_mut()
             .expect("the box is open")
             .set_text(&other.display().to_string());
@@ -25497,7 +25582,7 @@ mod tests {
         // The box of the command does not open over the panel of the search.
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(!app.handle_command_key(&character("p"), None));
-        assert!(app.command_box.is_none());
+        assert!(app.panels_state.command_box.is_none());
         // And the panel of the changes does not open over it either.
         assert!(!app.handle_git_key(&character("g"), None));
         assert!(app.git_state.git.is_none());
@@ -26755,16 +26840,16 @@ mod tests {
         fs::write(&second, "two\n").unwrap();
 
         let mut app = NativeApplication::new(Some(first.clone())).expect("the application starts");
-        assert_eq!(app.tabs.len(), 1);
+        assert_eq!(app.tabs_state.tabs.len(), 1);
 
         assert!(app.open_file(&second));
 
-        assert_eq!(app.tabs.len(), 2, "the second file has its own tab");
+        assert_eq!(app.tabs_state.tabs.len(), 2, "the second file has its own tab");
         assert_eq!(app.panes.len(), 2, "every tab has its own buffer");
         assert_eq!(front_tab(&app.groups), 1, "the file that was opened is in front");
         assert_eq!(app.editor().text(), "two\n");
         assert_eq!(
-            app.tabs.tabs()[0].title,
+            app.tabs_state.tabs.tabs()[0].title,
             "first.txt",
             "the tab shows the name of the file"
         );
@@ -26785,7 +26870,7 @@ mod tests {
         // The first file is opened again.
         assert!(app.open_file(&first));
 
-        assert_eq!(app.tabs.len(), 2, "the file is not opened twice");
+        assert_eq!(app.tabs_state.tabs.len(), 2, "the file is not opened twice");
         assert_eq!(app.panes.len(), 2, "and it does not get a second buffer");
         assert_eq!(front_tab(&app.groups), 0, "the tab that was there comes to the front");
     }
@@ -26803,7 +26888,7 @@ mod tests {
 
         app.close_tab(1);
 
-        assert_eq!(app.tabs.len(), 1);
+        assert_eq!(app.tabs_state.tabs.len(), 1);
         assert_eq!(app.panes.len(), 1);
         assert_eq!(front_tab(&app.groups), 0);
         assert_eq!(app.editor().text(), "one\n");
@@ -26818,7 +26903,7 @@ mod tests {
         let mut app = NativeApplication::new(Some(only)).expect("the application starts");
         app.close_tab(0);
 
-        assert_eq!(app.tabs.len(), 1, "there is always a tab to type into");
+        assert_eq!(app.tabs_state.tabs.len(), 1, "there is always a tab to type into");
         assert_eq!(app.panes.len(), 1);
         assert_eq!(app.editor().text(), "");
     }
@@ -26833,12 +26918,12 @@ mod tests {
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
 
-        assert!(app.tabs.tabs()[0].dirty, "the tab has changes that are not on disk");
+        assert!(app.tabs_state.tabs.tabs()[0].dirty, "the tab has changes that are not on disk");
 
         app.save_tab(active_tab(&app));
         app.sync_dirty_flags();
 
-        assert!(!app.tabs.tabs()[0].dirty, "a saved tab has no changes");
+        assert!(!app.tabs_state.tabs.tabs()[0].dirty, "a saved tab has no changes");
     }
 
     #[test]
@@ -26856,7 +26941,7 @@ mod tests {
         app.pump_auto_save();
         app.sync_dirty_flags();
 
-        assert!(!app.tabs.tabs()[0].dirty, "the editor wrote the file by itself");
+        assert!(!app.tabs_state.tabs.tabs()[0].dirty, "the editor wrote the file by itself");
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
             "edited original\n",
@@ -26879,7 +26964,7 @@ mod tests {
         app.pump_auto_save();
         app.sync_dirty_flags();
 
-        assert!(app.tabs.tabs()[0].dirty, "the file is not written before the delay");
+        assert!(app.tabs_state.tabs.tabs()[0].dirty, "the file is not written before the delay");
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
             "original\n",
@@ -26903,7 +26988,7 @@ mod tests {
         app.pump_auto_save();
         app.sync_dirty_flags();
 
-        assert!(!app.tabs.tabs()[0].dirty, "the file was written when the focus left");
+        assert!(!app.tabs_state.tabs.tabs()[0].dirty, "the file was written when the focus left");
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
             "edited original\n",
@@ -26928,7 +27013,7 @@ mod tests {
         app.sync_dirty_flags();
 
         assert!(
-            app.tabs.tabs()[0].dirty,
+            app.tabs_state.tabs.tabs()[0].dirty,
             "the file waits for the person to save it"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), "original\n");
@@ -26981,7 +27066,7 @@ mod tests {
         app.pump_auto_save();
 
         assert!(
-            app.tabs.tabs()[0].dirty,
+            app.tabs_state.tabs.tabs()[0].dirty,
             "a tab that has no file behind it waits for the person"
         );
     }
@@ -27051,7 +27136,7 @@ mod tests {
         assert_eq!(restored, 1, "the file that was worked on is back");
         assert_eq!(app.editor().text(), "the work that was not saved\n");
         assert!(
-            app.tabs.tabs().iter().any(|tab| tab.dirty),
+            app.tabs_state.tabs.tabs().iter().any(|tab| tab.dirty),
             "the file has changes that are not on the disk"
         );
         assert_eq!(
@@ -27075,7 +27160,7 @@ mod tests {
         let restored = app.restore_the_hot_exit();
 
         assert_eq!(restored, 0, "a file that is not there is not opened");
-        assert_eq!(app.tabs.len(), 1, "there is always a tab to type into");
+        assert_eq!(app.tabs_state.tabs.len(), 1, "there is always a tab to type into");
     }
 
     #[test]
@@ -27147,8 +27232,8 @@ mod tests {
         app.editor_mut().insert("edited ").unwrap();
         app.sync_dirty_flags();
 
-        assert!(!app.tabs.tabs()[0].dirty, "the other tab is untouched");
-        assert!(app.tabs.tabs()[1].dirty, "the tab in front is changed");
+        assert!(!app.tabs_state.tabs.tabs()[0].dirty, "the other tab is untouched");
+        assert!(app.tabs_state.tabs.tabs()[1].dirty, "the tab in front is changed");
     }
 
     #[test]
@@ -27164,13 +27249,13 @@ mod tests {
         app.request_close(0);
 
         assert_eq!(
-            app.prompt,
+            app.panels_state.prompt,
             Some(Prompt::CloseDirty {
                 tab: active_tab(&app)
             }),
             "the window has to ask before the work is thrown away"
         );
-        assert_eq!(app.tabs.len(), 1, "the tab is still there");
+        assert_eq!(app.tabs_state.tabs.len(), 1, "the tab is still there");
     }
 
     #[test]
@@ -27182,8 +27267,8 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.request_close(0);
 
-        assert!(app.prompt.is_none(), "nothing to ask about");
-        assert_eq!(app.tabs.len(), 1, "an empty editor takes its place");
+        assert!(app.panels_state.prompt.is_none(), "nothing to ask about");
+        assert_eq!(app.tabs_state.tabs.len(), 1, "an empty editor takes its place");
     }
 
     #[test]
@@ -27199,8 +27284,8 @@ mod tests {
 
         assert!(app.handle_prompt_key(&character("d")));
 
-        assert!(app.prompt.is_none());
-        assert_eq!(app.tabs.len(), 1, "the tab was closed");
+        assert!(app.panels_state.prompt.is_none());
+        assert_eq!(app.tabs_state.tabs.len(), 1, "the tab was closed");
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
             "original\n",
@@ -27221,8 +27306,8 @@ mod tests {
 
         assert!(app.handle_prompt_key(&character("s")));
 
-        assert!(app.prompt.is_none());
-        assert_eq!(app.tabs.len(), 1, "the tab was closed");
+        assert!(app.panels_state.prompt.is_none());
+        assert_eq!(app.tabs_state.tabs.len(), 1, "the tab was closed");
         assert_eq!(fs::read_to_string(&file).unwrap(), "edited original\n");
     }
 
@@ -27240,7 +27325,7 @@ mod tests {
 
         assert!(app.poll_disk(), "the change is noticed");
         assert_eq!(
-            app.prompt,
+            app.panels_state.prompt,
             Some(Prompt::ChangedOnDisk {
                 tab: active_tab(&app),
                 removed: false
@@ -27380,11 +27465,11 @@ mod tests {
     fn a_workspace_file_is_not_opened_as_a_text_file() {
         let (_, file) = a_workspace_file("workspace-not-text");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        let before = app.tabs.len();
+        let before = app.tabs_state.tabs.len();
 
         app.open_file(&file);
 
-        assert_eq!(app.tabs.len(), before, "the workspace is not a tab of text");
+        assert_eq!(app.tabs_state.tabs.len(), before, "the workspace is not a tab of text");
     }
 
     #[test]
@@ -27496,7 +27581,7 @@ mod tests {
 
         // The command asks for the path of the folder.
         assert!(app.run_named_command("workspace.addFolder"));
-        assert!(app.add_folder_box.is_some(), "the box asks for the path");
+        assert!(app.panels_state.add_folder_box.is_some(), "the box asks for the path");
         for letter in "third".chars() {
             let typed = letter.to_string();
             app.handle_workspace_box_key(&character(&typed), Some(&typed));
@@ -27532,7 +27617,7 @@ mod tests {
         let contents = workspace_file::read(&file).expect("the file is read");
         assert_eq!(contents.folders.len(), 2, "the folder was not added");
         // The box stays open: the path can be written again.
-        assert!(app.add_folder_box.is_some(), "the box is still open");
+        assert!(app.panels_state.add_folder_box.is_some(), "the box is still open");
     }
 
     #[test]
@@ -27543,7 +27628,7 @@ mod tests {
 
         // The command lists the roots of the workspace.
         assert!(app.run_named_command("workspace.removeFolder"));
-        let box_ = app.remove_root_box.as_ref().expect("the box lists the roots");
+        let box_ = app.panels_state.remove_root_box.as_ref().expect("the box lists the roots");
         assert_eq!(box_.roots().len(), 2);
         assert_eq!(box_.selected_root().map(|root| root.name.as_str()), Some("first"));
 
@@ -27565,12 +27650,12 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
 
         assert!(!app.run_named_command("workspace.addFolder"));
-        assert!(app.add_folder_box.is_none(), "no box is opened");
+        assert!(app.panels_state.add_folder_box.is_none(), "no box is opened");
         let said = app.status.clone().expect("the editor says what happened");
         assert!(said.contains("还没有工作区"), "got {said}");
 
         assert!(!app.run_named_command("workspace.removeFolder"));
-        assert!(app.remove_root_box.is_none(), "no box is opened");
+        assert!(app.panels_state.remove_root_box.is_none(), "no box is opened");
     }
 
     #[test]
@@ -28422,7 +28507,7 @@ mod tests {
 
         let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
         app.settings_state.format_on_save = true;
-        let tab = app.tabs.active().map(|tab| tab.id).expect("there is a tab");
+        let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("there is a tab");
         app.save_tab(tab);
 
         // The file is on the disk. The formatting comes after it, and a server
@@ -28458,7 +28543,7 @@ mod tests {
         // The text has not changed since it was formatted: the server would
         // say the same thing again, and that would be a change nobody asked
         // for.
-        let tab = app.tabs.active().map(|tab| tab.id).expect("there is a tab");
+        let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("there is a tab");
         app.format_the_file_that_was_saved(tab);
         assert!(
             app.language_state.formatting.is_none(),
@@ -28816,7 +28901,7 @@ mod tests {
         app.pane_mut().editor.set_carets(&[TextOffset(5)]);
 
         app.open_the_rename_box_at_the_caret(None);
-        let rename = app.rename_box.as_ref().expect("the box is open");
+        let rename = app.panels_state.rename_box.as_ref().expect("the box is open");
         assert_eq!(rename.text(), "value");
         assert_eq!(rename.start(), 4);
     }
@@ -28829,7 +28914,7 @@ mod tests {
         app.pane_mut().editor.set_carets(&[TextOffset(10)]);
 
         app.open_the_rename_box_at_the_caret(None);
-        assert!(app.rename_box.is_none(), "there is nothing to rename");
+        assert!(app.panels_state.rename_box.is_none(), "there is nothing to rename");
         assert!(
             app.status
                 .as_ref()
@@ -28847,7 +28932,7 @@ mod tests {
 
         // The editor is doing this by itself, and the reason why is said.
         app.open_the_rename_box_at_the_caret(Some("问服务器失败；按本地判断"));
-        assert!(app.rename_box.is_some(), "the box is still open");
+        assert!(app.panels_state.rename_box.is_some(), "the box is still open");
         let said = app.status.clone().expect("the editor said something");
         assert!(said.contains("问服务器失败"), "got {said}");
         assert!(said.contains("回车确认"), "got {said}");
@@ -28986,7 +29071,7 @@ mod tests {
             "the editor has to say why it cannot rename"
         );
         assert!(
-            app.rename_box.is_none(),
+            app.panels_state.rename_box.is_none(),
             "there is nothing to rename without a server"
         );
     }
@@ -29001,15 +29086,15 @@ mod tests {
     #[test]
     fn the_box_that_asks_for_the_name_takes_the_keys() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.rename_box = Some(RenameBox::new("value", 4));
+        app.panels_state.rename_box = Some(RenameBox::new("value", 4));
 
         app.handle_rename_box_key(&character("s"), Some("s"));
-        let rename = app.rename_box.as_ref().expect("the box is open");
+        let rename = app.panels_state.rename_box.as_ref().expect("the box is open");
         assert_eq!(rename.text(), "values");
 
         // The box goes away when the name is confirmed.
         app.handle_rename_box_key(&named(NamedKey::Enter), None);
-        assert!(app.rename_box.is_none());
+        assert!(app.panels_state.rename_box.is_none());
         assert!(
             app.status
                 .as_ref()
@@ -29022,10 +29107,10 @@ mod tests {
     #[test]
     fn the_box_goes_away_when_the_renaming_is_cancelled() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.rename_box = Some(RenameBox::new("value", 4));
+        app.panels_state.rename_box = Some(RenameBox::new("value", 4));
 
         app.handle_rename_box_key(&named(NamedKey::Escape), None);
-        assert!(app.rename_box.is_none());
+        assert!(app.panels_state.rename_box.is_none());
         assert!(
             app.status
                 .as_ref()
@@ -29037,7 +29122,7 @@ mod tests {
     #[test]
     fn a_name_that_is_not_changed_is_not_sent_to_the_server() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.rename_box = Some(RenameBox::new("value", 4));
+        app.panels_state.rename_box = Some(RenameBox::new("value", 4));
 
         app.handle_rename_box_key(&named(NamedKey::Enter), None);
         assert!(
@@ -29467,7 +29552,7 @@ mod tests {
         let size = Size::new(1200.0, 800.0);
         let layout = WindowLayout::of(size, 0.0, true, &Shape::leaf());
         let mut measurer = MonospaceMeasurer::new(13.0);
-        let tabs = tabs_of_a_column(&app.tabs, &app.groups, 0);
+        let tabs = tabs_of_a_column(&app.tabs_state.tabs, &app.groups, 0);
         let active = front_of_a_column(&app.groups, 0);
         let place = layout.column(0).expect("there is a column");
         let strip = shell::TabStrip::layout(&tabs, active, place.tab_bar, &mut measurer);
@@ -29951,14 +30036,13 @@ mod tests {
         // Ctrl+Shift+U is the key of the command that asks for a command.
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.run_the_command_of_the_key(&character("u")));
-        assert!(app.command_box.is_some(), "the box asks for a command");
+        assert!(app.panels_state.command_box.is_some(), "the box asks for a command");
         app.modifiers = ModifiersState::default();
 
         for letter in ["c", "a", "t"] {
             app.handle_command_key(&character(letter), None);
         }
-        let typed = app
-            .command_box
+        let typed = app.panels_state.command_box
             .as_ref()
             .expect("the box is open")
             .text()
@@ -29968,7 +30052,7 @@ mod tests {
         // Enter runs it. There is no file, so the editor says that it does
         // not know where to run it -- and the command is kept anyway.
         app.handle_command_key(&named(NamedKey::Enter), None);
-        assert!(app.command_box.is_none(), "the box is closed");
+        assert!(app.panels_state.command_box.is_none(), "the box is closed");
         assert_eq!(app.search_state.command_history, vec!["cat".to_owned()]);
         let status = app.status.clone().unwrap_or_default();
         assert!(status.contains("不知道在哪儿跑"), "got {status}");
@@ -29979,8 +30063,7 @@ mod tests {
         assert!(app.run_the_command_of_the_key(&character("u")));
         app.modifiers = ModifiersState::default();
         app.handle_command_key(&named(NamedKey::ArrowUp), None);
-        let typed = app
-            .command_box
+        let typed = app.panels_state.command_box
             .as_ref()
             .expect("the box is open")
             .text()
@@ -30012,7 +30095,7 @@ mod tests {
         // behind it must not see it.
         assert!(app.handle_command_key(&character("x"), None));
         assert_eq!(app.editor().text(), "", "the text is not touched");
-        assert!(app.command_box.is_some(), "the box stays open");
+        assert!(app.panels_state.command_box.is_some(), "the box stays open");
     }
 
     #[test]
@@ -30025,12 +30108,12 @@ mod tests {
 
         let mut app = NativeApplication::new(Some(first)).expect("the application starts");
         app.open_file(&second);
-        assert_eq!(app.tabs.len(), 2, "two tabs are open");
+        assert_eq!(app.tabs_state.tabs.len(), 2, "two tabs are open");
 
         // Ctrl+W is the key of the command that closes the tab.
         app.modifiers = ModifiersState::CONTROL;
         assert!(app.run_the_command_of_the_key(&character("w")));
-        assert_eq!(app.tabs.len(), 1, "the tab in front is closed");
+        assert_eq!(app.tabs_state.tabs.len(), 1, "the tab in front is closed");
     }
 
     #[test]
@@ -30165,8 +30248,8 @@ mod tests {
     #[test]
     fn an_editor_that_is_not_in_development_mode_writes_no_log() {
         let app = NativeApplication::new(None).expect("the application starts");
-        assert!(app.dev_log.is_none(), "there is no log without the mode");
-        assert!(!app.dev, "the editor is not in development mode");
+        assert!(app.dev_state.dev_log.is_none(), "there is no log without the mode");
+        assert!(!app.dev_state.dev, "the editor is not in development mode");
     }
 
     #[test]
@@ -30174,7 +30257,7 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.run_the_command_of_the_key(&character("d")));
-        assert!(app.developer.is_some(), "the panel is open");
+        assert!(app.dev_state.developer.is_some(), "the panel is open");
     }
 
     #[test]
@@ -30209,7 +30292,7 @@ mod tests {
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.run_the_command_of_the_key(&character("d")));
         assert!(app.handle_developer_key(&named(NamedKey::Escape), 1.0));
-        assert!(app.developer.is_none(), "the panel is closed");
+        assert!(app.dev_state.developer.is_none(), "the panel is closed");
     }
 
     #[test]
@@ -30220,7 +30303,7 @@ mod tests {
         // A key that is not the panel's is swallowed by the panel: the
         // document behind it must not see it.
         assert!(app.handle_developer_key(&character("x"), 1.0));
-        assert!(app.developer.is_some(), "the panel stays open");
+        assert!(app.dev_state.developer.is_some(), "the panel stays open");
     }
 
     #[test]
@@ -30980,7 +31063,7 @@ mod tests {
             .groups
             .front_of(1)
             .expect("the second column has a tab");
-        let id = app.tabs.tabs()[tab].id;
+        let id = app.tabs_state.tabs.tabs()[tab].id;
         app.close_tab_by_id(id);
         assert_eq!(app.groups.len(), 1, "the column went away with its tab");
         assert_eq!(front_tab(&app.groups), 0, "the file that is left is on screen");
@@ -31141,13 +31224,14 @@ mod tests {
             }],
             active: 0,
             shape: None,
+            expanded: Vec::new(),
         };
         let notes = app.resume(&session);
         assert!(notes.is_empty(), "got {notes:?}");
-        assert_eq!(app.tabs.len(), 2, "the empty start is gone");
+        assert_eq!(app.tabs_state.tabs.len(), 2, "the empty start is gone");
         assert_eq!(app.groups.len(), 1);
         assert_eq!(
-            app.tabs.active_index(),
+            app.tabs_state.tabs.active_index(),
             Some(0),
             "the tab that was in front is active"
         );
@@ -31185,6 +31269,7 @@ mod tests {
             ],
             active: 1,
             shape: None,
+            expanded: Vec::new(),
         };
         let notes = app.resume(&session);
         assert!(notes.is_empty(), "got {notes:?}");
@@ -31237,11 +31322,12 @@ mod tests {
             }],
             active: 0,
             shape: None,
+            expanded: Vec::new(),
         };
         let notes = app.resume(&session);
         assert_eq!(notes.len(), 1, "got {notes:?}");
         assert!(notes[0].contains("gone.txt"), "got {notes:?}");
-        assert_eq!(app.tabs.len(), 1, "the file that is there is open");
+        assert_eq!(app.tabs_state.tabs.len(), 1, "the file that is there is open");
     }
 
     #[test]
@@ -31302,6 +31388,7 @@ mod tests {
             }],
             active: 0,
             shape: None,
+            expanded: Vec::new(),
         };
         let notes = app.resume(&session);
         assert!(notes.is_empty(), "got {notes:?}");
@@ -31330,6 +31417,7 @@ mod tests {
             }],
             active: 0,
             shape: None,
+            expanded: Vec::new(),
         };
         let notes = app.resume(&session);
         assert!(notes.is_empty(), "got {notes:?}");
@@ -31363,6 +31451,7 @@ mod tests {
             }],
             active: 0,
             shape: None,
+            expanded: Vec::new(),
         };
         app.resume(&session);
         assert_eq!(app.panes[0].editor.caret().0, 0);
@@ -32306,6 +32395,7 @@ mod tests {
             }],
             active: 0,
             shape: None,
+            expanded: Vec::new(),
         };
         app.resume(&window);
 
@@ -32328,15 +32418,15 @@ mod tests {
         let mut app = NativeApplication::new(None).unwrap();
         assert!(app.open_file_with_preview(&first, true));
         assert!(app.open_file_with_preview(&second, true));
-        assert!(app.tabs.tabs().iter().all(|tab| tab.path.as_ref() != Some(&first)));
-        assert!(app.closed_tabs.is_empty());
+        assert!(app.tabs_state.tabs.tabs().iter().all(|tab| tab.path.as_ref() != Some(&first)));
+        assert!(app.tabs_state.closed_tabs.is_empty());
         let second_id = app.pane_mut().tab;
         let menu = TabMenu::new(second_id, 0, Point { x: 0.0, y: 0.0 });
         app.run_tab_menu_action(&menu, TabMenuAction::TogglePinned);
         assert!(app.open_file_with_preview(&third, true));
         app.close_tabs_in_bulk(true);
-        assert!(app.tabs.tab(second_id).is_some());
-        assert!(app.tabs.tabs().iter().all(|tab| tab.path.as_ref() != Some(&third)));
+        assert!(app.tabs_state.tabs.tab(second_id).is_some());
+        assert!(app.tabs_state.tabs.tabs().iter().all(|tab| tab.path.as_ref() != Some(&third)));
     }
 
     #[test]
@@ -32352,9 +32442,9 @@ mod tests {
 
         app.close_tabs_in_bulk(false);
         assert!(app.handle_prompt_key(&character("s")));
-        let index = app.tabs.index_of(file).expect("the dirty tab remains open");
+        let index = app.tabs_state.tabs.index_of(file).expect("the dirty tab remains open");
         assert!(app.panes[index].is_dirty());
-        assert!(matches!(app.prompt, Some(Prompt::ChangedOnDisk { .. })));
+        assert!(matches!(app.panels_state.prompt, Some(Prompt::ChangedOnDisk { .. })));
         assert_eq!(fs::read_to_string(path).unwrap(), "different on disk");
     }
 
@@ -32369,7 +32459,7 @@ mod tests {
         app.close_tab_by_id(id);
         app.reopen_closed_tab();
         assert_eq!(app.pane_mut().document.as_ref().unwrap().path(), path);
-        assert!(app.closed_tabs.is_empty());
+        assert!(app.tabs_state.closed_tabs.is_empty());
     }
 
     #[test]
@@ -32381,7 +32471,7 @@ mod tests {
             &row.action, SideBarAction::RunCommand(id) if id == "workspace.openFolder"
         )).expect("the empty explorer offers a folder button");
         app.press_the_side_bar(button.rect.origin, panel, &[]);
-        assert!(app.add_folder_box.is_some());
+        assert!(app.panels_state.add_folder_box.is_some());
         let root = scratch_dir("explorer-open-folder");
         let file = root.join("notes.txt");
         fs::write(&file, "notes").expect("the file is written");
@@ -33526,7 +33616,7 @@ mod tests {
         let source = an_extension_to_install("closed");
         let (mut app, _) = an_editor_with_its_own_extension_folder("extension-host-restart");
         let log = scratch("extension-host-restart.log");
-        app.dev_log = Some(Arc::new(devlog::DevLog::open(log.clone())));
+        app.dev_state.dev_log = Some(Arc::new(devlog::DevLog::open(log.clone())));
 
         app.set_extension_host(extension_host::HostProgram {
             program: host.display().to_string(),
@@ -33564,11 +33654,10 @@ mod tests {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.open_file(&first);
         app.open_file(&second);
-        let before = app.tabs.len();
+        let before = app.tabs_state.tabs.len();
         assert_eq!(before, 3, "the scratch tab and the two files");
 
-        let items: Vec<(Tab, bool)> = app
-            .tabs
+        let items: Vec<(Tab, bool)> = app.tabs_state.tabs
             .tabs()
             .iter()
             .map(|tab| (tab.clone(), tab.dirty))
@@ -33583,7 +33672,7 @@ mod tests {
             y: close.origin.y + close.size.height / 2.0,
         };
         app.activate_tab_at(point, &strip);
-        assert_eq!(app.tabs.len(), before - 1, "the tab was closed");
+        assert_eq!(app.tabs_state.tabs.len(), before - 1, "the tab was closed");
     }
 
     // ---- DF-1006: the extension has a view of its own.
@@ -34224,7 +34313,7 @@ mod tests {
         };
         let mut app = an_editor_with_a_view("extension-view-load", true);
         let log = scratch("extension-view-load.log");
-        app.dev_log = Some(Arc::new(devlog::DevLog::open(log.clone())));
+        app.dev_state.dev_log = Some(Arc::new(devlog::DevLog::open(log.clone())));
         app.set_extension_host(extension_host::HostProgram {
             program: host.display().to_string(),
             args: Vec::new(),
@@ -34516,15 +34605,15 @@ mod tests {
         app.run_tab_menu_action(&TabMenu::new(id, 0, Point { x: 0.0, y: 0.0 }), TabMenuAction::TogglePinned);
         let mut restored = NativeApplication::new(Some(file)).unwrap();
         restored.set_session_path(session);
-        assert_eq!(restored.sidebar_width, 280.0);
-        assert_eq!(restored.agent_width, Some(350.0));
-        assert!(restored.centered_layout);
+        assert_eq!(restored.layout_state.sidebar_width, 280.0);
+        assert_eq!(restored.layout_state.agent_width, Some(350.0));
+        assert!(restored.layout_state.centered_layout);
         let restored_id = restored.pane_mut().tab;
-        assert!(restored.pinned_tabs.contains(&restored_id));
+        assert!(restored.tabs_state.pinned_tabs.contains(&restored_id));
         restored.modifiers = ModifiersState::ALT;
         assert!(!restored.handle_debug_key(&named(NamedKey::F11)));
         assert!(restored.run_the_command_of_the_key(&named(NamedKey::F11)));
-        assert!(restored.fullscreen);
+        assert!(restored.layout_state.fullscreen);
     }
 
     #[test]

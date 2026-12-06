@@ -9,6 +9,7 @@
 //! clicked is said in the row itself, so that the drawing and the clicking
 //! cannot disagree.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
@@ -221,7 +222,15 @@ pub fn hit_button(buttons: &[TitleButton], point: Point) -> Option<&TitleButton>
 ///
 /// The rows that do not fit in the panel are left out: a row that is drawn
 /// under the edge of the panel cannot be clicked.
-pub fn tree_rows(nodes: &[TreeNode], panel: Rect) -> Vec<Row> {
+///
+/// The `badges` are the letters that git writes next to the files that
+/// changed: `M` for a file that changed, `A` for a new one, and so on. A
+/// file that git does not know has no letter.
+pub fn tree_rows(
+    nodes: &[TreeNode],
+    panel: Rect,
+    badges: &BTreeMap<PathBuf, String>,
+) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut y = panel.origin.y;
     for node in nodes {
@@ -230,7 +239,7 @@ pub fn tree_rows(nodes: &[TreeNode], panel: Rect) -> Vec<Row> {
         }
         rows.push(Row {
             title: node.name.clone(),
-            detail: String::new(),
+            detail: badges.get(&node.path).cloned().unwrap_or_default(),
             depth: node.depth,
             directory: node.kind == NodeKind::Directory,
             expanded: node.expanded,

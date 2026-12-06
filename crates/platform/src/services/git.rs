@@ -273,6 +273,79 @@ pub fn status(root: &Path) -> Result<GitStatus, String> {
     Ok(GitStatus { entries })
 }
 
+/// The letters that git writes next to the files that changed.
+///
+/// A file that changed gets the letter of its change; a directory gets the
+/// letter of the changes under it, the most important one first. That is
+/// what VS Code writes next to the files of the tree.
+///
+/// The paths are the ones on disk, because the tree knows its files by their
+/// path.
+pub fn badges(root: &Path, status: &GitStatus) -> BTreeMap<PathBuf, String> {
+    let mut badges: BTreeMap<PathBuf, String> = BTreeMap::new();
+    for entry in &status.entries {
+        let letter = letter_of(&entry.state);
+        if letter.is_empty() {
+            continue;
+        }
+        let path = root.join(&entry.path);
+        put(&mut badges, &path, letter);
+        // The folders above the file carry the letter too: a folder that
+        // holds a changed file is changed.
+        let mut folder = path.parent();
+        while let Some(directory) = folder {
+            if !directory.starts_with(root) {
+                break;
+            }
+            put(&mut badges, directory, letter);
+            folder = directory.parent();
+        }
+    }
+    badges
+}
+
+/// The letter that is written next to a file.
+///
+/// The letters are the ones git uses: `M` (changed), `A` (added), `D`
+/// (deleted), `R` (renamed), `C` (copied). A file that is not under version
+/// control gets `U`, the letter VS Code gives it. A file that is in conflict
+/// gets `!`: VS Code draws a filled circle there, and a circle is not a
+/// letter.
+fn letter_of(state: &str) -> &'static str {
+    match state {
+        "M" => "M",
+        "A" => "A",
+        "D" => "D",
+        "R" => "R",
+        "C" => "C",
+        "??" => "U",
+        "U" => "!",
+        _ => "",
+    }
+}
+
+/// How important a letter is: the most important one is the one that is shown.
+fn importance(letter: &str) -> u8 {
+    match letter {
+        "!" => 6,
+        "D" => 5,
+        "M" => 4,
+        "A" => 3,
+        "U" => 2,
+        _ => 1,
+    }
+}
+
+/// Puts a letter on a path, keeping the most important one.
+fn put(badges: &mut BTreeMap<PathBuf, String>, path: &Path, letter: &str) {
+    match badges.get(path) {
+        Some(kept) if importance(kept) >= importance(letter) => {}
+        _ => {
+            badges.insert(path.to_path_buf(), letter.to_owned());
+        }
+    }
+}
+
 /// The diff of one file.
 ///
 /// The diff of the staging area is asked for when the file is staged: what

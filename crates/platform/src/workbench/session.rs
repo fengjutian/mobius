@@ -714,6 +714,7 @@ mod tests {
             ],
             active: 1,
             shape: None,
+            expanded: Vec::new(),
         };
         write(&path, &session).expect("the session is written");
         let loaded = read(&path);
@@ -853,6 +854,7 @@ mod tests {
             ],
             active: 1,
             shape: Some(shape),
+            expanded: Vec::new(),
         };
         write(&path, &session).expect("the session is written");
         let loaded = read(&path);
