@@ -613,7 +613,120 @@ pub struct AgentState {
     endpoint: Option<EndpointSettings>,
 }
 
+/// 资源管理器：目录树、选中与拖动、剪贴板与就地改名。
+pub struct ExplorerState {
+    /// The files of the workspace, as a tree.
+    ///
+    /// A project of one folder has one tree; a workspace that names several
+    /// folders has one tree for each of them.
+    tree: Option<FileForest>,
+    folder_opened_explicitly: bool,
+    /// The dialog that asks for a folder, when it is open.
+    ///
+    /// The dialog runs on a thread of its own: the window keeps drawing
+    /// while the person looks for a folder.
+    folder_picker: Option<folder_picker::Pending>,
+    /// The paths picked in the Explorer.
+    ///
+    /// More than one at a time, the way VS Code picks them: a click picks one,
+    /// Ctrl+click adds one or takes it away, and Shift+click picks everything
+    /// between the anchor and the row that was clicked.
+    explorer_selection: Vec<PathBuf>,
+    /// The row the last click picked, where a Shift+click starts from.
+    explorer_anchor: Option<PathBuf>,
+    /// Whether the keyboard is on the tree of the Explorer.
+    ///
+    /// The tree takes the keys when a row is clicked: the arrow keys walk the
+    /// rows, Enter opens them, F2 renames and Delete deletes — the keys VS
+    /// Code gives the tree while its view has the focus.
+    explorer_focus: bool,
+    /// What was deleted lately, so that it can be put back.
+    ///
+    /// A deletion is not undone by the editor itself: the file is in the trash
+    /// of the machine, and the entry says where it came from.
+    explorer_deleted: Vec<DeletedEntry>,
+    explorer_clipboard: Option<(PathBuf, bool)>,
+    explorer_drag: Option<(PathBuf, Point)>,
+    /// The last directory pressed in the Explorer. A double click is one
+    /// gesture: its second press must not immediately undo the first one.
+    last_explorer_directory_click: Option<(PathBuf, Instant)>,
+    explorer_refresh_at: Option<Instant>,
+    explorer_scroll: usize,
+    /// The pending create, rename, or delete operation in the Explorer.
+    explorer_edit: Option<(ExplorerEdit, RenameBox)>,
+    /// The context menu opened over a file or folder in the Explorer.
+    explorer_menu: Option<ExplorerMenu>,
+}
+
+/// 源代码管理：面板、分支、状态与提交框。
+pub struct GitState {
+    /// The panel of the changes of the repository, when it is open.
+    git: Option<GitPanel>,
+    /// The box that asks git something, when it is asking.
+    git_box: Option<GitBox>,
+    git_clone_result: Option<Receiver<std::result::Result<PathBuf, String>>>,
+    /// The branch the repository of the open file is on.
+    ///
+    /// Git is not asked every frame: the branch is read when the file
+    /// changes and when the panel of the changes is opened.
+    current_branch: Option<String>,
+    /// What git knows about the files of the project.
+    ///
+    /// It is asked for once and then kept, so that the badge on the activity
+    /// bar can say how many files changed without asking git every frame.
+    source_control: Option<GitStatus>,
+    /// The box that asks for the message of a commit, when it is open.
+    commit_box: Option<RenameBox>,
+}
+
+/// 调试：适配器、断点、变量与调用栈、控制台与启动配置。
+pub struct DebugSessionState {
+    /// The debug adapter, when one is named.
+    debug_adapter: Option<AdapterConfig>,
+    /// The debug session, when there is one.
+    debug: Option<Debugger>,
+    /// The breakpoints of the editor.
+    ///
+    /// They belong to the files and not to the session: they are there
+    /// whether a session is running or not.
+    breakpoints: Breakpoints,
+    /// The box that asks for the condition of a breakpoint, when it is open.
+    breakpoint_box: Option<CommandBox>,
+    /// What the box that asks about a breakpoint is asking.
+    ///
+    /// The box asks one thing at a time: the condition that has to be true,
+    /// or the number of the hit that stops the program.
+    breakpoint_question: BreakpointQuestion,
+    /// The line the box that asks for a condition is about.
+    breakpoint_box_line: Option<u32>,
+    /// The box that asks for an expression to be worked out, when it is open.
+    debug_expression: Option<CommandBox>,
+    /// The console of the debugger, when it is open.
+    ///
+    /// The console is the expression box kept open: the transcript of the
+    /// adapter, and a line to type into, the way a REPL works.
+    console: Option<Console>,
+    /// The text of the question about the names that is on its way.
+    ///
+    /// One question at a time: a second one would come back after the first,
+    /// and the first answer is about a text that is not there any more.
+    completions_asked: Option<String>,
+    /// The list that asks which configuration of `launch.json` to run.
+    launch_picker: Option<launch::Picker>,
+    /// The frame of the stack that was clicked on last, and when.
+    ///
+    /// Two clicks in a row on the same frame are a double click: they mean
+    /// "take me to that place in the code".
+    last_frame_click: Option<(usize, Instant)>,
+}
+
 pub struct NativeApplication {
+    /// 调试：适配器、断点、变量与调用栈、控制台与启动配置。
+    debug_state: DebugSessionState,
+    /// 源代码管理：面板、分支、状态与提交框。
+    git_state: GitState,
+    /// 资源管理器：目录树、选中与拖动、剪贴板与就地改名。
+    explorer_state: ExplorerState,
     /// 与 Agent 会话有关的状态：连接、输入框、滚动、历史与送给它的上下文。
     agent_state: AgentState,
     /// The windows that are open.
@@ -760,51 +873,6 @@ pub struct NativeApplication {
     terminal_task: Option<terminal::Terminal>,
     terminal_output: TaskOutput,
     terminal_cursor: Option<(u16, u16)>,
-    /// The panel of the changes of the repository, when it is open.
-    git: Option<GitPanel>,
-    /// The box that asks git something, when it is asking.
-    git_box: Option<GitBox>,
-    git_clone_result: Option<Receiver<std::result::Result<PathBuf, String>>>,
-    /// The branch the repository of the open file is on.
-    ///
-    /// Git is not asked every frame: the branch is read when the file
-    /// changes and when the panel of the changes is opened.
-    current_branch: Option<String>,
-    /// What git knows about the files of the project.
-    ///
-    /// It is asked for once and then kept, so that the badge on the activity
-    /// bar can say how many files changed without asking git every frame.
-    source_control: Option<GitStatus>,
-    /// The paths picked in the Explorer.
-    ///
-    /// More than one at a time, the way VS Code picks them: a click picks one,
-    /// Ctrl+click adds one or takes it away, and Shift+click picks everything
-    /// between the anchor and the row that was clicked.
-    explorer_selection: Vec<PathBuf>,
-    /// The row the last click picked, where a Shift+click starts from.
-    explorer_anchor: Option<PathBuf>,
-    /// Whether the keyboard is on the tree of the Explorer.
-    ///
-    /// The tree takes the keys when a row is clicked: the arrow keys walk the
-    /// rows, Enter opens them, F2 renames and Delete deletes — the keys VS
-    /// Code gives the tree while its view has the focus.
-    explorer_focus: bool,
-    /// What was deleted lately, so that it can be put back.
-    ///
-    /// A deletion is not undone by the editor itself: the file is in the trash
-    /// of the machine, and the entry says where it came from.
-    explorer_deleted: Vec<DeletedEntry>,
-    explorer_clipboard: Option<(PathBuf, bool)>,
-    explorer_drag: Option<(PathBuf, Point)>,
-    /// The last directory pressed in the Explorer. A double click is one
-    /// gesture: its second press must not immediately undo the first one.
-    last_explorer_directory_click: Option<(PathBuf, Instant)>,
-    explorer_refresh_at: Option<Instant>,
-    explorer_scroll: usize,
-    /// The pending create, rename, or delete operation in the Explorer.
-    explorer_edit: Option<(ExplorerEdit, RenameBox)>,
-    /// The context menu opened over a file or folder in the Explorer.
-    explorer_menu: Option<ExplorerMenu>,
     /// The context menu opened over an editor tab.
     tab_menu: Option<TabMenu>,
     /// The menu of the bar that is open.
@@ -825,45 +893,6 @@ pub struct NativeApplication {
     close_the_window_is_wanted: bool,
     pinned_tabs: std::collections::HashSet<TabId>,
     preview_tabs: std::collections::HashSet<TabId>,
-    /// The box that asks for the message of a commit, when it is open.
-    commit_box: Option<RenameBox>,
-    /// The debug adapter, when one is named.
-    debug_adapter: Option<AdapterConfig>,
-    /// The debug session, when there is one.
-    debug: Option<Debugger>,
-    /// The breakpoints of the editor.
-    ///
-    /// They belong to the files and not to the session: they are there
-    /// whether a session is running or not.
-    breakpoints: Breakpoints,
-    /// The box that asks for the condition of a breakpoint, when it is open.
-    breakpoint_box: Option<CommandBox>,
-    /// What the box that asks about a breakpoint is asking.
-    ///
-    /// The box asks one thing at a time: the condition that has to be true,
-    /// or the number of the hit that stops the program.
-    breakpoint_question: BreakpointQuestion,
-    /// The box that asks for an expression to be worked out, when it is open.
-    debug_expression: Option<CommandBox>,
-    /// The console of the debugger, when it is open.
-    ///
-    /// The console is the expression box kept open: the transcript of the
-    /// adapter, and a line to type into, the way a REPL works.
-    console: Option<Console>,
-    /// The text of the question about the names that is on its way.
-    ///
-    /// One question at a time: a second one would come back after the first,
-    /// and the first answer is about a text that is not there any more.
-    completions_asked: Option<String>,
-    /// The list that asks which configuration of `launch.json` to run.
-    launch_picker: Option<launch::Picker>,
-    /// The frame of the stack that was clicked on last, and when.
-    ///
-    /// Two clicks in a row on the same frame are a double click: they mean
-    /// "take me to that place in the code".
-    last_frame_click: Option<(usize, Instant)>,
-    /// The line the box that asks for a condition is about.
-    breakpoint_box_line: Option<u32>,
     /// The tabs that are open.
     tabs: TabBar,
     /// The pane of every tab, in the order of the tabs.
@@ -875,17 +904,6 @@ pub struct NativeApplication {
     /// front. The columns are the window: which column has the keyboard is
     /// asked of them, not remembered apart.
     groups: Groups,
-    /// The files of the workspace, as a tree.
-    ///
-    /// A project of one folder has one tree; a workspace that names several
-    /// folders has one tree for each of them.
-    tree: Option<FileForest>,
-    folder_opened_explicitly: bool,
-    /// The dialog that asks for a folder, when it is open.
-    ///
-    /// The dialog runs on a thread of its own: the window keeps drawing
-    /// while the person looks for a folder.
-    folder_picker: Option<folder_picker::Pending>,
     recent_projects: Vec<PathBuf>,
     /// The commands and the files that were used lately.
     ///
@@ -1857,6 +1875,46 @@ impl NativeApplication {
 
         let mut application = NativeApplication {
             windows: Vec::new(),
+            debug_state: DebugSessionState {
+                debug_adapter: None,
+                debug: None,
+                breakpoints: Breakpoints::default(),
+                breakpoint_box: None,
+                breakpoint_question: BreakpointQuestion::Condition,
+                breakpoint_box_line: None,
+                debug_expression: None,
+                console: None,
+                completions_asked: None,
+                launch_picker: None,
+                last_frame_click: None,
+            },
+
+            git_state: GitState {
+                git: None,
+                git_box: None,
+                git_clone_result: None,
+                current_branch: None,
+                source_control: None,
+                commit_box: None,
+            },
+
+            explorer_state: ExplorerState {
+                tree,
+                folder_opened_explicitly: false,
+                folder_picker: None,
+                explorer_selection: Vec::new(),
+                explorer_anchor: None,
+                explorer_focus: false,
+                explorer_deleted: Vec::new(),
+                explorer_clipboard: None,
+                explorer_drag: None,
+                last_explorer_directory_click: None,
+                explorer_refresh_at: None,
+                explorer_scroll: 0,
+                explorer_edit: None,
+                explorer_menu: None,
+            },
+
             agent_state: AgentState {
                 agent: None,
                 starting_agent: None,
@@ -1938,22 +1996,6 @@ impl NativeApplication {
             terminal_task: None,
             terminal_output: TaskOutput::default(),
             terminal_cursor: None,
-            git: None,
-            git_box: None,
-            git_clone_result: None,
-            current_branch: None,
-            source_control: None,
-            explorer_selection: Vec::new(),
-            explorer_anchor: None,
-            explorer_focus: false,
-            explorer_deleted: Vec::new(),
-            explorer_clipboard: None,
-            explorer_drag: None,
-            last_explorer_directory_click: None,
-            explorer_refresh_at: None,
-            explorer_scroll: 0,
-            explorer_edit: None,
-            explorer_menu: None,
             tab_menu: None,
             app_menu: None,
             tab_drag: None,
@@ -1963,24 +2005,9 @@ impl NativeApplication {
             close_the_window_is_wanted: false,
             pinned_tabs: Default::default(),
             preview_tabs: Default::default(),
-            commit_box: None,
-            debug_adapter: None,
-            debug: None,
-            breakpoints: Breakpoints::default(),
-            breakpoint_box: None,
-            breakpoint_question: BreakpointQuestion::Condition,
-            debug_expression: None,
-            console: None,
-            completions_asked: None,
-            launch_picker: None,
-            last_frame_click: None,
-            breakpoint_box_line: None,
             tabs,
             panes,
             groups,
-            tree,
-            folder_opened_explicitly: false,
-            folder_picker: None,
             recent_projects: Vec::new(),
             recent: recent::Recent::default(),
             restoring_window: false,
@@ -2206,7 +2233,7 @@ impl NativeApplication {
     /// Without this, there is no debugger: the editor says so when a
     /// session is asked for.
     pub fn set_debug_adapter(&mut self, adapter: AdapterConfig) {
-        self.debug_adapter = Some(adapter);
+        self.debug_state.debug_adapter = Some(adapter);
     }
 
     /// Sets the host of the extensions to use.
@@ -2475,7 +2502,7 @@ impl NativeApplication {
         if let Some(root) = git::repository_root(path) {
             self.remember_the_branch(&root);
         } else {
-            self.current_branch = None;
+            self.git_state.current_branch = None;
         }
         if preview {
             self.preview_tabs.insert(tab);
@@ -2539,8 +2566,8 @@ impl NativeApplication {
         let Some(uri) = self.uri_of_a_pane(pane) else {
             return;
         };
-        let lines = self.breakpoints.lines_of(&uri);
-        self.breakpoints.forget_the_places(&uri);
+        let lines = self.debug_state.breakpoints.lines_of(&uri);
+        self.debug_state.breakpoints.forget_the_places(&uri);
         for line in lines {
             let anchor = {
                 let editor = &mut self.panes[pane].editor;
@@ -2550,7 +2577,7 @@ impl NativeApplication {
                     .start;
                 editor.buffer_mut().anchor(offset, Bias::Right)
             };
-            self.breakpoints.remember(&uri, line, anchor);
+            self.debug_state.breakpoints.remember(&uri, line, anchor);
         }
     }
 
@@ -3842,16 +3869,16 @@ impl NativeApplication {
     /// folder of the file would take them away. A workspace that is open holds
     /// the tree instead, as does a folder that was opened by hand.
     fn show_tree_of(&mut self, path: &Path) {
-        if self.open_workspace.is_some() || self.folder_opened_explicitly {
+        if self.open_workspace.is_some() || self.explorer_state.folder_opened_explicitly {
             return;
         }
         let Some(root) = path.parent() else {
             return;
         };
-        if self.tree.as_ref().is_some_and(|tree| tree.covers(path)) {
+        if self.explorer_state.tree.as_ref().is_some_and(|tree| tree.covers(path)) {
             return;
         }
-        self.tree = Some(FileForest::single(root.to_path_buf()));
+        self.explorer_state.tree = Some(FileForest::single(root.to_path_buf()));
     }
 
     /// Opens a workspace file.
@@ -3868,7 +3895,7 @@ impl NativeApplication {
                     .iter()
                     .map(|root| (root.name.clone(), root.path.clone()))
                     .collect();
-                self.tree = Some(FileForest::many(roots));
+                self.explorer_state.tree = Some(FileForest::many(roots));
                 let missing: Vec<String> = workspace
                     .missing()
                     .iter()
@@ -4116,7 +4143,7 @@ impl NativeApplication {
     /// does not put buttons on them yet.
     fn the_actions_of_the_title_bar(&self) -> Vec<sidebar::TitleAction> {
         match &self.sidebar.section {
-            Section::Builtin(Activity::Files) if self.tree.is_none() => Vec::new(),
+            Section::Builtin(Activity::Files) if self.explorer_state.tree.is_none() => Vec::new(),
             Section::Builtin(Activity::Files) => vec![
                 sidebar::TitleAction { title: "新文件".to_owned(), command: "explorer.newFile".to_owned() },
                 sidebar::TitleAction { title: "新文件夹".to_owned(), command: "explorer.newFolder".to_owned() },
@@ -4354,7 +4381,7 @@ impl NativeApplication {
     /// that is published is a package, and the person who has one should not
     /// have to take it apart by hand.
     fn open_the_install_extension_box(&mut self) {
-        self.git = None;
+        self.git_state.git = None;
         self.search = None;
         self.extension_box = Some(RenameBox::message("扩展的路径（文件夹或 zip 包）"));
         self.status = Some(
@@ -4671,7 +4698,7 @@ impl NativeApplication {
         }
         // The panels that take every key give up their place: a box nobody
         // can see is a box nobody can use.
-        self.git = None;
+        self.git_state.git = None;
         self.search = None;
         self.extension_box = None;
         self.extension_pick_box = None;
@@ -4790,7 +4817,7 @@ impl NativeApplication {
         }
         let folder = self.the_extension_folder();
         let items = extension_host::removable_of(&self.extensions, folder.as_deref());
-        self.git = None;
+        self.git_state.git = None;
         self.search = None;
         self.extension_pick_box = Some(ExtensionBox::new(items));
         self.status = Some("挑一个要卸的扩展，回车确认，Esc 取消".to_owned());
@@ -5081,7 +5108,7 @@ impl NativeApplication {
     /// The folder the project is in: the first root of the tree of files, or
     /// the folder of the file that is open.
     fn the_root_of_the_project(&self) -> Option<PathBuf> {
-        if let Some(tree) = self.tree.as_ref()
+        if let Some(tree) = self.explorer_state.tree.as_ref()
             && let Some(root) = tree.roots().first()
         {
             return Some((*root).to_path_buf());
@@ -5158,7 +5185,7 @@ impl NativeApplication {
             .iter()
             .map(|root| (root.name.clone(), root.path.clone()))
             .collect();
-        self.tree = Some(FileForest::many(roots));
+        self.explorer_state.tree = Some(FileForest::many(roots));
     }
 
     /// Writes the workspace that is open back into its file.
@@ -5184,7 +5211,7 @@ impl NativeApplication {
         }
         // The panels that take every key give up their place: the box needs
         // the keyboard, and a box nobody can see is a box nobody can use.
-        self.git = None;
+        self.git_state.git = None;
         self.search = None;
         self.add_folder_box = Some(RenameBox::message("文件夹路径"));
         self.status = Some(
@@ -5205,7 +5232,7 @@ impl NativeApplication {
             self.ask_for_a_folder_by_hand();
             return;
         }
-        if self.folder_picker.is_some() {
+        if self.explorer_state.folder_picker.is_some() {
             self.status = Some("文件夹选择器已经打开了".to_owned());
             return;
         }
@@ -5214,13 +5241,13 @@ impl NativeApplication {
         // while the person looks for a folder, and Windows says the window
         // does not answer. So the dialog runs on a thread of its own, and
         // the window hears the answer the next time it wakes up.
-        self.folder_picker = Some(folder_picker::Pending::start(self.window_handle()));
+        self.explorer_state.folder_picker = Some(folder_picker::Pending::start(self.window_handle()));
         self.status = Some("选一个文件夹…".to_owned());
     }
 
     /// Asks for a folder by hand, when the dialog of the system is not there.
     fn ask_for_a_folder_by_hand(&mut self) {
-        self.git = None;
+        self.git_state.git = None;
         self.search = None;
         self.add_folder_box = Some(RenameBox::message("打开文件夹"));
         self.status = Some("输入文件夹路径，按 Enter 打开".to_owned());
@@ -5231,13 +5258,13 @@ impl NativeApplication {
     /// The dialog runs on a thread of its own, so the window has to wake up
     /// to hear what the person said.
     fn pump_folder_picker(&mut self) -> bool {
-        let Some(picker) = self.folder_picker.as_ref() else {
+        let Some(picker) = self.explorer_state.folder_picker.as_ref() else {
             return false;
         };
         let Some(answer) = picker.poll() else {
             return false;
         };
-        self.folder_picker = None;
+        self.explorer_state.folder_picker = None;
         match answer {
             folder_picker::Answer::Picked(path) => {
                 self.open_project_folder(&path);
@@ -5285,11 +5312,11 @@ impl NativeApplication {
                 return false;
             }
         };
-        self.tree = Some(FileForest::single(path.clone()));
-        self.folder_opened_explicitly = true;
-        self.explorer_selection.clear();
-        self.explorer_anchor = None;
-        self.explorer_focus = false;
+        self.explorer_state.tree = Some(FileForest::single(path.clone()));
+        self.explorer_state.folder_opened_explicitly = true;
+        self.explorer_state.explorer_selection.clear();
+        self.explorer_state.explorer_anchor = None;
+        self.explorer_state.explorer_focus = false;
         self.recent_projects.retain(|recent| recent != &path);
         self.recent_projects.insert(0, path.clone());
         self.recent_projects.truncate(8);
@@ -5327,7 +5354,7 @@ impl NativeApplication {
                 path: root.path.clone(),
             })
             .collect();
-        self.git = None;
+        self.git_state.git = None;
         self.search = None;
         self.remove_root_box = Some(RootBox::new(roots));
         self.status = Some("挑一个要拿掉的文件夹，回车确认，Esc 取消".to_owned());
@@ -6769,7 +6796,7 @@ impl NativeApplication {
             && let Some(row) = sidebar::hit(&self.sidebar_rows(content), point)
             && let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
         {
-            self.explorer_drag = Some((path.clone(), point));
+            self.explorer_state.explorer_drag = Some((path.clone(), point));
         }
         let actions = self.the_actions_of_the_title_bar();
         let title = self.sidebar_title();
@@ -6801,7 +6828,7 @@ impl NativeApplication {
                         let requires_selection = matches!(
                             action.command.as_str(), "explorer.rename" | "explorer.delete"
                         );
-                        let enabled = (!requires_selection || !self.explorer_selection.is_empty())
+                        let enabled = (!requires_selection || !self.explorer_state.explorer_selection.is_empty())
                             && self.commands.is_enabled_with(&action.command, &context, &keys);
                         ExplorerMenuAction::Command {
                             id: action.command,
@@ -6812,7 +6839,7 @@ impl NativeApplication {
                     .collect();
                 self.take_the_keyboard_from_the_terminal();
                 self.agent_state.agent_input_focused = false;
-                self.explorer_menu = Some(ExplorerMenu::overflow(button.rect, actions));
+                self.explorer_state.explorer_menu = Some(ExplorerMenu::overflow(button.rect, actions));
                 return;
             }
             let command = button.command.clone();
@@ -6828,8 +6855,8 @@ impl NativeApplication {
         let rows = self.sidebar_rows(content);
         let Some(row) = sidebar::hit(&rows, point) else {
             if content.contains(point) && self.sidebar.section == Section::Builtin(Activity::Files) {
-                self.explorer_selection.clear();
-                self.explorer_anchor = None;
+                self.explorer_state.explorer_selection.clear();
+                self.explorer_state.explorer_anchor = None;
             }
             return;
         };
@@ -6837,7 +6864,7 @@ impl NativeApplication {
         // of VS Code does: the arrows walk the rows from then on.
         let mut opens_the_row = true;
         if matches!(self.sidebar.section, Section::Builtin(Activity::Files)) {
-            self.explorer_focus = true;
+            self.explorer_state.explorer_focus = true;
             match &row.action {
                 SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) => {
                     let path = path.clone();
@@ -6874,8 +6901,7 @@ impl NativeApplication {
                     self.jump_to_place(NavigationPlace { path: path.clone(), line: *line }, true);
                 }
                 SideBarAction::SelectDebugFrame(index) => {
-                    let changed = self
-                        .debug
+                    let changed = self.debug_state.debug
                         .as_mut()
                         .is_some_and(|debug| debug.select_frame(*index));
                     if changed {
@@ -6913,15 +6939,14 @@ impl NativeApplication {
     /// double click immediately reverse the first press.
     fn toggle_explorer_directory(&mut self, path: &Path) {
         let now = Instant::now();
-        let repeated = self
-            .last_explorer_directory_click
+        let repeated = self.explorer_state.last_explorer_directory_click
             .as_ref()
             .is_some_and(|(previous, at)| previous == path && now.duration_since(*at) < Duration::from_millis(500));
-        self.last_explorer_directory_click = Some((path.to_path_buf(), now));
+        self.explorer_state.last_explorer_directory_click = Some((path.to_path_buf(), now));
         if repeated {
             return;
         }
-        if let Some(tree) = self.tree.as_mut() {
+        if let Some(tree) = self.explorer_state.tree.as_mut() {
             tree.toggle(path);
         }
     }
@@ -7051,7 +7076,7 @@ impl NativeApplication {
         // The folder is not in the tree, so the tree goes there. The workspace
         // that was open lets go of the tree: the tree is that folder now, not
         // the folders of the workspace.
-        self.tree = Some(FileForest::single(crumb.path.clone()));
+        self.explorer_state.tree = Some(FileForest::single(crumb.path.clone()));
         self.open_workspace = None;
         // The workspace lets go of the settings as well: the size of the text
         // is the size of the user again.
@@ -7068,7 +7093,7 @@ impl NativeApplication {
     ///
     /// Returns false when the tree does not hold the path.
     fn show_the_row_of(&mut self, path: &Path) -> bool {
-        if !self.tree.as_ref().is_some_and(|tree| tree.covers(path)) {
+        if !self.explorer_state.tree.as_ref().is_some_and(|tree| tree.covers(path)) {
             return false;
         }
         let scale_factor = self
@@ -7077,7 +7102,7 @@ impl NativeApplication {
             .map(|window| window.scale_factor())
             .unwrap_or(1.0);
         let content = self.window_layout(self.window_size(scale_factor)).sidebar_content();
-        let Some(tree) = self.tree.as_mut() else { return false; };
+        let Some(tree) = self.explorer_state.tree.as_mut() else { return false; };
         let mut folders: Vec<PathBuf> = path.ancestors().skip(1).map(Path::to_path_buf).collect();
         folders.reverse();
         for folder in folders {
@@ -7094,7 +7119,7 @@ impl NativeApplication {
         let list = codeweaver_ui::list::ListViewport::new(
             tree.nodes().len(), content.size.height, sidebar::ROW_HEIGHT,
         );
-        self.explorer_scroll = list.reveal(self.explorer_scroll, index);
+        self.explorer_state.explorer_scroll = list.reveal(self.explorer_state.explorer_scroll, index);
         self.explorer_pick(path);
         true
     }
@@ -7188,7 +7213,7 @@ impl NativeApplication {
             self.status = Some("没有打开的文件，断点放不了".to_owned());
             return;
         };
-        let there = self.breakpoints.toggle(&uri, line);
+        let there = self.debug_state.breakpoints.toggle(&uri, line);
         self.status = Some(if there {
             format!("第 {line} 行有了断点")
         } else {
@@ -8389,7 +8414,7 @@ impl NativeApplication {
         };
         // A click takes the keyboard away from the tree first: the row that is
         // clicked gives it back to the tree at the end.
-        self.explorer_focus = false;
+        self.explorer_state.explorer_focus = false;
         let size = self.window_size(scale_factor);
         if let Some(palette) = self.palette.as_ref() {
             let viewport = Rect::new(0.0, 0.0, size.width, size.height);
@@ -8416,7 +8441,7 @@ impl NativeApplication {
             }
             return;
         }
-        if let Some(menu) = self.explorer_menu.take() {
+        if let Some(menu) = self.explorer_state.explorer_menu.take() {
             let viewport = Rect::new(0.0, 0.0, size.width, size.height);
             if let Some(action) = menu.hit(cursor, viewport) {
                 self.run_explorer_menu_action(&menu, action);
@@ -8449,7 +8474,7 @@ impl NativeApplication {
                     self.select_bottom_tab(selected);
                     match selected {
                         BottomTab::Terminal if self.terminal_task.is_none() => self.open_terminal(),
-                        BottomTab::DebugConsole if self.debug.is_some() => self.open_console(),
+                        BottomTab::DebugConsole if self.debug_state.debug.is_some() => self.open_console(),
                         _ => {}
                     }
                 }
@@ -8478,7 +8503,7 @@ impl NativeApplication {
                     }
                 }
                 None if tab == BottomTab::DebugConsole => {
-                    self.console_has_focus = self.console.is_some();
+                    self.console_has_focus = self.debug_state.console.is_some();
                     self.agent_state.agent_input_focused = false;
                     self.press_the_debug_panel(cursor, size);
                 }
@@ -8644,12 +8669,12 @@ impl NativeApplication {
         if !matches!(self.sidebar.section, Section::Builtin(Activity::Files))
             || !layout.sidebar_content().contains(cursor)
         {
-            self.explorer_menu = None;
+            self.explorer_state.explorer_menu = None;
             return;
         }
         let rows = self.sidebar_rows(layout.sidebar_content());
         let Some(row) = sidebar::hit(&rows, cursor) else {
-            self.explorer_menu = None;
+            self.explorer_state.explorer_menu = None;
             return;
         };
         let path = match &row.action {
@@ -8657,8 +8682,8 @@ impl NativeApplication {
             _ => return,
         };
         self.explorer_pick(&path);
-        self.explorer_focus = true;
-        self.explorer_menu = Some(ExplorerMenu::new(path, cursor));
+        self.explorer_state.explorer_focus = true;
+        self.explorer_state.explorer_menu = Some(ExplorerMenu::new(path, cursor));
     }
 
     /// Opens a context menu when the pointer is over an editor tab.
@@ -8673,7 +8698,7 @@ impl NativeApplication {
         let Some(strip) = self.tab_strip(column, &layout) else { return false; };
         let Some(tab) = strip.hit(cursor) else { return false; };
         self.tab_menu = Some(TabMenu::new(tab, column, cursor));
-        self.explorer_menu = None;
+        self.explorer_state.explorer_menu = None;
         true
     }
 
@@ -8775,19 +8800,19 @@ impl NativeApplication {
     }
 
     fn handle_explorer_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut menu) = self.explorer_menu.take() else { return false; };
+        let Some(mut menu) = self.explorer_state.explorer_menu.take() else { return false; };
         match key {
             Key::Named(NamedKey::Escape) => {}
-            Key::Named(NamedKey::ArrowDown) => { menu.select_next(); self.explorer_menu = Some(menu); }
-            Key::Named(NamedKey::ArrowUp) => { menu.select_previous(); self.explorer_menu = Some(menu); }
+            Key::Named(NamedKey::ArrowDown) => { menu.select_next(); self.explorer_state.explorer_menu = Some(menu); }
+            Key::Named(NamedKey::ArrowUp) => { menu.select_previous(); self.explorer_state.explorer_menu = Some(menu); }
             Key::Named(NamedKey::Enter) => {
                 if let Some(action) = menu.selected() {
                     self.run_explorer_menu_action(&menu, action);
                 } else {
-                    self.explorer_menu = Some(menu);
+                    self.explorer_state.explorer_menu = Some(menu);
                 }
             }
-            _ => self.explorer_menu = Some(menu),
+            _ => self.explorer_state.explorer_menu = Some(menu),
         }
         true
     }
@@ -8939,12 +8964,12 @@ impl NativeApplication {
     /// Returns whether the click was on a frame: a click that was not is
     /// none of the panel's business.
     fn press_the_debug_panel(&mut self, cursor: Point, size: Size) -> bool {
-        if self.visible_bottom_tab() != Some(BottomTab::DebugConsole) || self.console.is_some() {
+        if self.visible_bottom_tab() != Some(BottomTab::DebugConsole) || self.debug_state.console.is_some() {
             // The panel of the task is drawn over the panel of the
             // debugger: the click is not on a frame.
             return false;
         }
-        let Some(debug) = self.debug.as_ref() else {
+        let Some(debug) = self.debug_state.debug.as_ref() else {
             return false;
         };
         if debug.state != DebugState::Stopped {
@@ -8959,15 +8984,15 @@ impl NativeApplication {
         };
         // Two clicks in a row on the same frame are a double click.
         let now = Instant::now();
-        let twice = self.last_frame_click.is_some_and(|(last, at)| {
+        let twice = self.debug_state.last_frame_click.is_some_and(|(last, at)| {
             last == index && now.duration_since(at) < Duration::from_millis(500)
         });
-        self.last_frame_click = Some((index, now));
+        self.debug_state.last_frame_click = Some((index, now));
         if twice {
             self.jump_to_the_frame(index);
             return true;
         }
-        let Some(debug) = self.debug.as_mut() else {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
             return false;
         };
         if debug.select_frame(index) {
@@ -8982,7 +9007,7 @@ impl NativeApplication {
     /// until the program walks on. A variable without parts says so, rather
     /// than doing nothing under the finger of the person.
     fn press_the_debug_variable(&mut self, cursor: Point, body: Rect) -> bool {
-        let Some(debug) = self.debug.as_ref() else {
+        let Some(debug) = self.debug_state.debug.as_ref() else {
             return false;
         };
         let rows = debug::rows_of_variables(&debug.variables, &debug.children);
@@ -9004,7 +9029,7 @@ impl NativeApplication {
             self.status = Some(format!("{name} 的下一层已经在了"));
             return true;
         }
-        let Some(debug) = self.debug.as_mut() else {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
             return false;
         };
         match debug.ask_for_children(reference) {
@@ -9019,7 +9044,7 @@ impl NativeApplication {
     /// The file of the frame is opened and the caret is put on the line the
     /// frame is on: that is where the program is.
     fn jump_to_the_frame(&mut self, index: usize) {
-        let Some(debug) = self.debug.as_ref() else {
+        let Some(debug) = self.debug_state.debug.as_ref() else {
             return;
         };
         let Some(frame) = debug.frames.get(index) else {
@@ -10468,7 +10493,7 @@ impl NativeApplication {
             return None;
         }
         self.bottom_tab.or_else(|| {
-            if self.console.is_some() || (self.debug.is_some() && !self.task_panel) {
+            if self.debug_state.console.is_some() || (self.debug_state.debug.is_some() && !self.task_panel) {
                 Some(BottomTab::DebugConsole)
             } else if self.terminal_task.is_some() {
                 Some(BottomTab::Terminal)
@@ -10497,7 +10522,7 @@ impl NativeApplication {
         self.agent_state.agent_input_focused = false;
         self.activity_focus = false;
         self.terminal_has_focus = tab == BottomTab::Terminal && self.terminal_task.is_some();
-        self.console_has_focus = tab == BottomTab::DebugConsole && self.console.is_some();
+        self.console_has_focus = tab == BottomTab::DebugConsole && self.debug_state.console.is_some();
         self.save_bottom_panel();
     }
 
@@ -11381,14 +11406,14 @@ impl NativeApplication {
 
     /// The breakpoints of a file, as they are drawn in its margin.
     fn breakpoint_marks_of(&self, uri: &str) -> Vec<BreakpointMark> {
-        let conditions = self.breakpoints.conditions_of(uri);
-        self.breakpoints
+        let conditions = self.debug_state.breakpoints.conditions_of(uri);
+        self.debug_state.breakpoints
             .lines_of(uri)
             .into_iter()
             .map(|line| BreakpointMark {
                 line,
                 conditional: conditions.contains_key(&line),
-                hit_count: self.breakpoints.hit_count_of(uri, line),
+                hit_count: self.debug_state.breakpoints.hit_count_of(uri, line),
             })
             .collect()
     }
@@ -11505,13 +11530,11 @@ impl NativeApplication {
     fn badges(&self) -> Badges {
         Badges {
             search: self.search_hits.len(),
-            source_control: self
-                .source_control
+            source_control: self.git_state.source_control
                 .as_ref()
                 .map(|status| status.entries.len())
                 .unwrap_or(0),
-            debug: self
-                .breakpoints
+            debug: self.debug_state.breakpoints
                 .all()
                 .iter()
                 .map(|(_, lines)| lines.len())
@@ -11565,7 +11588,7 @@ impl NativeApplication {
         // repeated here — it is on the tab, in the breadcrumbs and in the
         // window title, and a path that long pushes everything else out.
         let mut left = String::new();
-        if let Some(name) = self.current_branch.as_deref() {
+        if let Some(name) = self.git_state.current_branch.as_deref() {
             left.push_str(&format!("分支 {name}"));
         }
         if pane.errors > 0 || pane.warnings > 0 {
@@ -11662,15 +11685,15 @@ impl NativeApplication {
     /// show says why: an empty panel is a panel that looks broken.
     fn sidebar_rows(&self, panel: Rect) -> Vec<SideBarRow> {
         match &self.sidebar.section {
-            Section::Builtin(Activity::Files) => match self.tree.as_ref() {
+            Section::Builtin(Activity::Files) => match self.explorer_state.tree.as_ref() {
                 Some(tree) => {
                     let list = codeweaver_ui::list::ListViewport::new(
                         tree.nodes().len(), panel.size.height, sidebar::ROW_HEIGHT,
                     );
-                    let mut rows = sidebar::tree_rows(&tree.nodes()[list.visible(self.explorer_scroll)], panel);
+                    let mut rows = sidebar::tree_rows(&tree.nodes()[list.visible(self.explorer_state.explorer_scroll)], panel);
                     for row in &mut rows {
                         if let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
-                            && self.explorer_selection.iter().any(|picked| picked == path)
+                            && self.explorer_state.explorer_selection.iter().any(|picked| picked == path)
                         {
                             row.selected = true;
                         }
@@ -11780,7 +11803,7 @@ impl NativeApplication {
                 }
                 sidebar::list_rows(panel, rows)
             }
-            Section::Builtin(Activity::SourceControl) => match self.source_control.as_ref() {
+            Section::Builtin(Activity::SourceControl) => match self.git_state.source_control.as_ref() {
                 Some(status) => {
                     let root = self.the_repository_of_the_open_file();
                     let mut rows = Vec::new();
@@ -11842,8 +11865,7 @@ impl NativeApplication {
             },
             Section::Builtin(Activity::Debug) => {
                 let mut rows = vec![sidebar::Row {
-                    title: self
-                        .debug
+                    title: self.debug_state.debug
                         .as_ref()
                         .map(|debug| debug.state.text())
                         .unwrap_or("开始调试…")
@@ -11856,7 +11878,7 @@ impl NativeApplication {
                     selected: false,
                     rect: Rect::new(0.0, 0.0, 0.0, 0.0),
                 }];
-                if let Some(debug) = self.debug.as_ref() {
+                if let Some(debug) = self.debug_state.debug.as_ref() {
                     if !debug.variables.is_empty() {
                         rows.push(sidebar::Row::text("变量", debug.variables.len().to_string()));
                         rows.extend(debug.variables.iter().map(|variable| sidebar::Row {
@@ -11894,7 +11916,7 @@ impl NativeApplication {
                     }
                 }
                 if let Some(uri) = self.uri_of_the_open_file() {
-                    let lines = self.breakpoints.lines_of(&uri);
+                    let lines = self.debug_state.breakpoints.lines_of(&uri);
                     if !lines.is_empty() {
                         rows.push(sidebar::Row::text("断点", lines.len().to_string()));
                     }
@@ -11903,13 +11925,13 @@ impl NativeApplication {
                         // has, how many times the program has stopped at it,
                         // and which time it stops there.
                         let mut detail = Vec::new();
-                        if self.breakpoints.condition_of(&uri, line).is_some() {
+                        if self.debug_state.breakpoints.condition_of(&uri, line).is_some() {
                             detail.push("有条件".to_owned());
                         }
-                        if let Some(hit_condition) = self.breakpoints.hit_condition_of(&uri, line) {
+                        if let Some(hit_condition) = self.debug_state.breakpoints.hit_condition_of(&uri, line) {
                             detail.push(format!("第 {hit_condition} 次才停"));
                         }
-                        if let Some(count) = self.breakpoints.hit_count_of(&uri, line) {
+                        if let Some(count) = self.debug_state.breakpoints.hit_count_of(&uri, line) {
                             detail.push(format!("命中 {count} 次"));
                         }
                         rows.push(sidebar::Row {
@@ -11999,7 +12021,7 @@ impl NativeApplication {
         rows: Vec<SideBarRow>,
         panel: Rect,
     ) -> Vec<SideBarRow> {
-        let Some((edit, box_)) = self.explorer_edit.as_ref() else {
+        let Some((edit, box_)) = self.explorer_state.explorer_edit.as_ref() else {
             return rows;
         };
         let mut rows = rows;
@@ -12473,7 +12495,7 @@ impl NativeApplication {
 
     /// Asks the agent why the program stopped where it stopped.
     fn ask_about_the_debug_stop(&mut self) {
-        let Some(debug) = self.debug.as_ref() else {
+        let Some(debug) = self.debug_state.debug.as_ref() else {
             self.refuse("现在没有调试会话");
             return;
         };
@@ -13084,7 +13106,7 @@ impl NativeApplication {
                 let count = panel.entries.len();
                 self.take_the_keyboard_from_the_terminal();
                 self.remember_the_branch(&root);
-                self.git = Some(panel);
+                self.git_state.git = Some(panel);
                 self.status = Some(match view {
                     GitView::Files => format!("改动面板打开了（{count} 个文件）"),
                     GitView::Commits => "提交记录打开了".to_owned(),
@@ -13103,7 +13125,7 @@ impl NativeApplication {
         let status = git::status(root)?;
         // What git knows is kept, so that the badge on the activity bar can
         // say how many files changed without asking git again.
-        self.source_control = Some(status.clone());
+        self.git_state.source_control = Some(status.clone());
         let mut panel = GitPanel::new(root.to_path_buf(), status.entries);
         panel.view = view;
         if view == GitView::Branches {
@@ -13126,7 +13148,7 @@ impl NativeApplication {
         match git::status(&root) {
             Ok(status) => {
                 let count = status.entries.len();
-                self.source_control = Some(status);
+                self.git_state.source_control = Some(status);
                 self.remember_the_branch(&root);
                 self.sidebar.show(Section::Builtin(Activity::SourceControl));
                 self.status = Some(format!("源代码管理已刷新：{count} 个文件有改动"));
@@ -13137,7 +13159,7 @@ impl NativeApplication {
 
     /// Re-reads the expanded folders shown by the Explorer.
     fn refresh_explorer(&mut self) {
-        let Some(tree) = self.tree.as_mut() else {
+        let Some(tree) = self.explorer_state.tree.as_mut() else {
             self.status = Some("没有可刷新的工程，请先打开文件夹".to_owned());
             return;
         };
@@ -13149,7 +13171,7 @@ impl NativeApplication {
 
     /// Collapses every folder shown by the Explorer.
     fn collapse_explorer(&mut self) {
-        let Some(tree) = self.tree.as_mut() else {
+        let Some(tree) = self.explorer_state.tree.as_mut() else {
             self.status = Some("没有可折叠的工程，请先打开文件夹".to_owned());
             return;
         };
@@ -13162,27 +13184,26 @@ impl NativeApplication {
     /// It is the last path that was picked: the one a name is typed for, and
     /// the one the tree walks from.
     fn explorer_primary(&self) -> Option<&Path> {
-        self.explorer_selection.last().map(PathBuf::as_path)
+        self.explorer_state.explorer_selection.last().map(PathBuf::as_path)
     }
 
     /// Picks one path and lets the rest go.
     fn explorer_pick(&mut self, path: &Path) {
-        self.explorer_selection = vec![path.to_path_buf()];
-        self.explorer_anchor = Some(path.to_path_buf());
+        self.explorer_state.explorer_selection = vec![path.to_path_buf()];
+        self.explorer_state.explorer_anchor = Some(path.to_path_buf());
     }
 
     /// Adds a path to the pick, or takes it away when it was already picked.
     fn explorer_pick_more(&mut self, path: &Path) {
-        if let Some(index) = self
-            .explorer_selection
+        if let Some(index) = self.explorer_state.explorer_selection
             .iter()
             .position(|picked| picked == path)
         {
-            self.explorer_selection.remove(index);
+            self.explorer_state.explorer_selection.remove(index);
         } else {
-            self.explorer_selection.push(path.to_path_buf());
+            self.explorer_state.explorer_selection.push(path.to_path_buf());
         }
-        self.explorer_anchor = Some(path.to_path_buf());
+        self.explorer_state.explorer_anchor = Some(path.to_path_buf());
     }
 
     /// Picks every path between the anchor and this one, the way a Shift+click
@@ -13198,8 +13219,7 @@ impl NativeApplication {
                 _ => None,
             })
             .collect();
-        let anchor = self
-            .explorer_anchor
+        let anchor = self.explorer_state.explorer_anchor
             .clone()
             .or_else(|| self.explorer_primary().map(Path::to_path_buf));
         let Some(anchor) = anchor else {
@@ -13214,7 +13234,7 @@ impl NativeApplication {
             return;
         };
         let (from, to) = if from <= to { (from, to) } else { (to, from) };
-        self.explorer_selection = paths[from..=to].to_vec();
+        self.explorer_state.explorer_selection = paths[from..=to].to_vec();
     }
 
     /// Handles the keys of the tree of the Explorer.
@@ -13224,7 +13244,7 @@ impl NativeApplication {
     /// Esc gives the keyboard back to the text — the keys VS Code gives the
     /// Explorer.
     fn handle_explorer_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        if !self.explorer_focus || self.a_modal_is_open() {
+        if !self.explorer_state.explorer_focus || self.a_modal_is_open() {
             return false;
         }
         if self.modifiers.control_key() || self.modifiers.alt_key() {
@@ -13232,7 +13252,7 @@ impl NativeApplication {
         }
         match key {
             Key::Named(NamedKey::Escape) => {
-                self.explorer_focus = false;
+                self.explorer_state.explorer_focus = false;
                 self.status = Some("键盘已返回编辑器".to_owned());
             }
             Key::Named(NamedKey::ArrowDown) => self.move_in_the_explorer(1),
@@ -13254,8 +13274,7 @@ impl NativeApplication {
 
     /// Walks the rows of the tree, and keeps the row that is picked on screen.
     fn move_in_the_explorer(&mut self, step: isize) {
-        let paths: Vec<PathBuf> = self
-            .tree
+        let paths: Vec<PathBuf> = self.explorer_state.tree
             .as_ref()
             .map(|tree| tree.nodes().iter().map(|node| node.path.clone()).collect())
             .unwrap_or_default();
@@ -13289,7 +13308,7 @@ impl NativeApplication {
             content.size.height,
             sidebar::ROW_HEIGHT,
         );
-        self.explorer_scroll = list.reveal(self.explorer_scroll, index);
+        self.explorer_state.explorer_scroll = list.reveal(self.explorer_state.explorer_scroll, index);
     }
 
     /// Opens the row that is picked: a file in the editor, a folder in place.
@@ -13314,8 +13333,7 @@ impl NativeApplication {
             return;
         };
         if path.is_dir() {
-            let open = self
-                .tree
+            let open = self.explorer_state.tree
                 .as_ref()
                 .is_some_and(|tree| tree.nodes().iter().any(|node| node.path == path && node.expanded));
             if opening == open {
@@ -13340,8 +13358,7 @@ impl NativeApplication {
         let Some(parent) = path.parent().map(Path::to_path_buf) else {
             return;
         };
-        let rows: Vec<PathBuf> = self
-            .tree
+        let rows: Vec<PathBuf> = self.explorer_state.tree
             .as_ref()
             .map(|tree| tree.nodes().iter().map(|node| node.path.clone()).collect())
             .unwrap_or_default();
@@ -13370,23 +13387,23 @@ impl NativeApplication {
             }
             return path.parent().map(Path::to_path_buf);
         }
-        self.tree.as_ref()?.roots().first().map(|path| path.to_path_buf())
+        self.explorer_state.tree.as_ref()?.roots().first().map(|path| path.to_path_buf())
     }
 
     fn poll_explorer_tree(&mut self) -> bool {
-        if self.explorer_refresh_at.is_some_and(|time| time.elapsed() < Duration::from_secs(1))
+        if self.explorer_state.explorer_refresh_at.is_some_and(|time| time.elapsed() < Duration::from_secs(1))
             || !self.sidebar.is_open()
             || self.sidebar.section != Section::Builtin(Activity::Files)
         {
             return false;
         }
-        let Some(tree) = self.tree.as_mut() else { return false; };
-        self.explorer_refresh_at = Some(Instant::now());
+        let Some(tree) = self.explorer_state.tree.as_mut() else { return false; };
+        self.explorer_state.explorer_refresh_at = Some(Instant::now());
         let before = tree.nodes().to_vec();
         let _ = tree.refresh();
-        self.explorer_selection.retain(|path| path.exists());
-        let anchor = self.explorer_anchor.take();
-        self.explorer_anchor = anchor.filter(|path| path.exists());
+        self.explorer_state.explorer_selection.retain(|path| path.exists());
+        let anchor = self.explorer_state.explorer_anchor.take();
+        self.explorer_state.explorer_anchor = anchor.filter(|path| path.exists());
         before != tree.nodes()
     }
 
@@ -13408,20 +13425,20 @@ impl NativeApplication {
     fn remember_explorer_clipboard(&mut self, cut: bool) {
         if let Some(path) = self.explorer_primary().map(Path::to_path_buf) {
             self.status = Some(format!("已{} {}，请选择目标文件夹后粘贴", if cut { "剪切" } else { "复制" }, path.display()));
-            self.explorer_clipboard = Some((path, cut));
+            self.explorer_state.explorer_clipboard = Some((path, cut));
         } else {
             self.status = Some("请先选择文件或文件夹".to_owned());
         }
     }
 
     fn paste_explorer_clipboard(&mut self) {
-        let Some((source, cut)) = self.explorer_clipboard.clone() else {
+        let Some((source, cut)) = self.explorer_state.explorer_clipboard.clone() else {
             self.status = Some("请先复制或剪切文件".to_owned());
             return;
         };
         let Some(folder) = self.explorer_target_directory() else { return; };
         if self.transfer_explorer_entry(&source, &folder, cut) && cut {
-            self.explorer_clipboard = None;
+            self.explorer_state.explorer_clipboard = None;
         }
     }
 
@@ -13451,8 +13468,7 @@ impl NativeApplication {
             self.status = Some("请先选择文件或文件夹".to_owned());
             return;
         };
-        let root = self
-            .tree
+        let root = self.explorer_state.tree
             .as_ref()
             .and_then(|tree| {
                 tree.roots()
@@ -13520,7 +13536,7 @@ impl NativeApplication {
     /// machine, and this asks the trash for it. A machine that had no trash
     /// for the place of the file has kept nothing, and that is said.
     fn put_the_deleted_back(&mut self) {
-        let Some(entry) = self.explorer_deleted.pop() else {
+        let Some(entry) = self.explorer_state.explorer_deleted.pop() else {
             self.status = Some("没有可还原的删除".to_owned());
             return;
         };
@@ -13529,7 +13545,7 @@ impl NativeApplication {
         // and a file that comes back is a file that comes back.
         match trash::put_back(&entry.path) {
             Ok(()) => {
-                if let Some(tree) = self.tree.as_mut() {
+                if let Some(tree) = self.explorer_state.tree.as_mut() {
                     let _ = tree.refresh();
                 }
                 self.explorer_pick(&entry.path);
@@ -13545,14 +13561,14 @@ impl NativeApplication {
                     )
                 };
                 self.status = Some(said);
-                self.explorer_deleted.push(entry);
+                self.explorer_state.explorer_deleted.push(entry);
             }
         }
     }
 
     fn transfer_explorer_entry(&mut self, source: &Path, folder: &Path, moving: bool) -> bool {
         let result = (|| -> Result<PathBuf, String> {
-            let tree = self.tree.as_ref().ok_or("没有打开项目")?;
+            let tree = self.explorer_state.tree.as_ref().ok_or("没有打开项目")?;
             let roots = tree.roots();
             let source_real = source.canonicalize().map_err(|error| error.to_string())?;
             let folder_real = folder.canonicalize().map_err(|error| error.to_string())?;
@@ -13599,7 +13615,7 @@ impl NativeApplication {
         })();
         match result {
             Ok(target) => {
-                if let Some(tree) = self.tree.as_mut() { let _ = tree.refresh(); }
+                if let Some(tree) = self.explorer_state.tree.as_mut() { let _ = tree.refresh(); }
                 self.explorer_pick(&target);
                 self.status = Some(format!("已{}到 {}", if moving { "移动" } else { "复制" }, target.display()));
                 self.save_session();
@@ -13613,7 +13629,7 @@ impl NativeApplication {
     }
 
     fn finish_explorer_drag(&mut self, scale_factor: f64) {
-        let Some((source, start)) = self.explorer_drag.take() else { return; };
+        let Some((source, start)) = self.explorer_state.explorer_drag.take() else { return; };
         let Some(point) = self.cursor else { return; };
         if (point.x - start.x).hypot(point.y - start.y) < 6.0 { return; }
         let layout = self.window_layout(self.window_size(scale_factor));
@@ -13625,7 +13641,7 @@ impl NativeApplication {
         let destination = match sidebar::hit(&rows, point).map(|row| &row.action) {
             Some(SideBarAction::ToggleDirectory(folder)) => Some(folder.clone()),
             Some(SideBarAction::OpenFile(file)) => file.parent().map(Path::to_path_buf),
-            None => self.tree.as_ref().and_then(|tree| tree.roots().first().map(|root| root.to_path_buf())),
+            None => self.explorer_state.tree.as_ref().and_then(|tree| tree.roots().first().map(|root| root.to_path_buf())),
             _ => None,
         };
         if let Some(folder) = destination {
@@ -13638,8 +13654,7 @@ impl NativeApplication {
             "newFile" => self.explorer_target_directory().map(ExplorerEdit::NewFile),
             "newFolder" => self.explorer_target_directory().map(ExplorerEdit::NewFolder),
             "rename" => self.explorer_primary().map(Path::to_path_buf).map(ExplorerEdit::Rename),
-            "delete" => self
-                .explorer_selection
+            "delete" => self.explorer_state.explorer_selection
                 .first()
                 .cloned()
                 .map(ExplorerEdit::Delete),
@@ -13683,7 +13698,7 @@ impl NativeApplication {
             ExplorerEdit::Rename(_) => "输入新名称：Enter 确认，Esc 取消".to_owned(),
             ExplorerEdit::Delete(_) => self.status.clone().unwrap_or_default(),
         });
-        self.explorer_edit = Some((edit, box_));
+        self.explorer_state.explorer_edit = Some((edit, box_));
     }
 
     fn finish_explorer_edit(&mut self, edit: ExplorerEdit, text: &str) -> Result<Option<PathBuf>, String> {
@@ -13692,8 +13707,8 @@ impl NativeApplication {
         // whole selection, and the question is asked once.
         let deleting: Vec<PathBuf> = match &edit {
             ExplorerEdit::Delete(path) => {
-                if self.explorer_selection.contains(path) && self.explorer_selection.len() > 1 {
-                    self.explorer_selection.clone()
+                if self.explorer_state.explorer_selection.contains(path) && self.explorer_state.explorer_selection.len() > 1 {
+                    self.explorer_state.explorer_selection.clone()
                 } else {
                     vec![path.clone()]
                 }
@@ -13705,7 +13720,7 @@ impl NativeApplication {
             _ => None,
         };
         for path in deleting.iter().chain(affected.iter()) {
-            if self.tree.as_ref().is_some_and(|tree| tree.roots().contains(&path.as_path())) {
+            if self.explorer_state.tree.as_ref().is_some_and(|tree| tree.roots().contains(&path.as_path())) {
                 return Err("不能对项目根目录执行此操作".to_owned());
             }
             if self.panes.iter().any(|pane| {
@@ -13753,14 +13768,14 @@ impl NativeApplication {
                 for path in &deleting {
                     match trash::into_the_trash(path) {
                         Ok(trash::Outcome::IntoTheTrash) => {
-                            self.explorer_deleted.push(DeletedEntry {
+                            self.explorer_state.explorer_deleted.push(DeletedEntry {
                                 path: path.clone(),
                                 in_the_trash: true,
                             });
                             said.push(format!("{} 进了回收站", path.display()));
                         }
                         Ok(trash::Outcome::Gone) => {
-                            self.explorer_deleted.push(DeletedEntry {
+                            self.explorer_state.explorer_deleted.push(DeletedEntry {
                                 path: path.clone(),
                                 in_the_trash: false,
                             });
@@ -13791,7 +13806,7 @@ impl NativeApplication {
         {
             self.open_file(path);
         }
-        if let Some(tree) = self.tree.as_mut() {
+        if let Some(tree) = self.explorer_state.tree.as_mut() {
             let _ = tree.refresh();
         }
         // A file that was just made is the file the person wants to write in:
@@ -13799,22 +13814,22 @@ impl NativeApplication {
         if new_file && let Some(path) = changed.as_ref() {
             self.open_file(path);
         }
-        self.explorer_selection = changed.clone().into_iter().collect();
-        self.explorer_anchor = changed.clone();
+        self.explorer_state.explorer_selection = changed.clone().into_iter().collect();
+        self.explorer_state.explorer_anchor = changed.clone();
         Ok(changed)
     }
 
     fn handle_explorer_edit_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some((edit, mut box_)) = self.explorer_edit.take() else { return false; };
+        let Some((edit, mut box_)) = self.explorer_state.explorer_edit.take() else { return false; };
         match key {
             Key::Named(NamedKey::Escape) => self.status = Some("已取消资源管理器操作".to_owned()),
             Key::Named(NamedKey::Enter) => match self.finish_explorer_edit(edit.clone(), box_.text()) {
                 Ok(path) => {
                     self.status = Some(path.map(|path| format!("已创建或重命名为 {}", path.display())).unwrap_or_else(|| "已删除".to_owned()));
                 }
-                Err(error) => { self.status = Some(error); self.explorer_edit = Some((edit, box_)); }
+                Err(error) => { self.status = Some(error); self.explorer_state.explorer_edit = Some((edit, box_)); }
             },
-            _ => { box_.handle_key(key, text, self.modifiers.control_key()); self.explorer_edit = Some((edit, box_)); }
+            _ => { box_.handle_key(key, text, self.modifiers.control_key()); self.explorer_state.explorer_edit = Some((edit, box_)); }
         }
         true
     }
@@ -13825,8 +13840,7 @@ impl NativeApplication {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
         };
-        let paths: Vec<String> = self
-            .source_control
+        let paths: Vec<String> = self.git_state.source_control
             .as_ref()
             .map(|status| status.entries.iter().filter(|entry| !entry.staged).map(|entry| entry.path.clone()).collect())
             .unwrap_or_default();
@@ -13876,8 +13890,7 @@ impl NativeApplication {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
         };
-        let paths: Vec<String> = self
-            .source_control
+        let paths: Vec<String> = self.git_state.source_control
             .as_ref()
             .map(|status| status.entries.iter().filter(|entry| entry.staged).map(|entry| entry.path.clone()).collect())
             .unwrap_or_default();
@@ -13893,7 +13906,7 @@ impl NativeApplication {
 
     /// Opens the commit-message input while the source-control side bar stays visible.
     fn open_source_control_commit_input(&mut self) {
-        self.commit_box = Some(RenameBox::message("提交说明"));
+        self.git_state.commit_box = Some(RenameBox::message("提交说明"));
         self.status = Some("写提交说明，Enter 提交，Esc 取消".to_owned());
     }
 
@@ -13935,7 +13948,7 @@ impl NativeApplication {
     /// Git is not asked every frame: the branch is read when the file
     /// changes and when the panel of the changes is opened.
     fn remember_the_branch(&mut self, root: &Path) {
-        self.current_branch = git::current_branch(root)
+        self.git_state.current_branch = git::current_branch(root)
             .ok()
             .filter(|name| !name.is_empty());
     }
@@ -13964,7 +13977,7 @@ impl NativeApplication {
     /// The panel of the changes knows the repository; without the panel, the
     /// file that is open decides which repository is meant.
     fn the_root_of_the_session(&self) -> Option<PathBuf> {
-        self.git
+        self.git_state.git
             .as_ref()
             .map(|panel| panel.root.clone())
             .or_else(|| self.the_repository_of_the_open_file())
@@ -13986,7 +13999,7 @@ impl NativeApplication {
     /// person does not know which one he is typing into.
     fn a_modal_is_open(&self) -> bool {
         self.rename_box.is_some()
-            || self.commit_box.is_some()
+            || self.git_state.commit_box.is_some()
             || self.rename_preview.is_some()
             || self.command_box.is_some()
             || self.palette.is_some()
@@ -13995,15 +14008,15 @@ impl NativeApplication {
             || self.replace_review.is_some()
             || self.symbol_panel.is_some()
             || self.quick_open.is_some()
-            || self.breakpoint_box.is_some()
-            || self.debug_expression.is_some()
-            || self.launch_picker.is_some()
-            || self.git_box.is_some()
+            || self.debug_state.breakpoint_box.is_some()
+            || self.debug_state.debug_expression.is_some()
+            || self.debug_state.launch_picker.is_some()
+            || self.git_state.git_box.is_some()
             || self.add_folder_box.is_some()
             || self.save_as_box.is_some()
             || self.compare.is_some()
-            || self.explorer_edit.is_some()
-            || self.explorer_menu.is_some()
+            || self.explorer_state.explorer_edit.is_some()
+            || self.explorer_state.explorer_menu.is_some()
             || self.tab_menu.is_some()
             || self.app_menu.is_some()
             || self.remove_root_box.is_some()
@@ -14018,17 +14031,17 @@ impl NativeApplication {
     /// key: nothing may happen behind it that the user cannot see.
     fn handle_git_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         // The box that asks git something takes every key while it is open.
-        if self.git_box.is_some() {
+        if self.git_state.git_box.is_some() {
             return self.handle_git_box_key(key, text);
         }
         // The box that asks for the message of a commit takes every key
         // while it is open.
-        if self.commit_box.is_some() {
+        if self.git_state.commit_box.is_some() {
             return self.handle_commit_box_key(key, text);
         }
 
         // The panel is not open: Ctrl+Shift+G opens it.
-        if self.git.is_none() {
+        if self.git_state.git.is_none() {
             // A panel that takes every key does not open over another one.
             if self.a_modal_is_open() {
                 return false;
@@ -14047,7 +14060,7 @@ impl NativeApplication {
         }
 
         // The panel is open: it takes every key.
-        let Some(mut panel) = self.git.take() else {
+        let Some(mut panel) = self.git_state.git.take() else {
             return false;
         };
         // Whether the diff of the file that is picked is read again.
@@ -14128,7 +14141,7 @@ impl NativeApplication {
                         if view != GitView::Files {
                             break 'keys;
                         }
-                        self.commit_box = Some(RenameBox::message("提交说明"));
+                        self.git_state.commit_box = Some(RenameBox::message("提交说明"));
                         self.status = Some("写提交说明，回车确认，Esc 取消".to_owned());
                     }
                     Some('u') => {
@@ -14217,7 +14230,7 @@ impl NativeApplication {
                         if view != GitView::Branches {
                             break 'keys;
                         }
-                        self.git_box = Some(GitBox::new_branch());
+                        self.git_state.git_box = Some(GitBox::new_branch());
                         self.status =
                             Some("写新分支的名字，回车确认，Esc 取消".to_owned());
                     }
@@ -14250,7 +14263,7 @@ impl NativeApplication {
         {
             self.status = Some(format!("差别读不了：{error}"));
         }
-        self.git = Some(panel);
+        self.git_state.git = Some(panel);
         true
     }
 
@@ -14295,7 +14308,7 @@ impl NativeApplication {
         match git::create_branch(&root, name) {
             Ok(()) => {
                 self.remember_the_branch(&root);
-                if let Some(panel) = self.git.as_mut()
+                if let Some(panel) = self.git_state.git.as_mut()
                     && let Err(error) = panel.load_branches()
                 {
                     self.status = Some(format!("建了 {name}，但分支读不了：{error}"));
@@ -14366,7 +14379,7 @@ impl NativeApplication {
             self.status = Some("还没有分支，推不出去".to_owned());
             return;
         }
-        self.git_box = Some(GitBox::confirm_push(&remote, &branch));
+        self.git_state.git_box = Some(GitBox::confirm_push(&remote, &branch));
         self.status = Some(format!(
             "推到 {remote} 的 {branch}？回车确认，Esc 取消"
         ));
@@ -14396,7 +14409,7 @@ impl NativeApplication {
     /// The box is a thing of its own: a key that means nothing to it is
     /// swallowed, so that the editor behind it never sees it.
     fn handle_git_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut asking) = self.git_box.take() else {
+        let Some(mut asking) = self.git_state.git_box.take() else {
             return false;
         };
         // Whether the box stays open.
@@ -14470,19 +14483,19 @@ impl NativeApplication {
             _ => {}
         }
         if keep {
-            self.git_box = Some(asking);
+            self.git_state.git_box = Some(asking);
         }
         true
     }
 
     fn ask_repository_clone(&mut self) {
-        if self.git_clone_result.is_some() {
+        if self.git_state.git_clone_result.is_some() {
             self.status = Some(self.translator.t("git.clone.running").to_owned());
             return;
         }
         self.take_the_keyboard_from_the_terminal();
         self.agent_state.agent_input_focused = false;
-        self.git_box = Some(GitBox {
+        self.git_state.git_box = Some(GitBox {
             asking: GitAsking::CloneUrl,
             input: RenameBox::message(self.translator.t("git.clone.url")),
         });
@@ -14495,7 +14508,7 @@ impl NativeApplication {
             let _ = send.send(result);
         }) {
             Ok(_) => {
-                self.git_clone_result = Some(receive);
+                self.git_state.git_clone_result = Some(receive);
                 self.status = Some(self.translator.t("git.clone.running").to_owned());
             }
             Err(error) => {
@@ -14505,7 +14518,7 @@ impl NativeApplication {
     }
 
     fn pump_repository_clone(&mut self) -> bool {
-        let Some(receiver) = &self.git_clone_result else { return false; };
+        let Some(receiver) = &self.git_state.git_clone_result else { return false; };
         let result = match receiver.try_recv() {
             Ok(result) => result,
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
@@ -14513,7 +14526,7 @@ impl NativeApplication {
                 Err(self.translator.t("git.clone.disconnected").to_owned())
             }
         };
-        self.git_clone_result = None;
+        self.git_state.git_clone_result = None;
         match result {
             Ok(path) => {
                 if self.open_workspace.is_some() {
@@ -14535,7 +14548,7 @@ impl NativeApplication {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
         };
-        let Some(branch) = self.current_branch.clone().filter(|name| !name.is_empty())
+        let Some(branch) = self.git_state.current_branch.clone().filter(|name| !name.is_empty())
         else {
             self.status = Some("还没有分支，推不出去".to_owned());
             return;
@@ -14545,7 +14558,7 @@ impl NativeApplication {
             self.status = Some("这个仓库没有远端，推不出去".to_owned());
             return;
         };
-        self.git_box = Some(GitBox::confirm_push(&remote, &branch));
+        self.git_state.git_box = Some(GitBox::confirm_push(&remote, &branch));
         self.status = Some(format!("推到 {remote} 的 {branch}？回车确认，Esc 取消"));
     }
 
@@ -14577,7 +14590,7 @@ impl NativeApplication {
         let remote = git::remotes(&root)
             .ok()
             .and_then(|remotes| remotes.first().map(|remote| remote.name.clone()));
-        let branch = self.current_branch.clone().filter(|name| !name.is_empty());
+        let branch = self.git_state.current_branch.clone().filter(|name| !name.is_empty());
         match git::pull(&root, remote.as_deref(), branch.as_deref()) {
             Ok(said) => {
                 let said = said.trim();
@@ -14596,7 +14609,7 @@ impl NativeApplication {
     /// The box is a thing of its own: a key that means nothing to it is
     /// swallowed, so that the editor behind it never sees it.
     fn handle_commit_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut commit) = self.commit_box.take() else {
+        let Some(mut commit) = self.git_state.commit_box.take() else {
             return false;
         };
         // Whether the box stays open.
@@ -14634,7 +14647,7 @@ impl NativeApplication {
             _ => {}
         }
         if keep {
-            self.commit_box = Some(commit);
+            self.git_state.commit_box = Some(commit);
         }
         true
     }
@@ -14652,10 +14665,10 @@ impl NativeApplication {
         };
         match git::commit(&root, message) {
             Ok(said) => {
-                if self.git.is_some() {
-                    self.git = self.load_git_panel(&root, GitView::Files).ok();
+                if self.git_state.git.is_some() {
+                    self.git_state.git = self.load_git_panel(&root, GitView::Files).ok();
                 } else if let Ok(status) = git::status(&root) {
-                    self.source_control = Some(status);
+                    self.git_state.source_control = Some(status);
                 }
                 self.status = Some(format!("提交了：{said}"));
             }
@@ -14683,7 +14696,7 @@ impl NativeApplication {
         key: &Key<T>,
         text: Option<&str>,
     ) -> bool {
-        let Some(mut box_) = self.debug_expression.take() else {
+        let Some(mut box_) = self.debug_state.debug_expression.take() else {
             // The box is not open: Ctrl+Shift+E opens it.
             // A panel that takes every key does not open over another one.
             if self.a_modal_is_open() {
@@ -14718,7 +14731,7 @@ impl NativeApplication {
             }
         }
         if keep {
-            self.debug_expression = Some(box_);
+            self.debug_state.debug_expression = Some(box_);
         }
         true
     }
@@ -14730,7 +14743,7 @@ impl NativeApplication {
     /// expression is asked about in a frame, and there is no frame while the
     /// program runs.
     fn ask_for_an_expression(&mut self) {
-        let Some(debug) = self.debug.as_ref() else {
+        let Some(debug) = self.debug_state.debug.as_ref() else {
             self.status = Some("没有调试会话，没法求值".to_owned());
             return;
         };
@@ -14743,7 +14756,7 @@ impl NativeApplication {
             return;
         }
         self.take_the_keyboard_from_the_terminal();
-        self.debug_expression = Some(CommandBox::titled("求值"));
+        self.debug_state.debug_expression = Some(CommandBox::titled("求值"));
         self.status = Some("写表达式，回车求值，Esc 取消".to_owned());
     }
 
@@ -14757,7 +14770,7 @@ impl NativeApplication {
             self.status = Some("表达式不能是空的".to_owned());
             return;
         }
-        let Some(debug) = self.debug.as_mut() else {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
             self.status = Some("没有调试会话，没法求值".to_owned());
             return;
         };
@@ -14809,20 +14822,20 @@ impl NativeApplication {
     /// and there is no frame without one. Without a session the editor says
     /// so instead of opening an empty panel.
     fn open_console(&mut self) {
-        if self.debug.is_none() {
+        if self.debug_state.debug.is_none() {
             self.select_bottom_tab(BottomTab::DebugConsole);
             self.console_has_focus = false;
             self.status = Some("没有调试会话，启动调试后可输入表达式".to_owned());
             return;
         }
-        self.console.get_or_insert_with(Console::new);
+        self.debug_state.console.get_or_insert_with(Console::new);
         self.select_bottom_tab(BottomTab::DebugConsole);
         self.status = Some("写表达式，回车求值，Esc 返回编辑器".to_owned());
     }
 
     fn console_receives_input(&self) -> bool {
         self.visible_bottom_tab() == Some(BottomTab::DebugConsole)
-            && (self.console_has_focus || (self.bottom_tab.is_none() && self.console.is_some()))
+            && (self.console_has_focus || (self.bottom_tab.is_none() && self.debug_state.console.is_some()))
     }
 
     /// Handles the keys of the console.
@@ -14837,29 +14850,29 @@ impl NativeApplication {
             self.console_has_focus = false;
             return false;
         }
-        let Some(mut console) = self.console.take() else {
+        let Some(mut console) = self.debug_state.console.take() else {
             return false;
         };
         match console.handle_key(key, text, self.modifiers.control_key()) {
             ConsoleCommand::None => {
-                self.console = Some(console);
+                self.debug_state.console = Some(console);
             }
             ConsoleCommand::Close => {
                 if self.bottom_tab.is_some() {
-                    self.console = Some(console);
+                    self.debug_state.console = Some(console);
                     self.console_has_focus = false;
                     self.status = Some("键盘已返回编辑器".to_owned());
                 } else {
-                    self.completions_asked = None;
+                    self.debug_state.completions_asked = None;
                     self.status = Some("控制台关掉了".to_owned());
                 }
             }
             ConsoleCommand::Evaluate(expression) => {
-                self.console = Some(console);
+                self.debug_state.console = Some(console);
                 self.evaluate_the_expression(&expression);
             }
             ConsoleCommand::AskForCompletions { text, column } => {
-                self.console = Some(console);
+                self.debug_state.console = Some(console);
                 self.ask_for_the_names(&text, column);
             }
         }
@@ -14876,7 +14889,7 @@ impl NativeApplication {
     /// question that is on its way is asked again when it comes back and the
     /// text has changed in the meantime.
     fn ask_for_the_names(&mut self, text: &str, column: u32) {
-        let Some(debug) = self.debug.as_mut() else {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
             return;
         };
         // The names are the names of a frame, and there is no frame while the
@@ -14884,18 +14897,18 @@ impl NativeApplication {
         if debug.state != DebugState::Stopped {
             // The question that was on its way is of no use now, and it must
             // not keep the next one from being asked.
-            self.completions_asked = None;
+            self.debug_state.completions_asked = None;
             return;
         }
         // One question at a time: a second one would come back after the
         // first, and the first answer is about a text that is not there any
         // more. The question that is on its way is asked again when it comes
         // back and the text has changed in the meantime.
-        if self.completions_asked.is_some() {
+        if self.debug_state.completions_asked.is_some() {
             return;
         }
         match debug.ask_for_completions(text, column) {
-            Some(Ok(())) => self.completions_asked = Some(text.to_owned()),
+            Some(Ok(())) => self.debug_state.completions_asked = Some(text.to_owned()),
             Some(Err(error)) => self.status = Some(format!("补全问不了：{error}")),
             // There is no frame yet: the stack has not been read.
             None => {}
@@ -14927,17 +14940,17 @@ impl NativeApplication {
         };
         let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
         let line = self.panes[front_tab(&self.groups)].editor.buffer().line_of_offset(caret) + 1;
-        if self.breakpoints.toggle(&uri, line as u32) {
+        if self.debug_state.breakpoints.toggle(&uri, line as u32) {
             // The place of the breakpoint is remembered, so that it follows
             // the text when the file changes above it.
             self.remember_the_place_of_the_breakpoint(&uri, line as u32);
             self.status = Some(format!(
                 "第 {line} 行有了断点（{} 个）",
-                self.breakpoints.len()
+                self.debug_state.breakpoints.len()
             ));
         } else {
             self.forget_the_place_of_the_breakpoint(&uri, line as u32);
-            let count = self.breakpoints.len();
+            let count = self.debug_state.breakpoints.len();
             self.status = Some(if count == 0 {
                 "断点都撤了".to_owned()
             } else {
@@ -14966,7 +14979,7 @@ impl NativeApplication {
             self.status = Some("光标不在哪一行，断点放不了".to_owned());
             return;
         };
-        if !self.breakpoints.lines_of(&uri).contains(&line) {
+        if !self.debug_state.breakpoints.lines_of(&uri).contains(&line) {
             self.status = Some(format!("第 {line} 行还没有断点（F9 先放一个）"));
             return;
         }
@@ -14974,16 +14987,16 @@ impl NativeApplication {
         // The answer that is there is put in the box: an answer is changed
         // by writing it again, not by writing it from nothing.
         let there = match question {
-            BreakpointQuestion::Condition => self.breakpoints.condition_of(&uri, line),
-            BreakpointQuestion::HitCondition => self.breakpoints.hit_condition_of(&uri, line),
+            BreakpointQuestion::Condition => self.debug_state.breakpoints.condition_of(&uri, line),
+            BreakpointQuestion::HitCondition => self.debug_state.breakpoints.hit_condition_of(&uri, line),
         };
         if let Some(text) = there {
             box_.set_text(text);
         }
         self.take_the_keyboard_from_the_terminal();
-        self.breakpoint_box = Some(box_);
-        self.breakpoint_box_line = Some(line);
-        self.breakpoint_question = question;
+        self.debug_state.breakpoint_box = Some(box_);
+        self.debug_state.breakpoint_box_line = Some(line);
+        self.debug_state.breakpoint_question = question;
         self.status = Some(question.says().to_owned());
     }
 
@@ -15004,7 +15017,7 @@ impl NativeApplication {
         key: &Key<T>,
         text: Option<&str>,
     ) -> bool {
-        let Some(mut box_) = self.breakpoint_box.take() else {
+        let Some(mut box_) = self.debug_state.breakpoint_box.take() else {
             // The box is not open: the keys open it.
             // A panel that takes every key does not open over another one.
             if self.a_modal_is_open() {
@@ -15043,9 +15056,9 @@ impl NativeApplication {
             }
         }
         if keep {
-            self.breakpoint_box = Some(box_);
+            self.debug_state.breakpoint_box = Some(box_);
         } else {
-            self.breakpoint_box_line = None;
+            self.debug_state.breakpoint_box_line = None;
         }
         true
     }
@@ -15059,28 +15072,28 @@ impl NativeApplication {
             self.status = Some("这个文件没有地址，断点放不了".to_owned());
             return;
         };
-        let Some(line) = self.breakpoint_box_line.take() else {
+        let Some(line) = self.debug_state.breakpoint_box_line.take() else {
             self.status = Some("不知道是哪个断点，没记住".to_owned());
             return;
         };
-        let question = self.breakpoint_question;
+        let question = self.debug_state.breakpoint_question;
         let answer = answer.trim();
         match question {
             BreakpointQuestion::Condition => {
                 if answer.is_empty() {
-                    self.breakpoints.set_condition(&uri, line, None);
+                    self.debug_state.breakpoints.set_condition(&uri, line, None);
                     self.status = Some(format!("第 {line} 行的条件去掉了，每次都停"));
                 } else {
-                    self.breakpoints.set_condition(&uri, line, Some(answer));
+                    self.debug_state.breakpoints.set_condition(&uri, line, Some(answer));
                     self.status = Some(format!("第 {line} 行的条件：{answer}"));
                 }
             }
             BreakpointQuestion::HitCondition => {
                 if answer.is_empty() {
-                    self.breakpoints.set_hit_condition(&uri, line, None);
+                    self.debug_state.breakpoints.set_hit_condition(&uri, line, None);
                     self.status = Some(format!("第 {line} 行每次都停了"));
                 } else {
-                    self.breakpoints.set_hit_condition(&uri, line, Some(answer));
+                    self.debug_state.breakpoints.set_hit_condition(&uri, line, Some(answer));
                     self.status = Some(format!("第 {line} 行第 {answer} 次命中才停"));
                 }
             }
@@ -15102,12 +15115,12 @@ impl NativeApplication {
                 .start;
             editor.buffer_mut().anchor(offset, Bias::Right)
         };
-        self.breakpoints.remember(uri, line, anchor);
+        self.debug_state.breakpoints.remember(uri, line, anchor);
     }
 
     /// Forgets where the breakpoint of a line was.
     fn forget_the_place_of_the_breakpoint(&mut self, uri: &str, line: u32) {
-        if let Some(anchor) = self.breakpoints.forget(uri, line) {
+        if let Some(anchor) = self.debug_state.breakpoints.forget(uri, line) {
             self.panes[front_tab(&self.groups)]
                 .editor
                 .buffer_mut()
@@ -15122,10 +15135,10 @@ impl NativeApplication {
     /// The conditions go with them: a condition the adapter does not know
     /// about is a condition that is not worked out.
     fn tell_the_adapter_about_the_breakpoints(&mut self, uri: &str) {
-        let Some(debug) = self.debug.as_mut() else {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
             return;
         };
-        let breakpoints = self.breakpoints.with_conditions_of(uri);
+        let breakpoints = self.debug_state.breakpoints.with_conditions_of(uri);
         debug.tell_about_the_breakpoints(uri, &breakpoints);
     }
 
@@ -15148,9 +15161,9 @@ impl NativeApplication {
             return false;
         };
         let moved = {
-            let Self { panes, breakpoints, .. } = self;
+            let Self { panes, debug_state, .. } = self;
             let buffer = panes[pane].editor.buffer();
-            breakpoints.follow(&uri, buffer)
+            debug_state.breakpoints.follow(&uri, buffer)
         };
         if !moved {
             return false;
@@ -15168,7 +15181,7 @@ impl NativeApplication {
     /// with `debug.pick`. A project without the file starts the file that is
     /// open, the way it always did.
     fn start_debug_session(&mut self) {
-        if self.debug.is_some() {
+        if self.debug_state.debug.is_some() {
             self.status = Some("调试会话已经在跑了".to_owned());
             return;
         }
@@ -15188,25 +15201,25 @@ impl NativeApplication {
         name: &str,
         notes: Vec<String>,
     ) {
-        let Some(config) = self.debug_adapter.clone() else {
+        let Some(config) = self.debug_state.debug_adapter.clone() else {
             self.status = Some("没有调试适配器（用 --dap <program> 点名）".to_owned());
             return;
         };
         let mut warning = Vec::new();
-        if self.breakpoints.is_empty() {
+        if self.debug_state.breakpoints.is_empty() {
             warning.push("没有断点，程序不会停（按 F9 放一个）".to_owned());
         }
         warning.extend(notes);
         match Debugger::start_with(&config, request) {
             Ok(debugger) => {
-                self.debug = Some(debugger);
-                self.console = None;
+                self.debug_state.debug = Some(debugger);
+                self.debug_state.console = None;
                 self.select_bottom_tab(BottomTab::DebugConsole);
                 // The counts are of the session: a new session starts the
                 // counting again, even though the breakpoints are still there.
-                self.breakpoints.forget_the_hit_counts();
+                self.debug_state.breakpoints.forget_the_hit_counts();
                 // The question about the names is of the session before.
-                self.completions_asked = None;
+                self.debug_state.completions_asked = None;
                 let mut said = format!("调试「{name}」起了，等适配器说准备好了");
                 for line in &warning {
                     said.push_str(&format!("；{line}"));
@@ -15292,17 +15305,17 @@ impl NativeApplication {
             "↑↓ 挑配置（{}），Enter 开始调试，Esc 取消",
             launch::names(&loaded.configurations)
         ));
-        self.launch_picker = Some(launch::Picker::new(loaded.configurations));
+        self.debug_state.launch_picker = Some(launch::Picker::new(loaded.configurations));
     }
 
     /// Handles the keys of the list that asks which configuration to run.
     fn handle_launch_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut picker) = self.launch_picker.take() else {
+        let Some(mut picker) = self.debug_state.launch_picker.take() else {
             return false;
         };
         match picker.handle_key(key) {
             launch::Pick::None => {
-                self.launch_picker = Some(picker);
+                self.debug_state.launch_picker = Some(picker);
             }
             launch::Pick::Close => {
                 self.status = Some("没挑配置".to_owned());
@@ -15341,21 +15354,21 @@ impl NativeApplication {
 
     /// Ends the debug session.
     fn stop_debug_session(&mut self) {
-        let Some(mut debug) = self.debug.take() else {
+        let Some(mut debug) = self.debug_state.debug.take() else {
             self.status = Some("没有调试会话".to_owned());
             return;
         };
         let _ = debug.client.terminate();
         debug.client.shutdown();
         // The question that was on its way is of no use now.
-        self.completions_asked = None;
+        self.debug_state.completions_asked = None;
         self.console_has_focus = false;
         self.status = Some("调试结束了".to_owned());
     }
 
     /// Walks the program one step.
     fn step_debug(&mut self, step: DebugStep) {
-        let message = match self.debug.as_ref() {
+        let message = match self.debug_state.debug.as_ref() {
             None => Some("没有调试会话".to_owned()),
             Some(debug) if debug.state != DebugState::Stopped => {
                 Some("程序没有停住，不能单步".to_owned())
@@ -15386,14 +15399,14 @@ impl NativeApplication {
     /// The session itself is in the debug component: this only hands it the
     /// breakpoints of the editor.
     fn pump_debug(&mut self) -> bool {
-        if self.debug.is_none() {
+        if self.debug_state.debug.is_none() {
             return false;
         }
         // The breakpoints are read before the session is borrowed: the
         // session hands them to the adapter when it says it is ready.
-        let breakpoints = self.breakpoints.all_with_conditions();
+        let breakpoints = self.debug_state.breakpoints.all_with_conditions();
         let (changed, answers) = {
-            let Some(debug) = self.debug.as_mut() else {
+            let Some(debug) = self.debug_state.debug.as_mut() else {
                 return false;
             };
             let changed = debug.pump(&breakpoints);
@@ -15407,7 +15420,7 @@ impl NativeApplication {
                 .collect();
             for (path, line, count) in counts {
                 let uri = codeweaver_lsp::protocol::file_uri(std::path::Path::new(&path));
-                self.breakpoints.set_hit_count(&uri, line, count);
+                self.debug_state.breakpoints.set_hit_count(&uri, line, count);
             }
             (changed, debug.drain_completions())
         };
@@ -15425,30 +15438,28 @@ impl NativeApplication {
         if answers.is_empty() {
             return;
         }
-        let asked = self.completions_asked.take();
+        let asked = self.debug_state.completions_asked.take();
         for answer in answers {
             match answer {
                 Ok(names) => {
-                    let current = self
-                        .console
+                    let current = self.debug_state.console
                         .as_ref()
                         .map(|console| console.input().field().text().to_owned());
                     if current.as_deref() == asked.as_deref() {
-                        if let Some(console) = self.console.as_mut() {
+                        if let Some(console) = self.debug_state.console.as_mut() {
                             console.set_suggestions(names);
                         }
                         continue;
                     }
                     // The text is another one now: the names that were asked
                     // for are of no use, and the new text is asked about.
-                    let again = self
-                        .console
+                    let again = self.debug_state.console
                         .as_ref()
                         .and_then(|console| console.what_to_ask());
                     match again {
                         Some((text, column)) => self.ask_for_the_names(&text, column),
                         None => {
-                            if let Some(console) = self.console.as_mut() {
+                            if let Some(console) = self.debug_state.console.as_mut() {
                                 console.close_suggestions();
                             }
                         }
@@ -15816,7 +15827,7 @@ impl NativeApplication {
             && !self.activity_focus
             && !self.terminal_has_focus
             && !self.console_receives_input()
-            && !self.explorer_focus
+            && !self.explorer_state.explorer_focus
             && !self.a_modal_is_open()
             && !a_page_is_in_front;
         // The bar of the find takes the keyboard away from the text, but the
@@ -15833,11 +15844,11 @@ impl NativeApplication {
             "panelFocus",
             self.terminal_has_focus || self.console_receives_input(),
         );
-        keys.set_bool("explorerFocus", self.explorer_focus);
-        keys.set_bool("explorerViewletFocus", self.explorer_focus);
-        keys.set_bool("sidebarFocus", self.explorer_focus);
-        keys.set_bool("viewFocus", self.explorer_focus);
-        keys.set_bool("explorerHasSelection", !self.explorer_selection.is_empty());
+        keys.set_bool("explorerFocus", self.explorer_state.explorer_focus);
+        keys.set_bool("explorerViewletFocus", self.explorer_state.explorer_focus);
+        keys.set_bool("sidebarFocus", self.explorer_state.explorer_focus);
+        keys.set_bool("viewFocus", self.explorer_state.explorer_focus);
+        keys.set_bool("explorerHasSelection", !self.explorer_state.explorer_selection.is_empty());
 
         // The state of the editor.
         keys.set_bool("hasFile", pane.document.is_some());
@@ -16924,7 +16935,7 @@ impl NativeApplication {
             return;
         }
         self.take_the_keyboard_from_the_terminal();
-        let worktree = self.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
+        let worktree = self.explorer_state.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
         self.quick_open = Some(QuickOpen::with_worktree_and_recent(
             roots,
             &worktree,
@@ -17065,7 +17076,7 @@ impl NativeApplication {
                 return roots;
             }
         }
-        if self.folder_opened_explicitly && let Some(tree) = &self.tree {
+        if self.explorer_state.folder_opened_explicitly && let Some(tree) = &self.explorer_state.tree {
             return tree.roots().into_iter().map(Path::to_path_buf).collect();
         }
         let Some(path) = self.panes[front_tab(&self.groups)]
@@ -17073,7 +17084,7 @@ impl NativeApplication {
             .as_ref()
             .map(|document| document.path().to_path_buf())
         else {
-            return self.tree.as_ref().map_or_else(Vec::new, |tree| {
+            return self.explorer_state.tree.as_ref().map_or_else(Vec::new, |tree| {
                 tree.roots().into_iter().map(Path::to_path_buf).collect()
             });
         };
@@ -18581,22 +18592,22 @@ impl ApplicationHandler for NativeApplication {
                             save_as.type_text(&text);
                         } else if let Some(extension) = self.extension_box.as_mut() {
                             extension.type_text(&text);
-                        } else if let Some(commit) = self.commit_box.as_mut() {
+                        } else if let Some(commit) = self.git_state.commit_box.as_mut() {
                             commit.type_text(&text);
                         } else if let Some(command) = self.command_box.as_mut() {
                             command.type_text(&text);
                         } else if let Some(palette) = self.palette.as_mut() {
                             palette.type_text(&text);
-                        } else if let Some(condition) = self.breakpoint_box.as_mut() {
+                        } else if let Some(condition) = self.debug_state.breakpoint_box.as_mut() {
                             condition.type_text(&text);
-                        } else if let Some(expression) = self.debug_expression.as_mut() {
+                        } else if let Some(expression) = self.debug_state.debug_expression.as_mut() {
                             expression.type_text(&text);
-                        } else if self.console_receives_input() && let Some(mut console) = self.console.take() {
+                        } else if self.console_receives_input() && let Some(mut console) = self.debug_state.console.take() {
                             // The console takes every key while it is open: the
                             // composed text goes into it, and not into the
                             // document behind it.
                             let command = console.type_text(&text);
-                            self.console = Some(console);
+                            self.debug_state.console = Some(console);
                             if let ConsoleCommand::AskForCompletions { text, column } = command {
                                 self.ask_for_the_names(&text, column);
                             }
@@ -18675,7 +18686,7 @@ impl ApplicationHandler for NativeApplication {
                 if !focused {
                     self.resizing_panel = None;
                     self.tab_drag = None;
-                    self.explorer_drag = None;
+                    self.explorer_state.explorer_drag = None;
                     self.panes[front_tab(&self.groups)].view.release();
                     // The window is not in front any more: the work that is
                     // not on the screen is written to disk, when that is how
@@ -18801,7 +18812,7 @@ impl ApplicationHandler for NativeApplication {
                 }
                 if self.sidebar.section == Section::Builtin(Activity::Files)
                     && let Some(point) = self.cursor
-                    && let Some(tree) = &self.tree
+                    && let Some(tree) = &self.explorer_state.tree
                 {
                     let area = self.window_layout(self.window_size(window.scale_factor())).sidebar_content();
                     if area.size.width > 0.0 && area.contains(point) {
@@ -18812,7 +18823,7 @@ impl ApplicationHandler for NativeApplication {
                             MouseScrollDelta::LineDelta(_, lines) => (lines * 3.0).round() as isize,
                             MouseScrollDelta::PixelDelta(pixels) => (pixels.y / f64::from(sidebar::ROW_HEIGHT)).round() as isize,
                         };
-                        self.explorer_scroll = list.scroll(self.explorer_scroll, -lines);
+                        self.explorer_state.explorer_scroll = list.scroll(self.explorer_state.explorer_scroll, -lines);
                         window.request_redraw();
                         return;
                     }
@@ -19364,7 +19375,7 @@ impl ApplicationHandler for NativeApplication {
                 };
                 // The panel of the debugger is read before the renderer is
                 // borrowed as well.
-                let debug_panel = self.debug.as_ref().map(|debug| DebugPanel {
+                let debug_panel = self.debug_state.debug.as_ref().map(|debug| DebugPanel {
                     state: debug.state,
                     output: &debug.output,
                     variables: &debug.variables,
@@ -19472,7 +19483,7 @@ impl ApplicationHandler for NativeApplication {
                         agent_history_text: self.agent_state.agent_history_text.as_deref(),
                         agent_input: &self.agent_state.agent_input,
                         agent_input_focused: self.agent_state.agent_input_focused,
-                        explorer_focus: self.explorer_focus,
+                        explorer_focus: self.explorer_state.explorer_focus,
                         agent_scroll: &self.agent_state.agent_scroll,
                         agent_scroll_limit: &self.agent_state.agent_scroll_limit,
                         status,
@@ -19497,24 +19508,23 @@ impl ApplicationHandler for NativeApplication {
                         settings_page: self.settings_page.as_ref(),
                         recent_projects: &self.recent_projects,
                         shortcuts_page: self.shortcuts_page.as_ref(),
-                        git: self.git.as_ref(),
-                        commit: self.commit_box.as_ref(),
-                        git_box: self.git_box.as_ref(),
+                        git: self.git_state.git.as_ref(),
+                        commit: self.git_state.commit_box.as_ref(),
+                        git_box: self.git_state.git_box.as_ref(),
                         command: self.command_box.as_ref().map(|box_| box_.field()),
-                        breakpoint_box: self.breakpoint_box.as_ref().map(|box_| box_.field()),
-                        expression: self.debug_expression.as_ref().map(|box_| box_.field()),
+                        breakpoint_box: self.debug_state.breakpoint_box.as_ref().map(|box_| box_.field()),
+                        expression: self.debug_state.debug_expression.as_ref().map(|box_| box_.field()),
                         add_folder: self.add_folder_box.as_ref(),
                         save_as: self.save_as_box.as_ref(),
                         compare: self.compare.as_ref(),
                         // The name of a new file or folder, and the new name of
                         // one that is there, are typed in the tree: only the
                         // question about a deletion floats over the text.
-                        explorer_edit: self
-                            .explorer_edit
+                        explorer_edit: self.explorer_state.explorer_edit
                             .as_ref()
                             .filter(|(edit, _)| matches!(edit, ExplorerEdit::Delete(_)))
                             .map(|(_, box_)| box_),
-                        explorer_menu: self.explorer_menu.as_ref(),
+                        explorer_menu: self.explorer_state.explorer_menu.as_ref(),
                         tab_menu: self.tab_menu.as_ref(),
                         app_menu: self.app_menu.as_ref(),
                         remove_root: self.remove_root_box.as_ref(),
@@ -19528,13 +19538,12 @@ impl ApplicationHandler for NativeApplication {
                         developer: self.developer.as_ref(),
                         developer_lines: developer_lines.as_deref().unwrap_or(&[]),
                         debug: debug_panel,
-                        console: self.console.as_ref(),
-                        console_output: self
-                            .debug
+                        console: self.debug_state.console.as_ref(),
+                        console_output: self.debug_state.debug
                             .as_ref()
                             .map(|debug| debug.output.as_slice())
                             .unwrap_or(&[]),
-                        launch: self.launch_picker.as_ref(),
+                        launch: self.debug_state.launch_picker.as_ref(),
                         conflicts: conflict,
                     },
                 );
@@ -24275,8 +24284,7 @@ mod tests {
             },
         );
 
-        let root = app
-            .tree
+        let root = app.explorer_state.tree
             .as_ref()
             .expect("the tree of files is there")
             .roots()
@@ -24300,7 +24308,7 @@ mod tests {
         // The file of the deeper folder is opened from the tree: the tree
         // keeps the folder of the first file as its root.
         assert!(app.open_file(&file));
-        assert_eq!(app.tree.as_ref().unwrap().roots()[0], project);
+        assert_eq!(app.explorer_state.tree.as_ref().unwrap().roots()[0], project);
 
         let front = front_tab(&app.groups);
         let layout = WindowLayout::of(Size::new(1280.0, 800.0), 0.0, true, &Shape::leaf());
@@ -24325,7 +24333,7 @@ mod tests {
         );
 
         assert_eq!(
-            app.tree.as_ref().unwrap().roots()[0],
+            app.explorer_state.tree.as_ref().unwrap().roots()[0],
             project,
             "the tree keeps its root; it does not move onto the folder of the path"
         );
@@ -25460,7 +25468,7 @@ mod tests {
         assert!(app.command_box.is_none());
         // And the panel of the changes does not open over it either.
         assert!(!app.handle_git_key(&character("g"), None));
-        assert!(app.git.is_none());
+        assert!(app.git_state.git.is_none());
     }
 
     #[test]
@@ -25825,7 +25833,7 @@ mod tests {
         // The caret is on the third line.
         app.pane_mut().editor.set_carets(&[TextOffset(8)]);
         app.toggle_breakpoint();
-        assert_eq!(app.breakpoints.lines_of(&uri), vec![3]);
+        assert_eq!(app.debug_state.breakpoints.lines_of(&uri), vec![3]);
 
         // A line is put above the breakpoint.
         app.pane_mut().editor.set_carets(&[TextOffset(0)]);
@@ -25836,7 +25844,7 @@ mod tests {
         app.follow_the_breakpoints();
 
         assert_eq!(
-            app.breakpoints.lines_of(&uri),
+            app.debug_state.breakpoints.lines_of(&uri),
             vec![4],
             "the breakpoint is on the line the text is on now"
         );
@@ -25847,15 +25855,15 @@ mod tests {
         let mut app = app_with_file("breakpoint-condition");
         let uri = app.uri_of_the_open_file().expect("the file has an address");
         app.toggle_breakpoint();
-        assert_eq!(app.breakpoints.lines_of(&uri), vec![1]);
+        assert_eq!(app.debug_state.breakpoints.lines_of(&uri), vec![1]);
 
         app.modifiers = ModifiersState::CONTROL;
         assert!(app.handle_breakpoint_box_key(&named(NamedKey::F9), None));
         assert!(
-            app.breakpoint_box.is_some(),
+            app.debug_state.breakpoint_box.is_some(),
             "the box that asks for the condition is open"
         );
-        assert_eq!(app.breakpoint_box_line, Some(1));
+        assert_eq!(app.debug_state.breakpoint_box_line, Some(1));
     }
 
     #[test]
@@ -25872,9 +25880,9 @@ mod tests {
         }
         app.handle_breakpoint_box_key(&named(NamedKey::Enter), None);
 
-        assert_eq!(app.breakpoints.condition_of(&uri, 1), Some("c>3"));
+        assert_eq!(app.debug_state.breakpoints.condition_of(&uri, 1), Some("c>3"));
         assert!(
-            app.breakpoint_box.is_none(),
+            app.debug_state.breakpoint_box.is_none(),
             "the box is closed"
         );
     }
@@ -25884,13 +25892,13 @@ mod tests {
         let mut app = app_with_file("breakpoint-condition-empty");
         let uri = app.uri_of_the_open_file().expect("the file has an address");
         app.toggle_breakpoint();
-        app.breakpoints.set_condition(&uri, 1, Some("c>3"));
+        app.debug_state.breakpoints.set_condition(&uri, 1, Some("c>3"));
 
         // The box opens with the condition that is there.
         app.modifiers = ModifiersState::CONTROL;
         app.handle_breakpoint_box_key(&named(NamedKey::F9), None);
         app.modifiers = ModifiersState::default();
-        let box_ = app.breakpoint_box.as_ref().expect("the box is there");
+        let box_ = app.debug_state.breakpoint_box.as_ref().expect("the box is there");
         assert_eq!(box_.text(), "c>3");
 
         // The condition is taken away by erasing it and confirming.
@@ -25898,9 +25906,9 @@ mod tests {
             app.handle_breakpoint_box_key(&named(NamedKey::Backspace), None);
         }
         app.handle_breakpoint_box_key(&named(NamedKey::Enter), None);
-        assert_eq!(app.breakpoints.condition_of(&uri, 1), None);
+        assert_eq!(app.debug_state.breakpoints.condition_of(&uri, 1), None);
         assert_eq!(
-            app.breakpoints.lines_of(&uri),
+            app.debug_state.breakpoints.lines_of(&uri),
             vec![1],
             "the breakpoint is still there"
         );
@@ -25913,7 +25921,7 @@ mod tests {
         app.handle_breakpoint_box_key(&named(NamedKey::F9), None);
 
         assert!(
-            app.breakpoint_box.is_none(),
+            app.debug_state.breakpoint_box.is_none(),
             "there is no box to open"
         );
         assert!(
@@ -25934,11 +25942,11 @@ mod tests {
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.handle_breakpoint_box_key(&named(NamedKey::F9), None));
         assert!(
-            app.breakpoint_box.is_some(),
+            app.debug_state.breakpoint_box.is_some(),
             "the box that asks for the hit condition is open"
         );
-        assert_eq!(app.breakpoint_box_line, Some(1));
-        assert_eq!(app.breakpoint_question, BreakpointQuestion::HitCondition);
+        assert_eq!(app.debug_state.breakpoint_box_line, Some(1));
+        assert_eq!(app.debug_state.breakpoint_question, BreakpointQuestion::HitCondition);
         assert!(
             app.status
                 .as_deref()
@@ -25962,11 +25970,11 @@ mod tests {
         app.handle_breakpoint_box_key(&named(NamedKey::Enter), None);
 
         assert_eq!(
-            app.breakpoints.hit_condition_of(&uri, 1),
+            app.debug_state.breakpoints.hit_condition_of(&uri, 1),
             Some("3"),
             "the third hit is the one that stops the program"
         );
-        assert!(app.breakpoint_box.is_none(), "the box is closed");
+        assert!(app.debug_state.breakpoint_box.is_none(), "the box is closed");
     }
 
     #[test]
@@ -25989,8 +25997,8 @@ mod tests {
         app.handle_breakpoint_box_key(&character("3"), Some("3"));
         app.handle_breakpoint_box_key(&named(NamedKey::Enter), None);
 
-        assert_eq!(app.breakpoints.condition_of(&uri, 1), Some("c"));
-        assert_eq!(app.breakpoints.hit_condition_of(&uri, 1), Some("3"));
+        assert_eq!(app.debug_state.breakpoints.condition_of(&uri, 1), Some("c"));
+        assert_eq!(app.debug_state.breakpoints.hit_condition_of(&uri, 1), Some("3"));
     }
 
     #[test]
@@ -25998,7 +26006,7 @@ mod tests {
         let mut app = app_with_file("breakpoint-hit-count");
         let uri = app.uri_of_the_open_file().expect("the file has an address");
         app.toggle_breakpoint();
-        app.breakpoints.set_hit_count(&uri, 1, 3);
+        app.debug_state.breakpoints.set_hit_count(&uri, 1, 3);
         app.sidebar.section = Section::Builtin(activity_bar::Activity::Debug);
 
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
@@ -26018,7 +26026,7 @@ mod tests {
         let mut app = app_with_file("breakpoint-hit-mark");
         let uri = app.uri_of_the_open_file().expect("the file has an address");
         app.toggle_breakpoint();
-        app.breakpoints.set_hit_count(&uri, 1, 3);
+        app.debug_state.breakpoints.set_hit_count(&uri, 1, 3);
 
         let marks = app.breakpoint_marks_of(&uri);
         assert_eq!(marks.len(), 1);
@@ -26035,7 +26043,7 @@ mod tests {
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.handle_debug_expression_key(&character("e"), None));
         assert!(
-            app.debug_expression.is_none(),
+            app.debug_state.debug_expression.is_none(),
             "there is no box to open"
         );
         assert!(
@@ -26063,17 +26071,17 @@ mod tests {
     #[test]
     fn the_expression_box_takes_the_keys_that_are_typed() {
         let mut app = app_with_file("debug-expression-typed");
-        app.debug_expression = Some(CommandBox::titled("求值"));
+        app.debug_state.debug_expression = Some(CommandBox::titled("求值"));
 
         for letter in ["c", "o", "u", "n", "t"] {
             assert!(app.handle_debug_expression_key(&character(letter), Some(letter)));
         }
-        let box_ = app.debug_expression.as_ref().expect("the box is there");
+        let box_ = app.debug_state.debug_expression.as_ref().expect("the box is there");
         assert_eq!(box_.text(), "count");
 
         // The box closes when the expression is asked about.
         app.handle_debug_expression_key(&named(NamedKey::Enter), None);
-        assert!(app.debug_expression.is_none(), "the box is closed");
+        assert!(app.debug_state.debug_expression.is_none(), "the box is closed");
         assert!(
             app.status
                 .as_deref()
@@ -26480,7 +26488,7 @@ mod tests {
         // died with the buffer of the closed file.
         app.close_tab(0);
         app.open_file(&file);
-        assert_eq!(app.breakpoints.lines_of(&uri), vec![3]);
+        assert_eq!(app.debug_state.breakpoints.lines_of(&uri), vec![3]);
 
         // A line is put above the breakpoint.
         app.pane_mut().editor.set_carets(&[TextOffset(0)]);
@@ -26490,7 +26498,7 @@ mod tests {
             .expect("the text fits");
         app.follow_the_breakpoints();
 
-        assert_eq!(app.breakpoints.lines_of(&uri), vec![4]);
+        assert_eq!(app.debug_state.breakpoints.lines_of(&uri), vec![4]);
     }
 
     /// An application with a file that is open.
@@ -27277,7 +27285,7 @@ mod tests {
         fs::write(&file, "one\n").unwrap();
 
         let app = NativeApplication::new(Some(file)).expect("the application starts");
-        let tree = app.tree.as_ref().expect("the tree of files is there");
+        let tree = app.explorer_state.tree.as_ref().expect("the tree of files is there");
         assert_eq!(tree.roots(), vec![directory.as_path()]);
     }
 
@@ -27289,7 +27297,7 @@ mod tests {
         let file = directory.join("one.txt");
 
         let app = NativeApplication::new(Some(file)).expect("the application starts");
-        let tree = app.tree.as_ref().expect("the tree of files is there");
+        let tree = app.explorer_state.tree.as_ref().expect("the tree of files is there");
         let names: Vec<&str> = tree.nodes().iter().map(|node| node.name.as_str()).collect();
         assert!(
             names.contains(&"one.txt") && names.contains(&"two.txt"),
@@ -27320,7 +27328,7 @@ mod tests {
 
     /// The names of the rows of the tree of files.
     fn the_names_of_the_tree(app: &NativeApplication) -> Vec<String> {
-        app.tree
+        app.explorer_state.tree
             .as_ref()
             .expect("the tree of files is there")
             .nodes()
@@ -29327,13 +29335,13 @@ mod tests {
     #[test]
     fn switching_bottom_tabs_preserves_the_console_draft_without_capturing_input() {
         let mut app = NativeApplication::new(None).unwrap();
-        app.console = Some(Console::new());
+        app.debug_state.console = Some(Console::new());
         app.select_bottom_tab(BottomTab::DebugConsole);
         assert!(app.handle_console_key(&character("x"), Some("x")));
         app.select_bottom_tab(BottomTab::Problems);
         assert!(!app.handle_console_key(&character("y"), Some("y")));
         app.select_bottom_tab(BottomTab::DebugConsole);
-        assert_eq!(app.console.as_ref().unwrap().input().field().text(), "x");
+        assert_eq!(app.debug_state.console.as_ref().unwrap().input().field().text(), "x");
         assert!(app.console_receives_input());
     }
 
@@ -29568,7 +29576,7 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.open_git_panel();
 
-        let panel = app.git.as_ref().expect("the panel is open");
+        let panel = app.git_state.git.as_ref().expect("the panel is open");
         assert_eq!(panel.entries.len(), 1, "the changed file is in the panel");
         assert_eq!(panel.entries[0].path, "notes.txt");
         assert!(!panel.entries[0].staged, "the change is not staged yet");
@@ -29590,7 +29598,7 @@ mod tests {
         app.open_git_panel();
         assert!(app.handle_git_key(&character("s"), None));
 
-        let panel = app.git.as_ref().expect("the panel is still open");
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert!(panel.entries[0].staged, "the change is staged");
     }
 
@@ -29606,16 +29614,16 @@ mod tests {
         app.handle_git_key(&character("s"), None);
         // C opens the box that asks for the message of the commit.
         app.handle_git_key(&character("c"), None);
-        assert!(app.commit_box.is_some(), "the box asks for the message");
+        assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
 
         app.handle_git_key(&character("o"), None);
         app.handle_git_key(&character("k"), None);
         app.handle_git_key(&named(NamedKey::Enter), None);
 
-        assert!(app.commit_box.is_none(), "the box is closed");
+        assert!(app.git_state.commit_box.is_none(), "the box is closed");
         let status = app.status.clone().unwrap_or_default();
         assert!(status.contains("提交了"), "got {status}");
-        let panel = app.git.as_ref().expect("the panel is still open");
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert!(panel.entries.is_empty(), "got {:?}", panel.entries);
 
         // The commit is really in the repository.
@@ -29651,7 +29659,7 @@ mod tests {
         app.open_git_panel();
         app.handle_git_key(&character("s"), None);
         app.handle_git_key(&character("c"), None);
-        assert!(app.commit_box.is_some(), "the box asks for the message");
+        assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
 
         // The window system names the space bar: without it no message could
         // have a word in it.
@@ -29659,8 +29667,7 @@ mod tests {
         app.handle_git_key(&character("o"), None);
         app.handle_git_key(&character("k"), None);
 
-        let typed = app
-            .commit_box
+        let typed = app.git_state.commit_box
             .as_ref()
             .expect("the box is open")
             .text()
@@ -29678,12 +29685,12 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.open_git_panel();
         app.handle_git_key(&character("s"), None);
-        let panel = app.git.as_ref().expect("the panel is still open");
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert!(panel.entries[0].staged, "the change is staged");
 
         assert!(app.handle_git_key(&character("u"), None));
 
-        let panel = app.git.as_ref().expect("the panel is still open");
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert_eq!(panel.entries.len(), 1, "the file is still there");
         assert!(
             !panel.entries[0].staged,
@@ -29719,7 +29726,7 @@ mod tests {
         app.open_git_panel();
         assert!(app.handle_git_key(&character("l"), None));
 
-        let panel = app.git.as_ref().expect("the panel is still open");
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert_eq!(panel.view(), GitView::Commits, "the commits are shown");
         assert_eq!(panel.commits.len(), 1, "there is one commit");
         assert_eq!(panel.commits[0].message, "the first one");
@@ -29731,7 +29738,7 @@ mod tests {
 
         // The escape key goes back to the files, and the panel stays open.
         assert!(app.handle_git_key(&named(NamedKey::Escape), None));
-        let panel = app.git.as_ref().expect("the panel is still open");
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert_eq!(panel.view(), GitView::Files, "the files are shown again");
         assert_eq!(panel.entries.len(), 1, "the changed file is still there");
     }
@@ -29764,7 +29771,7 @@ mod tests {
         assert!(app.run_the_command_of_the_key(&character("b")));
         app.modifiers = ModifiersState::default();
 
-        let panel = app.git.as_ref().expect("the panel is open");
+        let panel = app.git_state.git.as_ref().expect("the panel is open");
         assert_eq!(panel.view(), GitView::Branches, "the branches are shown");
     }
 
@@ -29778,7 +29785,7 @@ mod tests {
         app.open_git_panel();
         assert!(app.handle_git_key(&character("b"), None));
 
-        let panel = app.git.as_ref().expect("the panel is still open");
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert_eq!(panel.view(), GitView::Branches, "the branches are shown");
         assert!(
             panel
@@ -29804,7 +29811,7 @@ mod tests {
         app.handle_git_key(&character("b"), None);
         assert!(app.handle_git_key(&character("b"), None));
 
-        let panel = app.git.as_ref().expect("the panel is still open");
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert_eq!(panel.view(), GitView::Files, "the files are shown again");
     }
 
@@ -29815,7 +29822,7 @@ mod tests {
         };
 
         let app = NativeApplication::new(Some(file)).expect("the application starts");
-        let branch = app.current_branch.clone().expect("the branch is known");
+        let branch = app.git_state.current_branch.clone().expect("the branch is known");
         assert!(!branch.is_empty(), "the branch has a name");
     }
 
@@ -29829,14 +29836,14 @@ mod tests {
         app.open_git_panel();
         app.handle_git_key(&character("b"), None);
         app.handle_git_key(&character("n"), None);
-        assert!(app.git_box.is_some(), "the box asks for the name");
+        assert!(app.git_state.git_box.is_some(), "the box asks for the name");
 
         for letter in ["t", "h", "e"] {
             app.handle_git_box_key(&character(letter), None);
         }
         app.handle_git_box_key(&named(NamedKey::Enter), None);
 
-        assert!(app.git_box.is_none(), "the box is closed");
+        assert!(app.git_state.git_box.is_none(), "the box is closed");
         let status = app.status.clone().unwrap_or_default();
         assert!(status.contains("建了"), "got {status}");
         let said = git::run(&directory, &["branch", "--list", "the"]).expect("the branches are read");
@@ -29859,8 +29866,7 @@ mod tests {
 
         // The other branch is picked: the list is walked until it is there.
         for _ in 0..8 {
-            let picked = app
-                .git
+            let picked = app.git_state.git
                 .as_ref()
                 .expect("the panel is open")
                 .selected_branch()
@@ -29889,7 +29895,7 @@ mod tests {
         app.handle_git_key(&character("b"), None);
         app.handle_git_key(&character("p"), None);
 
-        let asking = app.git_box.as_ref().expect("the box asks first");
+        let asking = app.git_state.git_box.as_ref().expect("the box asks first");
         assert!(
             matches!(asking.asking, git::GitAsking::Push { .. }),
             "got {:?}",
@@ -29898,7 +29904,7 @@ mod tests {
 
         // The escape key leaves it alone: nothing is pushed.
         app.handle_git_box_key(&named(NamedKey::Escape), None);
-        assert!(app.git_box.is_none(), "the box is closed");
+        assert!(app.git_state.git_box.is_none(), "the box is closed");
     }
 
     #[test]
@@ -29912,7 +29918,7 @@ mod tests {
         app.handle_git_key(&character("b"), None);
         app.handle_git_key(&character("p"), None);
 
-        assert!(app.git_box.is_none(), "there is nothing to confirm");
+        assert!(app.git_state.git_box.is_none(), "there is nothing to confirm");
         let status = app.status.clone().unwrap_or_default();
         assert!(status.contains("没有远端"), "got {status}");
     }
@@ -31384,7 +31390,7 @@ mod tests {
     fn the_console_says_why_it_cannot_open_without_a_session() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         assert!(app.run_named_command("debug.console"));
-        assert!(app.console.is_none(), "no session, no console");
+        assert!(app.debug_state.console.is_none(), "no session, no console");
         let said = app.status.clone().unwrap_or_default();
         assert!(said.contains("没有调试会话"), "got {said}");
     }
@@ -31392,18 +31398,18 @@ mod tests {
     #[test]
     fn the_console_takes_the_keys_while_it_is_open() {
         let mut app = app_with_body("one two");
-        app.console = Some(Console::new());
+        app.debug_state.console = Some(Console::new());
         // A letter goes into the console, not into the document.
         assert!(app.handle_console_key(&character("x"), Some("x")));
         assert_eq!(
-            app.console.as_ref().expect("the console is open").input().field().text(),
+            app.debug_state.console.as_ref().expect("the console is open").input().field().text(),
             "x"
         );
         assert_eq!(app.editor().text(), "one two", "the document is untouched");
         // Esc closes it.
-        app.console = Some(Console::new());
+        app.debug_state.console = Some(Console::new());
         assert!(app.handle_console_key(&named(NamedKey::Escape), None));
-        assert!(app.console.is_none(), "the console is closed");
+        assert!(app.debug_state.console.is_none(), "the console is closed");
     }
 
     /// A name the adapter offers.
@@ -31420,14 +31426,14 @@ mod tests {
     #[test]
     fn the_names_of_the_adapter_go_into_the_console() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.console = Some(Console::new());
+        app.debug_state.console = Some(Console::new());
         // The person types a word, and the adapter is asked about it.
         assert!(app.handle_console_key(&character("t"), Some("t")));
-        app.completions_asked = Some("t".to_owned());
+        app.debug_state.completions_asked = Some("t".to_owned());
 
         app.take_the_names(vec![Ok(vec![offered("total")])]);
 
-        let console = app.console.as_ref().expect("the console is open");
+        let console = app.debug_state.console.as_ref().expect("the console is open");
         assert_eq!(console.suggestions().len(), 1, "the name is there");
         assert_eq!(console.suggestions()[0].label, "total");
     }
@@ -31435,15 +31441,15 @@ mod tests {
     #[test]
     fn the_names_of_an_old_text_are_thrown_away() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.console = Some(Console::new());
+        app.debug_state.console = Some(Console::new());
         assert!(app.handle_console_key(&character("t"), Some("t")));
         // The question was asked for "t", and the person typed on.
-        app.completions_asked = Some("t".to_owned());
+        app.debug_state.completions_asked = Some("t".to_owned());
         assert!(app.handle_console_key(&character("o"), Some("o")));
 
         app.take_the_names(vec![Ok(vec![offered("total")])]);
 
-        let console = app.console.as_ref().expect("the console is open");
+        let console = app.debug_state.console.as_ref().expect("the console is open");
         assert!(
             console.suggestions().is_empty(),
             "the answer is about the old text: it is of no use"
@@ -31453,10 +31459,10 @@ mod tests {
     #[test]
     fn the_adapter_is_not_asked_without_a_session() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.console = Some(Console::new());
+        app.debug_state.console = Some(Console::new());
         assert!(app.handle_console_key(&character("t"), Some("t")));
         assert!(
-            app.completions_asked.is_none(),
+            app.debug_state.completions_asked.is_none(),
             "no session, no question, and no complaint either"
         );
     }
@@ -31464,7 +31470,7 @@ mod tests {
     #[test]
     fn the_reason_the_adapter_gave_is_said_out_loud() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.console = Some(Console::new());
+        app.debug_state.console = Some(Console::new());
         app.take_the_names(vec![Err(DapError::Remote {
             message: "这个线程已经跑起来了".to_owned(),
         })]);
@@ -31476,13 +31482,13 @@ mod tests {
     #[test]
     fn the_console_keeps_the_keyboard_until_a_command_key_comes() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.console = Some(Console::new());
+        app.debug_state.console = Some(Console::new());
         app.select_bottom_tab(BottomTab::DebugConsole);
         // The console has the keyboard: a letter goes into it, and not into
         // the document behind it.
         assert!(app.handle_console_key(&character("x"), Some("x")));
         assert_eq!(
-            app.console.as_ref().expect("the console is open").input().field().text(),
+            app.debug_state.console.as_ref().expect("the console is open").input().field().text(),
             "x"
         );
         // A key that runs a command takes the keyboard back: the console
@@ -31585,7 +31591,7 @@ mod tests {
         app.open_file(&file);
 
         assert!(app.run_named_command("debug.pick"));
-        let picker = app.launch_picker.as_ref().expect("the picker is open");
+        let picker = app.debug_state.launch_picker.as_ref().expect("the picker is open");
         assert_eq!(picker.configurations().len(), 2);
         assert_eq!(
             picker.selected().map(|configuration| configuration.name.as_str()),
@@ -31596,13 +31602,13 @@ mod tests {
         // The arrows move the pick, and Enter starts the one that is picked;
         // without an adapter the editor says so, which is where it ends.
         assert!(app.handle_launch_key(&named(NamedKey::ArrowDown)));
-        let picker = app.launch_picker.as_ref().expect("the picker is still open");
+        let picker = app.debug_state.launch_picker.as_ref().expect("the picker is still open");
         assert_eq!(
             picker.selected().map(|configuration| configuration.name.as_str()),
             Some("two")
         );
         assert!(app.handle_launch_key(&named(NamedKey::Enter)));
-        assert!(app.launch_picker.is_none(), "the picker is closed");
+        assert!(app.debug_state.launch_picker.is_none(), "the picker is closed");
         let said = app.status.clone().unwrap_or_default();
         assert!(said.contains("没有调试适配器"), "got {said}");
     }
@@ -31618,8 +31624,8 @@ mod tests {
 
         assert!(app.run_named_command("debug.pick"));
         assert!(app.handle_launch_key(&named(NamedKey::Escape)));
-        assert!(app.launch_picker.is_none(), "the picker is closed");
-        assert!(app.debug.is_none(), "nothing was started");
+        assert!(app.debug_state.launch_picker.is_none(), "the picker is closed");
+        assert!(app.debug_state.debug.is_none(), "nothing was started");
     }
 
     /// A project with one extension in its own folder.
@@ -32181,16 +32187,16 @@ mod tests {
             y: button.rect.origin.y + button.rect.size.height / 2.0,
         };
         app.press_the_side_bar(point, panel, &[]);
-        let asking = app.git_box.as_mut().unwrap();
+        let asking = app.git_state.git_box.as_mut().unwrap();
         assert_eq!(asking.asking, GitAsking::CloneUrl);
         asking.input.type_text("https://example.com/repo.git");
         assert!(app.handle_git_box_key(&named(NamedKey::Enter), None));
-        assert!(matches!(app.git_box.as_ref().unwrap().asking, GitAsking::CloneDestination { .. }));
+        assert!(matches!(app.git_state.git_box.as_ref().unwrap().asking, GitAsking::CloneDestination { .. }));
         assert!(app.handle_git_box_key(&named(NamedKey::Enter), None));
-        assert!(app.git_box.is_some(), "an empty destination can be corrected");
+        assert!(app.git_state.git_box.is_some(), "an empty destination can be corrected");
         assert!(app.handle_git_box_key(&named(NamedKey::Escape), None));
-        assert!(app.git_box.is_none());
-        assert!(app.git_clone_result.is_none());
+        assert!(app.git_state.git_box.is_none());
+        assert!(app.git_state.git_clone_result.is_none());
     }
 
     #[test]
@@ -32361,10 +32367,10 @@ mod tests {
         let file = root.join("notes.txt");
         fs::write(&file, "notes").expect("the file is written");
         assert!(!app.open_project_folder(&file));
-        assert!(app.tree.is_none());
+        assert!(app.explorer_state.tree.is_none());
         assert!(app.open_project_folder(&root));
         app.show_tree_of(&root.join("nested").join("notes.txt"));
-        assert_eq!(app.tree.as_ref().unwrap().roots()[0], root);
+        assert_eq!(app.explorer_state.tree.as_ref().unwrap().roots()[0], root);
     }
 
     #[test]
@@ -32380,10 +32386,10 @@ mod tests {
         let panel = Rect::new(0.0, 0.0, 220.0, 300.0);
 
         // The folder that is selected is the one the entry goes into.
-        app.explorer_selection = vec![root.join("internal")];
+        app.explorer_state.explorer_selection = vec![root.join("internal")];
         app.open_explorer_edit("newFolder");
-        assert!(app.explorer_edit.is_some());
-        app.explorer_edit.as_mut().expect("the box is open").1.set_text("sqls");
+        assert!(app.explorer_state.explorer_edit.is_some());
+        app.explorer_state.explorer_edit.as_mut().expect("the box is open").1.set_text("sqls");
 
         let rows = app.sidebar_rows(panel);
         let index = rows
@@ -32410,10 +32416,10 @@ mod tests {
         let root = scratch_dir("explorer-new-file-row");
         fs::write(root.join("main.go"), "package worker\n").expect("the file is written");
         assert!(app.open_project_folder(&root));
-        app.explorer_selection.clear();
+        app.explorer_state.explorer_selection.clear();
         app.open_explorer_edit("newFile");
-        assert!(app.explorer_edit.is_some());
-        app.explorer_edit.as_mut().expect("the box is open").1.set_text("notes.txt");
+        assert!(app.explorer_state.explorer_edit.is_some());
+        app.explorer_state.explorer_edit.as_mut().expect("the box is open").1.set_text("notes.txt");
 
         let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 300.0));
         assert_eq!(rows[0].title, "notes.txt");
@@ -32431,7 +32437,7 @@ mod tests {
         app.explorer_pick(&root.join("main.go"));
 
         // The tree has the keys: F2 renames the file that is picked.
-        app.explorer_focus = true;
+        app.explorer_state.explorer_focus = true;
         assert_eq!(
             app.command_of_the_key(&named(NamedKey::F2)).as_deref(),
             Some("explorer.rename")
@@ -32443,7 +32449,7 @@ mod tests {
         );
 
         // The text has them: the same key is the name at the caret.
-        app.explorer_focus = false;
+        app.explorer_state.explorer_focus = false;
         assert_eq!(
             app.command_of_the_key(&named(NamedKey::F2)).as_deref(),
             Some("editor.rename")
@@ -32457,7 +32463,7 @@ mod tests {
         fs::write(root.join("a.txt"), "one\n").expect("the file is written");
         fs::write(root.join("b.txt"), "two\n").expect("the file is written");
         assert!(app.open_project_folder(&root));
-        app.explorer_focus = true;
+        app.explorer_state.explorer_focus = true;
         app.explorer_pick(&root.join("a.txt"));
 
         assert!(app.handle_explorer_key(&named(NamedKey::ArrowDown)));
@@ -32469,7 +32475,7 @@ mod tests {
 
         // Esc gives the keyboard back to the text.
         assert!(app.handle_explorer_key(&named(NamedKey::Escape)));
-        assert!(!app.explorer_focus);
+        assert!(!app.explorer_state.explorer_focus);
         assert!(!app.handle_explorer_key(&named(NamedKey::ArrowDown)));
     }
 
@@ -32486,9 +32492,9 @@ mod tests {
 
         app.explorer_pick(&first);
         app.explorer_pick_more(&second);
-        assert_eq!(app.explorer_selection, vec![first.clone(), second.clone()]);
+        assert_eq!(app.explorer_state.explorer_selection, vec![first.clone(), second.clone()]);
         app.explorer_pick_more(&first);
-        assert_eq!(app.explorer_selection, vec![second.clone()]);
+        assert_eq!(app.explorer_state.explorer_selection, vec![second.clone()]);
     }
 
     #[test]
@@ -32501,14 +32507,14 @@ mod tests {
         assert!(app.open_project_folder(&root));
         app.explorer_pick(&file);
         app.open_explorer_edit("delete");
-        assert!(app.explorer_edit.is_some());
+        assert!(app.explorer_state.explorer_edit.is_some());
 
         app.finish_explorer_edit(ExplorerEdit::Delete(file.clone()), "")
             .expect("the file is deleted");
         assert!(!file.exists(), "the file is off the disk");
-        assert_eq!(app.explorer_deleted.len(), 1);
+        assert_eq!(app.explorer_state.explorer_deleted.len(), 1);
 
-        if !app.explorer_deleted[0].in_the_trash {
+        if !app.explorer_state.explorer_deleted[0].in_the_trash {
             // The machine has no trash for the place the file was in: the
             // file is gone, and the editor says so.
             eprintln!("skipping the put back: this machine has no trash for the file");
@@ -32520,7 +32526,7 @@ mod tests {
             fs::read_to_string(&file).expect("the file is readable"),
             "the notes\n"
         );
-        assert!(app.explorer_deleted.is_empty());
+        assert!(app.explorer_state.explorer_deleted.is_empty());
     }
 
     #[test]
@@ -32599,7 +32605,7 @@ mod tests {
     #[test]
     fn source_control_groups_staged_and_unstaged_changes() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.source_control = Some(GitStatus {
+        app.git_state.source_control = Some(GitStatus {
             entries: vec![
                 git::GitEntry {
                     path: "staged.rs".to_owned(),
@@ -32632,11 +32638,11 @@ mod tests {
     #[test]
     fn source_control_commit_input_does_not_need_the_old_git_panel() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        assert!(app.git.is_none());
+        assert!(app.git_state.git.is_none());
 
         app.open_source_control_commit_input();
 
-        assert!(app.commit_box.is_some());
+        assert!(app.git_state.commit_box.is_some());
         assert!(app.status.as_deref().is_some_and(|status| status.contains("提交说明")));
     }
 
@@ -34310,7 +34316,7 @@ mod tests {
         // to collapse. The test opens one, so that it is about the buttons
         // of the section and not about the state of the section.
         let root = scratch_dir("title-bar-of-the-explorer");
-        app.tree = Some(codeweaver_workspace::tree::FileForest::single(root));
+        app.explorer_state.tree = Some(codeweaver_workspace::tree::FileForest::single(root));
         let explorer = app.the_actions_of_the_title_bar();
         assert!(explorer.iter().any(|action| action.command == "explorer.refresh"));
         assert!(explorer.iter().any(|action| action.command == "explorer.collapseAll"));
@@ -34341,7 +34347,7 @@ mod tests {
         app.toggle_explorer_directory(&source);
         app.toggle_explorer_directory(&source);
 
-        let tree = app.tree.as_ref().unwrap();
+        let tree = app.explorer_state.tree.as_ref().unwrap();
         assert!(tree.nodes().iter().any(|node| node.path == source && node.expanded));
         assert!(tree.nodes().iter().any(|node| node.path == source.join("main.rs")));
     }
@@ -34380,7 +34386,7 @@ mod tests {
         );
 
         press_row(&mut app, panel, &fixtures);
-        assert!(app.tree.as_ref().unwrap().nodes().iter().any(|node| node.path == fixtures && node.expanded));
+        assert!(app.explorer_state.tree.as_ref().unwrap().nodes().iter().any(|node| node.path == fixtures && node.expanded));
         let rows = app.sidebar_rows(panel);
         assert!(
             rows.iter().any(|row| row.action == SideBarAction::OpenFile(fixtures.join("alpha.txt"))),
@@ -34389,10 +34395,10 @@ mod tests {
 
         // The explorer re-reads the folders it shows about once a second; that
         // must not close the directory the person just opened.
-        app.explorer_refresh_at = None;
+        app.explorer_state.explorer_refresh_at = None;
         app.poll_explorer_tree();
         assert!(
-            app.tree.as_ref().unwrap().nodes().iter().any(|node| node.path == fixtures && node.expanded),
+            app.explorer_state.tree.as_ref().unwrap().nodes().iter().any(|node| node.path == fixtures && node.expanded),
             "the directory stays open after the explorer refreshes itself"
         );
     }
@@ -34426,7 +34432,7 @@ mod tests {
         fs::write(root.join("README.md"), "#").unwrap();
         let mut app = NativeApplication::new(None).unwrap();
         assert!(app.open_file(&root.join("README.md")));
-        assert_eq!(app.tree.as_ref().unwrap().roots()[0], root);
+        assert_eq!(app.explorer_state.tree.as_ref().unwrap().roots()[0], root);
         let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
 
         // The person clicks down the tree to the file: the folders they
@@ -34437,7 +34443,7 @@ mod tests {
         assert_eq!(app.pane_mut().document.as_ref().unwrap().path(), file);
 
         assert_eq!(
-            app.tree.as_ref().unwrap().roots()[0],
+            app.explorer_state.tree.as_ref().unwrap().roots()[0],
             root,
             "opening the file does not move the tree to the folder of the file"
         );
@@ -34473,9 +34479,9 @@ mod tests {
         assert!(moving.exists());
         let external = root.join("external.txt");
         fs::write(&external, "new from outside").unwrap();
-        app.explorer_refresh_at = None;
+        app.explorer_state.explorer_refresh_at = None;
         assert!(app.poll_explorer_tree());
-        assert!(app.tree.as_ref().unwrap().contains(&external));
+        assert!(app.explorer_state.tree.as_ref().unwrap().contains(&external));
         assert!(app.transfer_explorer_entry(&external, &dest, true));
         assert!(!external.exists());
         assert!(dest.join("external.txt").exists());
@@ -34511,7 +34517,7 @@ mod tests {
     fn explorer_file_operations_create_rename_and_delete_inside_the_project() {
         let root = scratch_dir("explorer-file-operations");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.tree = Some(FileForest::single(root.clone()));
+        app.explorer_state.tree = Some(FileForest::single(root.clone()));
 
         let file = app
             .finish_explorer_edit(ExplorerEdit::NewFile(root.clone()), "note.txt")
@@ -34534,7 +34540,7 @@ mod tests {
     fn explorer_creates_a_folder_and_refuses_to_overwrite_it() {
         let root = scratch_dir("explorer-folder-operations");
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.tree = Some(FileForest::single(root.clone()));
+        app.explorer_state.tree = Some(FileForest::single(root.clone()));
 
         let folder = app
             .finish_explorer_edit(ExplorerEdit::NewFolder(root.clone()), "src")

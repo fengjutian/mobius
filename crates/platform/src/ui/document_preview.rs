@@ -75,8 +75,7 @@ impl Preview {
             let pixels = self.markdown_offsets.last().copied().unwrap_or(0.0).ceil() as usize;
             return ListViewport::new(pixels, height - HEADER, 1.0);
         }
-        let count = self
-            .tree
+        let count = self.tree
             .as_ref()
             .map_or(self.rows.len(), |tree| tree.visible().len());
         ListViewport::new(count, height - HEADER, ROW_HEIGHT)
@@ -217,8 +216,7 @@ impl Preview {
         } else {
             let list = self.list(viewport.size.height);
             for (index, visible_index) in list.visible(self.first).enumerate() {
-                let row_index = self
-                    .tree
+                let row_index = self.tree
                     .as_ref()
                     .map_or(visible_index, |tree| tree.visible()[visible_index]);
                 let row = &self.rows[row_index];
