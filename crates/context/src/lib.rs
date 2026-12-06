@@ -178,7 +178,8 @@ pub struct Piece {
     /// types: the top of the file, the imports, the conventions. They are
     /// put in front, so that the beginning of the prompt stays the same and
     /// a backend can keep what it has already computed for it.
-    pub stable: bool,    /// How far the piece is from the caret, in lines.
+    pub stable: bool,
+    /// How far the piece is from the caret, in lines.
     ///
     /// The pieces that are further away are dropped first when the budget is
     /// tight. A piece of another file has no line distance to the caret, so
@@ -192,6 +193,14 @@ pub struct Piece {
     pub caret_at: Option<usize>,
     /// Whether the text was cut down to fit the budget.
     pub truncated: bool,
+    /// How many tokens the text is worth, when it is already known.
+    ///
+    /// It is `None` when nobody has counted the text yet; the budget counts
+    /// it when it needs the number. A piece whose text was taken from a cache
+    /// brings its number with it, so that the same text is not counted twice
+    /// ([ADR-0014] §4).
+    #[serde(default)]
+    pub tokens: Option<usize>,
 }
 
 impl Piece {
@@ -214,6 +223,7 @@ impl Piece {
             distance: 0,
             caret_at: None,
             truncated: false,
+            tokens: None,
         }
     }
 
@@ -230,8 +240,23 @@ impl Piece {
     /// It is not the number the model counts — the model counts with its own
     /// vocabulary — but it is the same every time, which is what a budget
     /// needs.
+    ///
+    /// A piece that already knows its number is not counted again: that is
+    /// what the field of the count is for.
     pub fn tokens(&self) -> usize {
-        token_count(&self.text)
+        match self.tokens {
+            Some(tokens) => tokens,
+            None => token_count(&self.text),
+        }
+    }
+
+    /// Says how many tokens the text is worth.
+    ///
+    /// It is for the caller that already knows the number: the one that read
+    /// the text from a cache and counted it then.
+    pub fn worth(mut self, tokens: usize) -> Self {
+        self.tokens = Some(tokens);
+        self
     }
 
     /// Marks the piece as one that may not leave the machine.
@@ -512,6 +537,8 @@ fn cut_to_fit(piece: &mut Piece, tokens: usize) {
     };
     piece.text = text;
     piece.truncated = true;
+    // The text is not the text that was counted, so the count is gone.
+    piece.tokens = None;
 }
 
 /// The hash of some bytes, folded into the hash that came before.

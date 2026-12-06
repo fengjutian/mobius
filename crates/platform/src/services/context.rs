@@ -18,11 +18,12 @@
 //!
 //! [ADR-0014]: ../../../docs/adr/0014-context-builder.md
 
+use std::ops::Range;
 use std::path::Path;
 
 use codeweaver_context::{BudgetPolicy, ContextSnapshot, Piece, PieceKind, Span};
 use codeweaver_editor_core::Editor;
-use codeweaver_text::Buffer;
+use codeweaver_text::{Buffer, BufferId, BufferVersion, TextOffset, token_count};
 use codeweaver_workspace::ignore::IgnoreRules;
 
 /// How many lines before the caret are worth sending.
@@ -35,6 +36,131 @@ const HEAD_LINES: usize = 40;
 const NEARBY_LINES: usize = 20;
 /// How many diagnostics are worth sending.
 pub const DIAGNOSTIC_LINES: usize = 20;
+
+/// How many pieces the cache keeps.
+///
+/// The cache holds the pieces of the files that are open: a few of them for
+/// each file. When more come than that, the oldest are dropped: a piece that
+/// is not kept is read again, which is what happened before the cache existed.
+const CACHE_LIMIT: usize = 32;
+
+/// The pieces of text that have already been read.
+///
+/// The cache is the answer to "the window is cut again and everything is read
+/// again" ([ADR-0014] §4). A piece whose text did not change is taken from
+/// here: the text is not read out of the file again, and it is not counted
+/// again either.
+#[derive(Clone, Debug, Default)]
+pub struct Cache {
+    entries: Vec<Entry>,
+}
+
+/// One piece of text that has been read.
+#[derive(Clone, Debug)]
+struct Entry {
+    /// Which buffer it was read from.
+    buffer: BufferId,
+    /// What kind of piece it was.
+    kind: PieceKind,
+    /// The version of the buffer it was read at.
+    version: BufferVersion,
+    /// The byte range it covered, in the coordinates of that version.
+    range: Range<TextOffset>,
+    /// The text that was read.
+    text: String,
+    /// How many tokens the text is worth.
+    tokens: usize,
+}
+
+impl Cache {
+    /// A cache that knows nothing.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Forgets everything.
+    ///
+    /// It is what the caller does when the world changed in a way the buffer
+    /// cannot know about: the file was read again from the disk, the project
+    /// was replaced.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    /// The text of a piece that is still the same, and what it is worth.
+    ///
+    /// It is `None` when the piece has to be read again: it was never read,
+    /// it came from another buffer, or the text in it changed.
+    fn take(
+        &self,
+        buffer: &Buffer,
+        kind: PieceKind,
+        wanted: Range<TextOffset>,
+    ) -> Option<(String, usize)> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.buffer == buffer.id() && entry.kind == kind)?;
+        // The buffer says whether the text of the range is still the text it
+        // was; when it is, the range itself may have moved.
+        let moved = buffer.moved_range(entry.version, entry.range.clone())?;
+        if moved != wanted {
+            return None;
+        }
+        Some((entry.text.clone(), entry.tokens))
+    }
+
+    /// Writes down what was read, so that it can be taken again.
+    fn put(
+        &mut self,
+        buffer: &Buffer,
+        kind: PieceKind,
+        range: Range<TextOffset>,
+        text: String,
+        tokens: usize,
+    ) {
+        let entry = Entry {
+            buffer: buffer.id(),
+            kind,
+            version: buffer.version(),
+            range,
+            text,
+            tokens,
+        };
+        match self
+            .entries
+            .iter_mut()
+            .find(|other| other.buffer == entry.buffer && other.kind == entry.kind)
+        {
+            Some(slot) => *slot = entry,
+            None => {
+                self.entries.push(entry);
+                if self.entries.len() > CACHE_LIMIT {
+                    self.entries.remove(0);
+                }
+            }
+        }
+    }
+}
+
+/// The text of a range of a buffer, and how many tokens it is worth.
+///
+/// The text of a piece that did not change is not read again: the cache keeps
+/// what was read, where it was read from and what the buffer looked like then.
+fn the_text_of(
+    buffer: &Buffer,
+    kind: PieceKind,
+    bytes: Range<TextOffset>,
+    cache: &mut Cache,
+) -> (String, usize) {
+    if let Some(hit) = cache.take(buffer, kind, bytes.clone()) {
+        return hit;
+    }
+    let text = buffer.slice(bytes.clone());
+    let tokens = token_count(&text);
+    cache.put(buffer, kind, bytes, text.clone(), tokens);
+    (text, tokens)
+}
 
 /// One file that is open, as the builder sees it.
 pub struct OpenFile<'a> {
@@ -99,21 +225,26 @@ pub fn is_kept_out(path: &Path) -> bool {
 ///
 /// The pieces are cut down to the budget before the snapshot is made, so the
 /// snapshot holds what is going to be sent and nothing else.
+///
+/// The `cache` is what makes the second snapshot cheap: the text of a piece
+/// that did not change is taken from there instead of being read again
+/// ([ADR-0014] §4).
 pub fn build_snapshot(
     current: Option<&OpenFile<'_>>,
     others: &[OpenFile<'_>],
     diagnostics: &[String],
     policy: &BudgetPolicy,
+    cache: &mut Cache,
 ) -> ContextSnapshot {
     let mut pieces: Vec<Piece> = Vec::new();
     if let Some(file) = current {
-        pieces.extend(pieces_of_the_current_file(file, diagnostics));
+        pieces.extend(pieces_of_the_current_file(file, diagnostics, cache));
     }
     for file in others {
         if is_secret(file.path) {
             continue;
         }
-        pieces.extend(pieces_of_a_file_next_door(file));
+        pieces.extend(pieces_of_a_file_next_door(file, cache));
     }
     // A piece with nothing in it says nothing: an empty file has no lines
     // around the caret and no top to send.
@@ -127,7 +258,11 @@ pub fn build_snapshot(
 /// first, because it is the part that does not move while the person types
 /// and the part a backend can keep; the window around the caret next, and the
 /// diagnostics last, because they are the part that moves the most.
-fn pieces_of_the_current_file(file: &OpenFile<'_>, diagnostics: &[String]) -> Vec<Piece> {
+fn pieces_of_the_current_file(
+    file: &OpenFile<'_>,
+    diagnostics: &[String],
+    cache: &mut Cache,
+) -> Vec<Piece> {
     if is_secret(file.path) {
         return Vec::new();
     }
@@ -142,16 +277,12 @@ fn pieces_of_the_current_file(file: &OpenFile<'_>, diagnostics: &[String]) -> Ve
     // the window around the caret begins, so that no line is sent twice.
     let head_end = HEAD_LINES.min(first);
     if head_end > 0 {
-        let (text, span) = lines_of(buffer, 0, head_end);
-        let mut head = Piece::new(
-            PieceKind::FileBody,
-            file.path,
-            span,
-            text,
-            "文件开头：导入与约定",
-        )
-        .stable()
-        .at(caret_line as u32);
+        let (span, bytes) = the_part_of(buffer, 0, head_end);
+        let (text, tokens) = the_text_of(buffer, PieceKind::FileBody, bytes, cache);
+        let mut head = Piece::new(PieceKind::FileBody, file.path, span, text, "文件开头：导入与约定")
+            .stable()
+            .at(caret_line as u32)
+            .worth(tokens);
         if file.kept_out {
             head = head.local();
         }
@@ -159,8 +290,9 @@ fn pieces_of_the_current_file(file: &OpenFile<'_>, diagnostics: &[String]) -> Ve
     }
 
     // The window around the caret.
-    let (text, span) = lines_of(buffer, first, count);
+    let (span, bytes) = the_part_of(buffer, first, count);
     let from = buffer.line_range(first).start;
+    let (text, tokens) = the_text_of(buffer, PieceKind::VisibleRange, bytes, cache);
     let mut window = Piece::new(
         PieceKind::VisibleRange,
         file.path,
@@ -169,7 +301,8 @@ fn pieces_of_the_current_file(file: &OpenFile<'_>, diagnostics: &[String]) -> Ve
         format!("光标附近：第 {} 行", caret_line + 1),
     )
     .at(0)
-    .caret_at(caret.0.saturating_sub(from.0));
+    .caret_at(caret.0.saturating_sub(from.0))
+    .worth(tokens);
     if file.kept_out {
         window = window.local();
     }
@@ -182,14 +315,16 @@ fn pieces_of_the_current_file(file: &OpenFile<'_>, diagnostics: &[String]) -> Ve
         let end_line = buffer.line_of_offset(range.end.0);
         let carried = start_line >= first && end_line < first + count;
         if !carried {
+            let (text, tokens) = the_text_of(buffer, PieceKind::Selection, range.clone(), cache);
             let mut selection = Piece::new(
                 PieceKind::Selection,
                 file.path,
                 Span::new(start_line, end_line + 1),
-                buffer.slice(range),
+                text,
                 "选中的部分",
             )
-            .at(0);
+            .at(0)
+            .worth(tokens);
             if file.kept_out {
                 selection = selection.local();
             }
@@ -225,9 +360,10 @@ fn pieces_of_the_current_file(file: &OpenFile<'_>, diagnostics: &[String]) -> Ve
 ///
 /// Only the top of it is sent: the rest of it is there for the person to ask
 /// about, not for the model to read.
-fn pieces_of_a_file_next_door(file: &OpenFile<'_>) -> Vec<Piece> {
+fn pieces_of_a_file_next_door(file: &OpenFile<'_>, cache: &mut Cache) -> Vec<Piece> {
     let buffer = file.editor.buffer();
-    let (text, span) = lines_of(buffer, 0, NEARBY_LINES);
+    let (span, bytes) = the_part_of(buffer, 0, NEARBY_LINES);
+    let (text, tokens) = the_text_of(buffer, PieceKind::NearbyFile, bytes, cache);
     let mut piece = Piece::new(
         PieceKind::NearbyFile,
         file.path,
@@ -235,30 +371,31 @@ fn pieces_of_a_file_next_door(file: &OpenFile<'_>) -> Vec<Piece> {
         text,
         "另一个打开的文件",
     )
-    .at(buffer.line_count() as u32);
+    .at(buffer.line_count() as u32)
+    .worth(tokens);
     if file.kept_out {
         piece = piece.local();
     }
     vec![piece]
 }
 
-/// The text of some lines of a file, and the range they cover.
+/// The lines of a file that a piece covers, and the bytes they take.
 ///
 /// The lines are counted from zero, and the range is the lines that were
 /// taken: the piece says which part of the file it is.
-fn lines_of(buffer: &Buffer, first: usize, count: usize) -> (String, Span) {
+fn the_part_of(buffer: &Buffer, first: usize, count: usize) -> (Span, Range<TextOffset>) {
     let total = buffer.line_count();
     if total == 0 {
-        return (String::new(), Span::new(0, 0));
+        return (Span::new(0, 0), TextOffset(0)..TextOffset(0));
     }
     let start = first.min(total - 1);
     let end = (first + count).min(total);
     if end <= start {
-        return (String::new(), Span::new(start, start));
+        return (Span::new(start, start), TextOffset(0)..TextOffset(0));
     }
     let from = buffer.line_range(start).start;
     let to = buffer.line_range(end - 1).end;
-    (buffer.slice(from..to), Span::new(start, end))
+    (Span::new(start, end), from..to)
 }
 
 #[cfg(test)]
@@ -293,7 +430,7 @@ mod tests {
             let editor = an_editor("secret");
             let file = a_file(path, &editor);
             let other = a_file(path, &editor);
-            let snapshot = build_snapshot(Some(&file), &[other], &[], &BudgetPolicy::default());
+            let snapshot = build_snapshot(Some(&file), &[other], &[], &BudgetPolicy::default(), &mut Cache::new());
             assert!(snapshot.is_empty(), "{path} was offered");
         }
     }
@@ -302,7 +439,7 @@ mod tests {
     fn a_file_that_only_looks_secret_is_offered() {
         let editor = an_editor("code");
         let file = a_file("src/environment.rs", &editor);
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default());
+        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
         assert!(!snapshot.is_empty());
     }
 
@@ -314,7 +451,7 @@ mod tests {
             .join("\n");
         let editor = an_editor(&text);
         let file = a_file("src/app.rs", &editor);
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default());
+        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
         let window = snapshot
             .pieces
             .iter()
@@ -333,7 +470,7 @@ mod tests {
         let mut editor = an_editor(&text);
         editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
         let file = a_file("src/app.rs", &editor);
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default());
+        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
         assert_eq!(snapshot.pieces[0].kind, PieceKind::FileBody);
         assert!(snapshot.pieces[0].stable);
         assert_eq!(snapshot.prefix().len(), 1);
@@ -350,11 +487,11 @@ mod tests {
         editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
         let one = {
             let file = a_file("src/app.rs", &editor);
-            build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default())
+            build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new())
         };
         editor.set_carets(&[codeweaver_text::TextOffset(4_100)]);
         let file = a_file("src/app.rs", &editor);
-        let another = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default());
+        let another = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
         assert_eq!(one.prefix_id, another.prefix_id);
     }
 
@@ -366,7 +503,7 @@ mod tests {
             editor: &editor,
             kept_out: true,
         };
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default());
+        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
         assert!(snapshot.local_only);
     }
 
@@ -378,7 +515,7 @@ mod tests {
             editor: &editor,
             kept_out: true,
         };
-        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default());
+        let snapshot = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut Cache::new());
         assert_eq!(snapshot.pieces.len(), 1);
     }
 
@@ -391,6 +528,7 @@ mod tests {
             &[],
             &["第 3 行：缺少一个分号".to_owned()],
             &BudgetPolicy::default(),
+            &mut Cache::new(),
         );
         let piece = snapshot
             .pieces
@@ -410,7 +548,7 @@ mod tests {
         let other = a_file("src/other.rs", &editor);
         let current = an_editor("code");
         let file = a_file("src/app.rs", &current);
-        let snapshot = build_snapshot(Some(&file), &[other], &[], &BudgetPolicy::default());
+        let snapshot = build_snapshot(Some(&file), &[other], &[], &BudgetPolicy::default(), &mut Cache::new());
         let piece = snapshot
             .pieces
             .iter()
@@ -426,5 +564,99 @@ mod tests {
         std::fs::create_dir_all(root.join(".git")).unwrap();
         assert!(is_kept_out(&root.join("notes.md")));
         assert!(!is_kept_out(&root.join("other.md")));
+    }
+
+    #[test]
+    fn a_piece_that_did_not_change_is_taken_from_the_cache() {
+        let buffer = Buffer::new("hello world");
+        let mut cache = Cache::new();
+        let bytes = TextOffset(0)..TextOffset(5);
+        let (text, tokens) = the_text_of(&buffer, PieceKind::FileBody, bytes.clone(), &mut cache);
+        assert_eq!(text, "hello");
+        // "hello" is five characters: two tokens by the count of the index.
+        assert_eq!(tokens, 2);
+        let hit = cache
+            .take(&buffer, PieceKind::FileBody, bytes)
+            .expect("the piece is still there");
+        assert_eq!(hit.0, "hello");
+        assert_eq!(hit.1, 2);
+    }
+
+    #[test]
+    fn a_piece_whose_text_changed_is_read_again() {
+        let mut buffer = Buffer::new("hello world");
+        let mut cache = Cache::new();
+        let bytes = TextOffset(0)..TextOffset(5);
+        the_text_of(&buffer, PieceKind::FileBody, bytes.clone(), &mut cache);
+        buffer
+            .apply(codeweaver_text::Transaction::new(
+                0,
+                vec![codeweaver_text::TextEdit::new(
+                    TextOffset(1)..TextOffset(2),
+                    "i",
+                )],
+            ))
+            .unwrap();
+        assert!(cache.take(&buffer, PieceKind::FileBody, bytes).is_none());
+    }
+
+    #[test]
+    fn a_piece_that_moved_with_the_text_is_still_the_same_piece() {
+        let mut buffer = Buffer::new("hello world");
+        let mut cache = Cache::new();
+        let bytes = TextOffset(6)..TextOffset(11);
+        the_text_of(&buffer, PieceKind::FileBody, bytes, &mut cache);
+        // The write is in front of the range: the text of the range moved, but
+        // it is the same text.
+        buffer
+            .apply(codeweaver_text::Transaction::new(
+                0,
+                vec![codeweaver_text::TextEdit::new(
+                    TextOffset(0)..TextOffset(0),
+                    "oh ",
+                )],
+            ))
+            .unwrap();
+        let hit = cache
+            .take(&buffer, PieceKind::FileBody, TextOffset(9)..TextOffset(14))
+            .expect("the piece is still there");
+        assert_eq!(hit.0, "world");
+    }
+
+    #[test]
+    fn the_cache_keeps_the_pieces_of_two_files_apart() {
+        let one = Buffer::new("hello");
+        let another = Buffer::new("world");
+        let mut cache = Cache::new();
+        the_text_of(&one, PieceKind::FileBody, TextOffset(0)..TextOffset(5), &mut cache);
+        // The piece of the other file was never read, so the cache does not
+        // have it and does not pretend to.
+        assert!(
+            cache
+                .take(&another, PieceKind::FileBody, TextOffset(0)..TextOffset(5))
+                .is_none()
+        );
+        assert!(
+            cache
+                .take(&one, PieceKind::FileBody, TextOffset(0)..TextOffset(5))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn the_second_snapshot_is_the_same_as_the_first_one() {
+        let text = (0..500)
+            .map(|line| format!("line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut editor = an_editor(&text);
+        editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
+        let file = a_file("src/app.rs", &editor);
+        let mut cache = Cache::new();
+        let one = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut cache);
+        let another = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut cache);
+        assert_eq!(one.prefix_id, another.prefix_id);
+        assert_eq!(one.total_tokens(), another.total_tokens());
+        assert_eq!(one.pieces.len(), another.pieces.len());
     }
 }

@@ -1219,6 +1219,12 @@ pub struct NativeApplication {
     /// ([ADR-0014] §5); the routing table reads it and decides whether the
     /// context may go where the agent endpoint is ([ADR-0013] §2).
     context_is_local_only: bool,
+    /// The pieces of text that have already been read for the context.
+    ///
+    /// The context is cut again every time the file moves, and the text of a
+    /// piece that did not change is not read again ([ADR-0014] §4). The cache
+    /// is what knows which piece did not change.
+    context_cache: context::Cache,
     /// The command that was last run in the terminal.
     terminal_last_command: String,
     /// The command that is being typed in the terminal.
@@ -1881,6 +1887,7 @@ impl NativeApplication {
     export_picture: None,
     pending_material: Vec::new(),
     context_is_local_only: false,
+    context_cache: context::Cache::new(),
     terminal_last_command: String::new(),
     terminal_command: String::new(),
         };
@@ -6658,6 +6665,7 @@ impl NativeApplication {
             &others,
             &diagnostics,
             &codeweaver_context::BudgetPolicy::default(),
+            &mut self.context_cache,
         );
         // The mark of the snapshot is kept: the routing table reads it when
         // the context is about to be sent ([ADR-0014] §5).

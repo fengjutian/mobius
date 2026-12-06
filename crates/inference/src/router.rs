@@ -58,6 +58,19 @@ impl Task {
             Task::Question => "question",
         }
     }
+
+    /// Whether the work of this kind takes the machine for a long time.
+    ///
+    /// A completion has to answer within 300 ms, so it is light. An index
+    /// reads the whole project and a question may run a big model for
+    /// seconds: both are heavy, and a machine on the battery is not given
+    /// them ([ADR-0013] §2).
+    pub fn is_heavy(self) -> bool {
+        match self {
+            Task::Completion => false,
+            Task::Embedding | Task::Question => true,
+        }
+    }
 }
 
 impl fmt::Display for Task {
@@ -102,6 +115,121 @@ pub enum Privacy {
     LocalOnly,
 }
 
+/// How big the model of a route is.
+///
+/// The size decides whether the model fits on this machine, which is the
+/// third input of the routing table of [ADR-0013] §2: a model of at most
+/// three billion parameters takes about two gigabytes when it is quantized,
+/// and a bigger one does not fit on a machine with four gigabytes of memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scale {
+    /// At most three billion parameters.
+    Tiny,
+    /// More than that.
+    Large,
+}
+
+impl Scale {
+    /// How much memory the model of this size wants, in bytes.
+    ///
+    /// The number is a rough one: the weights when they are quantized to
+    /// four bits, and a little more for the rest of the work.
+    pub fn memory_wanted(self) -> u64 {
+        match self {
+            Scale::Tiny => 2 * GIB,
+            Scale::Large => 8 * GIB,
+        }
+    }
+
+    /// The size of a model, from the name of it.
+    ///
+    /// The name of a model says how big it is more often than not:
+    /// `qwen2.5-coder:7b` is seven billion parameters, `gemma3:1b` is one.
+    /// A name that says nothing is taken to be tiny: a model that is not known
+    /// to be big should not be turned down, because turning it down would
+    /// take a route away that the person asked for.
+    pub fn of_model(model: &str) -> Scale {
+        match the_size_in_the_name(model) {
+            Some(billions) if billions > 3 => Scale::Large,
+            _ => Scale::Tiny,
+        }
+    }
+}
+
+/// A gigabyte, in bytes.
+const GIB: u64 = 1024 * 1024 * 1024;
+
+/// How many billions of parameters the name of a model says it has.
+///
+/// The name of a model carries the number like this: `7b`, `13B`, `1.5b`. The
+/// number that is found is the last one, because a name may carry more than
+/// one (`llama-3.1-8b` says 3.1 and 8, and the size of the model is 8).
+fn the_size_in_the_name(model: &str) -> Option<f64> {
+    let bytes: Vec<char> = model.chars().collect();
+    let mut found: Option<f64> = None;
+    let mut index = 0;
+    while index < bytes.len() {
+        if !bytes[index].is_ascii_digit() {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < bytes.len() && (bytes[index].is_ascii_digit() || bytes[index] == '.') {
+            index += 1;
+        }
+        let number: String = bytes[start..index].iter().collect();
+        // The number is the size of the model only when a `b` follows it.
+        if index < bytes.len() && (bytes[index] == 'b' || bytes[index] == 'B') {
+            if let Ok(value) = number.parse::<f64>() {
+                found = Some(value);
+            }
+            index += 1;
+        }
+    }
+    found
+}
+
+/// What the machine is like right now.
+///
+/// This is the fourth input of the routing table of [ADR-0013] §2: how much
+/// memory is free, whether the machine runs on the battery, and whether the
+/// backend is there at all. The router reads it and does not go looking for
+/// the numbers itself: the machine is asked once, and the answer is put in
+/// here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// How much of the memory of the device is free, in bytes.
+    ///
+    /// It is `None` when the machine does not say: then nothing is turned
+    /// down for a lack of memory, because the router does not guess.
+    pub memory_free: Option<u64>,
+    /// Whether the machine runs on the battery.
+    ///
+    /// A machine on the battery is not given the heavy work: the work would
+    /// make the machine slow and would take the battery away.
+    pub on_battery: bool,
+    /// Whether the backend of the machine is there at all.
+    ///
+    /// It is false when there is no device to run a model on: then a route
+    /// that runs a model here is not a route.
+    pub backend_available: bool,
+}
+
+impl Default for Device {
+    /// The machine that says nothing wrong.
+    ///
+    /// The memory is unknown, the machine is not on the battery, and the
+    /// backend is there. A machine that knows better says so; a machine that
+    /// knows nothing is not turned down.
+    fn default() -> Self {
+        Self {
+            memory_free: None,
+            on_battery: false,
+            backend_available: true,
+        }
+    }
+}
+
 /// One way of doing a kind of work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
@@ -113,26 +241,61 @@ pub struct Route {
     pub endpoint: String,
     /// The model the endpoint should use.
     pub model: String,
+    /// How big the model of this route is.
+    pub scale: Scale,
+    /// How much memory this route wants on this machine, in bytes.
+    ///
+    /// It is zero when the work does not happen here: the model behind an
+    /// address on another machine does not use the memory of this one, and
+    /// the vector that is worked out in the process needs none.
+    pub memory_wanted: u64,
 }
 
 impl Route {
-    /// A route that keeps the data on this machine.
+    /// A route that runs a model on this machine.
     pub fn local(task: Task, endpoint: &str, model: &str) -> Self {
+        Self::at(task, endpoint, model, Placement::Local)
+    }
+
+    /// A route that sends the work somewhere else.
+    pub fn remote(task: Task, endpoint: &str, model: &str) -> Self {
+        Self::at(task, endpoint, model, Placement::Remote)
+    }
+
+    /// A route that goes to an address.
+    ///
+    /// Where the data ends up is said by the address and not by the name of
+    /// the service: `placement_of` reads the address.
+    pub fn at(task: Task, endpoint: &str, model: &str, placement: Placement) -> Self {
+        let scale = Scale::of_model(model);
+        // A model that runs somewhere else does not take the memory of this
+        // machine.
+        let memory_wanted = match placement {
+            Placement::Remote => 0,
+            Placement::Local => scale.memory_wanted(),
+        };
         Self {
             task,
-            placement: Placement::Local,
+            placement,
             endpoint: endpoint.to_owned(),
             model: model.to_owned(),
+            scale,
+            memory_wanted,
         }
     }
 
-    /// A route that sends the data somewhere else.
-    pub fn remote(task: Task, endpoint: &str, model: &str) -> Self {
+    /// A route that is worked out in the process.
+    ///
+    /// It needs nothing from the machine: it is the way out of the embedding
+    /// that always works, even when the model is somewhere else.
+    pub fn in_process(task: Task, model: &str) -> Self {
         Self {
             task,
-            placement: Placement::Remote,
-            endpoint: endpoint.to_owned(),
+            placement: Placement::Local,
+            endpoint: "process".to_owned(),
             model: model.to_owned(),
+            scale: Scale::Tiny,
+            memory_wanted: 0,
         }
     }
 
@@ -160,6 +323,31 @@ pub enum RouteError {
         /// The endpoint that would have been used.
         endpoint: String,
     },
+    /// There is no device to run the model on.
+    NoBackend {
+        /// The kind of work that was asked for.
+        task: Task,
+        /// The endpoint that would have been used.
+        endpoint: String,
+    },
+    /// The model does not fit in the memory that is free.
+    DoesNotFit {
+        /// The kind of work that was asked for.
+        task: Task,
+        /// The endpoint that would have been used.
+        endpoint: String,
+        /// How much memory the model wants, in bytes.
+        wanted: u64,
+        /// How much memory is free, in bytes.
+        free: u64,
+    },
+    /// The machine runs on the battery, and the work is too heavy for it.
+    OnBattery {
+        /// The kind of work that was asked for.
+        task: Task,
+        /// The endpoint that would have been used.
+        endpoint: String,
+    },
 }
 
 impl fmt::Display for RouteError {
@@ -172,11 +360,44 @@ impl fmt::Display for RouteError {
                 formatter,
                 "{task} 这件事只能交给 {endpoint}，而它不在本机内"
             ),
+            RouteError::NoBackend { task, endpoint } => write!(
+                formatter,
+                "{task} 这件事要 {endpoint} 上的模型，可这台机器上没有能跑它的设备"
+            ),
+            RouteError::DoesNotFit {
+                task,
+                endpoint,
+                wanted,
+                free,
+            } => write!(
+                formatter,
+                "{task} 这件事要 {endpoint} 上的模型，它要 {} 字节的显存，而空闲的只有 {} 字节",
+                wanted, free
+            ),
+            RouteError::OnBattery { task, endpoint } => write!(
+                formatter,
+                "{task} 这件事要 {endpoint} 上的模型，而机器正在用电池"
+            ),
         }
     }
 }
 
 impl std::error::Error for RouteError {}
+
+/// How much a reason is worth when several routes are turned down.
+///
+/// The reason that says the most is the one that is given: a machine that is
+/// on the battery and out of memory is told about the memory first, because
+/// that is the one that has to be fixed.
+fn how_much_a_reason_is_worth(error: &RouteError) -> u8 {
+    match error {
+        RouteError::NoRoute { .. } => 0,
+        RouteError::NotLocal { .. } => 1,
+        RouteError::NoBackend { .. } => 2,
+        RouteError::OnBattery { .. } => 3,
+        RouteError::DoesNotFit { .. } => 4,
+    }
+}
 
 /// The endpoints the person configured.
 ///
