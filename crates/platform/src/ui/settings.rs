@@ -2173,4 +2173,34 @@ mod tests {
         );
         assert_eq!(hit, Hit::Category(0));
     }
+
+    #[test]
+    fn the_three_scopes_stand_next_to_each_other() {
+        let body = Rect::new(0.0, 0.0, 1000.0, 700.0);
+        let layout = layout(body);
+        // The user is on the left, the workspace on the right, and the
+        // folder is between the two.
+        assert!(layout.scope_user.max_x() <= layout.scope_folder.origin.x);
+        assert!(layout.scope_folder.max_x() <= layout.scope_workspace.origin.x);
+        assert!(layout.scope_workspace.max_x() <= body.max_x());
+    }
+
+    #[test]
+    fn clicking_the_scope_of_the_folder_picks_it() {
+        let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+        let body = Rect::new(0.0, 0.0, 1000.0, 700.0);
+        let layout = layout(body);
+        let middle = Point {
+            x: layout.scope_folder.origin.x + layout.scope_folder.size.width / 2.0,
+            y: layout.scope_folder.origin.y + layout.scope_folder.size.height / 2.0,
+        };
+        assert_eq!(hit(&page, &layout, middle), Hit::ScopeFolder);
+    }
+
+    #[test]
+    fn the_scope_of_the_folder_has_a_name() {
+        assert_eq!(Scope::Folder.title(), "文件夹");
+        assert_eq!(Scope::User.title(), "用户");
+        assert_eq!(Scope::Workspace.title(), "工作区");
+    }
 }

@@ -563,6 +563,23 @@ pub fn default_registry() -> CommandRegistry {
         command("workbench.moveTabRight", "把标签页移到右边的栏", "视图", "ctrl+alt+arrowright", When::Always),
         command("workbench.settings", "打开设置", "文件", "ctrl+,", When::Always),
         command("workbench.keybindings", "键盘快捷方式", "文件", "ctrl+k", When::Always),
+        // The three commands that open the settings as they are written down.
+        // They have no key: VS Code opens them from the panel of the commands,
+        // and a key of their own would be a key two editors do not agree
+        // about.
+        plain_command("workbench.openSettingsJson", "打开设置(JSON)", "文件", When::Always),
+        plain_command(
+            "workbench.openWorkspaceSettingsJson",
+            "打开工作区设置(JSON)",
+            "文件",
+            When::Always,
+        ),
+        plain_command(
+            "workbench.openFolderSettingsJson",
+            "打开文件夹设置(JSON)",
+            "文件",
+            When::Always,
+        ),
         command("workbench.save", "保存文件", "文件", "ctrl+s", When::HasFile),
         // The key of "save as" is the one VS Code gives it. The key of the
         // workspace is taken away from it for that: VS Code gives that one
@@ -765,6 +782,15 @@ fn command(
         .with_key(keybinding)
         .expect("the key of a command is written right")
         .when(when)
+}
+
+/// A command without a key.
+///
+/// Some commands are run from the panel of the commands and from nowhere
+/// else: the settings that are written down as they are, for one. VS Code
+/// gives them no key either.
+fn plain_command(id: &str, title: &str, category: &str, when: When) -> Command {
+    Command::new(id, title, category).when(when)
 }
 
 #[cfg(test)]
@@ -1037,13 +1063,34 @@ mod tests {
     #[test]
     fn every_command_of_the_editor_has_a_key() {
         let registry = default_registry();
+        // The three commands that open the settings as they are written down
+        // are run from the panel of the commands: VS Code gives them no key
+        // either, and a key of their own would be a key two editors do not
+        // agree about.
+        let without_a_key = [
+            "workbench.openSettingsJson",
+            "workbench.openWorkspaceSettingsJson",
+            "workbench.openFolderSettingsJson",
+        ];
         assert!(
-            registry
-                .all()
-                .iter()
-                .all(|command| command.keybinding.is_some()),
+            registry.all().iter().all(|command| {
+                command.keybinding.is_some() || without_a_key.contains(&command.id.as_str())
+            }),
             "a command without a key cannot be pressed"
         );
+    }
+
+    #[test]
+    fn the_settings_that_are_written_down_can_be_opened_as_they_are() {
+        let registry = default_registry();
+        for id in [
+            "workbench.openSettingsJson",
+            "workbench.openWorkspaceSettingsJson",
+            "workbench.openFolderSettingsJson",
+        ] {
+            let command = registry.get(id).expect("the command is in the table");
+            assert_eq!(command.key_text(), None, "{id} has no key");
+        }
     }
 
     #[test]

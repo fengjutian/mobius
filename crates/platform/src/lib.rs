@@ -2359,6 +2359,15 @@ impl NativeApplication {
         if workspace_file::is_workspace_file(path) {
             return self.open_the_workspace(path);
         }
+        self.open_the_text_of_the_file(path, preview)
+    }
+
+    /// Opens a file as the text it is.
+    ///
+    /// The file of a workspace is not opened this way when it is opened as a
+    /// workspace: the person who asks for the text of it wants to see the
+    /// text, and not to open the workspace again.
+    fn open_the_text_of_the_file(&mut self, path: &Path, preview: bool) -> bool {
         let before = self.tabs.len();
         let tab = self.tabs.open(path.to_path_buf(), shell::title_of(path));
         if self.pinned_paths.contains(path) {
@@ -3866,13 +3875,18 @@ impl NativeApplication {
                 if !missing.is_empty() {
                     said.push_str(&format!("，其中的 {} 不在了", missing.join("、")));
                 }
-                if self.settings_in_force.from_the_workspace {
-                    said.push_str(&format!("，字号 {}（工作区定的）", self.zoom.label()));
+                if self.settings_in_force.source != workspace_settings::Source::User {
+                    said.push_str(&format!(
+                        "，字号 {}（{}定的）",
+                        self.zoom.label(),
+                        self.settings_in_force.source.title()
+                    ));
                 }
                 let fixed: Vec<&str> = self
                     .settings_in_force
-                    .fixed()
-                    .into_iter()
+                    .fixed_by_the_workspace
+                    .iter()
+                    .copied()
                     .filter(|key| *key != workspace_settings::FONT_SIZE)
                     .collect();
                 if !fixed.is_empty() {
@@ -5070,6 +5084,21 @@ impl NativeApplication {
             .map(Path::to_path_buf)
     }
 
+    /// The folder the settings of a folder live in: the first root of the
+    /// workspace, or the folder of the project.
+    ///
+    /// A workspace with more than one folder has one set of settings of a
+    /// folder: the one of its first root. That is the folder the person
+    /// opened first, and it is the one VS Code offers as well.
+    fn the_folder_of_the_settings(&self) -> Option<PathBuf> {
+        if let Some(workspace) = self.open_workspace.as_ref()
+            && let Some(root) = workspace.roots.first()
+        {
+            return Some(root.path.clone());
+        }
+        self.the_root_of_the_project()
+    }
+
     /// Saves the workspace.
     ///
     /// A workspace that is open is written back into the file it was read
@@ -5463,14 +5492,25 @@ impl NativeApplication {
 
     /// Works out the settings that are in force and puts them in force.
     ///
-    /// The settings of the workspace win over the settings of the user: a
-    /// person who writes a setting down in a workspace file writes it down
-    /// for that one project, and not for every project they open afterwards.
+    /// The settings of the workspace win over the settings of the folder, and
+    /// the settings of the folder win over the settings of the user: a person
+    /// who writes a setting down in a workspace file writes it down for that
+    /// one project, and not for every project they open afterwards.
     fn apply_the_settings_of_the_workspace(&mut self) {
         let workspace = self.open_workspace.as_ref().map(|workspace| {
             workspace_settings::Settings::new(workspace.settings.clone())
         });
-        let resolved = workspace_settings::resolve(self.user_zoom, workspace.as_ref());
+        // The settings of the folder are in the file of that folder, the way
+        // VS Code keeps them.
+        let (folder, mistakes) = match self.the_folder_of_the_settings() {
+            Some(root) => workspace_settings::read_the_folder(&root),
+            None => (None, Vec::new()),
+        };
+        let mut resolved =
+            workspace_settings::resolve(self.user_zoom, folder.as_ref(), workspace.as_ref());
+        // The mistakes of the file of the folder are named as well: they are
+        // the mistakes of the person too.
+        resolved.errors.splice(0..0, mistakes);
         // The settings the workspace does not say are the ones of the person.
         // The workspace only has a say over the settings it says something
         // about.
@@ -5540,13 +5580,14 @@ impl NativeApplication {
 
     /// Says what the size of the text is, and who says it.
     ///
-    /// A size that the workspace has fixed cannot be changed here, and the
-    /// person has to be told that: the size they changed is not the size that
-    /// is on the screen.
+    /// A size that the workspace or the folder has fixed cannot be changed
+    /// here, and the person has to be told that: the size they changed is not
+    /// the size that is on the screen.
     fn say_the_size(&mut self) {
-        self.status = Some(if self.settings_in_force.from_the_workspace {
+        self.status = Some(if self.settings_in_force.source != workspace_settings::Source::User {
             format!(
-                "工作区把字号定成 {} 了，你的 {} 这里用不上",
+                "{}把字号定成 {} 了，你的 {} 这里用不上",
+                self.settings_in_force.source.title(),
                 self.zoom.label(),
                 self.user_zoom.label()
             )
@@ -5666,6 +5707,61 @@ impl NativeApplication {
     /// closed like any other tab.
     fn open_settings(&mut self) {
         self.open_the_page(TabKind::Settings, "设置");
+    }
+
+    /// Opens the file of the settings of the person, as it is written down.
+    ///
+    /// The page of the settings is the way a person changes a setting; this
+    /// is the way a person changes the **file**, with everything in it.
+    fn open_the_settings_json_of_the_user(&mut self) {
+        let Some(path) = self.settings_path.clone() else {
+            self.status = Some("这台机器上没有地方放设置文件".to_owned());
+            return;
+        };
+        self.open_the_json_of_the_settings(path, "用户");
+    }
+
+    /// Opens the file of the settings of the workspace, as it is written down.
+    ///
+    /// The file of a workspace is a file of JSON, and it is opened as the text
+    /// it is: the person who asks for it wants to read it and to change it.
+    fn open_the_settings_json_of_the_workspace(&mut self) {
+        let Some(workspace) = self.open_workspace.clone() else {
+            self.status = Some("没有打开工作区，没有工作区的设置文件".to_owned());
+            return;
+        };
+        self.open_the_json_of_the_settings(workspace.path, "工作区");
+    }
+
+    /// Opens the file of the settings of the folder, as it is written down.
+    fn open_the_settings_json_of_the_folder(&mut self) {
+        let Some(root) = self.the_folder_of_the_settings() else {
+            self.status = Some("没有文件夹，没有文件夹的设置文件".to_owned());
+            return;
+        };
+        let path = workspace_settings::folder_file(&root);
+        self.open_the_json_of_the_settings(path, "文件夹");
+    }
+
+    /// Opens a file of settings, and makes it when it is not there.
+    ///
+    /// A file that is not there is made with an empty object in it: the
+    /// person who opens it wants to write in it, and a file that cannot be
+    /// opened cannot be written in either.
+    fn open_the_json_of_the_settings(&mut self, path: PathBuf, what: &str) {
+        if !path.exists() {
+            if let Some(folder) = path.parent()
+                && let Err(error) = std::fs::create_dir_all(folder)
+            {
+                self.status = Some(format!("{what}的设置文件夹建不出来：{error}"));
+                return;
+            }
+            if let Err(error) = std::fs::write(&path, "{\n}\n") {
+                self.status = Some(format!("{what}的设置文件建不出来：{error}"));
+                return;
+            }
+        }
+        self.open_the_text_of_the_file(&path, false);
     }
 
     /// Opens a fresh, unnamed text document from the welcome page.
@@ -6273,18 +6369,35 @@ impl NativeApplication {
     /// Puts the values of the file of the scope into the page.
     ///
     /// The page shows the values of the scope that is being looked at: the
-    /// values of the person, or the values of the project. The values that
+    /// values of the person, of the folder, or of the project. The values that
     /// the file does not say are left alone: they are the ones the editor
     /// has of its own.
     fn reload_the_settings_page(&mut self) {
+        let scope = self
+            .settings_page
+            .as_ref()
+            .map(|page| page.scope())
+            .unwrap_or(SettingScope::User);
+        // The file of the folder is read once, and not once for every
+        // setting: the file is on the disk, and the disk is slow.
+        let folder = match scope {
+            SettingScope::Folder => self
+                .the_folder_of_the_settings()
+                .and_then(|root| workspace_settings::read_the_folder(&root).0),
+            _ => None,
+        };
         let Some(page) = self.settings_page.as_mut() else {
             return;
         };
-        let scope = page.scope();
         let ids: Vec<&'static str> = page.settings().iter().map(|setting| setting.id).collect();
         for id in ids {
             let written = match scope {
                 SettingScope::User => self.user_settings.get(id).cloned(),
+                SettingScope::Folder => folder.as_ref().and_then(|folder| {
+                    folder
+                        .get(id)
+                        .map(|value| workspace_settings::the_value_with_its_kind(value))
+                }),
                 SettingScope::Workspace => self
                     .open_workspace
                     .as_ref()
@@ -6320,8 +6433,8 @@ impl NativeApplication {
         }
     }
 
-    /// Writes a setting down, in the file of the user or in the file of the
-    /// workspace.
+    /// Writes a setting down, in the file of the user, in the file of the
+    /// folder, or in the file of the workspace.
     fn write_the_setting(&mut self, id: &str, value: &SettingValue) -> Result<(), String> {
         let scope = self
             .settings_page
@@ -6332,12 +6445,28 @@ impl NativeApplication {
             SettingScope::User => {
                 self.write_the_setting_of_the_user(id, value.to_json())
             }
+            SettingScope::Folder => self.write_the_setting_of_the_folder(id, value),
             SettingScope::Workspace => self.write_the_setting_of_the_workspace(id, value),
         };
         if let Err(error) = &result {
             self.status = Some(error.clone());
         }
         result
+    }
+
+    /// Writes a setting into the file of the settings of the folder.
+    ///
+    /// The file is in the folder itself, in the `.vscode` folder of it: that
+    /// is where VS Code keeps it, and that is where a person looks for it.
+    fn write_the_setting_of_the_folder(
+        &mut self,
+        id: &str,
+        value: &SettingValue,
+    ) -> Result<(), String> {
+        let Some(root) = self.the_folder_of_the_settings() else {
+            return Err("没有文件夹，这个设置没有地方可写".to_owned());
+        };
+        workspace_settings::set_the_folder(&root, id, &value.to_json())
     }
 
     /// Writes a setting into the file of the workspace.
@@ -8183,6 +8312,10 @@ impl NativeApplication {
                 match settings::hit(&page, &layout, cursor) {
                     settings::Hit::ScopeUser => {
                         page.set_scope(SettingScope::User);
+                        scope_changed = true;
+                    }
+                    settings::Hit::ScopeFolder => {
+                        page.set_scope(SettingScope::Folder);
                         scope_changed = true;
                     }
                     settings::Hit::ScopeWorkspace => {
@@ -11463,8 +11596,12 @@ impl NativeApplication {
             self.language_of_the_open_file()
         );
         right.push_str("  UTF-8");
-        if self.settings_in_force.from_the_workspace {
-            right.push_str(&format!("  {}（工作区定的）", self.zoom.label()));
+        if self.settings_in_force.source != workspace_settings::Source::User {
+            right.push_str(&format!(
+                "  {}（{}定的）",
+                self.zoom.label(),
+                self.settings_in_force.source.title()
+            ));
         } else {
             right.push_str(&format!("  {}", self.zoom.label()));
         }
@@ -15886,6 +16023,9 @@ impl NativeApplication {
             }
             "workbench.settings" => self.open_settings(),
             "workbench.keybindings" => self.open_shortcuts(),
+            "workbench.openSettingsJson" => self.open_the_settings_json_of_the_user(),
+            "workbench.openWorkspaceSettingsJson" => self.open_the_settings_json_of_the_workspace(),
+            "workbench.openFolderSettingsJson" => self.open_the_settings_json_of_the_folder(),
             "view.zoomIn" => {
                 // The size of the user is the one that is changed: the size
                 // that is on the screen may be the size of the workspace.
@@ -27486,7 +27626,7 @@ mod tests {
         app.open_file(&file);
 
         assert_eq!(app.zoom.percent, 120.0, "the size of the user is in force");
-        assert!(!app.settings_in_force.from_the_workspace);
+        assert_eq!(app.settings_in_force.source, workspace_settings::Source::User);
     }
 
     #[test]
@@ -27537,6 +27677,134 @@ mod tests {
         let said = app.status.clone().expect("the editor says what happened");
         assert!(said.contains("工作区"), "got {said}");
         assert!(said.contains("用不上"), "got {said}");
+    }
+
+    /// A workspace whose first folder has settings of its own.
+    fn a_workspace_with_a_folder_that_has_settings(
+        name: &str,
+        folder_settings: &str,
+        workspace_settings: &str,
+    ) -> (PathBuf, PathBuf) {
+        let (directory, file) = a_workspace_file_with_settings(name, workspace_settings);
+        let folder = directory.join("first");
+        fs::create_dir_all(folder.join(".vscode")).expect("the folder is there");
+        fs::write(folder.join(".vscode").join("settings.json"), folder_settings)
+            .expect("the file of the settings is written");
+        (directory, file)
+    }
+
+    #[test]
+    fn the_settings_of_a_folder_are_in_force() {
+        let (_, file) = a_workspace_with_a_folder_that_has_settings(
+            "folder-settings",
+            "{ \"editor.fontSize\": 20 }",
+            "{}",
+        );
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.user_zoom = Zoom::of(120.0);
+        app.zoom = Zoom::of(120.0);
+
+        app.open_file(&file);
+
+        assert_eq!(
+            app.zoom.percent,
+            20.0 / 14.0 * 100.0,
+            "the folder says what the size is"
+        );
+        assert_eq!(app.settings_in_force.source, workspace_settings::Source::Folder);
+        let said = app.status.clone().expect("the editor says what happened");
+        assert!(said.contains("文件夹定的"), "got {said}");
+        let status = app.status_bar_text();
+        assert!(status.right.contains("文件夹定的"), "got {}", status.right);
+    }
+
+    #[test]
+    fn the_workspace_wins_over_the_folder() {
+        let (_, file) = a_workspace_with_a_folder_that_has_settings(
+            "folder-and-workspace",
+            "{ \"editor.fontSize\": 20 }",
+            "{ \"editor.fontSize\": 22 }",
+        );
+        let mut app = NativeApplication::new(None).expect("the application starts");
+
+        app.open_file(&file);
+
+        assert_eq!(
+            app.zoom.percent,
+            22.0 / 14.0 * 100.0,
+            "the workspace says what the size is"
+        );
+        assert_eq!(
+            app.settings_in_force.source,
+            workspace_settings::Source::Workspace
+        );
+    }
+
+    #[test]
+    fn a_setting_of_the_folder_scope_is_written_into_the_folder() {
+        let (directory, file) = a_workspace_file_with_settings("folder-write", "{}");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.open_file(&file);
+        app.open_settings();
+
+        let page = app.settings_page.as_mut().expect("the page is open");
+        page.set_scope(SettingScope::Folder);
+        app.write_the_setting(settings::TAB_SIZE, &SettingValue::Number(8.0))
+            .expect("the setting is written");
+
+        let path = directory
+            .join("first")
+            .join(".vscode")
+            .join("settings.json");
+        let text = fs::read_to_string(&path).expect("the file is read");
+        assert!(text.contains("editor.tabSize"), "got {text}");
+        assert!(text.contains("8"), "got {text}");
+    }
+
+    #[test]
+    fn the_settings_of_the_folder_can_be_opened_as_they_are_written_down() {
+        let (directory, file) = a_workspace_file_with_settings("folder-json", "{}");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.open_file(&file);
+
+        assert!(app.run_named_command("workbench.openFolderSettingsJson"));
+
+        let path = directory.join("first").join(".vscode").join("settings.json");
+        assert!(path.exists(), "the file is made");
+        let open = app.panes[front_tab(&app.groups)]
+            .document
+            .as_ref()
+            .expect("the file is open");
+        assert_eq!(open.path(), path.as_path());
+    }
+
+    #[test]
+    fn the_settings_of_the_user_can_be_opened_as_they_are_written_down() {
+        let directory = scratch_dir("user-settings-json");
+        let path = directory.join("settings.json");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.settings_path = Some(path.clone());
+
+        assert!(app.run_named_command("workbench.openSettingsJson"));
+
+        assert!(path.exists(), "the file is made");
+    }
+
+    #[test]
+    fn the_settings_of_the_workspace_are_opened_as_the_text_they_are() {
+        let (_, file) = a_workspace_file_with_settings("workspace-json", "{}");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.open_file(&file);
+
+        assert!(app.run_named_command("workbench.openWorkspaceSettingsJson"));
+
+        // The file of the workspace is opened as the text it is: it is not
+        // opened as a workspace a second time.
+        let open = app.panes[front_tab(&app.groups)]
+            .document
+            .as_ref()
+            .expect("the file is open");
+        assert_eq!(open.path(), file.as_path());
     }
 
     #[test]

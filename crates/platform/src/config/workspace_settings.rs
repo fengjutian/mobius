@@ -332,6 +332,21 @@ fn the_text_of_the_values(values: &serde_json::Map<String, serde_json::Value>) -
     text
 }
 
+/// The value of one setting of a layer, with its kind.
+///
+/// The values of the file of a folder are read as texts, and this puts the
+/// kind back: `true` is a switch, `16` is a number, and the rest is a text.
+pub fn the_value_with_its_kind(value: &str) -> serde_json::Value {
+    match value.trim() {
+        "true" => serde_json::Value::Bool(true),
+        "false" => serde_json::Value::Bool(false),
+        other => match other.parse::<f64>() {
+            Ok(number) => serde_json::Value::from(number),
+            Err(_) => serde_json::Value::from(other.to_owned()),
+        },
+    }
+}
+
 /// Which layer of the settings says something.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
