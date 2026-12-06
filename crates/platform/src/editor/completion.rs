@@ -17,7 +17,10 @@ use std::ops::Range;
 fn expand_vscode_snippet(source: &str) -> anyhow::Result<(String, Vec<SnippetPlaceholder>)> {
     const PARSER: &str = include_str!("../../../../vendor/vscode-snippet/snippetParser.cjs");
     const BRIDGE: &str = r#"
-const snippet = new exports.SnippetParser().parse(source);
+// The final tabstop is put in when the snippet has places: it is the place
+// where the caret ends up when there is nothing left to fill in. VS Code
+// does the same (`parse(template, true)`).
+const snippet = new exports.SnippetParser().parse(source, true);
 const text = snippet.toString();
 const bytes = end => Buffer.byteLength(text.slice(0, end), 'utf8');
 // Every placeholder, with its number. The places that share a number are
@@ -146,6 +149,14 @@ impl SnippetSession {
         self.current
     }
 
+    /// Whether the walk has reached its last step.
+    ///
+    /// The last step is the place where the caret ends up when there is
+    /// nothing left to fill in.
+    pub fn is_at_the_end(&self) -> bool {
+        self.current + 1 >= self.groups.len()
+    }
+
     /// The places of the step the caret is in, as the ranges they cover.
     pub fn the_places_now(&self) -> Option<Vec<(usize, usize)>> {
         self.groups
@@ -189,45 +200,49 @@ impl SnippetSession {
 /// Where a place of the text stands after the edits.
 ///
 /// The edits are in the coordinates of the text before they were made. The
-/// start of a place stays before the text that was put in at its place, and
-/// the end of a place goes after it: that is how a place grows when the
-/// text is typed at its edge.
+/// edits that stand before the place move it; the one that is at the place
+/// decides what happens to it. The start of a place stays before the text
+/// that was put in at its place, and the end of a place goes after it: that
+/// is how a place grows when the text is typed at its edge.
 fn moved_through(position: usize, edits: &[TextEdit], is_the_start: bool) -> usize {
     let mut shift = 0isize;
+    // The edit that is at the place, when there is one: where it stands, how
+    // much text it took away, and how much text it put in.
+    let mut covering: Option<(usize, usize, usize)> = None;
     for edit in edits {
         let start = edit.range.start.0;
         let end = edit.range.end.0;
         let removed = end - start;
         let added = edit.replacement.len();
-        let delta = added as isize - removed as isize;
-        if position < start {
-            // The edit stands after the place: it does not move it.
-            break;
-        }
-        if position > end {
+        if end < position || (end == position && removed > 0) {
             // The edit stands before the place: the place moves by it.
-            shift += delta;
+            shift += added as isize - removed as isize;
             continue;
         }
-        if removed == 0 {
-            // Text was put in at the place: the start of a place stays before
-            // it, and the end of a place goes after it.
-            return if is_the_start {
-                (position as isize + shift) as usize
-            } else {
-                (position as isize + shift + added as isize) as usize
-            };
+        if start > position {
+            // The edit stands after the place: it does not move it.
+            continue;
         }
-        if position == end {
-            // The place stands right after the text that was replaced: it
-            // follows the text that is there now.
-            return (start as isize + shift + added as isize) as usize;
+        // The edit is at the place.
+        if covering.is_none() {
+            covering = Some((start, removed, added));
         }
-        // The text the place stood in was taken away: the place stands where
-        // that text stood.
-        return (start as isize + shift) as usize;
     }
-    (position as isize + shift).max(0) as usize
+    let Some((start, removed, added)) = covering else {
+        return (position as isize + shift).max(0) as usize;
+    };
+    if removed == 0 {
+        // Text was put in at the place: the start of a place stays before it,
+        // and the end of a place goes after it.
+        return if is_the_start {
+            (position as isize + shift).max(0) as usize
+        } else {
+            (position as isize + shift + added as isize).max(0) as usize
+        };
+    }
+    // The text the place stood in was taken away: the place stands where that
+    // text stood.
+    (start as isize + shift).max(0) as usize
 }
 
 /// The width of the list.
@@ -922,6 +937,15 @@ mod tests {
         // there.
         session.shift_through(&[TextEdit::new(TextOffset(4)..TextOffset(7), "xy")]);
         assert_eq!(session.the_places_now(), Some(vec![(4, 6)]));
+    }
+
+    #[test]
+    fn the_place_grows_when_the_text_is_typed_at_its_edge() {
+        let mut session = a_session();
+        // The text is typed at the front of the place: the place grows with
+        // it.
+        session.shift_through(&[TextEdit::new(TextOffset(4)..TextOffset(4), "x")]);
+        assert_eq!(session.the_places_now(), Some(vec![(4, 8)]));
     }
 
     #[test]

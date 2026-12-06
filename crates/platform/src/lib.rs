@@ -8985,11 +8985,14 @@ impl NativeApplication {
         }
         let backwards = self.modifiers.shift_key();
         let mut session = self.snippet.take().expect("the snippet is being filled in");
+        let was_at_the_end = session.is_at_the_end();
         let place = if backwards {
             session.previous()
         } else {
             session.next()
         };
+        // The walk is over when the last step is reached.
+        let finished = !backwards && !was_at_the_end && session.is_at_the_end();
         self.snippet = Some(session);
         self.note_the_place_in_the_snippet();
         let Some(places) = place else {
@@ -9001,6 +9004,12 @@ impl NativeApplication {
             .map(|(start, end)| (TextOffset(*start), TextOffset(*end)))
             .collect();
         editor.select_ranges(&ranges);
+        if finished {
+            // The snippet is done, and the tab key is the tab key of the text
+            // again.
+            self.snippet = None;
+            self.status = Some("片段填完了，Tab 又是缩进了".to_owned());
+        }
         true
     }
 
@@ -20331,8 +20340,8 @@ fn push_find_bar(
     let width = bar.size.width;
     let height = bar.size.height;
 
-    scene.push_quad(bar, theme.window.list_background, viewport);
-    scene.push_quad(
+    scene.push_overlay_quad(bar, theme.window.list_background, viewport);
+    scene.push_overlay_quad(
         Rect::new(bar.origin.x, bar.origin.y, bar.size.width, 1.0),
         theme.window.input_border,
         viewport,
@@ -20389,7 +20398,7 @@ fn push_find_bar(
         (width - field_width - 148.0).max(1.0),
         20.0,
     );
-    scene.push_text(
+    scene.push_overlay_text(
         find.status(),
         status,
         TextStyle {
@@ -20406,7 +20415,7 @@ fn push_find_bar(
         (width - 24.0).max(1.0),
         18.0,
     );
-    scene.push_text(
+    scene.push_overlay_text(
         "Enter 下一个 · Shift+Enter 上一个 · Tab 切换 · Alt+Enter 全选匹配 · Alt+C 大小写 · Alt+W 全字 · Alt+R 正则",
         hints,
         TextStyle {
@@ -20433,18 +20442,18 @@ fn push_find_rule_button(
     measurer: &mut dyn TextMeasurer,
     theme: &theme::Palette,
 ) {
-    scene.push_quad(place, theme.window.list_background, viewport);
+    scene.push_overlay_quad(place, theme.window.list_background, viewport);
     let border = if on {
         theme.window.focus_border
     } else {
         theme.window.input_border
     };
-    scene.push_quad(
+    scene.push_overlay_quad(
         Rect::new(place.origin.x, place.origin.y, place.size.width, 2.0),
         border,
         viewport,
     );
-    scene.push_quad(
+    scene.push_overlay_quad(
         Rect::new(
             place.origin.x,
             place.origin.y + place.size.height - 2.0,
@@ -20454,12 +20463,12 @@ fn push_find_rule_button(
         border,
         viewport,
     );
-    scene.push_quad(
+    scene.push_overlay_quad(
         Rect::new(place.origin.x, place.origin.y, 2.0, place.size.height),
         border,
         viewport,
     );
-    scene.push_quad(
+    scene.push_overlay_quad(
         Rect::new(
             place.origin.x + place.size.width - 2.0,
             place.origin.y,
@@ -20470,7 +20479,7 @@ fn push_find_rule_button(
         viewport,
     );
     let width = measurer.measure(label, 12.0).width;
-    scene.push_text(
+    scene.push_overlay_text(
         label.to_owned(),
         Rect::new(
             place.origin.x + (place.size.width - width) / 2.0,
@@ -20504,8 +20513,8 @@ fn push_find_field(
     measurer: &mut dyn TextMeasurer,
     theme: &theme::Palette,
 ) {
-    scene.push_quad(field, theme.window.input_background, viewport);
-    scene.push_quad(
+    scene.push_overlay_quad(field, theme.window.input_background, viewport);
+    scene.push_overlay_quad(
         Rect::new(field.origin.x, field.origin.y, field.size.width, 1.0),
         if active {
             theme.window.focus_border
@@ -20517,7 +20526,7 @@ fn push_find_field(
     let empty = text.is_empty();
     let shown = if empty { placeholder } else { text };
     let width = measurer.measure(shown, 14.0).width;
-    scene.push_text(
+    scene.push_overlay_text(
         shown.to_owned(),
         Rect::new(
             field.origin.x + 6.0,
@@ -20539,7 +20548,7 @@ fn push_find_field(
     );
     if active {
         // The caret stands after the text that was typed.
-        scene.push_quad(
+        scene.push_overlay_quad(
             Rect::new(
                 field.origin.x + 6.0 + width + 1.0,
                 field.origin.y + 4.0,
@@ -20557,9 +20566,15 @@ fn push_find_field(
 /// The box sits in the top left corner of the body: it is in the way of
 /// nothing, and it is where the eye goes first when it is told to rename
 /// something.
+/// The height of the box that asks for a name, a command or a message.
+///
+/// It holds the question, the field the answer is typed into and the keys
+/// that answer it.
+const RENAME_BOX_HEIGHT: f32 = 86.0;
+
 fn rename_box_rect(body: Rect) -> Rect {
     let width = 380.0f32.min(body.size.width.max(1.0));
-    Rect::new(body.origin.x + 8.0, body.origin.y + 8.0, width, 40.0)
+    Rect::new(body.origin.x + 8.0, body.origin.y + 8.0, width, RENAME_BOX_HEIGHT)
 }
 
 /// How many places of a rename are written down in the preview.
@@ -20591,8 +20606,8 @@ fn push_rename_preview(
         width,
         height,
     );
-    scene.push_quad(rect, theme.window.panel_background, viewport);
-    scene.push_quad(
+    scene.push_overlay_quad(rect, theme.window.panel_background, viewport);
+    scene.push_overlay_quad(
         Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
         theme.window.focus_border,
         viewport,
@@ -20604,7 +20619,7 @@ fn push_rename_preview(
         preview.summary.files.len(),
         preview.summary.places
     );
-    scene.push_text(
+    scene.push_overlay_text(
         heading,
         Rect::new(
             rect.origin.x + 12.0,
@@ -20621,7 +20636,7 @@ fn push_rename_preview(
         },
     );
     if preview.changes.is_empty() {
-        scene.push_text(
+        scene.push_overlay_text(
             "这个文件里没有地方要改",
             Rect::new(
                 rect.origin.x + 12.0,
@@ -20640,7 +20655,7 @@ fn push_rename_preview(
     } else {
         let shown = preview.changes.len().min(SHOWN_CHANGES);
         for (index, change) in preview.changes.iter().take(shown).enumerate() {
-            scene.push_text(
+            scene.push_overlay_text(
                 change.line(),
                 Rect::new(
                     rect.origin.x + 12.0,
@@ -20658,7 +20673,7 @@ fn push_rename_preview(
             );
         }
         if preview.changes.len() > SHOWN_CHANGES {
-            scene.push_text(
+            scene.push_overlay_text(
                 format!("…还有 {} 处", preview.changes.len() - SHOWN_CHANGES),
                 Rect::new(
                     rect.origin.x + 12.0,
@@ -20676,7 +20691,7 @@ fn push_rename_preview(
             );
         }
     }
-    scene.push_text(
+    scene.push_overlay_text(
         "回车才改，Esc 取消",
         Rect::new(
             rect.origin.x + 12.0,
@@ -20696,7 +20711,7 @@ fn push_rename_preview(
 
 fn extension_install_rect(body: Rect) -> Rect {
     let width = 460.0f32.min((body.size.width - 16.0).max(1.0));
-    Rect::new(body.max_x() - width - 8.0, body.origin.y + 8.0, width, 40.0)
+    Rect::new(body.max_x() - width - 8.0, body.origin.y + 8.0, width, RENAME_BOX_HEIGHT)
 }
 
 /// Draws the box that asks for the new name.
@@ -20715,6 +20730,12 @@ fn push_rename_box(
     draw_rename_box(scene, viewport, rename_box_rect(body), rename, measurer, theme);
 }
 
+/// Draws the box that asks for a name, a command, a message or a path.
+///
+/// The box floats over the document, so everything in it — the ground, the
+/// borders and the words — is drawn in the layer that comes after the text of
+/// the window. A box whose ground is drawn before the text has the text of the
+/// document painted over it, which is what a box that is not there looks like.
 fn draw_rename_box(
     scene: &mut FrameScene,
     viewport: Rect,
@@ -20723,57 +20744,90 @@ fn draw_rename_box(
     measurer: &mut dyn TextMeasurer,
     theme: &theme::Palette,
 ) {
-    scene.push_quad(box_, theme.window.panel_background, viewport);
-    scene.push_quad(
+    // The ground and the borders. The top line takes the colour that says the
+    // box has the keyboard, the way the border of the input of the AI
+    // conversation does.
+    scene.push_overlay_quad(box_, theme.window.widget_background, viewport);
+    scene.push_overlay_quad(
         Rect::new(box_.origin.x, box_.origin.y, box_.size.width, 1.0),
         theme.window.focus_border,
         viewport,
     );
+    scene.push_overlay_quad(
+        Rect::new(box_.origin.x, box_.max_y() - 1.0, box_.size.width, 1.0),
+        theme.window.panel_border,
+        viewport,
+    );
+    scene.push_overlay_quad(
+        Rect::new(box_.origin.x, box_.origin.y, 1.0, box_.size.height),
+        theme.window.panel_border,
+        viewport,
+    );
+    scene.push_overlay_quad(
+        Rect::new(box_.max_x() - 1.0, box_.origin.y, 1.0, box_.size.height),
+        theme.window.panel_border,
+        viewport,
+    );
 
-    // The name that is being renamed, in a quieter colour.
+    // What the box is asking for, on a line of its own: the field is for the
+    // answer, and an answer that stands beside the question is read twice.
     let label = rename.title();
-    let label_width = measurer.measure(&label, 13.0).width.min(box_.size.width * 0.55);
-    scene.push_text(
+    scene.push_overlay_text(
         label,
         Rect::new(
             box_.origin.x + 12.0,
-            box_.origin.y + 11.0,
-            label_width + 4.0,
-            20.0,
+            box_.origin.y + 9.0,
+            (box_.size.width - 24.0).max(1.0),
+            18.0,
         ),
         TextStyle {
-            clip: Rect::new(box_.origin.x + 12.0, box_.origin.y, label_width + 4.0, box_.size.height),
+            clip: box_,
             color: theme.window.text_quiet,
-            font_size: 13.0,
-            line_height: 20.0,
+            font_size: 12.0,
+            line_height: 18.0,
             family: TextFamily::SansSerif,
         },
     );
 
-    // The field the new name is typed into.
+    // The field the answer is typed into.
     let field = Rect::new(
-        box_.origin.x + 16.0 + label_width,
-        box_.origin.y + 8.0,
-        (box_.size.width - label_width - 32.0).max(1.0),
-        24.0,
+        box_.origin.x + 12.0,
+        box_.origin.y + 33.0,
+        (box_.size.width - 24.0).max(1.0),
+        26.0,
     );
-    scene.push_quad(field, theme.window.input_background, viewport);
-    scene.push_quad(
+    scene.push_overlay_quad(field, theme.window.input_background, box_);
+    scene.push_overlay_quad(
         Rect::new(field.origin.x, field.origin.y, field.size.width, 1.0),
         theme.window.focus_border,
-        viewport,
+        box_,
+    );
+    scene.push_overlay_quad(
+        Rect::new(field.origin.x, field.max_y() - 1.0, field.size.width, 1.0),
+        theme.window.input_border,
+        box_,
+    );
+    scene.push_overlay_quad(
+        Rect::new(field.origin.x, field.origin.y, 1.0, field.size.height),
+        theme.window.input_border,
+        box_,
+    );
+    scene.push_overlay_quad(
+        Rect::new(field.max_x() - 1.0, field.origin.y, 1.0, field.size.height),
+        theme.window.input_border,
+        box_,
     );
 
     let text = rename.text();
     let before = text.get(..rename.caret().min(text.len())).unwrap_or("");
     let width_before = measurer.measure(before, 14.0).width;
-    scene.push_text(
+    scene.push_overlay_text(
         text.to_owned(),
         Rect::new(
-            field.origin.x + 6.0,
-            field.origin.y + 2.0,
-            (field.size.width - 12.0).max(1.0),
-            (field.size.height - 4.0).max(1.0),
+            field.origin.x + 8.0,
+            field.origin.y + 3.0,
+            (field.size.width - 16.0).max(1.0),
+            20.0,
         ),
         TextStyle {
             clip: field,
@@ -20784,15 +20838,34 @@ fn draw_rename_box(
         },
     );
     // The caret stands where the user put it, not at the end of the name.
-    scene.push_quad(
+    scene.push_overlay_quad(
         Rect::new(
-            field.origin.x + 6.0 + width_before + 1.0,
-            field.origin.y + 4.0,
+            field.origin.x + 8.0 + width_before + 1.0,
+            field.origin.y + 5.0,
             1.5,
-            (field.size.height - 8.0).max(1.0),
+            16.0,
         ),
-        theme.window.focus_border,
+        theme.window.editor_cursor_foreground,
         field,
+    );
+
+    // The keys that answer the box: a box that asks something says how it is
+    // answered, or the person tries the keys the box does not take.
+    scene.push_overlay_text(
+        "Enter 确认 · Esc 取消".to_owned(),
+        Rect::new(
+            box_.origin.x + 12.0,
+            box_.origin.y + 64.0,
+            (box_.size.width - 24.0).max(1.0),
+            16.0,
+        ),
+        TextStyle {
+            clip: box_,
+            color: theme.window.text_dim,
+            font_size: 10.5,
+            line_height: 16.0,
+            family: TextFamily::SansSerif,
+        },
     );
 }
 
@@ -20842,8 +20915,8 @@ fn push_extension_box(
     let items = box_.items();
     let rect = extension_box_rect(body, items.len());
 
-    scene.push_quad(rect, theme.window.list_background, viewport);
-    scene.push_quad(
+    scene.push_overlay_quad(rect, theme.window.list_background, viewport);
+    scene.push_overlay_quad(
         Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
         theme.window.focus_border,
         viewport,
@@ -20852,7 +20925,7 @@ fn push_extension_box(
     // The question, in a quieter colour.
     let label = "卸掉哪个扩展？";
     let label_width = measurer.measure(label, 13.0).width;
-    scene.push_text(
+    scene.push_overlay_text(
         label.to_owned(),
         Rect::new(
             rect.origin.x + 12.0,
@@ -20874,7 +20947,7 @@ fn push_extension_box(
         // The one that is picked has a colour of its own: which extension goes
         // is something a person has to see.
         if index == box_.selected() {
-            scene.push_quad(
+            scene.push_overlay_quad(
                 Rect::new(
                     rect.origin.x + 4.0,
                     y,
@@ -20885,7 +20958,7 @@ fn push_extension_box(
                 viewport,
             );
         }
-        scene.push_text(
+        scene.push_overlay_text(
             item.name.clone(),
             Rect::new(
                 rect.origin.x + 12.0,
@@ -20909,7 +20982,7 @@ fn push_extension_box(
         } else {
             format!("{} · 工程里的，卸不掉", item.version)
         };
-        scene.push_text(
+        scene.push_overlay_text(
             detail,
             Rect::new(
                 rect.origin.x + 12.0,
@@ -20969,8 +21042,8 @@ fn push_market_box(
     let items = box_.visible();
     let rect = market_box_rect(body, items.len());
 
-    scene.push_quad(rect, theme.window.list_background, viewport);
-    scene.push_quad(
+    scene.push_overlay_quad(rect, theme.window.list_background, viewport);
+    scene.push_overlay_quad(
         Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
         theme.window.focus_border,
         viewport,
@@ -20979,7 +21052,7 @@ fn push_market_box(
     // The question, in a quieter colour.
     let label = "市场里的扩展";
     let label_width = measurer.measure(label, 13.0).width;
-    scene.push_text(
+    scene.push_overlay_text(
         label.to_owned(),
         Rect::new(
             rect.origin.x + 12.0,
@@ -21002,7 +21075,7 @@ fn push_market_box(
         None => "分类：全部".to_owned(),
     };
     let category_width = measurer.measure(category.as_str(), 13.0).width;
-    scene.push_text(
+    scene.push_overlay_text(
         category,
         Rect::new(
             rect.origin.x + 20.0 + label_width,
@@ -21024,7 +21097,7 @@ fn push_market_box(
     let mut after = rect.origin.x + 28.0 + label_width + category_width;
     if !box_.filter().is_empty() {
         let filter_width = measurer.measure(box_.filter(), 13.0).width;
-        scene.push_text(
+        scene.push_overlay_text(
             box_.filter().to_owned(),
             Rect::new(after, rect.origin.y + 11.0, filter_width + 4.0, 20.0),
             TextStyle {
@@ -21041,7 +21114,7 @@ fn push_market_box(
     // sees nothing should know that there is nothing, not that the
     // market is empty.
     if !box_.filter().is_empty() || box_.category().is_some() {
-        scene.push_text(
+        scene.push_overlay_text(
             format!("（{} / {}）", items.len(), box_.count()),
             Rect::new(
                 after,
@@ -21064,7 +21137,7 @@ fn push_market_box(
         // The one that is picked has a colour of its own: which extension is
         // installed is something a person has to see.
         if index == box_.selected() {
-            scene.push_quad(
+            scene.push_overlay_quad(
                 Rect::new(
                     rect.origin.x + 4.0,
                     y,
@@ -21075,7 +21148,7 @@ fn push_market_box(
                 viewport,
             );
         }
-        scene.push_text(
+        scene.push_overlay_text(
             item.name.clone(),
             Rect::new(
                 rect.origin.x + 12.0,
@@ -21094,7 +21167,7 @@ fn push_market_box(
         // What the extension is for: a person who does not know it cannot
         // tell whether it is worth installing.
         if !item.description.is_empty() {
-            scene.push_text(
+            scene.push_overlay_text(
                 item.description.clone(),
                 Rect::new(
                     rect.origin.x + 12.0,
@@ -21136,7 +21209,7 @@ fn push_market_box(
             detail.push_str(" · ");
             detail.push_str(&item.categories.join("、"));
         }
-        scene.push_text(
+        scene.push_overlay_text(
             detail,
             Rect::new(
                 rect.origin.x + 12.0,
@@ -21200,8 +21273,8 @@ fn push_root_box(
     let roots = box_.roots();
     let rect = root_box_rect(body, roots.len());
 
-    scene.push_quad(rect, theme.window.list_background, viewport);
-    scene.push_quad(
+    scene.push_overlay_quad(rect, theme.window.list_background, viewport);
+    scene.push_overlay_quad(
         Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
         theme.window.focus_border,
         viewport,
@@ -21210,7 +21283,7 @@ fn push_root_box(
     // The question, in a quieter colour.
     let label = "拿掉哪个文件夹？";
     let label_width = measurer.measure(label, 13.0).width;
-    scene.push_text(
+    scene.push_overlay_text(
         label.to_owned(),
         Rect::new(
             rect.origin.x + 12.0,
@@ -21232,7 +21305,7 @@ fn push_root_box(
         // The one that is picked has a colour of its own: which folder goes
         // is something a person has to see.
         if index == box_.selected() {
-            scene.push_quad(
+            scene.push_overlay_quad(
                 Rect::new(
                     rect.origin.x + 4.0,
                     y,
@@ -21243,7 +21316,7 @@ fn push_root_box(
                 viewport,
             );
         }
-        scene.push_text(
+        scene.push_overlay_text(
             root.name.clone(),
             Rect::new(rect.origin.x + 12.0, y + 1.0, rect.size.width - 24.0, 20.0),
             TextStyle {
