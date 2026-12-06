@@ -1,6 +1,6 @@
 # The window-level regression, run one script after another.
 #
-# The editor has thirty-two checks under this folder. Each one of them opens
+# The editor has thirty-six checks under this folder. Each one of them opens
 # the editor, does one thing in the window, and says whether it worked. Run
 # them one by one, and the result is a picture of what the window really does.
 #

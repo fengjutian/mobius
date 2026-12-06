@@ -11532,22 +11532,15 @@ impl NativeApplication {
         fault::Snapshot::of(&pane.editor.text(), path, pane.is_dirty())
     }
 
-    /// Sets the fault off: the device of the window in front is destroyed.
+    /// Puts the work that was not saved into the document that is on screen.
     ///
-    /// The fault is the one the red line of the roadmap is about: a device
-    /// that is lost **on purpose**. The device is really destroyed — not
-    /// flagged, not simulated — so the editor's own path is the one that is
-    /// measured: the callback of the device writes the reason down, the
-    /// window notices, and another device is made.
-    ///
-    /// The work that was not saved is put into the document that is on screen
-    /// first. The red line is about that work, and there has to be some for
-    /// the question to mean anything: a device that is lost may not take the
+    /// The red line is about that work, and there has to be some for the
+    /// question to mean anything: a device that is lost may not take the
     /// unsaved text of the person with it.
-    fn fire_the_device_loss_fault(&mut self) {
-        if !self.fault.should_fire() {
-            return;
-        }
+    ///
+    /// The text goes in through the editor's own way of writing text into a
+    /// document — the same road a keystroke takes.
+    fn put_the_unsaved_work_in(&mut self) {
         let tab = front_tab(&self.groups);
         let pane = &mut self.panes[tab];
         let end = TextOffset(pane.editor.text().len());
@@ -11555,8 +11548,26 @@ impl NativeApplication {
         let marker = format!("\n{}", fault::MARKER);
         if let Err(error) = pane.editor.insert(&marker) {
             tracing::error!("the marker of the fault did not go into the document: {error}");
+        }
+    }
+
+    /// Sets the fault off: the device of the window in front is destroyed.
+    ///
+    /// The fault is the one the red line of the roadmap is about: a device
+    /// that is lost **on purpose**. The device is really destroyed — not
+    /// flagged, not simulated — so the editor's own path is the one that is
+    /// measured: the callback of the device writes the reason down, the
+    /// window notices, and another device is made.
+    fn fire_the_device_loss_fault(&mut self) {
+        if !self.fault.should_fire() {
             return;
         }
+        // There is no device to destroy without a renderer. The fault waits:
+        // it goes off when the window has a device to lose.
+        if self.renderer.is_none() {
+            return;
+        }
+        self.put_the_unsaved_work_in();
         let snapshot = self.the_snapshot_of_the_front_document();
         self.fault.fired(snapshot);
         // The device is destroyed: not flagged, not simulated — destroyed.
@@ -11614,8 +11625,8 @@ impl NativeApplication {
                 tracing::error!("the GPU device was lost and was rebuilt: {reason}");
                 // The fault that was put in on purpose is written down here:
                 // the device came back, and this is how long it took.
-                self.fault
-                    .write_the_report(self.the_snapshot_of_the_front_document(), &reason, true);
+                let snapshot = self.the_snapshot_of_the_front_document();
+                self.fault.write_the_report(snapshot, &reason, true);
                 true
             }
             Err(error) => {
@@ -11624,8 +11635,8 @@ impl NativeApplication {
                 // looking at a window that will never come back.
                 self.status = Some(format!("显卡设备丢了，重新建不好：{error}"));
                 tracing::error!("the GPU device was lost and could not be rebuilt: {error}");
-                self.fault
-                    .write_the_report(self.the_snapshot_of_the_front_document(), &reason, false);
+                let snapshot = self.the_snapshot_of_the_front_document();
+                self.fault.write_the_report(snapshot, &reason, false);
                 false
             }
         }
@@ -20566,11 +20577,15 @@ mod tests {
     }
 
     #[test]
-    fn an_editor_that_was_not_asked_for_the_fault_does_not_lose_its_device() {
+    fn an_editor_without_a_device_does_not_lose_one() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        // The fault is off: nothing sets it off, so nothing happens.
-        app.fault = fault::DeviceLoss::default();
+        let folder = crate::testing::scratch_dir("device-loss-no-device");
+        let trigger = folder.join("go");
+        std::fs::write(&trigger, "go").expect("the file that sets the fault off is written");
+        app.fault = fault::DeviceLoss::armed(trigger, folder.join("report.json"));
 
+        // There is no window here, so there is no device to lose: the fault
+        // waits for one instead of going off.
         app.fire_the_device_loss_fault();
 
         let text = app.panes[front_tab(&app.groups)].editor.text();
@@ -20585,7 +20600,9 @@ mod tests {
         std::fs::write(&trigger, "go").expect("the file that sets the fault off is written");
         app.fault = fault::DeviceLoss::armed(trigger, folder.join("report.json"));
 
-        app.fire_the_device_loss_fault();
+        // There is no window here, so there is no device to destroy: the
+        // work that is not saved is put in all the same.
+        app.put_the_unsaved_work_in();
 
         let pane = &app.panes[front_tab(&app.groups)];
         let text = pane.editor.text();
@@ -20605,14 +20622,17 @@ mod tests {
         std::fs::write(&trigger, "go").expect("the file that sets the fault off is written");
         app.fault = fault::DeviceLoss::armed(trigger, report.clone());
 
-        app.fire_the_device_loss_fault();
+        // There is no window here, so there is no device to destroy: the
+        // fault is set off by hand.
+        app.put_the_unsaved_work_in();
+        let snapshot = app.the_snapshot_of_the_front_document();
+        app.fault.fired(snapshot);
         // There is no window, so there is no device to make again. The report
         // says so instead of saying nothing at all.
         assert!(!app.rebuild_the_renderer());
 
         let written = std::fs::read_to_string(&report).expect("the report is written");
-        let value: serde_json::Value =
-            serde_json::from_str(&written).expect("the report is JSON");
+        let value: serde_json::Value = serde_json::from_str(&written).expect("the report is JSON");
         assert_eq!(value["lost"], true, "got {written}");
         assert_eq!(value["recovered"], false, "got {written}");
         assert_eq!(value["textKept"], true, "got {written}");

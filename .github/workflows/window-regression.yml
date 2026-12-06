@@ -86,8 +86,8 @@ jobs:
       # The two repositories are public, so the sibling one is checked out
       # without a token.
       #
-      # These two steps do not stop the run when they fail: the other twenty
-      # seven checks have nothing to do with the agent, and one repository
+      # These two steps do not stop the run when they fail: the other thirty
+      # four checks have nothing to do with the agent, and one repository
       # that does not build must not take the whole window with it. The check
       # says "not verified" when the endpoint is not there, and that is what
       # the report says.

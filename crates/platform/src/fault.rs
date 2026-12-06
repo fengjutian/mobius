@@ -129,7 +129,12 @@ impl Report {
     pub fn line(&self) -> String {
         format!(
             "fault=device lost={} recovered={} recovery_ms={:.1} text_kept={} dirty={} marker={}",
-            self.lost, self.recovered, self.recovery_ms, self.text_kept, self.dirty_kept, self.marker_kept
+            self.lost,
+            self.recovered,
+            self.recovery_ms,
+            self.text_kept,
+            self.dirty_kept,
+            self.marker_kept
         )
     }
 
@@ -198,11 +203,7 @@ impl DeviceLoss {
 
     /// Whether the fault is set off: the file that sets it off is there.
     pub fn should_fire(&self) -> bool {
-        !self.fired
-            && self
-                .trigger
-                .as_ref()
-                .is_some_and(|path| path.exists())
+        !self.fired && self.trigger.as_ref().is_some_and(|path| path.exists())
     }
 
     /// The fault is set off: the device is about to be destroyed.
@@ -299,7 +300,10 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(!fault.should_fire(), "the file that sets the fault off is not there");
+        assert!(
+            !fault.should_fire(),
+            "the file that sets the fault off is not there"
+        );
 
         fs::write(&trigger, "go").expect("the file is written");
         assert!(fault.should_fire());
@@ -318,7 +322,10 @@ mod tests {
 
         assert!(fault.should_fire());
         fault.fired(Snapshot::of("the text", None, true));
-        assert!(!fault.should_fire(), "the fault goes off once and not again");
+        assert!(
+            !fault.should_fire(),
+            "the fault goes off once and not again"
+        );
         let _ = fs::remove_dir_all(&folder);
     }
 
