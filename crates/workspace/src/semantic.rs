@@ -51,6 +51,12 @@ pub const MAX_HITS: usize = 200;
 /// The name at the beginning of an index that was written down.
 const MAGIC: &[u8; 8] = b"CWSEMIDX";
 
+/// The name of the file the index of a project is written to.
+///
+/// It is a file of its own inside the folder the cache of the project is
+/// kept in ([`crate::cache`]).
+pub const THE_FILE: &str = "semantic.index";
+
 /// The version of the format of an index that was written down.
 const VERSION: u32 = 1;
 
@@ -257,6 +263,18 @@ impl SemanticIndex {
     /// place, so that a reader never finds half an index: half an index is
     /// an index that cannot be read.
     pub fn save_to(&self, path: &Path) -> Result<(), SemanticIndexError> {
+        // The folder of the file may not be there yet: the cache of a
+        // project is kept in a folder of its own, and that folder is made
+        // when the index is written down.
+        if let Some(folder) = path.parent()
+            && !folder.as_os_str().is_empty()
+            && let Err(source) = fs::create_dir_all(folder)
+        {
+            return Err(SemanticIndexError::Write {
+                path: folder.to_path_buf(),
+                source,
+            });
+        }
         let temporary = temporary_path(path);
         let bytes = self.as_bytes();
         let mut file =

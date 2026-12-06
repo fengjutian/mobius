@@ -17,6 +17,7 @@
 //! files of the project, and [`index`], which writes down the symbols that
 //! the project defines.
 
+pub mod cache;
 pub mod ignore;
 pub mod index;
 pub mod search;

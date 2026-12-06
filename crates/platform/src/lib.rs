@@ -1571,19 +1571,23 @@ impl NativeApplication {
                 }
             }
         });
+        // The project the file belongs to: the cache of that project is read
+        // back before the window is there.
+        let the_project = the_roots_of_the_project(path.as_deref());
         // The index of the meaning, if it was there the last time the editor
         // was closed.
         //
         // It is a cache like the index of the symbols: a file that cannot be
         // read is a file that is thrown away and made again, and the reason
         // is said all the same.
-        let semantic_index = match the_semantic_index_of(settings_path.as_deref()) {
-            Ok(index) => index,
-            Err(error) => {
-                settings_errors.push(error);
-                None
-            }
-        };
+        let semantic_index =
+            match the_semantic_index_of(settings_path.as_deref(), &the_project) {
+                Ok(index) => index,
+                Err(error) => {
+                    settings_errors.push(error);
+                    None
+                }
+            };
         // The way the files are saved.
         let trim_trailing_whitespace = user_settings
             .flag(settings::TRIM_TRAILING_WHITESPACE)
@@ -14838,13 +14842,14 @@ impl NativeApplication {
 
     /// The file the index of the meaning is written to.
     ///
-    /// It is next to the file of the settings of the person, the same place
-    /// the index of the symbols goes: both are caches of the editor, and
-    /// neither is part of a project.
-    fn the_path_of_the_semantic_index(&self) -> Option<std::path::PathBuf> {
-        self.settings_path
-            .as_ref()
-            .map(|path| path.with_file_name("semantic.index"))
+    /// It is in the folder of the cache of the project it belongs to: every
+    /// project has a cache of its own, so opening another project does not
+    /// throw this one away.
+    fn the_path_of_the_semantic_index(&self) -> Option<PathBuf> {
+        let settings = self.settings_path.as_ref()?;
+        let roots = self.the_roots_to_search();
+        let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
+        Some(folder.join(codeweaver_workspace::semantic::THE_FILE))
     }
 
     /// Handles the keys of the panel that lists the symbols.
@@ -20308,9 +20313,9 @@ fn push_agent_panel(
 
 /// The index of the meaning that was written down, if it is there.
 ///
-/// The file is next to the file of the settings of the person, the same place
-/// the index of the symbols goes: both are caches of the editor, and neither
-/// is part of a project.
+/// The file is in the folder of the cache of the project it belongs to: every
+/// project has a cache of its own, so the index of one project is not thrown
+/// away by opening another one.
 ///
 /// A file that is not there is not a mistake: it is the first run, and the
 /// index is made when the panel of the search is opened. A file that is there
@@ -20318,12 +20323,16 @@ fn push_agent_panel(
 /// that cannot be read is made again, but the person is told why it was not
 /// there.
 fn the_semantic_index_of(
-    settings_path: Option<&std::path::Path>,
+    settings_path: Option<&Path>,
+    roots: &[PathBuf],
 ) -> Result<Option<codeweaver_workspace::semantic::SemanticIndex>, String> {
-    let Some(path) = settings_path else {
+    let Some(settings) = settings_path else {
         return Ok(None);
     };
-    let path = path.with_file_name("semantic.index");
+    let Some(folder) = codeweaver_workspace::cache::the_folder_of(settings, roots) else {
+        return Ok(None);
+    };
+    let path = folder.join(codeweaver_workspace::semantic::THE_FILE);
     if !path.exists() {
         return Ok(None);
     }
@@ -20331,6 +20340,32 @@ fn the_semantic_index_of(
         Ok(index) => Ok(Some(index)),
         Err(error) => Err(format!("语义索引 {} 读不出来：{error}", path.display())),
     }
+}
+
+/// The folders of the project the file belongs to.
+///
+/// It is what the editor will look at when the panel of the search is opened:
+/// the folder that holds the manifest of the project, or the folders a
+/// workspace file names. The cache of the project is looked for under this
+/// name, so it has to be the same answer the editor gives later.
+fn the_roots_of_the_project(path: Option<&Path>) -> Vec<PathBuf> {
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    // A workspace file names its own folders: the folder it stands in is not
+    // the project.
+    if workspace_file::is_workspace_file(path) {
+        return workspace_file::Workspace::open(path)
+            .map(|workspace| {
+                workspace
+                    .roots
+                    .into_iter()
+                    .map(|root| root.path)
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    vec![lsp::workspace_root(path)]
 }
 
 #[cfg(test)]
