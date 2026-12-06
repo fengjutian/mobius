@@ -418,7 +418,8 @@ CODEWEAVER_FRAME_STATS=<path>
   `the_semantic_index_of()`）；
 - 未完成：**符号索引还是全局的一份**（`symbol-index.txt` 还在设置文件旁边）——
   它的形状和语义索引一样，也该按工程分目录；**工程改名或移动会丢缓存**
-  （哈希跟着路径走，和 VS Code 一样）；ADR-0014 的增量失效、
+  （哈希跟着路径走，和 VS Code 一样）；上一版放在设置文件旁边的那个 `semantic.index`
+  成了没人读的旧文件（缓存，删了也没事）；ADR-0014 的增量失效、
   没有模型时的界面入口、补全流式、真 tokenizer 仍然没做。
 
 

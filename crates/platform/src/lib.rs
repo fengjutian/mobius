@@ -1559,21 +1559,13 @@ impl NativeApplication {
         // A file that cannot be read is a file that is thrown away: the index
         // is a cache, and a cache that cannot be read is made again when it
         // is needed. The reason is said all the same.
-        let symbol_index = settings_path.as_ref().and_then(|path| {
-            let path = path.with_file_name("symbol-index.txt");
-            // A file that is not there is not a mistake: it is the first run,
-            // and the index is made when the panel of the symbols is opened.
-            if !path.exists() {
-                return None;
+        let symbol_index = match the_symbol_index_of(settings_path.as_deref(), &the_project) {
+            Ok(index) => index,
+            Err(error) => {
+                settings_errors.push(error);
+                None
             }
-            match SymbolIndex::load_from(&path) {
-                Ok(index) => Some(index),
-                Err(error) => {
-                    settings_errors.push(format!("符号索引 {} 读不出来：{error}", path.display()));
-                    None
-                }
-            }
-        });
+        };
         // The index of the meaning, if it was there the last time the editor
         // was closed.
         //
@@ -15061,13 +15053,14 @@ impl NativeApplication {
 
     /// The file the index of the symbols is written to.
     ///
-    /// It is next to the file of the settings of the person: the index is
-    /// theirs, and it is only worth something if it is there again the next
-    /// time the editor starts.
+    /// It is in the folder of the cache of the project it belongs to: every
+    /// project has a cache of its own, so opening another project does not
+    /// throw this one away.
     fn the_path_of_the_symbol_index(&self) -> Option<PathBuf> {
-        self.settings_path
-            .as_ref()
-            .map(|path| path.with_file_name("symbol-index.txt"))
+        let settings = self.settings_path.as_ref()?;
+        let roots = self.the_roots_to_search();
+        let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
+        Some(folder.join(codeweaver_workspace::index::THE_FILE))
     }
 
     /// The folders the search looks in.
@@ -20308,6 +20301,37 @@ fn push_agent_panel(
             family: TextFamily::SansSerif,
         },
     );
+}
+
+/// The index of the symbols that was written down, if it is there.
+///
+/// The file is in the folder of the cache of the project it belongs to: every
+/// project has a cache of its own, so the index of one project is not thrown
+/// away by opening another one.
+///
+/// A file that is not there is not a mistake: it is the first run, and the
+/// index is made when the panel of the symbols is opened. A file that is there
+/// and cannot be read **is** said out loud: the index is a cache, and a cache
+/// that cannot be read is made again, but the person is told why it was not
+/// there.
+fn the_symbol_index_of(
+    settings_path: Option<&Path>,
+    roots: &[PathBuf],
+) -> Result<Option<SymbolIndex>, String> {
+    let Some(settings) = settings_path else {
+        return Ok(None);
+    };
+    let Some(folder) = codeweaver_workspace::cache::the_folder_of(settings, roots) else {
+        return Ok(None);
+    };
+    let path = folder.join(codeweaver_workspace::index::THE_FILE);
+    if !path.exists() {
+        return Ok(None);
+    }
+    match SymbolIndex::load_from(&path) {
+        Ok(index) => Ok(Some(index)),
+        Err(error) => Err(format!("符号索引 {} 读不出来：{error}", path.display())),
+    }
 }
 
 /// The index of the meaning that was written down, if it is there.
@@ -30928,6 +30952,122 @@ mod tests {
             app.status.as_deref(),
             Some("语义索引没有写下来：没有地方了"),
             "the person is told why the next run has to make the index again"
+        );
+    }
+
+    /// The file the index of the symbols of a project is written to.
+    fn the_cache_of_the_symbols(
+        settings: &std::path::Path,
+        roots: &[std::path::PathBuf],
+    ) -> std::path::PathBuf {
+        codeweaver_workspace::cache::the_folder_of(settings, roots)
+            .expect("the project has a cache")
+            .join(codeweaver_workspace::index::THE_FILE)
+    }
+
+    #[test]
+    fn the_index_of_the_symbols_is_in_the_cache_of_the_project() {
+        let directory = scratch_dir("symbol-index-path");
+        let project = scratch_project("symbol-index-path-project");
+        let file = project.join("main.rs");
+        fs::write(&file, "fn main() {}\n").unwrap();
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.settings_path = Some(directory.join("settings.json"));
+
+        let path = app.the_path_of_the_symbol_index().expect("the path is there");
+
+        assert_eq!(path.file_name().unwrap(), "symbol-index.txt");
+        assert_eq!(
+            path.parent().unwrap().parent().unwrap(),
+            directory.join("workspaces").as_path(),
+            "every project has a cache of its own"
+        );
+    }
+
+    #[test]
+    fn the_two_indexes_of_a_project_are_in_one_folder() {
+        let directory = scratch_dir("symbol-index-and-semantic");
+        let project = scratch_project("symbol-index-and-semantic-project");
+        let file = project.join("main.rs");
+        fs::write(&file, "fn main() {}\n").unwrap();
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.settings_path = Some(directory.join("settings.json"));
+
+        let symbols = app.the_path_of_the_symbol_index().expect("the path is there");
+        let meaning = app
+            .the_path_of_the_semantic_index()
+            .expect("the path is there");
+
+        assert_eq!(
+            symbols.parent(),
+            meaning.parent(),
+            "the caches of one project are in one folder"
+        );
+    }
+
+    #[test]
+    fn there_is_no_index_of_the_symbols_on_the_first_run() {
+        let directory = scratch_dir("symbol-index-first-run");
+        let project = scratch_project("symbol-index-first-run-project");
+        let settings = directory.join("settings.json");
+
+        let index = the_symbol_index_of(Some(&settings), std::slice::from_ref(&project))
+            .expect("the file is not there yet");
+
+        assert!(index.is_none(), "there is nothing to read");
+    }
+
+    #[test]
+    fn an_index_of_the_symbols_that_is_damaged_is_said_out_loud() {
+        let directory = scratch_dir("symbol-index-damaged");
+        let project = scratch_project("symbol-index-damaged-project");
+        let settings = directory.join("settings.json");
+        let path = the_cache_of_the_symbols(&settings, std::slice::from_ref(&project));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "not an index").unwrap();
+
+        let problem = the_symbol_index_of(Some(&settings), std::slice::from_ref(&project))
+            .expect_err("the file cannot be read");
+
+        assert!(problem.contains("读不出来"), "got {problem}");
+    }
+
+    #[test]
+    fn the_index_of_the_symbols_is_written_down_and_read_back() {
+        let directory = scratch_dir("symbol-index-round-trip");
+        let project = scratch_project("symbol-index-round-trip-project");
+        let file = project.join("main.rs");
+        fs::write(&file, "fn main() { let answer = 42; }\n").unwrap();
+        let settings = directory.join("settings.json");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.settings_path = Some(settings.clone());
+        app.open_symbol_panel();
+        // The panel works on a thread of its own: the index comes when it
+        // comes.
+        let mut waited = 0;
+        while !app.pump_symbol_panel() && waited < 10_000 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            waited += 20;
+        }
+
+        let path = the_cache_of_the_symbols(&settings, std::slice::from_ref(&project));
+        assert!(
+            path.exists(),
+            "the index is written down: {}",
+            path.display()
+        );
+
+        let read_back = the_symbol_index_of(Some(&settings), std::slice::from_ref(&project))
+            .expect("the index is read");
+        let index = read_back.expect("there is an index");
+        assert!(index.files >= 1, "the file of the project is in it");
+        assert!(
+            index
+                .entries
+                .iter()
+                .any(|entry| entry.name == "answer"),
+            "the symbol of the project is in it"
         );
     }
 }

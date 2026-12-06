@@ -54,6 +54,12 @@ pub const MAX_SYMBOLS: usize = 50_000;
 /// a file that does not begin with it is not read at all.
 const INDEX_HEADER: &str = "codeweaver-symbol-index 1";
 
+/// The name of the file the index of a project is written to.
+///
+/// It is a file of its own inside the folder the cache of the project is
+/// kept in ([`crate::cache`]).
+pub const THE_FILE: &str = "symbol-index.txt";
+
 /// What a matched letter is worth.
 const SCORE_LETTER: u32 = 16;
 
@@ -317,6 +323,18 @@ impl SymbolIndex {
     /// The path is the one of the caller: this crate knows about files on
     /// the disk and not about the folder the editor keeps its own things in.
     pub fn save_to(&self, path: &Path) -> Result<(), IndexError> {
+        // The folder of the file may not be there yet: the cache of a
+        // project is kept in a folder of its own, and that folder is made
+        // when the index is written down.
+        if let Some(folder) = path.parent()
+            && !folder.as_os_str().is_empty()
+            && let Err(source) = fs::create_dir_all(folder)
+        {
+            return Err(IndexError::Write {
+                path: folder.to_path_buf(),
+                source,
+            });
+        }
         let temporary = temporary_path(path);
         let text = self.as_text();
         if let Err(source) = fs::write(&temporary, text) {
