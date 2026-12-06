@@ -56,24 +56,36 @@ impl QuickOpen {
         Self::with_worktree(roots, &Worktree::default())
     }
 
+    #[cfg(test)]
     pub fn with_worktree(roots: Vec<PathBuf>, worktree: &Worktree) -> Self {
+        Self::with_worktree_and_recent(roots, worktree, Vec::new())
+    }
+
+    pub fn with_worktree_and_recent(
+        roots: Vec<PathBuf>,
+        worktree: &Worktree,
+        recent: Vec<PathBuf>,
+    ) -> Self {
         let git_ignored: Vec<_> = roots
             .iter()
             .map(|root| ignore::ignored_by_git(root))
             .collect();
         let files = list_files(worktree, &roots, &git_ignored);
-        let shown = (0..files.len()).collect();
-        Self {
+        let mut picker = Self {
             input: RenameBox::message("快速打开"),
             roots,
             files,
-            shown,
+            shown: Vec::new(),
             selected: 0,
             worktree: worktree.clone(),
             git_ignored,
             next_refresh: Instant::now() + REFRESH_INTERVAL,
             refresh: None,
-        }
+            recent,
+        };
+        // The files that were opened lately come first.
+        picker.shown = picker.in_the_order_of_use();
+        picker
     }
 
     /// Polls the background directory refresh. Returns true when the picker changed.

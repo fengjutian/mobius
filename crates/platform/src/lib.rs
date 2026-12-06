@@ -70,6 +70,7 @@ pub mod index_process;
 #[path = "editor/rename.rs"] mod rename;
 #[path = "ui/search.rs"] mod search;
 #[path = "workbench/session.rs"] mod session;
+#[path = "workbench/recent.rs"] mod recent;
 #[path = "workbench/agent_history.rs"] mod agent_history;
 #[path = "ui/settings.rs"] mod settings;
 #[path = "ui/shortcuts.rs"] mod shortcuts;
@@ -803,6 +804,17 @@ pub struct NativeApplication {
     /// while the person looks for a folder.
     folder_picker: Option<folder_picker::Pending>,
     recent_projects: Vec<PathBuf>,
+    /// The commands and the files that were used lately.
+    ///
+    /// The panel of the commands and the quick open put them first: the
+    /// person reaches for the same command and the same file every day, and
+    /// the editor should not make them look for them again.
+    recent: recent::Recent,
+    /// Whether the editor is putting a window back right now.
+    ///
+    /// The files of a window that is put back are not files that were opened
+    /// now: they must not push the files that were opened lately to the front.
+    restoring_window: bool,
     /// What the editor was doing the last time it was asked.
     ///
     /// The report of a crash says it, so the state is kept here as well: the
@@ -1906,6 +1918,8 @@ impl NativeApplication {
             folder_opened_explicitly: false,
             folder_picker: None,
             recent_projects: Vec::new(),
+            recent: recent::Recent::default(),
+            restoring_window: false,
             last_remembered_state: String::new(),
             open_workspace: None,
             extensions: Vec::new(),
@@ -2326,6 +2340,7 @@ impl NativeApplication {
             }
             // The file was already open.
             self.activate_tab(index);
+            self.remember_the_file(path);
             return true;
         }
 
@@ -2408,8 +2423,47 @@ impl NativeApplication {
                 }
             }
         }
+        // The file is one of the files that were opened lately: the quick
+        // open puts it first the next time it is opened with nothing written.
+        self.remember_the_file(path);
         self.save_session();
         true
+    }
+
+    /// Remembers that a file was opened, and writes the list down.
+    ///
+    /// The files of a window that is put back are not remembered: they were
+    /// not opened now, and they must not push the files that were opened
+    /// lately to the front.
+    fn remember_the_file(&mut self, path: &Path) {
+        if self.restoring_window {
+            return;
+        }
+        self.recent.remember_file(path);
+        self.save_the_recent();
+    }
+
+    /// Remembers that a command was run, and writes the list down.
+    fn remember_the_command(&mut self, id: &str) {
+        self.recent.remember_command(id);
+        self.save_the_recent();
+    }
+
+    /// Writes the list of the things that were used lately down.
+    ///
+    /// The list is kept next to the session, in a file of its own.
+    fn save_the_recent(&mut self) {
+        let Some(path) = self
+            .session_path
+            .as_ref()
+            .map(|session| session.with_file_name(recent::FILE_NAME))
+        else {
+            return;
+        };
+        let result = recent::write(&path, &self.recent);
+        if let Err(error) = result {
+            self.note(&error);
+        }
     }
 
     /// Gives the breakpoints of a file new places.
@@ -2576,6 +2630,13 @@ impl NativeApplication {
         {
             self.recent_projects = paths.into_iter().take(8).collect();
         }
+        // The commands and the files that were used lately are read as well:
+        // the panel of the commands and the quick open put them first.
+        let (list, errors) = recent::read(&path.with_file_name(recent::FILE_NAME));
+        for error in errors {
+            self.note(&error);
+        }
+        self.recent = list;
         self.session_path = Some(path);
     }
 
@@ -2661,6 +2722,10 @@ impl NativeApplication {
         // does not need it: the files take its place.
         self.drop_the_empty_start();
         let mut places: Vec<Option<usize>> = Vec::new();
+        // The files of a window that is put back are not files that were
+        // opened now: they do not go to the front of the files that were
+        // opened lately.
+        self.restoring_window = true;
         for file in &session.files {
             let path = PathBuf::from(&file.path);
             if !path.is_file() {
@@ -2689,6 +2754,7 @@ impl NativeApplication {
                 self.restore_the_reading_place(place, file);
             }
         }
+        self.restoring_window = false;
         if !session.columns.is_empty() {
             let mut columns = Vec::new();
             for column in &session.columns {
@@ -14738,7 +14804,13 @@ impl NativeApplication {
         self.take_the_keyboard_from_the_terminal();
         let context = self.command_context();
         let keys = self.command_context_keys();
-        let palette = CommandPalette::open(&self.commands, &context, &keys, &self.translator);
+        let palette = CommandPalette::open(
+            &self.commands,
+            &context,
+            &keys,
+            &self.translator,
+            &self.recent.the_commands(),
+        );
         self.status = Some(if palette.is_empty() {
             "这个编辑器还没有命令".to_owned()
         } else {
@@ -15058,6 +15130,9 @@ impl NativeApplication {
         self.telemetry.record(
             telemetry::Event::new("command.run", telemetry::Kind::Usage).with("command", id),
         );
+        // The command is one of the commands that were used lately: the panel
+        // puts it first the next time it is opened with nothing written.
+        self.remember_the_command(id);
         match id {
             "workbench.commandPalette" => {
                 // The command of the panel opens the panel again.
@@ -15964,7 +16039,11 @@ impl NativeApplication {
         }
         self.take_the_keyboard_from_the_terminal();
         let worktree = self.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
-        self.quick_open = Some(QuickOpen::with_worktree(roots, &worktree));
+        self.quick_open = Some(QuickOpen::with_worktree_and_recent(
+            roots,
+            &worktree,
+            self.recent.the_files(),
+        ));
         self.status = Some("输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭".to_owned());
     }
 
