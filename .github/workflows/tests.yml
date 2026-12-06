@@ -1,0 +1,65 @@
+# The tests and the lints of the workspace.
+#
+# The editor is a workspace of two dozen crates, and a change in one of them
+# is only known to be good when the others still build and their tests still
+# pass. The window-level checks are not here: they take the desktop over and
+# run in `window-regression`, one group at a time.
+#
+# The run happens on Windows because the editor is built for it: the window,
+# the clipboard, the trash and the encryption of the secrets are `cfg(windows)`
+# code, and a run on another system would not compile them at all.
+#
+# `--locked` is deliberate: a change that needs a different lock file has to
+# write it down in the change itself, not let the runner resolve one of its
+# own.
+
+name: tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: The tests of the workspace
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+
+      # The scratch directory of the tests lives in the folder of the runner,
+      # not in the repository: a test that writes a file must not leave it in
+      # a checkout.
+      - name: Run the tests
+        shell: pwsh
+        run: cargo test --workspace --locked
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
+      # A warning is a defect that has not been looked at yet: the lint gate
+      # fails the run instead of letting the list grow.
+      - name: Run the lints
+        shell: pwsh
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

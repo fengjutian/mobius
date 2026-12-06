@@ -544,7 +544,78 @@ struct WindowEntry {
     state: WindowState,
 }
 
+/// 与 Agent 会话有关的状态：连接、输入框、滚动、历史与送给它的上下文。
+pub struct AgentState {
+    /// The agent session, started when the user asks for it.
+    agent: Option<AgentSession>,
+    /// The agent session that is being started, if one is.
+    starting_agent: Option<StartingAgent>,
+    /// Why the agent session could not be started, if that happened.
+    agent_error: Option<String>,
+    /// The question being written in the AI conversation panel.
+    agent_input: RenameBox,
+    /// Whether the AI conversation input owns the keyboard.
+    agent_input_focused: bool,
+    agent_scroll: std::cell::Cell<Option<f32>>,
+    agent_scroll_limit: std::cell::Cell<f32>,
+    /// What the agent did, remembered from one run to the next.
+    ///
+    /// It is `None` until the entry point says otherwise: a test that opens
+    /// an empty window must not read the history of the person who runs the
+    /// tests.
+    agent_history: Option<agent_history::History>,
+    /// Where the history of the agent is remembered.
+    agent_history_path: Option<PathBuf>,
+    /// The history of the agent, as it is shown in the panel.
+    ///
+    /// It is `None` until the person asks to see it: a list that is always
+    /// on screen is a list nobody reads.
+    agent_history_text: Option<String>,
+    /// Whether the panel of the agent is open.
+    ///
+    /// It starts **closed**: the panel is a third of the window, and a panel
+    /// that says "not configured" on every run is a third of the window the
+    /// text does not get. `Ctrl+Shift+M` opens it, and a turn of the agent
+    /// opens it on its own.
+    agent_panel_open: bool,
+    /// The question that was asked of the agent, when one is on its way.
+    ///
+    /// It is what the telemetry writes down when the turn ends: how long the
+    /// work took and how many tokens it was worth ([ADR-0013] §6).
+    agent_turn: Option<AgentTurn>,
+    /// The material of the question that is being asked.
+    ///
+    /// The material is a piece of the context of the request: it is shown in
+    /// the panel of the agent, and it travels with the question.
+    pending_material: Vec<codeweaver_context::Piece>,
+    /// Whether the context of the last snapshot is marked "only this
+    /// machine".
+    ///
+    /// The mark is written by whoever built the snapshot
+    /// ([ADR-0014] §5); the routing table reads it and decides whether the
+    /// context may go where the agent endpoint is ([ADR-0013] §2).
+    context_is_local_only: bool,
+    /// The pieces of text that have already been read for the context.
+    ///
+    /// The context is cut again every time the file moves, and the text of a
+    /// piece that did not change is not read again ([ADR-0014] §4). The cache
+    /// is what knows which piece did not change.
+    context_cache: context::Cache,
+    /// What the machine is like right now.
+    ///
+    /// It is one of the four inputs of the routing table
+    /// ([ADR-0013] §2): how much memory is free, whether the machine runs on
+    /// the battery, and whether there is a device to run a model on.
+    device_state: codeweaver_inference::Device,
+    /// When the machine was last asked how it is.
+    device_state_asked_at: Option<Instant>,
+    /// How to start the agent endpoint, when it is configured explicitly.
+    endpoint: Option<EndpointSettings>,
+}
+
 pub struct NativeApplication {
+    /// 与 Agent 会话有关的状态：连接、输入框、滚动、历史与送给它的上下文。
+    agent_state: AgentState,
     /// The windows that are open.
     ///
     /// The person may open a second window: every window has its own
@@ -571,20 +642,8 @@ pub struct NativeApplication {
     fault: fault::DeviceLoss,
     input: TextInputState,
     modifiers: ModifiersState,
-    /// The agent session, started when the user asks for it.
-    agent: Option<AgentSession>,
-    /// The agent session that is being started, if one is.
-    starting_agent: Option<StartingAgent>,
     /// An extension that is being installed from a market, when there is one.
     installing_extension: Option<InstallingExtension>,
-    /// Why the agent session could not be started, if that happened.
-    agent_error: Option<String>,
-    /// The question being written in the AI conversation panel.
-    agent_input: RenameBox,
-    /// Whether the AI conversation input owns the keyboard.
-    agent_input_focused: bool,
-    agent_scroll: std::cell::Cell<Option<f32>>,
-    agent_scroll_limit: std::cell::Cell<f32>,
     /// The workspace services. The UI never touches the file system itself.
     workspace: Workspace,
     /// The last save or load error, shown in the status line.
@@ -595,8 +654,6 @@ pub struct NativeApplication {
     /// part of the window looks like, so that the look of the editor
     /// can be changed without touching the code.
     theme: theme::Theme,
-    /// How to start the agent endpoint, when it is configured explicitly.
-    endpoint: Option<EndpointSettings>,
     /// Where the mouse is, in logical pixels.
     cursor: Option<Point>,
     /// The clicks that were made in a row, and where.
@@ -1256,19 +1313,6 @@ pub struct NativeApplication {
     /// and every save that failed would take the place of the message
     /// that the person is waiting for.
     session_saving_failed: bool,
-    /// What the agent did, remembered from one run to the next.
-    ///
-    /// It is `None` until the entry point says otherwise: a test that opens
-    /// an empty window must not read the history of the person who runs the
-    /// tests.
-    agent_history: Option<agent_history::History>,
-    /// Where the history of the agent is remembered.
-    agent_history_path: Option<PathBuf>,
-    /// The history of the agent, as it is shown in the panel.
-    ///
-    /// It is `None` until the person asks to see it: a list that is always
-    /// on screen is a list nobody reads.
-    agent_history_text: Option<String>,
     /// The title the window was last given.
     ///
     /// The title is set on the window only when it changes: a window system
@@ -1287,13 +1331,6 @@ pub struct NativeApplication {
     /// The keyboard is on one thing at a time: the terminal has it, the find
     /// bar has it, and when the person says so, the activity bar has it.
     activity_focus: bool,
-    /// Whether the panel of the agent is open.
-    ///
-    /// It starts **closed**: the panel is a third of the window, and a panel
-    /// that says "not configured" on every run is a third of the window the
-    /// text does not get. `Ctrl+Shift+M` opens it, and a turn of the agent
-    /// opens it on its own.
-    agent_panel_open: bool,
     /// The suggestion the model offers at the caret.
     ///
     /// It is `None` when no model is named: the editor does not write code
@@ -1312,37 +1349,6 @@ pub struct NativeApplication {
     /// draws the frame into a texture of its own, reads the pixels back and
     /// writes them as a PNG.
     export_picture: Option<std::path::PathBuf>,
-    /// The material of the question that is being asked.
-    ///
-    /// The material is a piece of the context of the request: it is shown in
-    /// the panel of the agent, and it travels with the question.
-    pending_material: Vec<codeweaver_context::Piece>,
-    /// Whether the context of the last snapshot is marked "only this
-    /// machine".
-    ///
-    /// The mark is written by whoever built the snapshot
-    /// ([ADR-0014] §5); the routing table reads it and decides whether the
-    /// context may go where the agent endpoint is ([ADR-0013] §2).
-    context_is_local_only: bool,
-    /// The question that was asked of the agent, when one is on its way.
-    ///
-    /// It is what the telemetry writes down when the turn ends: how long the
-    /// work took and how many tokens it was worth ([ADR-0013] §6).
-    agent_turn: Option<AgentTurn>,
-    /// The pieces of text that have already been read for the context.
-    ///
-    /// The context is cut again every time the file moves, and the text of a
-    /// piece that did not change is not read again ([ADR-0014] §4). The cache
-    /// is what knows which piece did not change.
-    context_cache: context::Cache,
-    /// What the machine is like right now.
-    ///
-    /// It is one of the four inputs of the routing table
-    /// ([ADR-0013] §2): how much memory is free, whether the machine runs on
-    /// the battery, and whether there is a device to run a model on.
-    device_state: codeweaver_inference::Device,
-    /// When the machine was last asked how it is.
-    device_state_asked_at: Option<Instant>,
     /// The command that was last run in the terminal.
     terminal_last_command: String,
     /// The command that is being typed in the terminal.
@@ -1851,6 +1857,27 @@ impl NativeApplication {
 
         let mut application = NativeApplication {
             windows: Vec::new(),
+            agent_state: AgentState {
+                agent: None,
+                starting_agent: None,
+                agent_error: None,
+                agent_input: RenameBox::message("询问 AI"),
+                agent_input_focused: false,
+                agent_scroll: std::cell::Cell::new(None),
+                agent_scroll_limit: std::cell::Cell::new(0.0),
+                agent_history: None,
+                agent_history_path: None,
+                agent_history_text: None,
+                agent_panel_open: false,
+                agent_turn: None,
+                pending_material: Vec::new(),
+                context_is_local_only: false,
+                context_cache: context::Cache::new(),
+                device_state,
+                device_state_asked_at: None,
+                endpoint: None,
+            },
+
             front_window: None,
             new_window_is_wanted: false,
             window: None,
@@ -1858,17 +1885,9 @@ impl NativeApplication {
             fault: fault::DeviceLoss::from_env(),
             input: TextInputState::default(),
             modifiers: ModifiersState::default(),
-            agent: None,
-            starting_agent: None,
             installing_extension: None,
-            agent_error: None,
-            agent_input: RenameBox::message("询问 AI"),
-            agent_input_focused: false,
-            agent_scroll: std::cell::Cell::new(None),
-            agent_scroll_limit: std::cell::Cell::new(0.0),
             workspace,
             status,
-            endpoint: None,
             cursor: None,
             clicks: Clicks::default(),
             wheel_remainder: 0.0,
@@ -2060,22 +2079,12 @@ impl NativeApplication {
             keybindings_path: None,
             session_path: None,
             session_saving_failed: false,
-            agent_history: None,
-            agent_history_path: None,
-            agent_history_text: None,
             last_title: None,
             window_made_at: None,
             activity_focus: false,
-            agent_panel_open: false,
             inline: inline::Inline::with_backend(completion_backend),
     gpu_gate: gpu_gate::GpuGate::open(),
     export_picture: None,
-    pending_material: Vec::new(),
-    context_is_local_only: false,
-    agent_turn: None,
-    context_cache: context::Cache::new(),
-    device_state,
-    device_state_asked_at: None,
     terminal_last_command: String::new(),
     terminal_command: String::new(),
         };
@@ -2189,7 +2198,7 @@ impl NativeApplication {
     /// explicitly lets a caller point the editor at a different endpoint
     /// without touching the process environment.
     pub fn set_endpoint(&mut self, settings: EndpointSettings) {
-        self.endpoint = Some(settings);
+        self.agent_state.endpoint = Some(settings);
     }
 
     /// Sets the debug adapter to use.
@@ -2665,7 +2674,7 @@ impl NativeApplication {
             if value["sidebarOpen"].as_bool() == Some(false) {
                 self.sidebar.hide();
             }
-            self.agent_panel_open = value["agentOpen"].as_bool().unwrap_or(false);
+            self.agent_state.agent_panel_open = value["agentOpen"].as_bool().unwrap_or(false);
             for tab in self.tabs.tabs() {
                 if tab.path.as_ref().is_some_and(|path| self.pinned_paths.contains(path)) {
                     self.pinned_tabs.insert(tab.id);
@@ -2913,19 +2922,19 @@ impl NativeApplication {
         let Some(path) = agent_history::user_path() else {
             return;
         };
-        self.agent_history_path = Some(path.clone());
+        self.agent_state.agent_history_path = Some(path.clone());
         let history = agent_history::read(&path);
         if history.executions.is_empty() {
             return;
         }
         let count = history.executions.len();
-        self.agent_history = Some(history);
+        self.agent_state.agent_history = Some(history);
         self.status = Some(format!("恢复了 {count} 次 Agent 执行记录"));
     }
 
     /// The history of the agent, when it was read back.
     pub fn agent_history(&self) -> Option<&agent_history::History> {
-        self.agent_history.as_ref()
+        self.agent_state.agent_history.as_ref()
     }
 
     /// Shows what the agent did in the runs before this one.
@@ -2934,7 +2943,7 @@ impl NativeApplication {
     /// the person asks for it: a list that is always on screen is a list
     /// nobody reads.
     fn show_the_agent_history(&mut self) {
-        let Some(history) = self.agent_history.clone() else {
+        let Some(history) = self.agent_state.agent_history.clone() else {
             self.status = Some("没有可看的执行记录".to_owned());
             return;
         };
@@ -2985,8 +2994,8 @@ impl NativeApplication {
                 }
             }
         }
-        self.agent_history_text = Some(body);
-        if !self.agent_panel_open {
+        self.agent_state.agent_history_text = Some(body);
+        if !self.agent_state.agent_panel_open {
             self.toggle_agent_panel();
         }
         self.status = Some(format!(
@@ -3000,13 +3009,13 @@ impl NativeApplication {
     /// It is called when a turn ends: the turn is finished, so what it did
     /// is a fact and can be written down.
     pub fn remember_the_execution(&mut self, execution: agent_history::Execution) {
-        let Some(path) = self.agent_history_path.clone() else {
+        let Some(path) = self.agent_state.agent_history_path.clone() else {
             return;
         };
-        let mut history = self.agent_history.take().unwrap_or_default();
+        let mut history = self.agent_state.agent_history.take().unwrap_or_default();
         history.push(execution);
         let written = agent_history::write(&path, &history);
-        self.agent_history = Some(history);
+        self.agent_state.agent_history = Some(history);
         if let Err(said) = written {
             self.note(&format!("执行记录写不进去：{said}"));
         }
@@ -3091,7 +3100,7 @@ impl NativeApplication {
         let layout = serde_json::json!({
             "zen": self.zen_mode, "centered": self.centered_layout, "fullscreen": self.fullscreen,
             "sidebarWidth": self.sidebar_width, "agentWidth": self.agent_width,
-            "sidebarOpen": self.sidebar.is_open(), "agentOpen": self.agent_panel_open,
+            "sidebarOpen": self.sidebar.is_open(), "agentOpen": self.agent_state.agent_panel_open,
             "splits": self.split_ratios, "pinned": self.pinned_paths,
         });
         if let Err(error) = std::fs::write(path.with_file_name("workbench-layout.json"), layout.to_string()) {
@@ -3559,7 +3568,7 @@ impl NativeApplication {
     /// the bar of the find, a panel that takes every key — everything that
     /// takes the keys away from the text.
     fn the_editor_has_the_keyboard(&self) -> bool {
-        !self.agent_input_focused
+        !self.agent_state.agent_input_focused
             && !self.activity_focus
             && !self.terminal_has_focus
             && !self.console_receives_input()
@@ -6319,14 +6328,14 @@ impl NativeApplication {
     /// somewhere else is not the same thing as a model on this machine.
     fn apply_the_endpoints_of_the_models(&mut self) {
         let backend =
-            ai_endpoints::the_completion_backend_on(&self.user_settings, self.device_state);
+            ai_endpoints::the_completion_backend_on(&self.user_settings, self.agent_state.device_state);
         self.inline.set_backend(backend);
         // Where the work of the completion goes is written down with the work
         // ([ADR-0013] §6).
         self.inline
             .set_the_place_the_work_goes(ai_endpoints::the_place_of_the_completion(
                 &self.user_settings,
-                self.device_state,
+                self.agent_state.device_state,
             ));
         self.status = Some(format!(
             "行内补全：{}；语义索引：{}",
@@ -6402,7 +6411,10 @@ impl NativeApplication {
                     .open_workspace
                     .as_ref()
                     .and_then(|workspace| workspace.settings.get(id))
-                    .map(|value| serde_json::Value::from(value.clone())),
+                    // The values of a workspace file are all texts, so the
+                    // kind is put back here: a number that is written down
+                    // as a text is still a number.
+                    .map(|value| workspace_settings::the_value_with_its_kind(value)),
             };
             let Some(written) = written else {
                 continue;
@@ -6799,7 +6811,7 @@ impl NativeApplication {
                     })
                     .collect();
                 self.take_the_keyboard_from_the_terminal();
-                self.agent_input_focused = false;
+                self.agent_state.agent_input_focused = false;
                 self.explorer_menu = Some(ExplorerMenu::overflow(button.rect, actions));
                 return;
             }
@@ -7186,7 +7198,7 @@ impl NativeApplication {
 
     /// The agent's transcript so far.
     pub fn agent_transcript(&self) -> String {
-        self.agent
+        self.agent_state.agent
             .as_ref()
             .map(|session| session.panel().transcript.clone())
             .unwrap_or_default()
@@ -7196,12 +7208,11 @@ impl NativeApplication {
     pub fn pump_agent(&mut self) -> bool {
         // Whether the turn was running before the events came in: a turn
         // that has just ended is a turn that can be written down.
-        let was_running = self
-            .agent
+        let was_running = self.agent_state.agent
             .as_ref()
             .map(|session| session.is_running())
             .unwrap_or(false);
-        let arrived = match self.agent.as_mut() {
+        let arrived = match self.agent_state.agent.as_mut() {
             Some(session) => {
                 // The clock of the turn moves on its own, so it is worked out
                 // every time the panel is looked at.
@@ -7226,10 +7237,10 @@ impl NativeApplication {
     /// of work, where it went, how many tokens it was, how long it took and
     /// whether it was called off ([ADR-0013] §6).
     fn remember_the_work_of_the_question(&mut self) {
-        let Some(turn) = self.agent_turn.take() else {
+        let Some(turn) = self.agent_state.agent_turn.take() else {
             return;
         };
-        let (tokens, cancelled) = match self.agent.as_ref() {
+        let (tokens, cancelled) = match self.agent_state.agent.as_ref() {
             Some(session) => {
                 let panel = session.panel();
                 // The number the endpoint gave is the real one; the count of
@@ -7257,7 +7268,7 @@ impl NativeApplication {
     /// fact, and the fact is worth keeping: the endpoint may go away, and
     /// what it did should not go with it.
     fn remember_the_finished_turn(&mut self) {
-        let Some(session) = self.agent.as_ref() else {
+        let Some(session) = self.agent_state.agent.as_ref() else {
             return;
         };
         if session.is_running() {
@@ -7306,7 +7317,7 @@ impl NativeApplication {
         // arrives: that is the text the change is compared against when the
         // user approves it. It is recorded once per file, for every file the
         // change is about and that is open.
-        if let Some(session) = self.agent.as_mut() {
+        if let Some(session) = self.agent_state.agent.as_mut() {
             let mut baselines: Vec<(String, u64, String)> = Vec::new();
             for proposal in session.panel().pending_diffs.iter() {
                 if proposal.base_version.is_some() {
@@ -7348,8 +7359,7 @@ impl NativeApplication {
         }
         // The patch is read from the tool call the change came with.
         let patch = self.patch_for(&path);
-        let from_snapshot = self
-            .agent
+        let from_snapshot = self.agent_state.agent
             .as_ref()
             .and_then(|session| session.panel().diff_for(&path))
             .is_some_and(|proposal| proposal.from_snapshot);
@@ -7361,7 +7371,7 @@ impl NativeApplication {
 
     /// The unified diff the agent sent for a path.
     fn patch_for(&self, path: &str) -> Option<String> {
-        let session = self.agent.as_ref()?;
+        let session = self.agent_state.agent.as_ref()?;
         session.panel().patches.get(path).cloned()
     }
 
@@ -7375,7 +7385,7 @@ impl NativeApplication {
     /// budget before they are offered. The file that is open is read around
     /// the caret and not from the top to the bottom.
     pub fn refresh_agent_context(&mut self) {
-        if self.agent.is_none() {
+        if self.agent_state.agent.is_none() {
             return;
         }
         let front = front_tab(&self.groups);
@@ -7434,14 +7444,14 @@ impl NativeApplication {
             &others,
             &diagnostics,
             &codeweaver_context::BudgetPolicy::default(),
-            &mut self.context_cache,
+            &mut self.agent_state.context_cache,
             &|text| self.secrets.mask(text),
         );
         // The mark of the snapshot is kept: the routing table reads it when
         // the context is about to be sent ([ADR-0014] §5).
-        self.context_is_local_only = snapshot.local_only;
-        let material = self.pending_material.clone();
-        let Some(session) = self.agent.as_mut() else {
+        self.agent_state.context_is_local_only = snapshot.local_only;
+        let material = self.agent_state.pending_material.clone();
+        let Some(session) = self.agent_state.agent.as_mut() else {
             return;
         };
         session.panel_mut().set_context(snapshot);
@@ -7454,7 +7464,7 @@ impl NativeApplication {
 
     /// Chooses or unchooses one piece of context.
     pub fn toggle_agent_context(&mut self, index: usize) {
-        let Some(session) = self.agent.as_mut() else {
+        let Some(session) = self.agent_state.agent.as_mut() else {
             return;
         };
         let id = session
@@ -7473,7 +7483,7 @@ impl NativeApplication {
     /// one key that walks through the list is enough to choose what goes
     /// with the prompt.
     fn cycle_agent_context(&mut self) -> bool {
-        let Some(session) = self.agent.as_ref() else {
+        let Some(session) = self.agent_state.agent.as_ref() else {
             return false;
         };
         let count = session.panel().context.len();
@@ -7512,7 +7522,7 @@ impl NativeApplication {
     fn open_proposal(&self) -> Option<String> {
         let open = self.open_path()?;
         let paths = self.open_paths();
-        let session = self.agent.as_ref()?;
+        let session = self.agent_state.agent.as_ref()?;
         let proposed: Vec<String> = session
             .panel()
             .pending_diffs
@@ -7530,7 +7540,7 @@ impl NativeApplication {
         let Some(path) = self.open_proposal() else {
             return false;
         };
-        let Some(session) = self.agent.as_mut() else {
+        let Some(session) = self.agent_state.agent.as_mut() else {
             return false;
         };
         let Some(proposal) = session.panel().diff_for(&path) else {
@@ -7548,7 +7558,7 @@ impl NativeApplication {
         let Some(path) = self.open_proposal() else {
             return false;
         };
-        let Some(session) = self.agent.as_mut() else {
+        let Some(session) = self.agent_state.agent.as_mut() else {
             return false;
         };
         let Some(proposal) = session.panel().diff_for(&path) else {
@@ -7571,7 +7581,7 @@ impl NativeApplication {
         let Some(path) = self.open_proposal() else {
             return false;
         };
-        let Some(session) = self.agent.as_mut() else {
+        let Some(session) = self.agent_state.agent.as_mut() else {
             return false;
         };
         if session.panel().diff_for(&path).is_none() {
@@ -7593,8 +7603,7 @@ impl NativeApplication {
         };
         let current_version = pane.editor.version();
         let current_text = pane.editor.text();
-        let baseline = self
-            .agent
+        let baseline = self.agent_state.agent
             .as_ref()
             .and_then(|session| session.panel().diff_for(&path))
             .and_then(|proposal| {
@@ -7631,7 +7640,7 @@ impl NativeApplication {
             self.status = Some("这个改动不属于当前打开的文件".to_owned());
             return;
         }
-        let Some(session) = self.agent.as_mut() else {
+        let Some(session) = self.agent_state.agent.as_mut() else {
             return;
         };
         let approved = session.panel().approved_hunks(&pending.path);
@@ -7696,7 +7705,7 @@ impl NativeApplication {
             }
         };
 
-        let session = self.agent.as_mut().expect("the session is there");
+        let session = self.agent_state.agent.as_mut().expect("the session is there");
         session.panel_mut().record_applied(message.clone());
         self.status = Some(message);
     }
@@ -7736,7 +7745,7 @@ impl NativeApplication {
         self.sync_dirty_flags();
 
         let message = format!("冲突已合并，写入 {path}");
-        let session = self.agent.as_mut().expect("the session is there");
+        let session = self.agent_state.agent.as_mut().expect("the session is there");
         session.panel_mut().record_applied(message.clone());
         self.status = Some(message);
         true
@@ -8470,12 +8479,12 @@ impl NativeApplication {
                 }
                 None if tab == BottomTab::DebugConsole => {
                     self.console_has_focus = self.console.is_some();
-                    self.agent_input_focused = false;
+                    self.agent_state.agent_input_focused = false;
                     self.press_the_debug_panel(cursor, size);
                 }
                 None if tab == BottomTab::Terminal => {
                     self.activity_focus = false;
-                    self.agent_input_focused = false;
+                    self.agent_state.agent_input_focused = false;
                     self.terminal_has_focus = self.terminal_task.is_some();
                 }
                 None => {}
@@ -8487,7 +8496,7 @@ impl NativeApplication {
         // over the bottom of the bar, so it is not part of it.
         if layout.activity_bar.contains(cursor) && cursor.y < layout.status_bar.origin.y {
             self.take_the_keyboard_from_the_terminal();
-            self.agent_input_focused = false;
+            self.agent_state.agent_input_focused = false;
             if activity_bar::settings_rect(layout.activity_bar).contains(cursor) {
                 self.open_settings();
                 return;
@@ -8507,7 +8516,7 @@ impl NativeApplication {
         if layout.agent_panel.contains(cursor) {
             self.focus_agent_input();
             let (_, send) = agent_composer_bounds(layout.agent_panel);
-            if send.contains(cursor) && !self.agent_input.text().trim().is_empty() {
+            if send.contains(cursor) && !self.agent_state.agent_input.text().trim().is_empty() {
                 self.submit_agent_input();
             }
             return;
@@ -8518,7 +8527,7 @@ impl NativeApplication {
         if let Some(column) = column {
             self.console_has_focus = false;
             self.activity_focus = false;
-            self.agent_input_focused = false;
+            self.agent_state.agent_input_focused = false;
             self.take_the_keyboard_from_the_terminal();
             let Some(place) = layout.columns.get(column) else {
                 return;
@@ -9168,8 +9177,7 @@ impl NativeApplication {
         // same two keys serve both, and the one that is actually waiting
         // gets them.
         if control && alt {
-            let waiting_for_permission = self
-                .agent
+            let waiting_for_permission = self.agent_state.agent
                 .as_ref()
                 .and_then(|session| session.panel().pending_permission())
                 .is_some();
@@ -9179,7 +9187,7 @@ impl NativeApplication {
                     'n' => Some("reject"),
                     _ => None,
                 };
-                if let (Some(option), Some(session)) = (option, self.agent.as_mut()) {
+                if let (Some(option), Some(session)) = (option, self.agent_state.agent.as_mut()) {
                     if let Err(error) = session.answer_permission(option) {
                         tracing::warn!("could not answer the permission request: {error}");
                     }
@@ -9228,7 +9236,7 @@ impl NativeApplication {
         match letter {
             // Ctrl+. cancels the running turn.
             '.' => {
-                if let Some(session) = self.agent.as_mut()
+                if let Some(session) = self.agent_state.agent.as_mut()
                     && let Err(error) = session.cancel()
                 {
                     tracing::warn!("could not cancel the turn: {error}");
@@ -9541,7 +9549,7 @@ impl NativeApplication {
             .choose(
                 codeweaver_inference::Task::Completion,
                 codeweaver_inference::Privacy::LocalOnly,
-                self.device_state,
+                self.agent_state.device_state,
             )
             .is_ok()
     }
@@ -10486,7 +10494,7 @@ impl NativeApplication {
     fn select_bottom_tab(&mut self, tab: BottomTab) {
         self.bottom_tab = Some(tab);
         self.bottom_hidden = false;
-        self.agent_input_focused = false;
+        self.agent_state.agent_input_focused = false;
         self.activity_focus = false;
         self.terminal_has_focus = tab == BottomTab::Terminal && self.terminal_task.is_some();
         self.console_has_focus = tab == BottomTab::DebugConsole && self.console.is_some();
@@ -11402,7 +11410,7 @@ impl NativeApplication {
             bottom,
             self.sidebar.is_open() && !self.zen_mode,
             self.groups.shape(),
-            self.agent_panel_open && !self.zen_mode,
+            self.agent_state.agent_panel_open && !self.zen_mode,
             self.sidebar_width,
             self.agent_width,
             &self.split_ratios,
@@ -12192,15 +12200,15 @@ impl NativeApplication {
     /// opens it when there is something to say to the agent or to read from
     /// it. A turn of the agent opens it on its own.
     fn toggle_agent_panel(&mut self) {
-        self.agent_panel_open = !self.agent_panel_open;
-        self.agent_input_focused = self.agent_panel_open;
+        self.agent_state.agent_panel_open = !self.agent_state.agent_panel_open;
+        self.agent_state.agent_input_focused = self.agent_state.agent_panel_open;
         // The panel shows what is going to be sent, so the list is made when
         // the panel opens and not only when a prompt is sent.
-        if self.agent_panel_open {
+        if self.agent_state.agent_panel_open {
             self.refresh_agent_context();
         }
-        self.status = Some(if self.agent_panel_open {
-            if self.agent.is_some() || self.endpoint.is_some() || EndpointSettings::from_env().is_some() {
+        self.status = Some(if self.agent_state.agent_panel_open {
+            if self.agent_state.agent.is_some() || self.agent_state.endpoint.is_some() || EndpointSettings::from_env().is_some() {
                 "AI 对话已打开，输入问题后按 Enter 发送".to_owned()
             } else {
                 "请设置 CODEWEAVER_ACP_COMMAND 和 CODEWEAVER_ACP_ARGS 后启动编辑器".to_owned()
@@ -12219,33 +12227,33 @@ impl NativeApplication {
     pub fn start_agent_turn(&mut self) {
         // A turn of the agent is a thing to watch: the panel opens itself so
         // that what the agent says is not said to a closed panel.
-        self.agent_panel_open = true;
+        self.agent_state.agent_panel_open = true;
         let prompt = self.panes[front_tab(&self.groups)].editor.text();
         self.start_agent_turn_with_prompt(prompt);
     }
 
     /// Starts an agent turn with a question written by the user.
     fn start_agent_turn_with_prompt(&mut self, prompt: String) -> bool {
-        self.agent_panel_open = true;
+        self.agent_state.agent_panel_open = true;
         if prompt.trim().is_empty() {
-            self.agent_error = Some("请输入问题后再发送".to_owned());
+            self.agent_state.agent_error = Some("请输入问题后再发送".to_owned());
             return false;
         }
 
-        if self.agent.is_none() {
-            if self.starting_agent.is_some() {
+        if self.agent_state.agent.is_none() {
+            if self.agent_state.starting_agent.is_some() {
                 // The session is coming up. The question waits for it, and a
                 // newer question replaces the one that was waiting.
-                if let Some(starting) = self.starting_agent.as_mut() {
+                if let Some(starting) = self.agent_state.starting_agent.as_mut() {
                     starting.question = Some(prompt);
                     starting.submitted_draft = None;
                 }
                 self.status = Some("agent 正在启动…".to_owned());
                 return false;
             }
-            let Some(mut settings) = self.endpoint.clone().or_else(EndpointSettings::from_env)
+            let Some(mut settings) = self.agent_state.endpoint.clone().or_else(EndpointSettings::from_env)
             else {
-                self.agent_error = Some(
+                self.agent_state.agent_error = Some(
                     "the agent endpoint is not configured; set CODEWEAVER_ACP_COMMAND and CODEWEAVER_ACP_ARGS"
                         .to_owned(),
                 );
@@ -12264,12 +12272,12 @@ impl NativeApplication {
             std::thread::spawn(move || {
                 let _ = sender.send(AgentSession::start(&settings).map_err(|error| error.to_string()));
             });
-            self.starting_agent = Some(StartingAgent {
+            self.agent_state.starting_agent = Some(StartingAgent {
                 submitted_draft: None,
                 result,
                 question: Some(prompt),
             });
-            self.agent_error = None;
+            self.agent_state.agent_error = None;
             self.status = Some("agent 正在启动…".to_owned());
             return false;
         }
@@ -12281,7 +12289,7 @@ impl NativeApplication {
         // The files the user may send travel with the question, and the list
         // is up to date before it is read.
         self.refresh_agent_context();
-        if self.agent.is_none() {
+        if self.agent_state.agent.is_none() {
             return false;
         }
         // The door of the privacy: a context that is marked "only this
@@ -12290,28 +12298,28 @@ impl NativeApplication {
             return false;
         }
         let context = self.chosen_context();
-        let Some(session) = self.agent.as_mut() else {
+        let Some(session) = self.agent_state.agent.as_mut() else {
             return false;
         };
         match session.start_prompt_with_context(prompt, &context) {
             Ok(()) => {
                 // The material has gone out with the question: it is not
                 // added to the next one.
-                self.pending_material.clear();
-                self.agent_error = None;
+                self.agent_state.pending_material.clear();
+                self.agent_state.agent_error = None;
                 // The question is on its way: what it was worth and when it
                 // went out are kept, so that the work can be written down
                 // when the turn ends ([ADR-0013] §6).
                 let tokens: usize = context.iter().map(|item| item.piece.tokens()).sum();
-                self.agent_turn = Some(AgentTurn {
+                self.agent_state.agent_turn = Some(AgentTurn {
                     started_at: Instant::now(),
                     tokens: tokens + codeweaver_text::token_count(prompt),
                 });
                 true
             }
             Err(error) => {
-                self.agent_error = Some(format!("发送失败：{error}"));
-                self.status = self.agent_error.clone();
+                self.agent_state.agent_error = Some(format!("发送失败：{error}"));
+                self.status = self.agent_state.agent_error.clone();
                 false
             }
         }
@@ -12337,8 +12345,8 @@ impl NativeApplication {
     /// "somewhere else" until the user says it is local
     /// (`CODEWEAVER_AGENT_LOCAL=1`).
     fn the_context_may_leave_with(&mut self, router: &codeweaver_inference::Router) -> bool {
-        let marked = self.context_is_local_only
-            || self.pending_material.iter().any(|piece| piece.local_only);
+        let marked = self.agent_state.context_is_local_only
+            || self.agent_state.pending_material.iter().any(|piece| piece.local_only);
         if !marked {
             return true;
         }
@@ -12366,13 +12374,13 @@ impl NativeApplication {
     /// agent. The material of the question travels with it as a piece of the
     /// context, so that the model can tell the request from the material.
     fn ask_the_agent_about(&mut self, question: ai_ask::Question) -> bool {
-        self.agent_panel_open = true;
-        self.pending_material = question.pieces();
+        self.agent_state.agent_panel_open = true;
+        self.agent_state.pending_material = question.pieces();
         // The material comes from the place the question is about. When that
         // place is a file the project keeps out, the material may not leave
         // the machine either ([ADR-0014] §5).
         if self.the_front_file_is_kept_out() {
-            for piece in &mut self.pending_material {
+            for piece in &mut self.agent_state.pending_material {
                 if !piece.local_only {
                     *piece = piece.clone().local();
                 }
@@ -12381,15 +12389,14 @@ impl NativeApplication {
         // The values of the secrets of the person are hidden here, before the
         // material is shown in the panel: what the person reads in the panel
         // is what the model will get.
-        for piece in &mut self.pending_material {
+        for piece in &mut self.agent_state.pending_material {
             piece.text = self.secrets.mask(&piece.text);
         }
         let asked = self.start_agent_turn_with_prompt(question.question.clone());
         if !asked {
             // The agent is not there yet: the question waits for it, and the
             // material waits with it.
-            let said = self
-                .agent_error
+            let said = self.agent_state.agent_error
                 .clone()
                 .unwrap_or_else(|| "agent 正在启动…".to_owned());
             self.status = Some(format!("{}：{said}", question.title));
@@ -12569,7 +12576,7 @@ impl NativeApplication {
 
     /// The context the user chose to send with the question.
     fn chosen_context(&self) -> Vec<ContextItem> {
-        self.agent
+        self.agent_state.agent
             .as_ref()
             .map(|session| {
                 session
@@ -12588,31 +12595,31 @@ impl NativeApplication {
     /// endpoint. The answer is looked for between frames, the way the agent's
     /// own output is.
     fn pump_agent_start(&mut self) -> bool {
-        let Some(starting) = self.starting_agent.as_ref() else {
+        let Some(starting) = self.agent_state.starting_agent.as_ref() else {
             return false;
         };
         match starting.result.try_recv() {
             Ok(result) => {
-                let starting = self.starting_agent.take().expect("the start was checked");
+                let starting = self.agent_state.starting_agent.take().expect("the start was checked");
                 match result {
                     Ok(session) => {
-                        self.agent = Some(session);
-                        self.agent_error = None;
+                        self.agent_state.agent = Some(session);
+                        self.agent_state.agent_error = None;
                         self.status = Some("agent 已就绪".to_owned());
                         // The panel can now show what is going to be sent: the
                         // session is what holds the context.
                         self.refresh_agent_context();
                         if let Some(prompt) = starting.question
                             && self.send_agent_prompt(&prompt)
-                            && starting.submitted_draft.as_deref() == Some(self.agent_input.text())
+                            && starting.submitted_draft.as_deref() == Some(self.agent_state.agent_input.text())
                         {
-                            self.agent_input.set_text("");
+                            self.agent_state.agent_input.set_text("");
                         }
                     }
                     Err(reason) => {
-                        self.agent_error =
+                        self.agent_state.agent_error =
                             Some(format!("the agent endpoint did not start: {reason}"));
-                        self.status = self.agent_error.clone();
+                        self.status = self.agent_state.agent_error.clone();
                     }
                 }
                 true
@@ -12621,9 +12628,9 @@ impl NativeApplication {
             // The thread that was starting the session is gone without an
             // answer: it cannot have started one.
             Err(TryRecvError::Disconnected) => {
-                self.starting_agent = None;
-                self.agent_error = Some("the agent endpoint did not answer".to_owned());
-                self.status = self.agent_error.clone();
+                self.agent_state.starting_agent = None;
+                self.agent_state.agent_error = Some("the agent endpoint did not answer".to_owned());
+                self.status = self.agent_state.agent_error.clone();
                 true
             }
         }
@@ -12633,39 +12640,39 @@ impl NativeApplication {
     fn focus_agent_input(&mut self) {
         self.activity_focus = false;
         self.take_the_keyboard_from_the_terminal();
-        self.agent_panel_open = true;
-        self.agent_input_focused = true;
+        self.agent_state.agent_panel_open = true;
+        self.agent_state.agent_input_focused = true;
         self.status = Some("AI 对话输入框已聚焦；Enter 发送，Esc 返回编辑器".to_owned());
     }
 
     fn submit_agent_input(&mut self) {
-        let draft = self.agent_input.text().to_owned();
+        let draft = self.agent_state.agent_input.text().to_owned();
         let prompt = draft.trim();
         if self.start_agent_turn_with_prompt(prompt.to_owned()) {
-            self.agent_input.set_text("");
-        } else if !prompt.is_empty() && let Some(starting) = self.starting_agent.as_mut() {
+            self.agent_state.agent_input.set_text("");
+        } else if !prompt.is_empty() && let Some(starting) = self.agent_state.starting_agent.as_mut() {
             starting.submitted_draft = Some(draft);
         }
     }
 
     /// Handles text editing and submission in the AI conversation input.
     fn handle_agent_input_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        if !self.agent_panel_open || !self.agent_input_focused {
+        if !self.agent_state.agent_panel_open || !self.agent_state.agent_input_focused {
             return false;
         }
         match key {
             Key::Named(NamedKey::Escape) => {
-                self.agent_input_focused = false;
+                self.agent_state.agent_input_focused = false;
                 self.status = Some("键盘已返回编辑器".to_owned());
             }
             Key::Named(NamedKey::Enter) => self.submit_agent_input(),
-            Key::Named(NamedKey::Backspace) => self.agent_input.backspace(),
-            Key::Named(NamedKey::Delete) => self.agent_input.delete(),
-            Key::Named(NamedKey::ArrowLeft) => self.agent_input.left(),
-            Key::Named(NamedKey::ArrowRight) => self.agent_input.right(),
+            Key::Named(NamedKey::Backspace) => self.agent_state.agent_input.backspace(),
+            Key::Named(NamedKey::Delete) => self.agent_state.agent_input.delete(),
+            Key::Named(NamedKey::ArrowLeft) => self.agent_state.agent_input.left(),
+            Key::Named(NamedKey::ArrowRight) => self.agent_state.agent_input.right(),
             _ if !self.modifiers.control_key()
                 && let Some(text) = text
-                && !text.chars().any(char::is_control) => self.agent_input.type_text(text),
+                && !text.chars().any(char::is_control) => self.agent_state.agent_input.type_text(text),
             _ => {}
         }
         true
@@ -13037,14 +13044,13 @@ impl NativeApplication {
     /// says is what the routing table of [ADR-0013] §2 reads.
     fn refresh_the_state_of_the_machine_if_it_is_time(&mut self) {
         let now = Instant::now();
-        if self
-            .device_state_asked_at
+        if self.agent_state.device_state_asked_at
             .is_some_and(|asked| now.duration_since(asked) < Duration::from_secs(30))
         {
             return;
         }
-        self.device_state_asked_at = Some(now);
-        self.device_state = device::the_state_of_the_machine();
+        self.agent_state.device_state_asked_at = Some(now);
+        self.agent_state.device_state = device::the_state_of_the_machine();
     }
 
     /// Opens the panel that shows what git knows about the files.
@@ -14475,7 +14481,7 @@ impl NativeApplication {
             return;
         }
         self.take_the_keyboard_from_the_terminal();
-        self.agent_input_focused = false;
+        self.agent_state.agent_input_focused = false;
         self.git_box = Some(GitBox {
             asking: GitAsking::CloneUrl,
             input: RenameBox::message(self.translator.t("git.clone.url")),
@@ -15704,9 +15710,9 @@ impl NativeApplication {
         });
 
         lines.push(DeveloperLine::section("Agent"));
-        lines.push(match self.agent.as_ref() {
+        lines.push(match self.agent_state.agent.as_ref() {
             Some(_) => DeveloperLine::good("在".to_owned()),
-            None => match self.agent_error.as_ref() {
+            None => match self.agent_state.agent_error.as_ref() {
                 Some(error) => DeveloperLine::warning(format!("不可用：{error}")),
                 None => DeveloperLine::text("没有连".to_owned()),
             },
@@ -15806,7 +15812,7 @@ impl NativeApplication {
             self.page_in_front(),
             Some(TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts)
         );
-        let the_editor_has_it = !self.agent_input_focused
+        let the_editor_has_it = !self.agent_state.agent_input_focused
             && !self.activity_focus
             && !self.terminal_has_focus
             && !self.console_receives_input()
@@ -16173,7 +16179,7 @@ impl NativeApplication {
             "view.zenMode" => {
                 self.zen_mode = !self.zen_mode;
                 self.take_the_keyboard_from_the_terminal();
-                self.agent_input_focused = false;
+                self.agent_state.agent_input_focused = false;
                 self.activity_focus = false;
                 self.save_session();
             }
@@ -16722,11 +16728,11 @@ impl NativeApplication {
         // The model of the vectors is worked out before the thread starts: the
         // thread does not have the settings of the person.
         let backend =
-            ai_endpoints::the_embedding_backend_on(&self.user_settings, self.device_state);
+            ai_endpoints::the_embedding_backend_on(&self.user_settings, self.agent_state.device_state);
         // Where the vectors come from, in the words of the program that is
         // started: the address of the endpoint and the model to ask for.
         let endpoint =
-            ai_endpoints::the_endpoint_of_the_semantic_index(&self.user_settings, self.device_state);
+            ai_endpoints::the_endpoint_of_the_semantic_index(&self.user_settings, self.agent_state.device_state);
         // The file the program of the index writes down, and the editor reads
         // back.
         let building = index_process::the_file_of_the_building_index(path.as_deref());
@@ -18567,8 +18573,8 @@ impl ApplicationHandler for NativeApplication {
                         let before = self.panes[front_tab(&self.groups)].editor.buffer().version();
                         if let Some(find) = self.find.as_mut() {
                             find.type_text(&self.panes[front_tab(&self.groups)].editor, &text);
-                        } else if self.agent_panel_open && self.agent_input_focused {
-                            self.agent_input.type_text(&text);
+                        } else if self.agent_state.agent_panel_open && self.agent_state.agent_input_focused {
+                            self.agent_state.agent_input.type_text(&text);
                         } else if let Some(rename) = self.rename_box.as_mut() {
                             rename.type_text(&text);
                         } else if let Some(save_as) = self.save_as_box.as_mut() {
@@ -18755,9 +18761,9 @@ impl ApplicationHandler for NativeApplication {
                             (pixels.y / window.scale_factor()) as f32
                         }
                     };
-                    let limit = self.agent_scroll_limit.get();
-                    let offset = (self.agent_scroll.get().unwrap_or(limit) - pixels).clamp(0.0, limit);
-                    self.agent_scroll.set((offset < limit).then_some(offset));
+                    let limit = self.agent_state.agent_scroll_limit.get();
+                    let offset = (self.agent_state.agent_scroll.get().unwrap_or(limit) - pixels).clamp(0.0, limit);
+                    self.agent_state.agent_scroll.set((offset < limit).then_some(offset));
                     window.request_redraw();
                     return;
                 }
@@ -19379,7 +19385,7 @@ impl ApplicationHandler for NativeApplication {
                 let layout = self.window_layout(size);
                 let focus_bounds = if !self.window_focused || self.a_modal_is_open() {
                     None
-                } else if self.agent_input_focused {
+                } else if self.agent_state.agent_input_focused {
                     Some(layout.agent_panel)
                 } else if self.activity_focus {
                     Some(layout.activity_bar)
@@ -19461,14 +19467,14 @@ impl ApplicationHandler for NativeApplication {
                         problems: &problems,
                         problem_filter: &self.problem_filter,
                         focus_bounds,
-                        agent: self.agent.as_ref(),
-                        agent_error: self.agent_error.as_deref(),
-                        agent_history_text: self.agent_history_text.as_deref(),
-                        agent_input: &self.agent_input,
-                        agent_input_focused: self.agent_input_focused,
+                        agent: self.agent_state.agent.as_ref(),
+                        agent_error: self.agent_state.agent_error.as_deref(),
+                        agent_history_text: self.agent_state.agent_history_text.as_deref(),
+                        agent_input: &self.agent_state.agent_input,
+                        agent_input_focused: self.agent_state.agent_input_focused,
                         explorer_focus: self.explorer_focus,
-                        agent_scroll: &self.agent_scroll,
-                        agent_scroll_limit: &self.agent_scroll_limit,
+                        agent_scroll: &self.agent_state.agent_scroll,
+                        agent_scroll_limit: &self.agent_state.agent_scroll_limit,
                         status,
                         sidebar: self.sidebar.clone(),
                         sidebar_title,
@@ -26862,7 +26868,7 @@ mod tests {
         app.sync_dirty_flags();
 
         // The keyboard walks into the input of the agent.
-        app.agent_input_focused = true;
+        app.agent_state.agent_input_focused = true;
         app.pump_auto_save();
         app.sync_dirty_flags();
 
@@ -26886,7 +26892,7 @@ mod tests {
         app.sync_dirty_flags();
 
         app.pump_auto_save();
-        app.agent_input_focused = true;
+        app.agent_state.agent_input_focused = true;
         app.pump_auto_save();
         app.sync_dirty_flags();
 
@@ -27759,6 +27765,49 @@ mod tests {
         let text = fs::read_to_string(&path).expect("the file is read");
         assert!(text.contains("editor.tabSize"), "got {text}");
         assert!(text.contains("8"), "got {text}");
+    }
+
+    #[test]
+    fn the_settings_of_the_folder_are_shown_on_the_page_with_their_kind() {
+        let (_, file) = a_workspace_with_a_folder_that_has_settings(
+            "folder-scope-kind",
+            "{ \"editor.tabSize\": 8 }",
+            "{}",
+        );
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.open_file(&file);
+        app.open_settings();
+
+        let page = app.settings_page.as_mut().expect("the page is open");
+        page.set_scope(SettingScope::Folder);
+        app.reload_the_settings_page();
+
+        let page = app.settings_page.as_ref().expect("the page is open");
+        assert_eq!(
+            page.value_of(settings::TAB_SIZE),
+            Some(SettingValue::Number(8.0)),
+            "the number of the folder is shown as a number"
+        );
+    }
+
+    #[test]
+    fn the_settings_of_the_workspace_are_shown_on_the_page_with_their_kind() {
+        let (_, file) =
+            a_workspace_file_with_settings("workspace-scope-kind", "{ \"editor.tabSize\": 8 }");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.open_file(&file);
+        app.open_settings();
+
+        let page = app.settings_page.as_mut().expect("the page is open");
+        page.set_scope(SettingScope::Workspace);
+        app.reload_the_settings_page();
+
+        let page = app.settings_page.as_ref().expect("the page is open");
+        assert_eq!(
+            page.value_of(settings::TAB_SIZE),
+            Some(SettingValue::Number(8.0)),
+            "the number of the workspace is shown as a number"
+        );
     }
 
     #[test]
@@ -32504,8 +32553,8 @@ mod tests {
 
         app.toggle_agent_panel();
 
-        assert!(app.agent_panel_open);
-        assert!(app.agent_input_focused);
+        assert!(app.agent_state.agent_panel_open);
+        assert!(app.agent_state.agent_input_focused);
     }
 
     #[test]
@@ -32521,8 +32570,8 @@ mod tests {
             &layout,
         );
 
-        assert!(app.agent_panel_open);
-        assert!(app.agent_input_focused);
+        assert!(app.agent_state.agent_panel_open);
+        assert!(app.agent_state.agent_input_focused);
     }
 
     #[test]
@@ -32597,11 +32646,11 @@ mod tests {
         app.focus_agent_input();
 
         assert!(app.handle_agent_input_key(&character("h"), Some("hello")));
-        assert_eq!(app.agent_input.text(), "hello");
+        assert_eq!(app.agent_state.agent_input.text(), "hello");
         assert!(app.handle_agent_input_key(&named(NamedKey::Backspace), None));
-        assert_eq!(app.agent_input.text(), "hell");
+        assert_eq!(app.agent_state.agent_input.text(), "hell");
         assert!(app.handle_agent_input_key(&named(NamedKey::Escape), None));
-        assert!(!app.agent_input_focused);
+        assert!(!app.agent_state.agent_input_focused);
     }
 
     #[test]
@@ -32631,14 +32680,14 @@ mod tests {
 
         assert!(app.handle_agent_input_key(&named(NamedKey::Enter), None));
 
-        assert!(app.agent.is_none());
-        assert_eq!(app.agent_error.as_deref(), Some("请输入问题后再发送"));
+        assert!(app.agent_state.agent.is_none());
+        assert_eq!(app.agent_state.agent_error.as_deref(), Some("请输入问题后再发送"));
     }
 
     #[test]
     fn the_window_does_not_wait_for_the_agent_endpoint() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.endpoint = Some(EndpointSettings {
+        app.agent_state.endpoint = Some(EndpointSettings {
             program: "codeweaver-no-such-agent-endpoint".to_owned(),
             args: Vec::new(),
             cwd: std::env::temp_dir(),
@@ -32651,20 +32700,20 @@ mod tests {
             "the question returns at once, the endpoint is started behind it"
         );
         assert!(
-            app.starting_agent.is_some(),
+            app.agent_state.starting_agent.is_some(),
             "the session that is coming up is remembered"
         );
 
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.starting_agent.is_some() && Instant::now() < deadline {
+        while app.agent_state.starting_agent.is_some() && Instant::now() < deadline {
             app.pump_agent_start();
             std::thread::sleep(Duration::from_millis(10));
         }
 
-        assert!(app.starting_agent.is_none(), "the attempt is over");
-        assert!(app.agent.is_none(), "no session was opened");
+        assert!(app.agent_state.starting_agent.is_none(), "the attempt is over");
+        assert!(app.agent_state.agent.is_none(), "no session was opened");
         assert!(
-            app.agent_error.is_some(),
+            app.agent_state.agent_error.is_some(),
             "the reason the endpoint did not start is reported"
         );
     }
@@ -32698,14 +32747,14 @@ mod tests {
             cwd: directory,
         }).unwrap();
         session.start_prompt_with_context("Propose a change", &[]).unwrap();
-        app.agent = Some(session);
+        app.agent_state.agent = Some(session);
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while app.agent.as_ref().unwrap().is_running() && std::time::Instant::now() < deadline {
+        while app.agent_state.agent.as_ref().unwrap().is_running() && std::time::Instant::now() < deadline {
             app.pump_agent();
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let panel = app.agent.as_ref().unwrap().panel();
+        let panel = app.agent_state.agent.as_ref().unwrap().panel();
         assert_eq!(panel.last_stop_reason, Some(codeweaver_agent_acp::StopReason::EndTurn));
         assert!(panel.diff_previews.is_empty());
         assert_eq!(panel.diff_for("fixture.txt").unwrap().hunks.len(), 2);
@@ -32753,10 +32802,10 @@ mod tests {
             args: vec![fixture.to_string_lossy().into_owned(), "context".into()],
             cwd: directory,
         }).unwrap();
-        app.agent = Some(session);
+        app.agent_state.agent = Some(session);
         app.refresh_agent_context();
 
-        let panel = app.agent.as_ref().unwrap().panel();
+        let panel = app.agent_state.agent.as_ref().unwrap().panel();
         let head = panel
             .context
             .iter()
@@ -32783,7 +32832,7 @@ mod tests {
             text.len()
         );
         // The prefix is the part that does not move while the person types.
-        let snapshot = app.agent.as_ref().unwrap().panel().snapshot.as_ref();
+        let snapshot = app.agent_state.agent.as_ref().unwrap().panel().snapshot.as_ref();
         assert!(snapshot.is_some(), "the snapshot is kept");
         assert!(!snapshot.unwrap().prefix_id.is_empty());
     }
@@ -32839,15 +32888,15 @@ mod tests {
             cwd: directory,
         }).unwrap();
         session.start_prompt_with_context("Propose a change", &[]).unwrap();
-        app.agent = Some(session);
+        app.agent_state.agent = Some(session);
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while app.agent.as_ref().unwrap().is_running() && std::time::Instant::now() < deadline {
+        while app.agent_state.agent.as_ref().unwrap().is_running() && std::time::Instant::now() < deadline {
             app.pump_agent();
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(
-            app.agent.as_ref().unwrap().panel().diff_for("fixture.txt").unwrap().hunks.len(),
+            app.agent_state.agent.as_ref().unwrap().panel().diff_for("fixture.txt").unwrap().hunks.len(),
             2
         );
 
@@ -32871,7 +32920,7 @@ mod tests {
             "Ctrl+Alt+Enter writes the approved blocks"
         );
 
-        let proposal = app.agent.as_ref().unwrap().panel().diff_for("fixture.txt").unwrap();
+        let proposal = app.agent_state.agent.as_ref().unwrap().panel().diff_for("fixture.txt").unwrap();
         assert_eq!(proposal.approved_count(), 1, "one block is approved");
         assert_eq!(
             app.panes[front_tab(&app.groups)].editor.text(),
@@ -32888,7 +32937,7 @@ mod tests {
     #[test]
     fn a_submitted_agent_question_is_kept_when_the_endpoint_cannot_start() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.endpoint = Some(EndpointSettings {
+        app.agent_state.endpoint = Some(EndpointSettings {
             program: "codeweaver-endpoint-that-does-not-exist.exe".to_owned(),
             args: Vec::new(),
             cwd: scratch_dir("agent-input-endpoint"),
@@ -32898,20 +32947,20 @@ mod tests {
 
         assert!(app.handle_agent_input_key(&named(NamedKey::Enter), None));
 
-        assert_eq!(app.agent_input.text(), "explain this code");
+        assert_eq!(app.agent_state.agent_input.text(), "explain this code");
 
         // The endpoint is started behind the window, so the reason it cannot
         // start is reported by the next frame and not by the key press.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.starting_agent.is_some() && Instant::now() < deadline {
+        while app.agent_state.starting_agent.is_some() && Instant::now() < deadline {
             app.pump_agent_start();
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(
-            app.agent_error.is_some(),
+            app.agent_state.agent_error.is_some(),
             "the missing endpoint is reported"
         );
-        assert_eq!(app.agent_input.text(), "explain this code");
+        assert_eq!(app.agent_state.agent_input.text(), "explain this code");
     }
 
     // ---- DF-1004: the extensions are installed, taken away, and read again.
@@ -33114,7 +33163,7 @@ mod tests {
 
         app.ask_the_agent_about(question);
 
-        let material = &app.pending_material;
+        let material = &app.agent_state.pending_material;
         assert_eq!(material.len(), 1);
         assert!(
             !material[0].text.contains("ghp_abcdefghijklmnop"),
@@ -34576,7 +34625,7 @@ mod tests {
     /// thing they ask about travels with the question as a piece of the
     /// context of its own kind.
     fn the_material(app: &NativeApplication) -> Vec<codeweaver_context::Piece> {
-        app.pending_material.clone()
+        app.agent_state.pending_material.clone()
     }
 
     #[test]
@@ -34591,7 +34640,7 @@ mod tests {
 
         app.ask_about_the_selection();
 
-        assert!(app.agent_panel_open, "the panel of the agent opens itself");
+        assert!(app.agent_state.agent_panel_open, "the panel of the agent opens itself");
         let material = the_material(&app);
         assert_eq!(material.len(), 1, "the question carries one piece");
         assert_eq!(material[0].kind, codeweaver_context::PieceKind::Material);
@@ -34759,7 +34808,7 @@ mod tests {
     #[test]
     fn a_context_that_is_not_marked_may_leave() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.context_is_local_only = false;
+        app.agent_state.context_is_local_only = false;
 
         assert!(
             app.the_context_may_leave_with(&an_agent_that_is_not_local()),
@@ -34770,7 +34819,7 @@ mod tests {
     #[test]
     fn a_context_marked_local_only_does_not_go_to_an_endpoint_that_is_not_local() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.context_is_local_only = true;
+        app.agent_state.context_is_local_only = true;
 
         assert!(
             !app.the_context_may_leave_with(&an_agent_that_is_not_local()),
@@ -34784,7 +34833,7 @@ mod tests {
     #[test]
     fn a_context_marked_local_only_goes_to_an_endpoint_that_is_local() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.context_is_local_only = true;
+        app.agent_state.context_is_local_only = true;
         let router = codeweaver_inference::Router::of(vec![codeweaver_inference::Route::local(
             codeweaver_inference::Task::Question,
             "the-agent",
