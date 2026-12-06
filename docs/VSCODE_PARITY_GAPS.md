@@ -52,8 +52,9 @@
 | 第 3 批 | P1-14 诊断 · P1-15 语义 token · P1-16 代码操作 | ✅ 已补 |
 | 第 3 批 | P1-10 auto surround（选中后打引号包住） | ✅ 已补 |
 | 第 3 批 | P1-13 cursorUndo（Ctrl+U 回到上次的光标位置） | ✅ 已补 |
+| 第 4 批 | P2-3 fuzzy 搜索 + 最近使用（命令面板 / 快速打开） | ✅ 已补 |
 | 未动 | P1-11 片段联动 | ⬜ 未做 |
-| 未动 | P2-1 ～ P2-23 | ⬜ 未做 |
+| 未动 | P2-1、P2-2、P2-4 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -90,33 +91,33 @@
 
 ## P2：工作台与生态
 
-一条未动。
+做了一条：P2-3。其余一条未动。
 
-| # | 差距 | 我们的现状（证据） | VS Code 参考 |
-|---|---|---|---|
-| P2-1 | **改键不落盘** | `lib.rs:5661` 只调 `commands.rebind(...)`（内存）；`crates/platform/src/config/keybindings.rs` 全文只有 `parse/read/load/apply`，**没有写盘函数** | `vs/workbench/contrib/preferences/browser/keybindingsEditor.ts:264` |
-| P2-2 | **context key 只有 6 个** | `lib.rs:14345-14368` 只设 `hasFile/editorTextFocus/editorReadonly/editorHasSelection/hasWorkspace/resourceLangId`；`when` 表达式解析器（`crates/platform/src/config/when.rs`）其实早写好了，等于半空转 | `vs/editor/common/editorContextKeys.ts`（61 处） |
-| P2-3 | **命令面板与快速打开是子串匹配，没有 fuzzy、没有最近使用** | `crates/platform/src/ui/command_palette.rs:211` 与 `crates/platform/src/ui/quick_open.rs:135` 都用 `contains`；命令顺序是 id 字典序 | `vs/base/common/fuzzyScorer.ts` |
-| P2-4 | **快速打开没有 `>`/`:` 前缀** | `Ctrl+P` 与命令面板是两个独立面板（`lib.rs:15272` vs `14430`），没有「`>` 切命令」「`:` 跳行」 | `vs/workbench/browser/parts/editor/editorQuickAccess.ts:16` |
-| P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | `vs/workbench/contrib/files/common/explorerModel.ts` |
-| P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | `vs/workbench/contrib/files/browser/fileActions.ts` |
-| P2-7 | **工作区设置只有字号生效** | `crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | `vs/workbench/services/configuration/common/configurationModels.ts` |
-| P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | `crates/platform/src/ui/settings.rs:83` `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
-| P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | `vs/workbench/contrib/scm/common/scmService.ts` |
-| P2-10 | **提交信息框是空的** | `lib.rs:12449` 只弹一个空输入框，无生成、无历史复用 | `vs/workbench/contrib/scm/browser/scmViewPane.ts` |
-| P2-11 | **任务系统只有一个「构建」按钮** | `crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | `vs/workbench/contrib/tasks/browser/taskService.ts` |
-| P2-12 | **终端单实例、无 profile、无 shell integration** | `lib.rs:679` `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:268` 硬编码 `cmd.exe`/`sh` | `vs/platform/terminal/common/terminalProfiles.ts` |
-| P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | `vs/workbench/contrib/debug/browser/debugAdapterManager.ts` |
-| P2-14 | **扩展贡献点窄** | `crates/extensions/src/compat.rs:371` 只有 commands/views/menus/themes/languages/snippets/grammars；没有 keybindings/configuration/debuggers/taskDefinitions | `vs/workbench/api/common/extHostLanguageFeatures.ts` |
-| P2-15 | **无 Toast / 通知中心** | 所有反馈都走状态栏单行 `self.status`（`lib.rs:2002` `refuse`）；`toast`/`notification` 在 `crates/platform/src` 零命中 | `vs/workbench/browser/parts/notifications/notificationsToasts.ts` |
-| P2-16 | **面包屑只有路径，没有符号层级** | `crates/platform/src/editor/breadcrumbs.rs:1` 的 `Crumb` 只有 label/path/file | `vs/workbench/browser/parts/editor/breadcrumbsModel.ts` |
-| P2-17 | **没有可访问性层** | `crates/platform/src` 搜 `accessibility`/`aria-label` 零命中；渲染是自绘 `FrameScene`，无语义树 | `vs/platform/accessibility/browser/accessibleView.ts` |
-| P2-18 | **四个语言能力缺席** | `textDocument/documentLink`、`textDocument/foldingRange`、`textDocument/selectionRange`、`textDocument/documentColor` 全部零命中（折叠目前只靠 Tree-sitter） | `vs/editor/contrib/links/browser/getLinks.ts` |
-| P2-19 | **没有 `files.eol`、没有 insertFinalNewline/trimFinalNewlines** | `crates/workspace/src/lib.rs:99` `LineEnding{Lf,Crlf}`；`files.eol` 零命中；混合行尾不提示（`workspace/src/lib.rs:441` 明确断言不重写） | `vs/workbench/contrib/files/browser/files.contribution.ts:238` |
-| P2-20 | **没有真正的目录级文件监听** | `crates/workspace/src/watch.rs:18` 注释明说「不监视目录，也不找新文件」；只轮询已打开文件的 len+mtime | `vs/platform/files/node/watcher.ts` |
-| P2-21 | **热退出没有窗口会话隔离** | `crates/platform/src/config/hot_exit.rs:128` 备份按文件平铺在一个目录，`read_all` 读回**全部**备份 → 任何窗口启动都会恢复所有窗口的未保存内容 | `vs/workbench/services/workingCopy/common/workingCopyBackupService.ts` |
-| P2-22 | **格式化的时机不对** | `lib.rs:3127` 先写盘、**之后**再格式化并二次写盘（`lib.rs:3140`）；而二次写盘保存的是「当前活动标签」`lib.rs:7299`，期间切标签页就会存错文件 | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts`（格式化在写入前） |
-| P2-23 | **没有 save participant / 扩展保存钩子** | `willSave`/`didSave`/`saveParticipant` 全仓零命中 | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts` |
+| # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
+|---|---|---|---|---|---|
+| P2-1 | **改键不落盘** | `lib.rs:5661` 只调 `commands.rebind(...)`（内存）；`crates/platform/src/config/keybindings.rs` 全文只有 `parse/read/load/apply`，**没有写盘函数** | — | `vs/workbench/contrib/preferences/browser/keybindingsEditor.ts:264` |
+| P2-2 | **context key 只有 6 个** | `lib.rs:14345-14368` 只设 `hasFile/editorTextFocus/editorReadonly/editorHasSelection/hasWorkspace/resourceLangId`；`when` 表达式解析器（`crates/platform/src/config/when.rs`）其实早写好了，等于半空转 | — | `vs/editor/common/editorContextKeys.ts`（61 处） |
+| P2-3 | **命令面板与快速打开是子串匹配，没有 fuzzy、没有最近使用** | 原来：`crates/platform/src/ui/command_palette.rs:211` 与 `crates/platform/src/ui/quick_open.rs:135` 都用 `contains`；命令顺序是 id 字典序 | ✅ 三个面板共用一个 fuzzy 评分器（`crates/platform/src/fuzzy.rs`，照 VS Code 的逐字加分）；命令面板与快速打开按分数排序，最近用过的命令与文件存进 `recent.json`，空查询时置顶 | `vs/base/common/fuzzyScorer.ts` |
+| P2-4 | **快速打开没有 `>`/`:` 前缀** | `Ctrl+P` 与命令面板是两个独立面板（`lib.rs:15272` vs `14430`），没有「`>` 切命令」「`:` 跳行」 | — | `vs/workbench/browser/parts/editor/editorQuickAccess.ts:16` |
+| P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | — | `vs/workbench/contrib/files/common/explorerModel.ts` |
+| P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | — | `vs/workbench/contrib/files/browser/fileActions.ts` |
+| P2-7 | **工作区设置只有字号生效** | `crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | — | `vs/workbench/services/configuration/common/configurationModels.ts` |
+| P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | `crates/platform/src/ui/settings.rs:83` `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | — | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
+| P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | — | `vs/workbench/contrib/scm/common/scmService.ts` |
+| P2-10 | **提交信息框是空的** | `lib.rs:12449` 只弹一个空输入框，无生成、无历史复用 | — | `vs/workbench/contrib/scm/browser/scmViewPane.ts` |
+| P2-11 | **任务系统只有一个「构建」按钮** | `crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | — | `vs/workbench/contrib/tasks/browser/taskService.ts` |
+| P2-12 | **终端单实例、无 profile、无 shell integration** | `lib.rs:679` `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:268` 硬编码 `cmd.exe`/`sh` | — | `vs/platform/terminal/common/terminalProfiles.ts` |
+| P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | — | `vs/workbench/contrib/debug/browser/debugAdapterManager.ts` |
+| P2-14 | **扩展贡献点窄** | `crates/extensions/src/compat.rs:371` 只有 commands/views/menus/themes/languages/snippets/grammars；没有 keybindings/configuration/debuggers/taskDefinitions | — | `vs/workbench/api/common/extHostLanguageFeatures.ts` |
+| P2-15 | **无 Toast / 通知中心** | 所有反馈都走状态栏单行 `self.status`（`lib.rs:2002` `refuse`）；`toast`/`notification` 在 `crates/platform/src` 零命中 | — | `vs/workbench/browser/parts/notifications/notificationsToasts.ts` |
+| P2-16 | **面包屑只有路径，没有符号层级** | `crates/platform/src/editor/breadcrumbs.rs:1` 的 `Crumb` 只有 label/path/file | — | `vs/workbench/browser/parts/editor/breadcrumbsModel.ts` |
+| P2-17 | **没有可访问性层** | `crates/platform/src` 搜 `accessibility`/`aria-label` 零命中；渲染是自绘 `FrameScene`，无语义树 | — | `vs/platform/accessibility/browser/accessibleView.ts` |
+| P2-18 | **四个语言能力缺席** | `textDocument/documentLink`、`textDocument/foldingRange`、`textDocument/selectionRange`、`textDocument/documentColor` 全部零命中（折叠目前只靠 Tree-sitter） | — | `vs/editor/contrib/links/browser/getLinks.ts` |
+| P2-19 | **没有 `files.eol`、没有 insertFinalNewline/trimFinalNewlines** | `crates/workspace/src/lib.rs:99` `LineEnding{Lf,Crlf}`；`files.eol` 零命中；混合行尾不提示（`workspace/src/lib.rs:441` 明确断言不重写） | — | `vs/workbench/contrib/files/browser/files.contribution.ts:238` |
+| P2-20 | **没有真正的目录级文件监听** | `crates/workspace/src/watch.rs:18` 注释明说「不监视目录，也不找新文件」；只轮询已打开文件的 len+mtime | — | `vs/platform/files/node/watcher.ts` |
+| P2-21 | **热退出没有窗口会话隔离** | `crates/platform/src/config/hot_exit.rs:128` 备份按文件平铺在一个目录，`read_all` 读回**全部**备份 → 任何窗口启动都会恢复所有窗口的未保存内容 | — | `vs/workbench/services/workingCopy/common/workingCopyBackupService.ts` |
+| P2-22 | **格式化的时机不对** | `lib.rs:3127` 先写盘、**之后**再格式化并二次写盘（`lib.rs:3140`）；而二次写盘保存的是「当前活动标签」`lib.rs:7299`，期间切标签页就会存错文件 | — | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts`（格式化在写入前） |
+| P2-23 | **没有 save participant / 扩展保存钩子** | `willSave`/`didSave`/`saveParticipant` 全仓零命中 | — | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts` |
 
 ---
 
@@ -131,7 +132,7 @@ P2 按原来的分组推进：
 
 **第 2 批（工作台「可配置」名实一致）**
 P2-1 改键落盘 · P2-2 context key 补齐 · P2-7/P2-8 设置作用域 ·
-P2-5 文件树多选与角标 · P2-3 fuzzy 搜索（一次改动同时喂饱命令面板与快速打开）。
+P2-5 文件树多选与角标。（P2-3 fuzzy 搜索已补，见上面「fuzzy 搜索与最近使用」。）
 
 **第 3 批（生态与工程化）**
 P2-9 Git hunk 级 · P2-11 任务系统 · P2-12 终端 profile ·
@@ -228,6 +229,35 @@ VS Code 的光标重做是 Ctrl+Shift+U，本编辑器那个键给了「运行�
   页签——改 `BottomTab` 枚举会牵动既有测试。
 - 「另存为」复用 P0-5 的路径输入框。
 
+### fuzzy 搜索与最近使用
+
+**评分器**：三个面板共用一个，`crates/platform/src/fuzzy.rs`。补全、命令面板、
+快速打开问的是同一个问题，所以给的是同一个答案。
+
+评分照 `vscode-main/src/vs/base/common/fuzzyScorer.ts` 的 `computeCharScore`
+抄，**逐字累加**：
+
+- 每个对上的字 +1；
+- **挨着的字更值钱**：一串里第二个 +6、第三个 +12、第四个 +18，再往后 +3
+  一个（VS Code 的 `min(seq,3)*6 + max(0,seq-3)*3`）；
+- 大小写相同再 +1；
+- 文字的**第一个字** +8；**分隔符之后**（`/ \ _ - . 空格 ' " :`）+4 或 +5
+  （路径分隔符算 5）；**驼峰的拐角**（`FooBar` 的 `B`）+2，但挨着的字不给；
+- **文字以这个词开头**额外 +10000——这就是 VS Code 的「前缀匹配」那档分，
+  写名字的开头一定找得到那个名字。
+
+**没抄的部分**：VS Code 用一个矩阵找「词在文字里的最佳摆法」，这里取**第一个
+能放的位置**。绝大多数情况答案一样（`fb` 在 `FooBar` 里都落在 `F` 和 `B`），
+但遇到同一个字出现多次时可能选到次优的那一处。
+
+**最近使用**：存 `recent.json`，跟会话文件放在一起（命令 20 条、文件 20 条，
+新的在前）。命令面板与快速打开**空查询时**把最近用过的排在前面，其余按分组
+顺序（命令）或文件顺序（快速打开）；**一旦写了字就按 fuzzy 分数排**，最近使用
+不再占头——这跟 VS Code 一致。
+
+**窗口恢复不算「打开过文件」**：把窗口放回来时打开的那些文件**不记进最近使用**，
+否则每次启动都会把上次关窗时的文件顶到最前面。
+
 ### 语义 token 与诊断
 
 - 渲染层没有 italic/bold（`TextStyle` 只有 color/size/line_height/family），
@@ -273,3 +303,7 @@ VS Code 的光标重做是 Ctrl+Shift+U，本编辑器那个键给了「运行�
   只是操作面停在文件级。
 - **热退出**：每 5 秒备份一次、启动时恢复，都有了；缺的是窗口会话隔离与更短的周期。
 - **hover**：走通用请求通道实现了（`lib.rs:9035`），只是没有独立协议类型与能力声明。
+- **fuzzy 搜索与最近使用**：**已经补上了**（`crates/platform/src/fuzzy.rs` 评分器 +
+  `crates/platform/src/workbench/recent.rs` 的 `recent.json`）。命令面板、快速打开、
+  补全三处都按 fuzzy 分数排；空查询时最近用过的置顶。见上面「fuzzy 搜索与最近使用」。
+  快速打开**没有** `>`/`:` 前缀，那是 P2-4，还没做。

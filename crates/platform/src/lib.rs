@@ -19144,7 +19144,11 @@ fn push_the_text_of_a_column(
     pane: &mut EditorPane,
     overlay: FindOverlay,
     breakpoints: &[BreakpointMark],
-    input: &TextInputState,
+    // The text of an input method that is not committed yet. It is drawn only
+    // by the box that has the keyboard: a composition that is drawn in the
+    // document while the keys go to a box of the window is drawn in the wrong
+    // place.
+    preedit: &str,
     git_marks: Option<&std::collections::BTreeMap<usize, git::LineChange>>,
     ghost: Option<&str>,
     measurer: &mut RendererMeasurer,
@@ -19236,7 +19240,7 @@ fn push_the_text_of_a_column(
     view.draw(
         scene,
         editor,
-        input.preedit(),
+        preedit,
         body,
         BodyOverlay {
             find: overlay,
@@ -19358,6 +19362,14 @@ fn build_scene(
     // The colors of the window come from the theme that is in force:
     // every part of the window is drawn with them.
     let theme = chrome.theme;
+    // The text of an input method that is being composed belongs to the box
+    // that has the keyboard. While the input of the AI conversation has it,
+    // the document draws no composition: the composition is in that box.
+    let document_preedit = if chrome.agent_input_focused {
+        ""
+    } else {
+        input.preedit()
+    };
 
     // The window is cleared with the color of the theme, so the places that
     // no part of the window covers are not the color of some other theme.
@@ -19588,7 +19600,7 @@ fn build_scene(
                 pane,
                 overlay,
                 &column.breakpoints,
-                input,
+                document_preedit,
                 git_marks,
                 // The suggestion of the model stands at the caret of the
                 // column that has the keyboard.
@@ -19623,6 +19635,9 @@ fn build_scene(
             chrome.agent_history_text,
             chrome.agent_input,
             chrome.agent_input_focused,
+            // The composition of the input method is in the box that has the
+            // keyboard, which is this one while it is focused.
+            if chrome.agent_input_focused { input.preedit() } else { "" },
             chrome.agent_scroll,
             chrome.agent_scroll_limit,
             chrome.conflicts.as_ref(),
@@ -21481,6 +21496,24 @@ fn write_windows_clipboard(value: &str) -> Result<(), String> {
     if status.success() { Ok(()) } else { Err(status.to_string()) }
 }
 
+/// The text the composer of the AI conversation shows, and where the caret
+/// stands in it, counted in bytes.
+///
+/// The composition of the input method goes where the next character would
+/// go, and the caret stands after it: the person is still writing that
+/// character, and what follows it comes after it.
+fn the_question_of_the_composer(input: &RenameBox, preedit: &str) -> (String, usize) {
+    let text = input.text();
+    let at = input.caret().min(text.len());
+    let at = if text.is_char_boundary(at) { at } else { 0 };
+    let mut question = String::with_capacity(text.len() + preedit.len());
+    question.push_str(&text[..at]);
+    question.push_str(preedit);
+    let caret = question.len();
+    question.push_str(&text[at..]);
+    (question, caret)
+}
+
 fn agent_composer_bounds(panel: Rect) -> (Rect, Rect) {
     let input = Rect::new(
         panel.origin.x + 12.0,
@@ -21504,6 +21537,11 @@ fn push_agent_panel(
     agent_history_text: Option<&str>,
     input: &RenameBox,
     input_focused: bool,
+    // The text of the input method that is not committed yet. It is written at
+    // the caret of the box, because that is where the box would put it: a
+    // composition that is not shown is a box that looks like it did not hear
+    // the keys.
+    preedit: &str,
     scroll: &std::cell::Cell<Option<f32>>,
     scroll_limit: &std::cell::Cell<f32>,
     conflict: Option<&ConflictView>,
@@ -21811,22 +21849,41 @@ fn push_agent_panel(
         if input_focused { theme.window.focus_border } else { theme.window.input_border },
         panel,
     );
-    let question = if input.text().is_empty() {
+    let (question, caret) = the_question_of_the_composer(input, preedit);
+    let empty = question.is_empty();
+    let shown = if empty {
         "询问代码、解释错误或要求修改…".to_owned()
     } else {
-        input.text().to_owned()
+        question.clone()
     };
     scene.push_text(
-        question,
+        shown,
         Rect::new(input_box.origin.x + 12.0, input_box.origin.y + 9.0, input_box.size.width - 24.0, 26.0),
         TextStyle {
             clip: input_box,
-             color: if input.text().is_empty() { theme.window.text_muted } else { theme.window.input_foreground },
+             color: if empty { theme.window.text_muted } else { theme.window.input_foreground },
             font_size: 13.0,
             line_height: 20.0,
             family: TextFamily::SansSerif,
         },
     );
+    // The caret of the box stands where the next character would go: a box
+    // that has the keyboard and shows nothing looks like a box that is not
+    // there at all.
+    if input_focused && !empty {
+        let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        let before = measurer.measure(&question[..caret], 13.0).width;
+        scene.push_quad(
+            Rect::new(
+                input_box.origin.x + 12.0 + before,
+                input_box.origin.y + 11.0,
+                1.5,
+                16.0,
+            ),
+            theme.window.editor_cursor_foreground,
+            input_box,
+        );
+    }
     scene.push_quad(
         send_box,
         if input.text().trim().is_empty() { theme.window.list_hover_background } else { theme.window.button_background },
