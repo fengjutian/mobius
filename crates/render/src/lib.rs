@@ -1,5 +1,6 @@
 mod budget;
 mod codicons;
+mod fault;
 mod frame_stats;
 mod gate;
 mod gpu;
@@ -15,9 +16,12 @@ use glyphon::{
     Attrs, Buffer, Cache, Color as TextColor, Family, FontSystem, Metrics, Resolution, Shaping,
     SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
-pub use budget::{Degradation, Ledger, Quotas, Use};
+pub use budget::{Degradation, Ledger, Quotas, Use, device_megabytes};
 pub use codicons::{codepoint_of as icon_codepoint, how_many_glyphs as icon_count};
 pub use codicons::the_names as icon_names;
+pub use fault::{
+    DeviceOutcome, MemoryOutcome, SchedulerOutcome, device_drill, memory_drill, scheduler_drill,
+};
 pub use frame_stats::{FrameStats, report_line};
 pub use gate::{Limits, Verdict, judge as judge_the_frame_stats, judge_file};
 pub use gpu::{AdapterChoice, GpuContext};

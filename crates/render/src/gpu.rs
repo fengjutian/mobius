@@ -158,29 +158,9 @@ impl GpuContext {
             .map_err(|_| RendererError::AdapterNotFound)?;
         let quotas = Quotas::from_env();
         let limits = limits_for(&quotas, window.inner_size());
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("codeweaver-device"),
-                required_features: required_features(&adapter),
-                required_limits: limits,
-                memory_hints: wgpu::MemoryHints::Performance,
-                trace: wgpu::Trace::Off,
-            })
-            .await?;
-        // The device is asked to say when it is lost: the callback is the
-        // only way to hear about it, and hearing about it is the beginning
-        // of putting the editor back together.
         let device_lost = DeviceLoss::default();
-        let said = device_lost.clone();
-        device.set_device_lost_callback(move |reason, message| {
-            said.remember(format!("{reason:?}: {message}"));
-        });
-        let mut ledger = Ledger::new(quotas);
-        // The room of the atlas of the glyphs and the room of the model are
-        // kept: the atlas grows until it reaches the quota, and the model is
-        // in another process, so neither of them is the editor's to hand out.
-        ledger.reserve(Use::Glyphs, quotas.glyphs);
-        ledger.reserve(Use::Model, quotas.model);
+        let (device, queue) = make_the_device(&adapter, &limits, &device_lost).await?;
+        let ledger = make_the_ledger(quotas);
         Ok(Self {
             instance,
             adapter,
@@ -270,6 +250,48 @@ impl GpuContext {
     pub fn max_buffer_size(&self) -> u64 {
         self.device.limits().max_buffer_size
     }
+}
+
+/// Makes the device and the queue of a context.
+///
+/// The drill needs a device of its own to lose: there is no window to lose it
+/// with. The drill and the editor therefore ask for the device in the same
+/// place — otherwise the drill would be testing another device than the one
+/// the editor runs on.
+pub(crate) async fn make_the_device(
+    adapter: &wgpu::Adapter,
+    limits: &wgpu::Limits,
+    loss: &DeviceLoss,
+) -> Result<(wgpu::Device, wgpu::Queue), RendererError> {
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("codeweaver-device"),
+            required_features: required_features(adapter),
+            required_limits: limits.clone(),
+            memory_hints: wgpu::MemoryHints::Performance,
+            trace: wgpu::Trace::Off,
+        })
+        .await?;
+    // The device is asked to say when it is lost: the callback is the only
+    // way to hear about it, and hearing about it is the beginning of putting
+    // the editor back together.
+    let said = loss.clone();
+    device.set_device_lost_callback(move |reason, message| {
+        said.remember(format!("{reason:?}: {message}"));
+    });
+    Ok((device, queue))
+}
+
+/// Makes the ledger of a device.
+///
+/// The room of the atlas of the glyphs and the room of the model are kept:
+/// the atlas grows until it reaches the quota, and the model is in another
+/// process, so neither of them is the editor's to hand out.
+pub(crate) fn make_the_ledger(quotas: Quotas) -> Ledger {
+    let mut ledger = Ledger::new(quotas);
+    ledger.reserve(Use::Glyphs, quotas.glyphs);
+    ledger.reserve(Use::Model, quotas.model);
+    ledger
 }
 
 /// The device features this run asks for.

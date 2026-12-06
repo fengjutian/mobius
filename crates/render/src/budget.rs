@@ -107,7 +107,7 @@ impl Quotas {
     /// person who knows the machine says it. Every quota can be overridden on
     /// its own, and an override wins over the scale.
     pub fn from_env() -> Quotas {
-        let total = number(MEMORY_VARIABLE).unwrap_or(4096);
+        let total = device_megabytes();
         let mut quotas = Quotas::scaled_to(total);
         if let Some(value) = number(GLYPH_VARIABLE) {
             quotas.glyphs = value * MEGABYTE;
@@ -231,6 +231,15 @@ impl Ledger {
             .saturating_sub(self.used(purpose))
     }
 
+    /// The bytes the device holds, of every use.
+    ///
+    /// The reservations are in it too: the room kept for the model is memory
+    /// the device is not free to hand out, even though the editor is not
+    /// holding it.
+    pub fn used_total(&self) -> u64 {
+        self.used.iter().sum()
+    }
+
     /// Charges a use of the memory.
     ///
     /// A charge that fits is taken and nothing is said. A charge that does not
@@ -322,6 +331,15 @@ pub fn atlas_side_for(quota_bytes: u64, channels: usize) -> u32 {
     // `root` is the first number whose square is above the limit, so the
     // largest side that fits is one less.
     (root - 1).max(1) as u32
+}
+
+/// The size of the memory of the device, in megabytes.
+///
+/// It is what the run was told (`CODEWEAVER_GPU_MEMORY_MB`), or the four
+/// gigabytes of the table of the ADR. The drill of the faults needs it: the
+/// memory is full at 95% of it.
+pub fn device_megabytes() -> u64 {
+    number(MEMORY_VARIABLE).unwrap_or(4096)
 }
 
 /// The number the environment says, if it says one.
