@@ -7071,6 +7071,12 @@ impl NativeApplication {
     /// Opens or closes a directory without letting the second press of a
     /// double click immediately reverse the first press.
     fn toggle_explorer_directory(&mut self, path: &Path) {
+        // The filter says what is shown: the tree of the panel is not what is
+        // on the screen, and opening a folder in it would change nothing the
+        // person can see.
+        if self.explorer_state.filtered_tree.is_some() {
+            return;
+        }
         let now = Instant::now();
         let repeated = self.explorer_state.last_explorer_directory_click
             .as_ref()
@@ -7093,6 +7099,87 @@ impl NativeApplication {
     fn the_tree_changed(&mut self) {
         self.remember_the_open_folders();
         self.save_session();
+    }
+
+    /// Opens or closes the box that filters the files of the tree.
+    ///
+    /// The box is the way VS Code lets a person look for a file whose name
+    /// they remember, without walking the tree by hand.
+    fn toggle_the_filter_of_the_tree(&mut self) {
+        if self.explorer_state.explorer_filter.is_some() {
+            self.close_the_filter_of_the_tree();
+            self.status = Some("筛选框关掉了".to_owned());
+            return;
+        }
+        self.explorer_state.explorer_filter = Some(RenameBox::message("筛选"));
+        self.explorer_state.filtered_tree = None;
+        self.explorer_state.filtered_needle = String::new();
+        // The box has the keyboard: what is written in it is a name, not a
+        // command of the editor.
+        self.explorer_state.explorer_focus = false;
+        self.status = Some("写下文件名的一部分，树里就只剩这些文件".to_owned());
+    }
+
+    /// Closes the box that filters the files, and shows the tree as it was.
+    fn close_the_filter_of_the_tree(&mut self) {
+        self.explorer_state.explorer_filter = None;
+        self.explorer_state.filtered_tree = None;
+        self.explorer_state.filtered_needle = String::new();
+    }
+
+    /// The keys of the box that filters the files.
+    ///
+    /// The box takes every key while it is open: the name that is written in
+    /// it is not a command of the editor.
+    fn handle_the_filter_of_the_tree<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
+        let Some(mut box_) = self.explorer_state.explorer_filter.take() else {
+            return false;
+        };
+        match key {
+            Key::Named(NamedKey::Escape) => {
+                self.close_the_filter_of_the_tree();
+                self.status = Some("筛选框关掉了".to_owned());
+            }
+            _ => {
+                box_.handle_key(key, text, self.modifiers.control_key());
+                self.explorer_state.explorer_filter = Some(box_);
+                self.read_the_tree_of_the_filter();
+            }
+        }
+        true
+    }
+
+    /// Reads the tree that the filter asks for.
+    ///
+    /// The tree is read from the disk, not from what is open: the person is
+    /// looking for a file and does not know where it is, so the folders that
+    /// are closed are read as well. The tree of the panel is left alone: it is
+    /// what is shown when the filter is closed.
+    fn read_the_tree_of_the_filter(&mut self) {
+        let Some(box_) = self.explorer_state.explorer_filter.as_ref() else {
+            return;
+        };
+        let needle = box_.text().trim().to_owned();
+        if needle.is_empty() {
+            self.explorer_state.filtered_tree = None;
+            self.explorer_state.filtered_needle = String::new();
+            return;
+        }
+        if self.explorer_state.filtered_needle == needle {
+            return;
+        }
+        let roots = self
+            .explorer_state
+            .tree
+            .as_ref()
+            .map(|tree| tree.roots_with_their_names())
+            .unwrap_or_default();
+        self.explorer_state.filtered_tree = Some(FileForest::filtered(roots, &needle));
+        self.explorer_state.filtered_needle = needle;
     }
 
     /// Reads the open folders out of the tree.
@@ -16320,6 +16407,7 @@ impl NativeApplication {
             "workbench.openSettingsJson" => self.open_the_settings_json_of_the_user(),
             "workbench.openWorkspaceSettingsJson" => self.open_the_settings_json_of_the_workspace(),
             "workbench.openFolderSettingsJson" => self.open_the_settings_json_of_the_folder(),
+            "explorer.toggleFilter" => self.toggle_the_filter_of_the_tree(),
             "view.zoomIn" => {
                 // The size of the user is the one that is changed: the size
                 // that is on the screen may be the size of the workspace.
@@ -19204,6 +19292,13 @@ impl ApplicationHandler for NativeApplication {
                     return;
                 }
                 if self.handle_explorer_edit_key(&event.logical_key.as_ref(), event.text.as_deref()) {
+                    window.request_redraw();
+                    return;
+                }
+                // The box that filters the files of the tree takes every key
+                // while it is open: a name that is written in it is not a
+                // command of the editor.
+                if self.handle_the_filter_of_the_tree(&event.logical_key.as_ref(), event.text.as_deref()) {
                     window.request_redraw();
                     return;
                 }

@@ -23,6 +23,11 @@ use crate::{file_icons, icons};
 pub const TITLE_HEIGHT: f32 = 28.0;
 /// The height of one row.
 pub const ROW_HEIGHT: f32 = 22.0;
+/// The room the box that filters the files takes.
+///
+/// The box stands at the top of the file tree, under the title of the
+/// section, and the rows of the tree are under the box.
+pub const FILTER_HEIGHT: f32 = 28.0;
 /// How much a level of the tree is indented.
 pub const INDENT: f32 = 14.0;
 /// The space on the left of the rows.
@@ -628,6 +633,91 @@ pub fn draw_rows(
             );
         }
     }
+}
+
+/// The place the box that filters the files stands in.
+///
+/// The box stands at the top of the file tree, the way VS Code puts it under
+/// the title of the section.
+pub fn filter_area(content: Rect) -> Rect {
+    Rect::new(
+        content.origin.x + PADDING,
+        content.origin.y + 4.0,
+        (content.size.width - 2.0 * PADDING).max(1.0),
+        FILTER_HEIGHT - 8.0,
+    )
+}
+
+/// Draws the box that filters the files.
+///
+/// The box has the look of an input: a border, a ground, and a caret that
+/// stands where the next character will go. The text that is written in it
+/// slides to the left when it does not fit, so that the caret is always
+/// visible.
+pub fn draw_filter(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    area: Rect,
+    text: &str,
+    caret: usize,
+    placeholder: &str,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
+    let Some(clip) = area.intersection(viewport) else { return; };
+    scene.push_quad(area, theme.window.input_border, clip);
+    scene.push_quad(
+        Rect::new(
+            area.origin.x + 1.0,
+            area.origin.y + 1.0,
+            (area.size.width - 2.0).max(0.0),
+            (area.size.height - 2.0).max(0.0),
+        ),
+        theme.window.input_background,
+        clip,
+    );
+    let field = Rect::new(
+        area.origin.x + 8.0,
+        area.origin.y + 4.0,
+        (area.size.width - 16.0).max(0.0),
+        18.0,
+    );
+    let Some(field_clip) = field.intersection(clip) else { return; };
+    let advance = measurer.measure(text, 13.0).width;
+    let offset = (advance + 1.0 - field.size.width).max(0.0);
+    scene.push_text(
+        if text.is_empty() { placeholder } else { text },
+        Rect::new(
+            field.origin.x - offset,
+            field.origin.y,
+            field.size.width + offset,
+            18.0,
+        ),
+        TextStyle {
+            clip: field_clip,
+            color: if text.is_empty() {
+                theme.window.input_placeholder_foreground
+            } else {
+                theme.window.input_foreground
+            },
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    // The caret stands where the next character will go.
+    let before: String = text.chars().take(caret).collect();
+    let before_width = measurer.measure(&before, 13.0).width;
+    scene.push_quad(
+        Rect::new(
+            field.origin.x + before_width - offset,
+            field.origin.y,
+            1.0,
+            18.0,
+        ),
+        theme.window.editor_cursor_foreground,
+        field_clip,
+    );
 }
 
 #[cfg(test)]

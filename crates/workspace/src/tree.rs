@@ -392,19 +392,25 @@ impl FileForest {
     /// A forest that shows only the files whose name holds the needle.
     ///
     /// Every root is read on its own, the way [`FileForest::many`] reads them:
-    /// the names of the roots are the ones the workspace file gives.
+    /// the names of the roots are the ones the workspace file gives. A forest
+    /// of one folder has no row for its folder, the way [`FileForest::single`]
+    /// has none.
     pub fn filtered(folders: Vec<(String, PathBuf)>, needle: &str) -> Self {
         let trees: Vec<FileTree> = folders
             .iter()
             .map(|(_, path)| FileTree::filtered(path.clone(), needle))
             .collect();
-        let rows = folders
-            .iter()
-            .map(|(name, _)| FolderRow {
-                name: name.clone(),
-                open: true,
-            })
-            .collect();
+        let rows = if folders.len() == 1 {
+            Vec::new()
+        } else {
+            folders
+                .iter()
+                .map(|(name, _)| FolderRow {
+                    name: name.clone(),
+                    open: true,
+                })
+                .collect()
+        };
         let mut forest = FileForest {
             trees,
             folders: rows,
@@ -429,6 +435,33 @@ impl FileForest {
 
     pub fn roots(&self) -> Vec<&Path> {
         self.trees.iter().map(|tree| tree.root()).collect()
+    }
+
+    /// The roots of the forest, with the names they are shown with.
+    ///
+    /// The name of a folder of a forest is the one the workspace file gives
+    /// it. A forest of one folder has no row for its folder, so its name is
+    /// the name of the folder on disk.
+    pub fn roots_with_their_names(&self) -> Vec<(String, PathBuf)> {
+        if self.folders.is_empty() {
+            return self
+                .trees
+                .iter()
+                .map(|tree| {
+                    let root = tree.root();
+                    let name = root
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| root.to_string_lossy().into_owned());
+                    (name, root.to_path_buf())
+                })
+                .collect();
+        }
+        self.trees
+            .iter()
+            .zip(self.folders.iter())
+            .map(|(tree, folder)| (folder.name.clone(), tree.root().to_path_buf()))
+            .collect()
     }
 
     /// Whether the path is one of the folders or a file inside one of them.
