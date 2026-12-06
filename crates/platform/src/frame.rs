@@ -161,19 +161,19 @@ pub(crate) struct Chrome<'a> {
 /// What the panel shows about the conflicts.
 pub(crate) struct ConflictView {
     /// How many conflicts there are.
-    total: usize,
+    pub(crate) total: usize,
     /// Which one the keys act on, counting from zero.
-    selected: usize,
+    pub(crate) selected: usize,
     /// The two sides of each conflict.
-    items: Vec<ConflictItem>,
+    pub(crate) items: Vec<ConflictItem>,
 }
 
 /// The two sides of one conflict.
 pub(crate) struct ConflictItem {
     /// What the buffer has.
-    ours: String,
+    pub(crate) ours: String,
     /// What the agent proposed.
-    theirs: String,
+    pub(crate) theirs: String,
 }
 
 /// The matches of a search that was not run.
@@ -410,20 +410,20 @@ pub(crate) struct ColumnData {
     ///
     /// It is `None` in a column that shows nothing: the column is still
     /// there, it just has no file in it.
-    tab: Option<usize>,
+    pub(crate) tab: Option<usize>,
     /// The tabs of the column, with the flag that says which of them have
     /// changes that are not on disk yet.
-    tabs: Vec<(Tab, bool)>,
+    pub(crate) tabs: Vec<(Tab, bool)>,
     /// Which of them is in front.
-    active: usize,
+    pub(crate) active: usize,
     /// The breakpoints of the file that the column shows, as they are drawn
     /// in its margin.
-    breakpoints: Vec<BreakpointMark>,
+    pub(crate) breakpoints: Vec<BreakpointMark>,
     /// What kind of thing the tab in front is.
     ///
     /// A page of the editor is not text: the column that shows it draws the
     /// page and not a document.
-    kind: TabKind,
+    pub(crate) kind: TabKind,
 }
 
 pub(crate) fn build_scene(

@@ -98,6 +98,9 @@ mod fault;
 #[path = "config/workspace_settings.rs"] pub mod workspace_settings;
 #[path = "config/zoom.rs"] pub mod zoom;
 
+mod frame;
+use frame::*;
+
 use std::{
     collections::BTreeMap,
     ops::Range,
