@@ -369,9 +369,10 @@ CODEWEAVER_FRAME_STATS=<path>
 
 **2026-12-06（阶段 3 的第七块：语义索引落盘）**
 
-- **索引落在哪儿定了**：跟着设置文件走——`settings.json` 同一个目录下的 `semantic.index`，
-  和符号索引（`symbol-index.txt`）放在一起。两个都是**编辑器的缓存**，不是工程的一部分：
-  放进工程里，工程可能是只读的，也可能被 git 跟踪；
+- **索引落在哪儿定了**：跟着设置文件走，但**每个工程一个文件夹**——
+  `%APPDATA%/CodeWeaver/workspaces/<工程哈希>/semantic.index`（见下面第八块）。
+  它是**编辑器的缓存**，不是工程的一部分：放进工程里，工程可能是只读的，
+  也可能被 git 跟踪；
 - **启动时读回来**：文件不在**不是错**（第一次运行本来就没有）；**在但是坏的要说出来**
   （`语义索引 … 读不出来：…` 进启动时的状态栏）——坏缓存会被丢掉重建，而重建整个工程
   是要时间的；
@@ -387,11 +388,37 @@ CODEWEAVER_FRAME_STATS=<path>
   `the_semantic_index_of()` / `start_the_semantic_index()`；
   `crates/platform/src/ui/search.rs` 的 `SharedSemanticIndex`（从 type alias 变成 struct，
   多带一个「写不下来的理由」的槽）；
-- 未完成：这份缓存是**一份**，不是每个工程一份——两个工程来回切每次都要重建
-  （不会读错，只是白重建）。**开源对标**：VS Code 的工作区索引放在
-  `workspaceStorage/<工作区哈希>/`，是**每个工作区一份**；Context AI 扩展也是
-  「每个 workspace 一份缓存 + 一个 collection」。按工程分目录（要处理工程改名和
-  移动）是下一个该做的；ADR-0014 的**增量失效**（上下文快照不会因为文件变了而重算）；
+- 未完成：ADR-0014 的**增量失效**（上下文快照不会因为文件变了而重算）；
   **没有模型时的界面入口**、补全流式、真 tokenizer 仍然没做。
+
+**2026-12-06（阶段 3 的第八块：每个工程一份缓存）**
+
+- **缓存按工程分目录了**：`%APPDATA%/CodeWeaver/workspaces/<工程哈希>/semantic.index`。
+  这不是整理癖，这是缓存值得留下的前提：只有一份缓存时，打开另一个工程就把原来那份
+  扔了，下次开回第一个工程还是从零开始；
+- **形状是照着 VS Code 抄的**：它的工作区索引放在 `workspaceStorage/<工作区哈希>/`，
+  每个工作区一份（`vscode-docs` 的 workspace-context 文档）；Context AI 那个 VS Code
+  扩展也是「每个 workspace 一条索引管线、一份缓存、一个 Qdrant collection」。
+  位置在**编辑器自己的存储区**，不在工程里——这条两边一致；
+- **工程的名字是根目录的哈希**（FNV-1a，`crates/workspace/src/cache.rs`）：每台机器、
+  每次运行都一样，昨天写下的今天还找得到。哈希用的是**真实路径**
+  （`canonicalize`），所以同一个文件夹从两个写法进来只有一份缓存；
+- **两个工程不会撞**：哈希一样也不要紧——索引自己记着它是哪些根目录做的
+  （`index.roots()`），对不上就丢掉重建。撞名的概率是 2⁻⁶⁴，
+  但**万一撞了也不会读错**；
+- **工程的身份要在启动时就算对**：启动时读缓存用的根目录，和后来写缓存用的根目录，
+  必须是同一个答案——所以有 `the_roots_of_the_project()` 这一个函数两处用：
+  普通文件是「往上找到有清单的文件夹」，工作区文件是**它自己点的那些文件夹**
+  （文件夹所在目录不是工程）。有测试盯着这条：`the_project_of_the_file_is_the_project_the_editor_searches`；
+- **`save_to` 会先把文件夹建出来**：缓存的文件夹是第一次写的时候才有的，
+  没有它原子写会直接失败；
+- 落点：`crates/workspace/src/cache.rs`（新增：文件夹的名字与位置）、
+  `crates/workspace/src/semantic.rs`（`THE_FILE`、`save_to` 建文件夹）、
+  `crates/platform/src/lib.rs`（`the_roots_of_the_project()` / `the_path_of_the_semantic_index()` /
+  `the_semantic_index_of()`）；
+- 未完成：**符号索引还是全局的一份**（`symbol-index.txt` 还在设置文件旁边）——
+  它的形状和语义索引一样，也该按工程分目录；**工程改名或移动会丢缓存**
+  （哈希跟着路径走，和 VS Code 一样）；ADR-0014 的增量失效、
+  没有模型时的界面入口、补全流式、真 tokenizer 仍然没做。
 
 

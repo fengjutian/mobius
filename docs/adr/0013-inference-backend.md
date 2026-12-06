@@ -156,10 +156,11 @@ Ollama 的同一个服务，权重在本机时叫 `qwen2.5-coder:7b`，在它的
 原子写：先写临时文件再改名，读者不会读到半个索引），但**落在哪儿**一直没有定，
 所以编辑器一直没调用它。现在定了。
 
-**位置**：跟着设置文件走——`settings.json` 同一个目录下的 `semantic.index`。
-和符号索引（`symbol-index.txt`）放在一起，因为这两个是同一类东西：**编辑器的缓存**，
-不是工程的一部分。放进工程里有两个坏处：工程可能是只读的，也可能被 git 跟踪，
-缓存进去会让每次提交都带着几兆的噪声。
+**位置**：跟着设置文件走，但**每个工程一个文件夹**——
+`%APPDATA%/CodeWeaver/workspaces/<工程哈希>/semantic.index`。
+这是**编辑器的缓存**，不是工程的一部分：放进工程里有两个坏处——工程可能是只读的，
+也可能被 git 跟踪，缓存进去会让每次提交都带着几兆的噪声。
+每个工程一份的理由不是整理癖：只有一份缓存时，打开另一个工程就把原来那份扔了。
 
 **读**：启动时读回来（`the_semantic_index_of`）。文件不在**不是错**——第一次运行本来
 就没有；文件在但是**坏的要说出来**（`语义索引 … 读不出来：…`），因为这份索引是缓存，
@@ -178,17 +179,28 @@ Ollama 的同一个服务，权重在本机时叫 `qwen2.5-coder:7b`，在它的
 根目录一样、后端的向量维度一样。工程换了或者换模型了，整份重建。
 
 落点：`editor/crates/platform/src/lib.rs` 的 `the_path_of_the_semantic_index()` /
-`the_semantic_index_of()` / `start_the_semantic_index()`，
+`the_semantic_index_of()` / `start_the_semantic_index()` /
+`the_roots_of_the_project()`，
 `editor/crates/platform/src/ui/search.rs` 的 `SharedSemanticIndex`
-（从 type alias 变成 struct，多带一个「写不下来的理由」的槽）。
+（从 type alias 变成 struct，多带一个「写不下来的理由」的槽），
+`editor/crates/workspace/src/cache.rs`（缓存的文件夹：名字与位置）。
 
-还没做的：这份缓存是**一份**，不是每个工程一份——两个工程来回切，每次都要重建
-（不会读错，只是白重建）。这是和开源实现差得最明显的一处：**VS Code 把索引放在
-`workspaceStorage/<工作区哈希>/` 下**，即**每个工作区一份**（`vscode-docs`
-的 workspace-context 文档、Copilot Chat 的本地索引都是这个形状）；Context AI 那个
+**每个工程一份**的形状是照着开源实现抄的：**VS Code 把工作区索引放在
+`workspaceStorage/<工作区哈希>/` 下**，即每个工作区一份（`vscode-docs` 的
+workspace-context 文档、Copilot Chat 的本地索引都是这个形状）；Context AI 那个
 VS Code 扩展也是「每个 workspace 一条索引管线、一份缓存、一个 Qdrant collection」。
-按工程分目录要处理工程改名和移动（哈希跟着变，缓存就丢了），收益还没到，
-但这是下一个该做的。
+这里的哈希是根目录的 FNV-1a（每台机器、每次运行都一样），哈希用的是**真实路径**，
+所以同一个文件夹从两个写法进来只有一份缓存。**撞名不要紧**：索引自己记着它是哪些
+根目录做的，对不上就丢掉重建。
+
+启动时读缓存用的根目录，和后来写缓存用的根目录，**必须是同一个答案**——
+这是这件事最容易错的地方（写缓存时工程可能已经换了）。所以根目录只有一个算法
+（`the_roots_of_the_project()`）：普通文件是「往上找到有清单的文件夹」，
+工作区文件是**它自己点的那些文件夹**（文件夹所在目录不是工程）。
+
+还没做的：**符号索引还是全局的一份**（`symbol-index.txt` 还在设置文件旁边），
+它的形状和语义索引一样，也该按工程分目录；**工程改名或移动会丢缓存**
+（哈希跟着路径走，VS Code 也一样）。
 
 
 ## 被否决的方案

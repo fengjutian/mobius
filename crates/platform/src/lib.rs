@@ -1473,6 +1473,9 @@ impl NativeApplication {
         let repository_root = path
             .as_ref()
             .and_then(|path| git::repository_root(path));
+        // The project the file belongs to: the cache of that project is read
+        // back before the window is there.
+        let the_project = the_roots_of_the_project(path.as_deref());
         match path {
             Some(path) if workspace_file::is_workspace_file(&path) => {
                 let tab = tabs.open_scratch("untitled");
@@ -1571,23 +1574,19 @@ impl NativeApplication {
                 }
             }
         });
-        // The project the file belongs to: the cache of that project is read
-        // back before the window is there.
-        let the_project = the_roots_of_the_project(path.as_deref());
         // The index of the meaning, if it was there the last time the editor
         // was closed.
         //
         // It is a cache like the index of the symbols: a file that cannot be
         // read is a file that is thrown away and made again, and the reason
         // is said all the same.
-        let semantic_index =
-            match the_semantic_index_of(settings_path.as_deref(), &the_project) {
-                Ok(index) => index,
-                Err(error) => {
-                    settings_errors.push(error);
-                    None
-                }
-            };
+        let semantic_index = match the_semantic_index_of(settings_path.as_deref(), &the_project) {
+            Ok(index) => index,
+            Err(error) => {
+                settings_errors.push(error);
+                None
+            }
+        };
         // The way the files are saved.
         let trim_trailing_whitespace = user_settings
             .flag(settings::TRIM_TRAILING_WHITESPACE)
@@ -20356,13 +20355,7 @@ fn the_roots_of_the_project(path: Option<&Path>) -> Vec<PathBuf> {
     // the project.
     if workspace_file::is_workspace_file(path) {
         return workspace_file::Workspace::open(path)
-            .map(|workspace| {
-                workspace
-                    .roots
-                    .into_iter()
-                    .map(|root| root.path)
-                    .collect()
-            })
+            .map(|workspace| workspace.roots.into_iter().map(|root| root.path).collect())
             .unwrap_or_default();
     }
     vec![lsp::workspace_root(path)]
@@ -30687,11 +30680,38 @@ mod tests {
         );
     }
 
+    /// The file the cache of a project is written to.
+    fn the_cache_of(
+        settings: &std::path::Path,
+        roots: &[std::path::PathBuf],
+    ) -> std::path::PathBuf {
+        codeweaver_workspace::cache::the_folder_of(settings, roots)
+            .expect("the project has a cache")
+            .join(codeweaver_workspace::semantic::THE_FILE)
+    }
+
+    /// Waits for the cache of a project to be written down.
+    fn wait_for_the_cache(path: &std::path::Path) {
+        let mut waited = 0;
+        while !path.exists() && waited < 10_000 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            waited += 20;
+        }
+        assert!(
+            path.exists(),
+            "the cache is written down: {}",
+            path.display()
+        );
+    }
+
     /// The file the index of the meaning is written to.
     #[test]
-    fn the_index_of_the_meaning_goes_next_to_the_settings() {
+    fn the_cache_of_a_project_is_in_a_folder_of_its_own() {
         let directory = scratch_dir("semantic-index-path");
-        let mut app = NativeApplication::new(None).expect("the application starts");
+        let project = scratch_project("semantic-index-path-project");
+        let file = project.join("main.rs");
+        fs::write(&file, "fn main() {}\n").unwrap();
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.settings_path = Some(directory.join("settings.json"));
 
         let path = app
@@ -30700,18 +30720,84 @@ mod tests {
 
         assert_eq!(path.file_name().unwrap(), "semantic.index");
         assert_eq!(
-            path.parent().unwrap(),
-            directory.as_path(),
-            "the index is a cache of the editor, not of the project"
+            path.parent().unwrap().parent().unwrap(),
+            directory.join("workspaces").as_path(),
+            "every project has a cache of its own, next to the settings of the person"
+        );
+    }
+
+    #[test]
+    fn the_project_of_the_file_is_the_project_the_editor_searches() {
+        let project = scratch_project("semantic-index-same-project");
+        let file = project.join("main.rs");
+        fs::write(&file, "fn main() {}\n").unwrap();
+
+        let app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+
+        assert_eq!(
+            the_roots_of_the_project(Some(file.as_path())),
+            app.the_roots_to_search(),
+            "the cache is looked for under the name the editor gives the project later"
+        );
+    }
+
+    #[test]
+    fn the_project_of_a_workspace_file_is_the_folders_it_names() {
+        let directory = scratch_dir("semantic-index-workspace");
+        let one = directory.join("one");
+        let two = directory.join("two");
+        fs::create_dir_all(&one).unwrap();
+        fs::create_dir_all(&two).unwrap();
+        let workspace = directory.join("project.code-workspace");
+        fs::write(
+            &workspace,
+            "{ \"folders\": [ { \"path\": \"one\" }, { \"path\": \"two\" } ] }",
+        )
+        .unwrap();
+
+        let roots = the_roots_of_the_project(Some(workspace.as_path()));
+
+        assert_eq!(
+            roots,
+            vec![one, two],
+            "a workspace file names its own folders: the folder it stands in is not the project"
+        );
+    }
+
+    #[test]
+    fn two_projects_have_two_caches() {
+        let directory = scratch_dir("semantic-index-two-projects");
+        let one = scratch_project("semantic-index-project-one");
+        let two = scratch_project("semantic-index-project-two");
+        let settings = directory.join("settings.json");
+
+        let first = the_cache_of(&settings, std::slice::from_ref(&one));
+        let second = the_cache_of(&settings, std::slice::from_ref(&two));
+
+        assert_ne!(
+            first, second,
+            "the cache of one project is not the cache of another"
         );
     }
 
     #[test]
     fn there_is_no_index_of_the_meaning_on_the_first_run() {
         let directory = scratch_dir("semantic-index-first-run");
+        let project = scratch_project("semantic-index-first-run-project");
         let settings = directory.join("settings.json");
 
-        let index = the_semantic_index_of(Some(&settings)).expect("the file is not there yet");
+        let index = the_semantic_index_of(Some(&settings), std::slice::from_ref(&project))
+            .expect("the file is not there yet");
+
+        assert!(index.is_none(), "there is nothing to read");
+    }
+
+    #[test]
+    fn there_is_no_index_of_the_meaning_without_a_project() {
+        let directory = scratch_dir("semantic-index-no-project");
+        let settings = directory.join("settings.json");
+
+        let index = the_semantic_index_of(Some(&settings), &[]).expect("there is no project");
 
         assert!(index.is_none(), "there is nothing to read");
     }
@@ -30728,10 +30814,11 @@ mod tests {
             backend.as_ref(),
         );
         index
-            .save_to(&settings.with_file_name("semantic.index"))
+            .save_to(&the_cache_of(&settings, std::slice::from_ref(&project)))
             .expect("the index is written down");
 
-        let read_back = the_semantic_index_of(Some(&settings)).expect("the index is read");
+        let read_back = the_semantic_index_of(Some(&settings), std::slice::from_ref(&project))
+            .expect("the index is read");
 
         let index = read_back.expect("there is an index");
         assert_eq!(
@@ -30745,10 +30832,14 @@ mod tests {
     #[test]
     fn an_index_of_the_meaning_that_is_damaged_is_said_out_loud() {
         let directory = scratch_dir("semantic-index-damaged");
+        let project = scratch_project("semantic-index-damaged-project");
         let settings = directory.join("settings.json");
-        fs::write(settings.with_file_name("semantic.index"), "not an index").unwrap();
+        let path = the_cache_of(&settings, std::slice::from_ref(&project));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "not an index").unwrap();
 
-        let problem = the_semantic_index_of(Some(&settings)).expect_err("the file cannot be read");
+        let problem = the_semantic_index_of(Some(&settings), std::slice::from_ref(&project))
+            .expect_err("the file cannot be read");
 
         assert!(problem.contains("读不出来"), "got {problem}");
     }
@@ -30763,19 +30854,17 @@ mod tests {
 
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.settings_path = Some(settings.clone());
+        let path = app
+            .the_path_of_the_semantic_index()
+            .expect("the path is there");
         app.start_the_semantic_index();
 
         // The index is made on a thread of its own: the file is there when
         // that thread is done.
-        let path = settings.with_file_name("semantic.index");
-        let mut waited = 0;
-        while !path.exists() && waited < 10_000 {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            waited += 20;
-        }
-        assert!(path.exists(), "the index is written down");
+        wait_for_the_cache(&path);
 
-        let read_back = the_semantic_index_of(Some(&settings)).expect("the index is read");
+        let read_back = the_semantic_index_of(Some(&settings), std::slice::from_ref(&project))
+            .expect("the index is read");
         let index = read_back.expect("there is an index");
         assert_eq!(
             index.roots(),
@@ -30783,6 +30872,48 @@ mod tests {
             "the index is of that project"
         );
         assert!(index.files() >= 1, "the file of the project is in it");
+    }
+
+    #[test]
+    fn the_cache_of_a_project_is_kept_when_another_project_is_opened() {
+        let directory = scratch_dir("semantic-index-two-round-trips");
+        let one = scratch_project("semantic-index-kept-project");
+        let two = scratch_project("semantic-index-other-project");
+        let file_of_one = one.join("one.rs");
+        fs::write(&file_of_one, "fn one() {}\n").unwrap();
+        let file_of_two = two.join("two.rs");
+        fs::write(&file_of_two, "fn two() {}\n").unwrap();
+        let settings = directory.join("settings.json");
+
+        // The first project is indexed.
+        let mut app = NativeApplication::new(Some(file_of_one)).expect("the application starts");
+        app.settings_path = Some(settings.clone());
+        app.start_the_semantic_index();
+        let cache_of_one = the_cache_of(&settings, std::slice::from_ref(&one));
+        wait_for_the_cache(&cache_of_one);
+
+        // Another project is indexed: it has a cache of its own.
+        let mut other = NativeApplication::new(Some(file_of_two)).expect("the application starts");
+        other.settings_path = Some(settings.clone());
+        other.start_the_semantic_index();
+        let cache_of_two = the_cache_of(&settings, std::slice::from_ref(&two));
+        wait_for_the_cache(&cache_of_two);
+
+        assert_ne!(cache_of_one, cache_of_two);
+        assert!(
+            cache_of_one.exists(),
+            "the cache of the first project is left alone"
+        );
+
+        // The first project is opened again: its cache is read back.
+        let read_back = the_semantic_index_of(Some(&settings), std::slice::from_ref(&one))
+            .expect("the cache is read");
+        let index = read_back.expect("there is a cache");
+        assert_eq!(
+            index.roots(),
+            [one].as_slice(),
+            "the cache that was read is of that project"
+        );
     }
 
     #[test]
