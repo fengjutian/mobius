@@ -523,8 +523,13 @@ pub fn default_registry() -> CommandRegistry {
         command("workbench.settings", "打开设置", "文件", "ctrl+,", When::Always),
         command("workbench.keybindings", "键盘快捷方式", "文件", "ctrl+k", When::Always),
         command("workbench.save", "保存文件", "文件", "ctrl+s", When::HasFile),
+        // The key of "save as" is the one VS Code gives it. The key of the
+        // workspace is taken away from it for that: VS Code gives that one
+        // to "save as" as well, and a chord is not something this editor
+        // can read yet.
+        command("workbench.saveAs", "另存为…", "文件", "ctrl+shift+s", When::Always),
         command("workbench.closeTab", "关闭标签页", "文件", "ctrl+w", When::Always),
-        command("workspace.save", "保存工作区", "文件", "ctrl+shift+s", When::Always),
+        command("workspace.save", "保存工作区", "文件", "ctrl+alt+shift+z", When::Always),
         command("workspace.openFolder", "打开文件夹", "文件", "alt+o", When::Always),
         command("workbench.reopenClosedTab", "恢复关闭的标签页", "文件", "alt+shift+t", When::Always),
         command("workbench.saveAll", "保存全部", "文件", "alt+shift+s", When::Always),
@@ -598,6 +603,10 @@ pub fn default_registry() -> CommandRegistry {
         command("editor.deleteLines", "把行删掉", "编辑", "ctrl+shift+k", When::Always),
         command("editor.insertCursorAbove", "在上面加一个光标", "编辑", "ctrl+alt+arrowup", When::Always),
         command("editor.insertCursorBelow", "在下面加一个光标", "编辑", "ctrl+alt+arrowdown", When::Always),
+        // The selection that grows and shrinks. The keys are the ones VS Code
+        // gives them: the shift key with the alt key and the arrow.
+        command("editor.expandSelection", "扩展选区", "编辑", "shift+alt+arrowright", When::Always),
+        command("editor.shrinkSelection", "收缩选区", "编辑", "shift+alt+arrowleft", When::Always),
         // The three commands of the folds. The first two have the keys that
         // sit next to each other on the keyboard, so that the pair is found
         // by the hand and not by the head. The third one is the key of the
@@ -971,6 +980,13 @@ mod tests {
         assert_eq!(the_history_of_the_key(false, false, 'z'), None);
         // And a letter that is neither of the two is not the history.
         assert_eq!(the_history_of_the_key(true, false, 'x'), None);
+    }
+
+    #[test]
+    fn the_save_as_command_has_the_key_of_vs_code() {
+        let registry = default_registry();
+        let save_as = registry.get("workbench.saveAs").expect("save as is a command");
+        assert_eq!(save_as.key_text().as_deref(), Some("Ctrl+Shift+S"));
     }
 
     #[test]

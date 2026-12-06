@@ -1,12 +1,14 @@
 # 与 VS Code 的实现差距清单
 
-这份清单记的是 **CodeWeaver 相对 VS Code 还没实现的细节**。
+这份清单记的是 **CodeWeaver 相对 VS Code 的实现差距**。
 参照物是仓库里 vendored 的 VS Code 源码（`vscode-main/`，MIT 许可），
 抄的是它的**行为定义与边界条件**，不是它的 DOM 渲染层。
 
 - 核查方式：ripgrep 静态检索 + 源码阅读，每条都带我们仓库的 `file:line` 证据。
 - 判定原则：**只报能证实的**。没有在源码里找到实现，就写「零命中 + 搜过什么」。
 - 时间：2026-12-06，对应仓库 HEAD `e3fa15f`。
+- **状态**：P0 与 P1 里的大部分条目已经补上；补法、边界与已知取舍见文末
+  「这次是怎么做的」。P2 一条未动。
 
 ## 怎么读这份清单
 
@@ -23,6 +25,10 @@
 3. 工作台的「可配置」名不副实：改键不落盘、context key 只有 6 个、
    `editor.tabSize` 被当成未知设置丢掉。
 
+> 这三段话写的是**当初**的样子。下面每张表都带「现在」一列，
+> 说的是补完之后的样子；表里的「原来的差距」一列留着，是为了让后来的人
+> 知道当初凭什么这么判断，也方便回看。
+
 ## 核查方法上的一个坑（先看这条）
 
 `crates/platform/src/lib.rs` 有 **1.35 MB**。本机 ripgrep 的**目录级**检索会
@@ -34,40 +40,55 @@
 
 ---
 
+## 完成状态总览
+
+| 批次 | 条目 | 状态 |
+|---|---|---|
+| 第 0 批 | P0-1 关窗拦未保存 · P0-3 Ctrl+Shift+Z 重做 · P0-4 行尾空格 · P1-1 Tab 缩进 · P1-2 切换注释 | ✅ 已补 |
+| 第 1 批 | P1-4/P1-5/P1-6 补全 · P1-7 Ctrl+F 正则全字 · P1-3 行操作 · P1-8 智能选区 · P1-9 缩进单位 | ✅ 已补 |
+| 第 1 批 | P1-12 撤销/重做命令化 | ✅ 已补 |
+| 第 2 批 | P0-5 Save As · P0-6 冲突比较/另存 | ✅ 已补 |
+| 第 2 批 | P0-2 回收站 · P0-7 非 UTF-8 编码 | ✅ 已补 |
+| 第 3 批 | P1-14 诊断 · P1-15 语义 token · P1-16 代码操作 | ✅ 已补 |
+| 未动 | P1-10 auto surround · P1-11 片段联动 · P1-13 cursorUndo | ⬜ 未做 |
+| 未动 | P2-1 ～ P2-23 | ⬜ 未做 |
+
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
-| # | 差距 | 我们的现状（证据） | VS Code 参考 |
-|---|---|---|---|
-| P0-1 | **关窗口不检查未保存** | `crates/platform/src/lib.rs:16652` `CloseRequested` → 只 `save_session()` 然后直接关，全程没有 dirty 检查与 veto | `vs/workbench/services/workingCopy/common/storedFileWorkingCopyManager.ts:220` |
-| P0-2 | **删除是硬删除，没有回收站** | `crates/platform/src/lib.rs:12330-12334` 直接 `remove_dir_all` / `remove_file`；全仓 `trash`/`回收站` 零命中 | `vs/workbench/contrib/files/browser/fileActions.ts` |
-| P0-3 | **Ctrl+Shift+Z 是撤销，不是重做** | `crates/platform/src/lib.rs:17300-17304` 只判 `control_key() && "z"`，不判 shift → 常用的重做键静默回滚修改 | `vs/editor/browser/editorExtensions.ts:673` |
-| P0-4 | **「保存时删除行尾空格」是空开关** | 设置读进来了（`lib.rs:1636`）、设置页也显示了（`lib.rs:5419`），但保存路径 `lib.rs:3126` 直接写 `editor.text()`，**没有任何一处裁剪行尾** | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts:58` |
-| P0-5 | **没有 Save As** | `Workspace::save_as` 定义在 `crates/workspace/src/lib.rs:305`，**零调用者**；`lib.rs` 里只有 `save_over_tab`（覆盖同一路径） | `vs/workbench/services/workingCopy/common/workingCopyFileService.ts` |
-| P0-6 | **冲突解决没有「比较/另存」** | `lib.rs:285` 文案只有「R 重新加载 · S 保留我的修改 · I 先不管」，没有 diff 入口 | `vs/workbench/contrib/files/browser/fileActions.ts:496` |
-| P0-7 | **非 UTF-8 文件直接打不开** | `crates/workspace/src/lib.rs:349` `decode_utf8` 只剥 UTF-8 BOM，其余报 `NotUtf8`；`files.encoding`/`autoGuessEncoding`/`gb18030` 全仓零命中 | `vs/workbench/services/textfile/common/encoding.ts` |
+| # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
+|---|---|---|---|---|
+| P0-1 | **关窗口不检查未保存** | `lib.rs:16652` `CloseRequested` → 只 `save_session()` 然后直接关，全程没有 dirty 检查与 veto | ✅ 关窗前逐个未保存的文档问一遍，可保存 / 丢弃 / 取消 | `vs/workbench/services/workingCopy/common/storedFileWorkingCopyManager.ts:220` |
+| P0-2 | **删除是硬删除，没有回收站** | `lib.rs:12330-12334` 直接 `remove_dir_all` / `remove_file`；全仓 `trash`/`回收站` 零命中 | ✅ 走系统回收站；该盘没有回收站时如实说「文件找不回来了」 | `vs/workbench/contrib/files/browser/fileActions.ts` |
+| P0-3 | **Ctrl+Shift+Z 是撤销，不是重做** | `lib.rs:17300-17304` 只判 `control_key() && "z"`，不判 shift | ✅ Ctrl+Shift+Z 重做，Ctrl+Z 撤销 | `vs/editor/browser/editorExtensions.ts:673` |
+| P0-4 | **「保存时删除行尾空格」是空开关** | 设置读进来了（`lib.rs:1636`）、设置页也显示了（`lib.rs:5419`），但保存路径 `lib.rs:3126` 直接写 `editor.text()` | ✅ 保存时真的裁；开关关着就不裁 | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts:58` |
+| P0-5 | **没有 Save As** | `Workspace::save_as` 定义在 `crates/workspace/src/lib.rs:305`，**零调用者** | ✅ `Ctrl+Shift+S` 另存为；另存后标签页改指新文件 | `vs/workbench/services/workingCopy/common/workingCopyFileService.ts` |
+| P0-6 | **冲突解决没有「比较/另存」** | `lib.rs:285` 文案只有「R 重新加载 · S 保留我的修改 · I 先不管」 | ✅ 冲突提示多两个键：**C 比较**（浮层双栏 diff）、**A 另存为** | `vs/workbench/contrib/files/browser/fileActions.ts:496` |
+| P0-7 | **非 UTF-8 文件直接打不开** | `crates/workspace/src/lib.rs:349` `decode_utf8` 只剥 UTF-8 BOM，其余报 `NotUtf8` | ✅ 认 UTF-8 / UTF-8 BOM / UTF-16 LE / UTF-16 BE，其余按 Latin-1 打开；保存时用同一个编码 | `vs/workbench/services/textfile/common/encoding.ts` |
 
 ## P1：打字时那半秒
 
-| # | 差距 | 我们的现状（证据） | VS Code 参考 |
-|---|---|---|---|
-| P1-1 | **Tab 不缩进** | `lib.rs:17222` 的按键 match 里**没有 `NamedKey::Tab` 分支**；只有片段进行中 Tab 才被接管（`lib.rs:8477`）。editor-core 也没有缩进 API | `vs/editor/contrib/indentation/browser/indentation.ts` |
-| P1-2 | **没有切换注释** | `toggle_comment`/`commentLine` 全仓零命中（只命中 tree-sitter 节点名）；命令表 `crates/platform/src/workbench/commands.rs:515-601` 无此命令 | `vs/editor/contrib/comment/browser/comment.ts` |
-| P1-3 | **行操作整套缺失** | 移动行 / 复制行 / 合并行 / 排序行 / 删除行全无；`Alt+↑/↓` 反而被「加光标」占用（`lib.rs:17261-17270`），与 VS Code 的键位**正好相反** | `vs/editor/contrib/linesOperations/browser/linesOperations.ts` |
-| P1-4 | **补全不会自动弹出** | 只有 Ctrl+Space 会请求服务器（`lib.rs:8600`）；协议层已有 `triggerCharacters`（`crates/lsp/src/protocol.rs:1210`）但无人消费 | `vs/editor/contrib/suggest/browser/suggestController.ts` |
-| P1-5 | **补全请求缺 `context`** | `crates/lsp/src/lib.rs:656` 的 params 只有 `textDocument`+`position`，没告诉服务器「这次是字符触发的」 | `vs/workbench/api/common/extHostLanguageFeatures.ts` |
-| P1-6 | **补全只前缀过滤、无排序、无 commit character** | `crates/platform/src/editor/completion.rs:328` 只 `starts_with`；`sort_text` 解析了却从不用于排序；`CompletionItem` 无 `commitCharacters`/`preselect`/`additionalTextEdits`/`itemDefaults` 字段（`crates/lsp/src/protocol.rs:565-583`） | `vs/editor/contrib/suggest/browser/suggestModel.ts` |
-| P1-7 | **Ctrl+F 只有「区分大小写」** | `crates/platform/src/editor/find.rs:29` 只有 `case_sensitive`；而 Ctrl+Shift+F 的搜索面板**有**正则和全字（`crates/platform/src/ui/search.rs:216-217`）——同一个仓库两个入口能力不一致 | `vs/editor/contrib/find/browser/findController.ts` |
-| P1-8 | **智能选区全缺** | 双击选词、三击选行、Ctrl+Alt+↑ 扩到括号都没有；`smart_select`/`expand_selection` 全仓零命中 | `vs/editor/contrib/smartSelect/browser/smartSelect.ts` |
-| P1-9 | **缩进单位写死 4 空格** | `crates/platform/src/editor/editor_view.rs:30` `const INDENT_STEP: usize = 4`；`editor.tabSize` 在 `crates/platform/src/config/workspace_settings.rs:332` 被归进 **unknown 设置**丢掉 | `vs/editor/common/model.ts:1236` |
-| P1-10 | **auto surround 对选区无效** | `crates/platform/src/editor/smart_edit.rs:30` 选区非空直接 `return None` → 选中一段后打引号不会包住 | `vs/editor/common/cursor/cursorTypeEditOperations.ts` |
-| P1-11 | **片段同编号占位符不联动** | `crates/platform/src/editor/completion.rs:27` 解析时 `seen` 去重，同 index 只留第一处 | `vs/editor/contrib/snippet/browser/snippetSession.ts:259` |
-| P1-12 | **撤销/重做进不了命令体系** | 键硬编码在事件分支里，命令表没有 `editor.undo/redo`，Edit 菜单（`crates/platform/src/ui/menu_bar.rs:96`）和命令面板都没有 | `vs/editor/browser/editorExtensions.ts:646` |
-| P1-13 | **无 cursorUndo（Ctrl+U 回上次光标位置）** | `crates/editor-core/src/lib.rs` 的 undo/redo 只回放文本；`cursor_undo` 零命中 | `vs/editor/contrib/cursorUndo/browser/cursorUndo.ts:136` |
-| P1-14 | **诊断丢了 relatedInformation / tags / code** | `crates/lsp/src/protocol.rs:272` 只有 range/severity/message/source，但 initialize **对外宣称支持 relatedInformation**（`crates/lsp/src/lib.rs:1605`）——对服务器说了假话 | `vs/workbench/contrib/markers/browser/markersView.ts` |
-| P1-15 | **semantic token 的 modifiers 全丢** | `crates/platform/src/services/semantic_tokens.rs:67` `chunks_exact(5)` 只取前 5 个字段里的前 4 个，忽略 modifiers 位掩码 → `deprecated`/`readonly`/`static` 不生效 | `vs/editor/common/services/semanticTokensStyling.ts` |
-| P1-16 | **代码操作没有分组、没有 disabled 原因、没有 resolve** | `crates/lsp/src/protocol.rs:186` 无 `disabled` 字段；`crates/platform/src/editor/code_action.rs:150` 把 kind 当普通文本画；请求无 `context.only`（`crates/lsp/src/lib.rs:832`） | `vs/editor/contrib/codeAction/browser/codeActionModel.ts` |
+| # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
+|---|---|---|---|---|
+| P1-1 | **Tab 不缩进** | `lib.rs:17222` 的按键 match 里**没有 `NamedKey::Tab` 分支** | ✅ Tab 缩进，Shift+Tab 缩进一级；片段进行中仍由片段接管 | `vs/editor/contrib/indentation/browser/indentation.ts` |
+| P1-2 | **没有切换注释** | `toggle_comment`/`commentLine` 全仓零命中；命令表无此命令 | ✅ 行注释与块注释都能切换，进了命令表与菜单 | `vs/editor/contrib/comment/browser/comment.ts` |
+| P1-3 | **行操作整套缺失** | 移动行 / 复制行 / 合并行 / 排序行 / 删除行全无；`Alt+↑/↓` 反而被「加光标」占用 | ✅ 五种行操作齐了，键位与 VS Code 一致 | `vs/editor/contrib/linesOperations/browser/linesOperations.ts` |
+| P1-4 | **补全不会自动弹出** | 只有 Ctrl+Space 会请求服务器；协议层已有 `triggerCharacters` 但无人消费 | ✅ 服务器在握手里说的触发字符一敲就弹 | `vs/editor/contrib/suggest/browser/suggestController.ts` |
+| P1-5 | **补全请求缺 `context`** | `crates/lsp/src/lib.rs:656` 的 params 只有 `textDocument`+`position` | ✅ 请求带上 `context.triggerKind`（字符触发 / 手动触发） | `vs/workbench/api/common/extHostLanguageFeatures.ts` |
+| P1-6 | **补全只前缀过滤、无排序、无 commit character** | `crates/platform/src/editor/completion.rs:328` 只 `starts_with`；`sort_text` 解析了却从不用于排序；`CompletionItem` 无 `commitCharacters`/`preselect`/`additionalTextEdits`/`itemDefaults` 字段 | ✅ fuzzy 评分排序 + `sortText` 兜底 + `commitCharacters` + `preselect` + `additionalTextEdits` + `itemDefaults` 全接上 | `vs/editor/contrib/suggest/browser/suggestModel.ts` |
+| P1-7 | **Ctrl+F 只有「区分大小写」** | `crates/platform/src/editor/find.rs:29` 只有 `case_sensitive` | ✅ 正则与全字都接上了，与搜索面板能力一致 | `vs/editor/contrib/find/browser/findController.ts` |
+| P1-8 | **智能选区全缺** | 双击选词、三击选行、Ctrl+Alt+↑ 扩到括号都没有 | ✅ 双击选词、三击选行、扩展/缩小选区都有 | `vs/editor/contrib/smartSelect/browser/smartSelect.ts` |
+| P1-9 | **缩进单位写死 4 空格** | `editor_view.rs:30` `const INDENT_STEP: usize = 4`；`editor.tabSize` 被归进 unknown 设置丢掉 | ✅ `editor.tabSize` / `insertSpaces` / `detectIndentation` 都生效 | `vs/editor/common/model.ts:1236` |
+| P1-10 | **auto surround 对选区无效** | `crates/platform/src/editor/smart_edit.rs:30` 选区非空直接 `return None` | ⬜ 未做 | `vs/editor/common/cursor/cursorTypeEditOperations.ts` |
+| P1-11 | **片段同编号占位符不联动** | `crates/platform/src/editor/completion.rs:27` 解析时 `seen` 去重，同 index 只留第一处 | ⬜ 未做 | `vs/editor/contrib/snippet/browser/snippetSession.ts:259` |
+| P1-12 | **撤销/重做进不了命令体系** | 键硬编码在事件分支里，命令表没有 `editor.undo/redo` | ✅ `editor.undo` / `editor.redo` 进命令表与 Edit 菜单 | `vs/editor/browser/editorExtensions.ts:646` |
+| P1-13 | **无 cursorUndo（Ctrl+U 回上次光标位置）** | `crates/editor-core/src/lib.rs` 的 undo/redo 只回放文本 | ⬜ 未做 | `vs/editor/contrib/cursorUndo/browser/cursorUndo.ts:136` |
+| P1-14 | **诊断丢了 relatedInformation / tags / code** | `crates/lsp/src/protocol.rs:272` 只有 range/severity/message/source，但 initialize 对外宣称支持 relatedInformation | ✅ 三个字段都读进来；tags 在问题行上标出来，relatedInformation 变成可跳转的子行 | `vs/workbench/contrib/markers/browser/markersView.ts` |
+| P1-15 | **semantic token 的 modifiers 全丢** | `crates/platform/src/services/semantic_tokens.rs:67` `chunks_exact(5)` 只取前 4 个，忽略 modifiers 位掩码 | ✅ 第 5 个字段读进来并解析成 modifier 名单 | `vs/editor/common/services/semanticTokensStyling.ts` |
+| P1-16 | **代码操作没有分组、没有 disabled 原因、没有 resolve** | `crates/lsp/src/protocol.rs:186` 无 `disabled` 字段；`code_action.rs:150` 把 kind 当普通文本画；请求无 `context.only` | ✅ 按 kind 分组（快速修复 / 重构 / 源代码操作）、disabled 项画出并写明原因、请求带 `context.only`、服务器留着改动时走 `codeAction/resolve` | `vs/editor/contrib/codeAction/browser/codeActionModel.ts` |
 
 ## P2：工作台与生态
+
+一条未动。
 
 | # | 差距 | 我们的现状（证据） | VS Code 参考 |
 |---|---|---|---|
@@ -97,18 +118,18 @@
 
 ---
 
-## 重排后的优先级（建议顺序）
+## 剩下的事（建议顺序）
 
-**第 0 批（半天内，止损）**
-P0-1 关窗确认 · P0-3 Ctrl+Shift+Z · P0-4 行尾空格开关 · P1-1 Tab 缩进 · P1-2 切换注释。
+P0 与 P1 里没做的只剩三条，都不是「打字时那半秒」：
 
-这五条的共同点：**改动都小，但每天踩**。P0-1 与 P0-3 是会丢东西的，
-P1-1 与 P1-2 是写代码时最高频的两个键。
+1. **P1-10 auto surround 对选区无效** —— 选中一段后打引号不包住。改动小，在
+   `crates/platform/src/editor/smart_edit.rs` 放开选区分支即可。
+2. **P1-13 cursorUndo（Ctrl+U 回上次光标位置）** —— 要在 `crates/editor-core`
+   里记光标位置，和现有的文本 undo 栈是两条线。
+3. **P1-11 片段同编号占位符不联动** —— 要给片段会话留状态，牵扯到
+   `crates/platform/src/editor/completion.rs` 的占位符模型。
 
-**第 1 批（补齐打字手感）**
-P1-4/P1-5/P1-6 补全自动触发 + context + 排序/commit character（一条链，一起做）·
-P1-7 Ctrl+F 接上面板已有的正则/全字（能力已存在，只是没接）· P1-3 行操作 ·
-P1-8 智能选区 · P1-9 缩进单位设置化。
+P2 按原来的分组推进：
 
 **第 2 批（工作台「可配置」名实一致）**
 P2-1 改键落盘 · P2-2 context key 补齐 · P2-7/P2-8 设置作用域 ·
@@ -116,7 +137,78 @@ P2-5 文件树多选与角标 · P2-3 fuzzy 搜索（一次改动同时喂饱命
 
 **第 3 批（生态与工程化）**
 P2-9 Git hunk 级 · P2-11 任务系统 · P2-12 终端 profile ·
-P2-13 DAP 异常断点 · P2-14 扩展贡献点 · P0-5/P0-6 Save As 与冲突比较。
+P2-13 DAP 异常断点 · P2-14 扩展贡献点。
+
+---
+
+## 这次是怎么做的
+
+下面是补的时候定下的规矩。**行为对不上 VS Code 的地方都写在这里**，
+后来的人可以直接照着改，也别把它当成 bug。
+
+### 一次语义变更 = 一次事务
+
+仓库的约定是「一次语义变更就是一个撤销单元」，这条压过 VS Code 的做法：
+
+- 补全的 `additionalTextEdits` 与主 edit **落在同一个事务**里。VS Code 是
+  两次 undo stop，这里是一次——用户按一次 Ctrl+Z 就该回到打补全之前。
+- 与主 edit 重叠的附加 edit **直接跳过**，不报错：一个 edit 被吃掉比整个
+  补全失败好。
+
+### 补全
+
+- 过滤文本只用 `filterText`，没有才用 `label`。**不再回退到 `sortText`**——
+  VS Code 的 `filterText` 为假值时用的是 `label`，`sortText` 只是排序用的。
+- 排序是 **fuzzy 评分降序 → `sortText` → 原顺序**，稳定排序。依据是
+  `vscode.d.ts` 对 `sortText` 的说明：它只在最初排序里用，而且只在
+  「候选匹配得同样好」时才起作用。
+- `itemDefaults` 在**协议层**展开进每个 item（对齐 language client 的行为），
+  item 级的 `commitCharacters` 优先于列表级的。
+- commit character 的语义对齐
+  `vscode-main/src/vs/editor/contrib/suggest/browser/suggestCommitCharacters.ts`：
+  在字符**真正写进文档之前**采纳补全，字符随后照常写入；Ctrl/Alt 组合键
+  不触发。
+
+### 文件与编码
+
+- **另存为拒绝覆盖已存在的别的文件**（`WorkspaceError::AlreadyThere`）。这跟
+  VS Code 的「弹窗问你要不要覆盖」不同——我们直接不覆盖，安全优先。
+- 编码识别是**手工**的：UTF-8 / UTF-8 BOM / UTF-16 LE BOM / UTF-16 BE BOM，
+  其余一律按 Latin-1 打开。**GBK、Shift-JIS 等没有覆盖**：那需要 charset
+  检测库，本轮没有引入新依赖。
+- Latin-1 装不下文本时**拒绝写盘**（`WorkspaceError::CannotBeWritten`），
+  绝不静默丢字。
+- 回收站走 Windows 的 `SHFileOperationW` + `FOF_ALLOWUNDO`，并用
+  `SHQueryRecycleBinW` 判断该盘有没有回收站，以便如实告诉用户「进了回收站」
+  还是「永久删除」。非 Windows 平台回退为直接删除。
+
+### 键位
+
+- `Ctrl+Shift+S` 给了**另存为**（对齐 VS Code）。
+- VS Code 的「保存工作区」是 `Ctrl+K S`（和弦键位），本编辑器不支持和弦，
+  改用 `Ctrl+Alt+Shift+Z`。
+
+### 冲突比较
+
+- 「比较」做成**浮层双栏 diff**（左=磁盘、右=编辑器），不是新开一个底部面板
+  页签——改 `BottomTab` 枚举会牵动既有测试。
+- 「另存为」复用 P0-5 的路径输入框。
+
+### 语义 token 与诊断
+
+- 渲染层没有 italic/bold（`TextStyle` 只有 color/size/line_height/family），
+  所以 modifiers 通过**映射到 `HighlightKind`** 来体现效果：
+  `readonly` → `Constant`、`documentation` → `Comment`。
+- 诊断的 `relatedInformation` 变成 depth=2 的子行，可点击跳转；
+  `tags`（1=不需要、2=已废弃）追加在问题行的说明里。
+
+### 代码操作
+
+- 分组取 kind 第一个点之前的一段（`quickfix` / `refactor` / `source`），
+  组内保持服务器给的顺序。
+- disabled 的项**画出来但不可选**，旁边写明服务器给的理由。
+- 请求带 `context.only`（`quickfix` / `refactor` / `source` 三种都要）。
+- 服务器把改动留在自己那边、只回一个名字时，走 `codeAction/resolve` 问第二次。
 
 ---
 
@@ -132,16 +224,16 @@ P2-13 DAP 异常断点 · P2-14 扩展贡献点 · P0-5/P0-6 Save As 与冲突�
   （`crates/editor-core/src/lib.rs:866`）都在。
 - **撤销的「按资源分组」语义**：VS Code 的 `undoRedoService` 是单一栈按资源分组，
   我们用「每文档一条栈 + 跨文件组栈」达到了等价行为（`crates/platform/src/services/workspace_undo.rs`）。
-  真正缺的是 cursorUndo 与命令化。
+  真正缺的是 cursorUndo 与命令化（命令化已补，cursorUndo 未补）。
 - **折叠**：能折的地方由语法树说了算，折叠状态记锚点，跟着文字走；
   `editor.foldAll`/`editor.unfoldAll`/`editor.toggleFold` 命令也在（`commands.rs:545-547`）。
   缺的是 LSP foldingRange 与按缩进折叠。
 - **括号**：光标旁的配对括号有底色，字符串与注释里的括号不算。
 - **软换行**：`crates/ui/src/layout.rs` 的 `wrap()` 会按宽度折行，
   只是没有 `editor.wordWrap` 这个开关（永远折）。
-- **缩进参考线**：按 4 空格一步画（`crates/platform/src/editor/editor_view.rs:758`）。
+- **缩进参考线**：按 `editor.tabSize` 画（`crates/platform/src/editor/editor_view.rs`）。
 - **查找**：侧边栏搜索面板有正则/大小写/全字（`crates/platform/src/ui/search.rs:216-217`）
-  与增量索引缓存（`ui/search.rs:693`）；文件内查找条（`editor/find.rs`）才缺。
+  与增量索引缓存（`ui/search.rs:693`）；文件内查找条（`editor/find.rs`）也接上了。
 - **Git 内联变更标记**：行号旁的绿/黄/红色带已经有了（`crates/platform/src/services/git.rs:328`），
   只是操作面停在文件级。
 - **热退出**：每 5 秒备份一次、启动时恢复，都有了；缺的是窗口会话隔离与更短的周期。

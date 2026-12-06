@@ -26,6 +26,11 @@ pub struct SemanticToken {
     pub range: Range<usize>,
     /// What the server said the piece is.
     pub kind: HighlightKind,
+    /// The ways the server marks the piece.
+    ///
+    /// The names are the ones of the legend of the server: `readonly`,
+    /// `deprecated`, and the rest.
+    pub modifiers: Vec<String>,
 }
 
 /// The kind of a token the server named, in the editor's own words.
@@ -53,6 +58,36 @@ pub fn kind_of(token_type: &str) -> Option<HighlightKind> {
     })
 }
 
+/// The kind of a token with the modifiers of the server taken into account.
+///
+/// The modifiers say more about the token than its kind does: a variable
+/// that cannot change is a constant, and a name that is only there to be
+/// read is a comment. The editor has no other way to say that, so the kind
+/// is the one that fits.
+pub fn kind_with_the_modifiers(kind: HighlightKind, modifiers: &[String]) -> HighlightKind {
+    for modifier in modifiers {
+        match modifier.as_str() {
+            "readonly" => return HighlightKind::Constant,
+            "documentation" => return HighlightKind::Comment,
+            _ => {}
+        }
+    }
+    kind
+}
+
+/// The names of the modifiers the server marked a token with.
+///
+/// The server sends the modifiers as a number: every bit of it is one of
+/// the modifiers of the legend, counted from the first one.
+pub fn the_modifiers_of(mask: u32, names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index < 32 && mask & (1 << index) != 0)
+        .map(|(_, name)| name.clone())
+        .collect()
+}
+
 /// The tokens of the server, in the bytes of the document.
 ///
 /// The server sends the tokens as one flat list of numbers, five for each
@@ -60,7 +95,12 @@ pub fn kind_of(token_type: &str) -> Option<HighlightKind> {
 /// token before it it starts, how long it is, which kind it is and which
 /// modifiers it has. The places are in UTF-16 code units, like every other
 /// place of the protocol, so they are turned into bytes here.
-pub fn decode(buffer: &Buffer, token_types: &[String], data: &[u32]) -> Vec<SemanticToken> {
+pub fn decode(
+    buffer: &Buffer,
+    token_types: &[String],
+    token_modifiers: &[String],
+    data: &[u32],
+) -> Vec<SemanticToken> {
     let mut tokens = Vec::new();
     let mut line = 0u32;
     let mut character = 0u32;
@@ -92,7 +132,12 @@ pub fn decode(buffer: &Buffer, token_types: &[String], data: &[u32]) -> Vec<Sema
         if end <= start {
             continue;
         }
-        tokens.push(SemanticToken { range: start..end, kind });
+        let modifiers = the_modifiers_of(group[4], token_modifiers);
+        tokens.push(SemanticToken {
+            range: start..end,
+            kind: kind_with_the_modifiers(kind, &modifiers),
+            modifiers,
+        });
     }
     tokens.sort_by_key(|token| token.range.start);
     tokens
@@ -141,7 +186,12 @@ impl SemanticTokens {
                 match answer {
                     Ok(tokens) => {
                         let decoded = match server.semantic_tokens_legend() {
-                            Some(legend) => decode(buffer, &legend.token_types, &tokens.data),
+                            Some(legend) => decode(
+                                buffer,
+                                &legend.token_types,
+                                &legend.token_modifiers,
+                                &tokens.data,
+                            ),
                             None => Vec::new(),
                         };
                         if view.set_semantic_tokens(buffer.version(), decoded) {
@@ -187,6 +237,14 @@ mod tests {
             .collect()
     }
 
+    /// The modifiers of the legend: the first one is `readonly`.
+    fn the_modifiers() -> Vec<String> {
+        ["readonly", "documentation", "deprecated"]
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect()
+    }
+
     #[test]
     fn the_kinds_of_the_protocol_become_the_kinds_of_the_editor() {
         assert_eq!(kind_of("function"), Some(HighlightKind::Function));
@@ -202,10 +260,11 @@ mod tests {
         let buffer = Buffer::new("fn main() {\n    let x = 1;\n}\n");
         // One token: the name `main` on the first line, four characters long,
         // of the kind `function` (the third of the legend).
-        let tokens = decode(&buffer, &legend(), &[0, 3, 4, 2, 0]);
+        let tokens = decode(&buffer, &legend(), &the_modifiers(), &[0, 3, 4, 2, 0]);
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].range, 3..7);
         assert_eq!(tokens[0].kind, HighlightKind::Function);
+        assert!(tokens[0].modifiers.is_empty());
     }
 
     #[test]
@@ -214,7 +273,12 @@ mod tests {
         // The second token is on the second line, four characters to the
         // right: that is the `l` of `let`, which is twelve bytes into the
         // document.
-        let tokens = decode(&buffer, &legend(), &[0, 3, 4, 2, 0, 1, 4, 1, 3, 0]);
+        let tokens = decode(
+            &buffer,
+            &legend(),
+            &the_modifiers(),
+            &[0, 3, 4, 2, 0, 1, 4, 1, 3, 0],
+        );
         assert_eq!(tokens.len(), 2);
         assert_eq!(tokens[1].range, 16..17);
         assert_eq!(tokens[1].kind, HighlightKind::Variable);
@@ -225,7 +289,7 @@ mod tests {
         let buffer = Buffer::new("let x = 1;\n");
         // The kind is the tenth of the legend, and the legend does not have
         // a tenth kind.
-        let tokens = decode(&buffer, &legend(), &[0, 4, 1, 9, 0]);
+        let tokens = decode(&buffer, &legend(), &the_modifiers(), &[0, 4, 1, 9, 0]);
         assert!(tokens.is_empty());
     }
 
@@ -233,7 +297,49 @@ mod tests {
     fn a_token_outside_the_document_is_left_out() {
         let buffer = Buffer::new("let x = 1;\n");
         // The line is past the end of the document.
-        let tokens = decode(&buffer, &legend(), &[9, 0, 3, 2, 0]);
+        let tokens = decode(&buffer, &legend(), &the_modifiers(), &[9, 0, 3, 2, 0]);
         assert!(tokens.is_empty());
+    }
+
+    #[test]
+    fn the_modifiers_of_the_server_are_read_out_of_the_number() {
+        // The first bit is the first modifier of the legend.
+        assert_eq!(
+            the_modifiers_of(0b001, &the_modifiers()),
+            vec!["readonly".to_owned()]
+        );
+        assert_eq!(
+            the_modifiers_of(0b101, &the_modifiers()),
+            vec!["readonly".to_owned(), "deprecated".to_owned()]
+        );
+        assert!(the_modifiers_of(0, &the_modifiers()).is_empty());
+    }
+
+    #[test]
+    fn a_token_that_cannot_change_is_a_constant() {
+        let buffer = Buffer::new("let x = 1;\n");
+        // The token is a variable (the fourth of the legend) and the first
+        // modifier is `readonly`.
+        let tokens = decode(&buffer, &legend(), &the_modifiers(), &[0, 4, 1, 3, 0b001]);
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].kind, HighlightKind::Constant);
+        assert_eq!(tokens[0].modifiers, vec!["readonly".to_owned()]);
+    }
+
+    #[test]
+    fn a_name_that_is_only_there_to_be_read_is_a_comment() {
+        let buffer = Buffer::new("let x = 1;\n");
+        // The second modifier is `documentation`.
+        let tokens = decode(&buffer, &legend(), &the_modifiers(), &[0, 4, 1, 3, 0b010]);
+        assert_eq!(tokens[0].kind, HighlightKind::Comment);
+    }
+
+    #[test]
+    fn a_modifier_the_editor_knows_nothing_about_leaves_the_kind_alone() {
+        let buffer = Buffer::new("let x = 1;\n");
+        // The third modifier is `deprecated`: the editor has no kind for it.
+        let tokens = decode(&buffer, &legend(), &the_modifiers(), &[0, 4, 1, 3, 0b100]);
+        assert_eq!(tokens[0].kind, HighlightKind::Variable);
+        assert_eq!(tokens[0].modifiers, vec!["deprecated".to_owned()]);
     }
 }

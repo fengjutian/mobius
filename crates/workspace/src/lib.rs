@@ -62,6 +62,10 @@ pub enum WorkspaceError {
     NotUtf8 { path: PathBuf },
     #[error("{path} was changed on disk since it was opened; saving would overwrite those changes")]
     ChangedOnDisk { path: PathBuf },
+    #[error("{path} is already there; writing to it would take the file away from whoever has it")]
+    AlreadyThere { path: PathBuf },
+    #[error("{path} is written in {encoding}; the text cannot be written in it without losing something")]
+    CannotBeWritten { path: PathBuf, encoding: Encoding },
     #[error("the file system is not available: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -158,6 +162,139 @@ impl LineEnding {
     }
 }
 
+/// The encoding of a file.
+///
+/// Most files are UTF-8, and the editor knows that without being told. The
+/// other ones say what they are with a byte-order mark, and the ones that
+/// say nothing are read as if every byte were a character.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Encoding {
+    /// UTF-8 without a byte-order mark.
+    #[default]
+    Utf8,
+    /// UTF-8 with a byte-order mark.
+    Utf8Bom,
+    /// UTF-16, little endian.
+    Utf16Le,
+    /// UTF-16, big endian.
+    Utf16Be,
+    /// One byte for every character.
+    ///
+    /// The bytes of the file are the characters of the text. This is what
+    /// happens to a file that is not UTF-8 and does not say what it is: it
+    /// opens, and the person sees what the bytes say.
+    Latin1,
+}
+
+impl std::fmt::Display for Encoding {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+impl Encoding {
+    /// The name of the encoding, the way a person reads it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Encoding::Utf8 => "UTF-8",
+            Encoding::Utf8Bom => "UTF-8 with a byte-order mark",
+            Encoding::Utf16Le => "UTF-16 (little endian)",
+            Encoding::Utf16Be => "UTF-16 (big endian)",
+            Encoding::Latin1 => "a single-byte encoding",
+        }
+    }
+
+    /// Whether the text can be written in this encoding without losing
+    /// anything.
+    pub fn holds(&self, text: &str) -> bool {
+        match self {
+            Encoding::Latin1 => text.chars().all(|character| (character as u32) < 0x100),
+            _ => true,
+        }
+    }
+
+    /// Reads the bytes of a file and says what they say.
+    ///
+    /// The byte-order mark comes first when there is one: it says what the
+    /// bytes after it are. Without a mark the bytes are UTF-8 when they can
+    /// be, and one byte for every character when they cannot.
+    pub fn decode(bytes: &[u8]) -> (String, Encoding) {
+        if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+            if let Ok(text) = String::from_utf8(rest.to_vec()) {
+                return (text, Encoding::Utf8Bom);
+            }
+            return (the_bytes_are_the_characters(rest), Encoding::Latin1);
+        }
+        if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+            return (the_sixteen_bits_are_the_text(rest, true), Encoding::Utf16Le);
+        }
+        if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+            return (the_sixteen_bits_are_the_text(rest, false), Encoding::Utf16Be);
+        }
+        match String::from_utf8(bytes.to_vec()) {
+            Ok(text) => (text, Encoding::Utf8),
+            Err(_) => (the_bytes_are_the_characters(bytes), Encoding::Latin1),
+        }
+    }
+
+    /// The bytes the file has when `text` is written to it.
+    pub fn encode(&self, text: &str) -> Vec<u8> {
+        match self {
+            Encoding::Utf8 => text.as_bytes().to_vec(),
+            Encoding::Utf8Bom => {
+                let mut bytes = vec![0xEF, 0xBB, 0xBF];
+                bytes.extend_from_slice(text.as_bytes());
+                bytes
+            }
+            Encoding::Utf16Le => {
+                let mut bytes = vec![0xFF, 0xFE];
+                for unit in text.encode_utf16() {
+                    bytes.extend_from_slice(&unit.to_le_bytes());
+                }
+                bytes
+            }
+            Encoding::Utf16Be => {
+                let mut bytes = vec![0xFE, 0xFF];
+                for unit in text.encode_utf16() {
+                    bytes.extend_from_slice(&unit.to_be_bytes());
+                }
+                bytes
+            }
+            // A character that the encoding cannot hold is a question mark:
+            // the file is written, and the person is told about it.
+            Encoding::Latin1 => text
+                .chars()
+                .map(|character| {
+                    let code = character as u32;
+                    if code < 0x100 { code as u8 } else { b'?' }
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The text of a file whose bytes are the characters of the text.
+fn the_bytes_are_the_characters(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| *byte as char).collect()
+}
+
+/// The text of a file that is written in UTF-16.
+fn the_sixteen_bits_are_the_text(bytes: &[u8], little_endian: bool) -> String {
+    let mut units = Vec::with_capacity(bytes.len() / 2);
+    let mut index = 0;
+    while index + 1 < bytes.len() {
+        let pair = [bytes[index], bytes[index + 1]];
+        let unit = if little_endian {
+            u16::from_le_bytes(pair)
+        } else {
+            u16::from_be_bytes(pair)
+        };
+        units.push(unit);
+        index += 2;
+    }
+    String::from_utf16_lossy(&units)
+}
+
 /// A file opened in the editor.
 #[derive(Clone, Debug)]
 pub struct Document {
@@ -168,12 +305,11 @@ pub struct Document {
     fingerprint: Fingerprint,
     /// The line endings the file is written with.
     line_ending: LineEnding,
-    /// Whether the file starts with a byte-order mark.
+    /// The encoding the file is written in.
     ///
-    /// The mark is not part of the text, but it was part of the file and it
-    /// is written back: a file that loses it is a file that changed for no
-    /// reason.
-    has_bom: bool,
+    /// The file is written back in the encoding it was read in: a file that
+    /// changes its encoding is a file that changed for no reason.
+    encoding: Encoding,
 }
 
 impl Document {
@@ -205,19 +341,19 @@ impl Document {
         self.line_ending
     }
 
+    /// The encoding the file is written in.
+    pub fn encoding(&self) -> Encoding {
+        self.encoding
+    }
+
     /// Whether `text` differs from what is on disk.
     pub fn is_dirty(&self, text: &str) -> bool {
         text != self.saved_text
     }
 
     /// The bytes the file has when `text` is written to it.
-    fn as_the_file_has_it(&self, text: &str) -> String {
-        let mut written = String::with_capacity(text.len() + 3);
-        if self.has_bom {
-            written.push('\u{feff}');
-        }
-        written.push_str(&self.line_ending.to_the_file(text));
-        written
+    fn as_the_file_has_it(&self, text: &str) -> Vec<u8> {
+        self.encoding.encode(&self.line_ending.to_the_file(text))
     }
 }
 
@@ -257,7 +393,7 @@ impl Workspace {
     /// rest of the editor only ever sees one kind of line break.
     pub fn open(&self, path: &Path) -> Result<Document, WorkspaceError> {
         let bytes = read_bytes(path)?;
-        let (text, has_bom) = decode_utf8(path, &bytes)?;
+        let (text, encoding) = Encoding::decode(&bytes);
         let line_ending = LineEnding::of(&text);
         let fingerprint = Fingerprint::of(path)?;
         Ok(Document {
@@ -265,7 +401,7 @@ impl Workspace {
             saved_text: line_ending.to_the_editor(&text),
             fingerprint,
             line_ending,
-            has_bom,
+            encoding,
         })
     }
 
@@ -276,6 +412,14 @@ impl Workspace {
     /// file that is no longer there changed too, and writing it back would
     /// bring back a file that was deleted on purpose.
     pub fn save(&self, document: &mut Document, text: &str) -> Result<(), WorkspaceError> {
+        // A text that the encoding of the file cannot hold would lose
+        // something on the way to the disk: the write is refused instead.
+        if !document.encoding.holds(text) {
+            return Err(WorkspaceError::CannotBeWritten {
+                path: document.path.clone(),
+                encoding: document.encoding,
+            });
+        }
         match Fingerprint::of(&document.path) {
             Ok(current) if current != document.fingerprint => {
                 return Err(WorkspaceError::ChangedOnDisk {
@@ -302,17 +446,46 @@ impl Workspace {
     }
 
     /// Writes `text` to a different path and points the document at it.
+    ///
+    /// The file that is written may not be there yet: writing over a file
+    /// that is already there would take it away from whoever has it, and the
+    /// person is told so instead.
     pub fn save_as(
         &self,
         document: &mut Document,
         path: &Path,
         text: &str,
     ) -> Result<(), WorkspaceError> {
+        if path != document.path && path.exists() {
+            return Err(WorkspaceError::AlreadyThere {
+                path: path.to_path_buf(),
+            });
+        }
+        if !document.encoding.holds(text) {
+            return Err(WorkspaceError::CannotBeWritten {
+                path: path.to_path_buf(),
+                encoding: document.encoding,
+            });
+        }
         write_text(path, &document.as_the_file_has_it(text))?;
         document.path = path.to_path_buf();
         document.saved_text = text.to_owned();
         document.fingerprint = Fingerprint::of(path)?;
         Ok(())
+    }
+
+    /// A document for a file that is not on disk yet.
+    ///
+    /// The file is written when the document is saved. Its text is empty, so
+    /// everything the buffer holds is new.
+    pub fn a_new_document(&self, path: &Path) -> Document {
+        Document {
+            path: path.to_path_buf(),
+            saved_text: String::new(),
+            fingerprint: Fingerprint { len: 0, modified: None },
+            line_ending: LineEnding::default(),
+            encoding: Encoding::default(),
+        }
     }
 }
 
@@ -343,23 +516,8 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, WorkspaceError> {
     Ok(bytes)
 }
 
-/// Decodes bytes as UTF-8 text, and says whether a byte-order mark was there.
-///
-/// The mark is not part of the text; it is remembered so that the file is
-/// written back with the mark it came with.
-fn decode_utf8(path: &Path, bytes: &[u8]) -> Result<(String, bool), WorkspaceError> {
-    let (bytes, has_bom) = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        Some(rest) => (rest, true),
-        None => (bytes, false),
-    };
-    let text = String::from_utf8(bytes.to_vec()).map_err(|_| WorkspaceError::NotUtf8 {
-        path: path.to_path_buf(),
-    })?;
-    Ok((text, has_bom))
-}
-
 /// Writes text to a file.
-fn write_text(path: &Path, text: &str) -> Result<(), WorkspaceError> {
+fn write_text(path: &Path, text: &[u8]) -> Result<(), WorkspaceError> {
     fs::write(path, text).map_err(|source| WorkspaceError::Write {
         path: path.to_path_buf(),
         source,
@@ -394,8 +552,56 @@ mod tests {
     }
 
     #[test]
-    fn strips_a_byte_order_mark() {
-        let path = scratch("bom.txt");
+    fn a_document_can_be_written_to_another_file() {
+        let path = scratch("save-as-source.txt");
+        let other = scratch("save-as-target.txt");
+        let _ = fs::remove_file(&other);
+        fs::write(&path, "hello\n").unwrap();
+        let workspace = Workspace::detached();
+
+        let mut document = workspace.open(&path).unwrap();
+        workspace.save_as(&mut document, &other, "hello world\n").unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), "hello world\n");
+        assert_eq!(document.path(), other.as_path());
+        assert_eq!(document.saved_text(), "hello world\n");
+        assert!(!document.is_dirty("hello world\n"));
+        // The file it was written to is watched from its new state.
+        assert_eq!(document.fingerprint(), Fingerprint::of(&other).unwrap());
+    }
+
+    #[test]
+    fn a_file_that_is_already_there_is_not_written_over() {
+        let path = scratch("save-as-keep-source.txt");
+        let other = scratch("save-as-keep-target.txt");
+        fs::write(&path, "hello\n").unwrap();
+        fs::write(&other, "keep me\n").unwrap();
+        let workspace = Workspace::detached();
+
+        let mut document = workspace.open(&path).unwrap();
+        let outcome = workspace.save_as(&mut document, &other, "hello world\n");
+        assert!(
+            matches!(outcome, Err(WorkspaceError::AlreadyThere { .. })),
+            "the file that is already there is not taken away"
+        );
+        assert_eq!(fs::read_to_string(&other).unwrap(), "keep me\n");
+        assert_eq!(document.path(), path.as_path(), "the document still points at its own file");
+    }
+
+    #[test]
+    fn a_buffer_that_has_no_file_yet_can_be_written_to_one() {
+        let path = scratch("new-document.txt");
+        let _ = fs::remove_file(&path);
+        let workspace = Workspace::detached();
+
+        let mut document = workspace.a_new_document(&path);
+        assert!(document.is_dirty("written\n"));
+        workspace.save_as(&mut document, &path, "written\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "written\n");
+        assert!(!document.is_dirty("written\n"));
+    }
+
+    #[test]
+    fn strips_a_byte_order_mark() {        let path = scratch("bom.txt");
         fs::write(&path, [0xEF, 0xBB, 0xBF, b'h', b'i']).unwrap();
         let document = Workspace::detached().open(&path).unwrap();
         assert_eq!(document.saved_text(), "hi");
@@ -458,11 +664,76 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_file_that_is_not_utf8() {
-        let path = scratch("binary.bin");
-        fs::write(&path, [0xFF, 0xFE, 0x00]).unwrap();
-        let error = Workspace::detached().open(&path).unwrap_err();
-        assert!(matches!(error, WorkspaceError::NotUtf8 { .. }));
+    fn a_file_that_is_written_in_utf16_opens_and_is_written_back() {
+        let path = scratch("utf16.txt");
+        // The mark of UTF-16, little endian, and the text in it.
+        let mut bytes = vec![0xFF, 0xFE];
+        for unit in "hello\n".encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        fs::write(&path, &bytes).unwrap();
+        let workspace = Workspace::detached();
+
+        let mut document = workspace.open(&path).unwrap();
+        assert_eq!(document.saved_text(), "hello\n");
+        assert_eq!(document.encoding(), Encoding::Utf16Le);
+
+        workspace.save(&mut document, "hello world\n").unwrap();
+        let written = fs::read(&path).unwrap();
+        assert_eq!(&written[..2], &[0xFF, 0xFE], "the mark is written back");
+        let mut expected = vec![0xFF, 0xFE];
+        for unit in "hello world\n".encode_utf16() {
+            expected.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(written, expected);
+    }
+
+    #[test]
+    fn a_file_that_is_written_in_utf16_the_other_way_round_opens_too() {
+        let path = scratch("utf16-be.txt");
+        let mut bytes = vec![0xFE, 0xFF];
+        for unit in "hello\n".encode_utf16() {
+            bytes.extend_from_slice(&unit.to_be_bytes());
+        }
+        fs::write(&path, &bytes).unwrap();
+
+        let document = Workspace::detached().open(&path).unwrap();
+        assert_eq!(document.saved_text(), "hello\n");
+        assert_eq!(document.encoding(), Encoding::Utf16Be);
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_opens_as_one_byte_for_every_character() {
+        let path = scratch("latin1.txt");
+        // The bytes of the file are the characters of the text: this is what
+        // a file that does not say what it is looks like.
+        fs::write(&path, [b'h', b'i', 0xE9]).unwrap();
+        let workspace = Workspace::detached();
+
+        let mut document = workspace.open(&path).unwrap();
+        assert_eq!(document.saved_text(), "hi\u{e9}");
+        assert_eq!(document.encoding(), Encoding::Latin1);
+
+        // The file is written back the way it came.
+        workspace.save(&mut document, "hi\u{e9}").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), vec![b'h', b'i', 0xE9]);
+    }
+
+    #[test]
+    fn a_text_that_the_encoding_cannot_hold_is_not_written() {
+        let path = scratch("latin1-chinese.txt");
+        // The byte is not a character of UTF-8: the file is not UTF-8.
+        fs::write(&path, [b'h', 0xE9]).unwrap();
+        let workspace = Workspace::detached();
+
+        let mut document = workspace.open(&path).unwrap();
+        assert_eq!(document.encoding(), Encoding::Latin1);
+        let error = workspace.save(&mut document, "hi\u{4e2d}").unwrap_err();
+        assert!(
+            matches!(error, WorkspaceError::CannotBeWritten { .. }),
+            "the text would lose a character on the way to the disk"
+        );
+        assert_eq!(fs::read(&path).unwrap(), vec![b'h', 0xE9], "the file is left alone");
     }
 
     #[test]

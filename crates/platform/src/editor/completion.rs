@@ -12,6 +12,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use crate::theme::Palette;
+use std::ops::Range;
 
 fn expand_vscode_snippet(source: &str) -> anyhow::Result<(String, Vec<SnippetPlaceholder>)> {
     const PARSER: &str = include_str!("../../../../vendor/vscode-snippet/snippetParser.cjs");
@@ -179,11 +180,25 @@ pub struct CompletionPopup {
     selected: usize,
     /// The byte offset where the word that is being completed starts.
     start: usize,
+    /// The characters that end an item when they are typed.
+    ///
+    /// The list says them once for all of its items, and an item may say them
+    /// for itself: the ones of the item come first.
+    commit_characters: Vec<String>,
 }
 
 impl CompletionPopup {
     /// Makes a list, or nothing when the server had nothing to offer.
     pub fn new(items: Vec<CompletionItem>, start: usize) -> Option<Self> {
+        Self::with_commit_characters(items, start, Vec::new())
+    }
+
+    /// Makes a list whose items all end when the same characters are typed.
+    pub fn with_commit_characters(
+        items: Vec<CompletionItem>,
+        start: usize,
+        commit_characters: Vec<String>,
+    ) -> Option<Self> {
         if items.is_empty() {
             return None;
         }
@@ -197,6 +212,7 @@ impl CompletionPopup {
             items,
             selected,
             start,
+            commit_characters,
         })
     }
 
@@ -213,6 +229,33 @@ impl CompletionPopup {
     /// The item that is picked.
     pub fn selected_item(&self) -> Option<&CompletionItem> {
         self.items.get(self.selected)
+    }
+
+    /// Whether the character ends the item that is picked.
+    ///
+    /// A server that says that a dot ends the item means that typing a dot
+    /// after the item takes it into the document. The item says which
+    /// characters end it; when it says nothing, the list says it for all of
+    /// its items.
+    pub fn ends_with(&self, character: char) -> bool {
+        let own = self.selected_item().filter(|item| item.says_the_commit_characters());
+        let characters = match own {
+            Some(item) => item.commit_characters(),
+            None => &self.commit_characters,
+        };
+        characters
+            .iter()
+            .any(|commit| commit.chars().any(|one| one == character))
+    }
+
+    /// Whether the text ends the item that is picked.
+    ///
+    /// The last character of the text is the one that matters: the text of
+    /// an input method may be a whole word.
+    pub fn ends_with_text(&self, text: &str) -> bool {
+        text.chars()
+            .next_back()
+            .is_some_and(|character| self.ends_with(character))
     }
 
     /// Puts the whole text about an item into the list.
@@ -253,6 +296,11 @@ impl CompletionPopup {
     /// The word that is being completed is replaced by the text of the item,
     /// and the caret goes after it.
     ///
+    /// An item may change other places of the document as well: this is how
+    /// a completion brings an import along with it. Those changes go in
+    /// with the text of the item, in one transaction — one action of the
+    /// person is one step of the undo history.
+    ///
     /// A snippet is a text with places in it that the person fills in, and
     /// the answer says where those places are: the tab key walks through
     /// them afterwards.
@@ -281,7 +329,20 @@ impl CompletionPopup {
         } else {
             (source.to_owned(), Vec::new())
         };
-        editor.replace_ranges(vec![TextOffset(start)..TextOffset(end)], &text)?;
+        let extra = self.the_additional_edits(editor, item, start, end)?;
+        // The caret goes after the text of the item, moved along by the
+        // changes that come before it.
+        let mut shift = 0isize;
+        for (range, new_text) in &extra {
+            if range.start.0 < start {
+                shift += new_text.len() as isize - (range.end.0 - range.start.0) as isize;
+            }
+        }
+        let caret = (start as isize + shift.max(0) + text.len() as isize).max(0) as usize;
+        let mut edits = vec![(TextOffset(start)..TextOffset(end), text.clone())];
+        edits.extend(extra);
+        editor.replace_edits(edits)?;
+        editor.select_range(TextOffset(caret), TextOffset(caret));
         // The places of the snippet are in the text of the snippet; they are
         // in the document once the text is put in.
         let placeholders = placeholders
@@ -307,6 +368,48 @@ impl CompletionPopup {
         }
         Ok(SnippetSession::new(placeholders))
     }
+
+    /// The other places of the document that the item changes.
+    ///
+    /// The ranges of the server are the places of the document as it was
+    /// before the item was taken. An edit that reaches into the place of
+    /// the item itself is left out: the same text cannot be changed twice.
+    fn the_additional_edits(
+        &self,
+        editor: &Editor,
+        item: &CompletionItem,
+        start: usize,
+        end: usize,
+    ) -> anyhow::Result<Vec<(Range<TextOffset>, String)>> {
+        use codeweaver_lsp::positions::{offset_at, position_at};
+        let Some(edits) = item.additional_text_edits.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        for edit in edits {
+            let Some(from) = offset_at(editor.buffer(), edit.range.start) else {
+                continue;
+            };
+            let Some(to) = offset_at(editor.buffer(), edit.range.end) else {
+                continue;
+            };
+            // A range that does not sit on the characters of the document is
+            // a range the server got wrong: the change is left out rather
+            // than made in the wrong place.
+            if from > to
+                || position_at(editor.buffer(), from) != edit.range.start
+                || position_at(editor.buffer(), to) != edit.range.end
+            {
+                continue;
+            }
+            // The place of the item itself is changed by the item.
+            if from < end && to > start {
+                continue;
+            }
+            out.push((TextOffset(from)..TextOffset(to), edit.new_text.clone()));
+        }
+        Ok(out)
+    }
 }
 
 /// The offset where the word before the caret starts.
@@ -331,34 +434,122 @@ pub fn word_before(buffer: &Buffer, caret: usize) -> String {
     buffer.slice(TextOffset(start)..TextOffset(caret))
 }
 
-/// Keeps the items that start with what has been typed, in the order the
-/// server wants them.
+/// Keeps the items that match what has been typed, in the order they are
+/// wanted.
 ///
 /// The list of a server can hold thousands of items, and the ones that do
-/// not match the word in front of the caret are of no use.
+/// not match the word in front of the caret are of no use. An item matches
+/// when the letters that were typed are in it, in the same order — `fb`
+/// finds `FooBar` — the way VS Code finds it.
 ///
-/// The order of the list is the order of the server: it says which item is
-/// the one that is wanted with `sortText`, and that order is kept. The items
-/// that have no `sortText` keep the place they came in with.
+/// The word that was typed decides the order: the item that matches it
+/// best comes first. The order the server gave is only used when two items
+/// match the word equally well, and that is what `sortText` is for.
 pub fn matching(items: Vec<CompletionItem>, prefix: &str) -> Vec<CompletionItem> {
-    let mut items = if prefix.is_empty() {
-        items
+    let mut items: Vec<(i32, CompletionItem)> = if prefix.is_empty() {
+        items.into_iter().map(|item| (0, item)).collect()
     } else {
-        let prefix = prefix.to_lowercase();
         items
             .into_iter()
-            .filter(|item| item.filter_text().to_lowercase().starts_with(&prefix))
+            .filter_map(|item| {
+                let score = the_score_of(item.filter_text(), prefix)?;
+                Some((score, item))
+            })
             .collect()
     };
+    // The sort is stable: the items that match the word equally well keep
+    // the place they came in with.
     items.sort_by(|left, right| {
-        match (left.sort_text.as_deref(), right.sort_text.as_deref()) {
-            (Some(left), Some(right)) => left.cmp(right),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        }
+        right.0.cmp(&left.0).then_with(|| {
+            match (left.1.sort_text.as_deref(), right.1.sort_text.as_deref()) {
+                (Some(left), Some(right)) => left.cmp(right),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
+        })
     });
-    items
+    items.into_iter().map(|(_, item)| item).collect()
+}
+
+/// How well the text of an item matches the word that has been typed.
+///
+/// The word is in the text when its letters are in it, in the same order:
+/// `fb` is in `FooBar`. The score says how well it is in there: a word
+/// that stands at the front of the text is a better match than one that is
+/// spread over it, and the letters that stand at the beginning of a word
+/// of the text are a better match than the ones in the middle of it.
+///
+/// `None` means that the word is not in the text at all: the item is of
+/// no use then.
+fn the_score_of(text: &str, needle: &str) -> Option<i32> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    let letters: Vec<char> = text.chars().collect();
+    let wanted: Vec<char> = needle.chars().collect();
+    let mut score = 0i32;
+    let mut taken = 0usize;
+    let mut first = None;
+    let mut last = None;
+    for (index, letter) in letters.iter().enumerate() {
+        if taken >= wanted.len() {
+            break;
+        }
+        if !letter.eq_ignore_ascii_case(&wanted[taken]) {
+            continue;
+        }
+        if first.is_none() {
+            first = Some(index);
+            // The nearer the front of the text the first letter stands, the
+            // better the match.
+            score -= index as i32;
+        }
+        if last.is_some_and(|previous| previous + 1 == index) {
+            // Letters that stand together are a better match than letters
+            // that stand apart.
+            score += 10;
+        }
+        if starts_a_word(&letters, index) {
+            // A letter that stands at the beginning of a word of the text is
+            // a better match than one in the middle of it.
+            score += 15;
+        }
+        last = Some(index);
+        taken += 1;
+    }
+    if taken < wanted.len() {
+        return None;
+    }
+    // The word is in the text.
+    score += 100;
+    // A word that stands at the front of the text is a better match than one
+    // that is spread over it.
+    if first == Some(0) {
+        score += 100;
+    }
+    // The whole word is the text: nothing matches that better.
+    if letters.len() == wanted.len() {
+        score += 50;
+    }
+    Some(score)
+}
+
+/// Whether the letter at `index` stands at the beginning of a word.
+///
+/// The beginning of a word is the start of the text, the place after a sign
+/// that is not a letter, and the hump of a name that is written in camel
+/// case: `FooBar` has two words in it.
+fn starts_a_word(letters: &[char], index: usize) -> bool {
+    if index == 0 {
+        return true;
+    }
+    let before = letters[index - 1];
+    let here = letters[index];
+    if !before.is_alphanumeric() {
+        return true;
+    }
+    before.is_lowercase() && here.is_uppercase()
 }
 
 /// Draws the list under the caret.
@@ -533,6 +724,96 @@ mod tests {
     fn an_empty_prefix_keeps_everything() {
         let items = vec![item("alpha"), item("beta")];
         assert_eq!(matching(items, "").len(), 2);
+    }
+
+    #[test]
+    fn the_item_that_matches_the_word_best_comes_first() {
+        // `fb` is in `FooBar`, but not in `barFoo`: the letters have to be
+        // in the same order.
+        let kept = matching(vec![item("barFoo"), item("FooBar")], "fb");
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].label, "FooBar");
+    }
+
+    #[test]
+    fn a_word_that_stands_at_the_front_of_the_text_matches_better_than_one_that_does_not() {
+        let kept = matching(vec![item("xFooBar"), item("FooBar")], "fb");
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].label, "FooBar");
+    }
+
+    #[test]
+    fn the_order_the_server_gave_is_used_when_two_items_match_equally_well() {
+        let mut first = item("FooBar");
+        first.sort_text = Some("b".to_owned());
+        let mut second = item("FooBarTwo");
+        second.sort_text = Some("a".to_owned());
+        let kept = matching(vec![first, second], "fb");
+        assert_eq!(kept[0].label, "FooBarTwo");
+    }
+
+    #[test]
+    fn the_character_that_ends_an_item_is_the_one_the_item_says() {
+        let mut own = item("alpha");
+        own.commit_characters = Some(vec![".".to_owned()]);
+        let list =
+            CompletionPopup::with_commit_characters(vec![own], 0, vec!["(".to_owned()]).unwrap();
+        // The item says which characters end it: the ones of the list do
+        // not end it.
+        assert!(list.ends_with('.'));
+        assert!(!list.ends_with('('));
+
+        // An item that says nothing leaves the question to the list.
+        let list = CompletionPopup::with_commit_characters(vec![item("alpha")], 0, vec!["(".to_owned()])
+            .unwrap();
+        assert!(list.ends_with('('));
+        assert!(!list.ends_with('.'));
+    }
+
+    #[test]
+    fn an_item_that_brings_an_import_along_changes_the_document_in_one_step() {
+        let item: CompletionItem = serde_json::from_value(serde_json::json!({
+            "label": "Beta",
+            "additionalTextEdits": [
+                {
+                    "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } },
+                    "newText": "use alpha::Beta;\n"
+                }
+            ]
+        }))
+        .unwrap();
+        let mut editor = Editor::new("let x = 1;\n");
+        editor.set_carets(&[TextOffset(5)]);
+        let popup = CompletionPopup::new(vec![item], 4).unwrap();
+        popup.apply(&mut editor).unwrap();
+        assert_eq!(editor.text(), "use alpha::Beta;\nlet Beta = 1;\n");
+        // The caret stands after the text of the item.
+        assert_eq!(editor.caret().0, 4 + "use alpha::Beta;\n".len() + "Beta".len());
+        // One undo takes both changes back: one action of the person is
+        // one step of the undo history.
+        editor.undo().unwrap();
+        assert_eq!(editor.text(), "let x = 1;\n");
+    }
+
+    #[test]
+    fn an_edit_that_reaches_into_the_place_of_the_item_is_left_out() {
+        let item: CompletionItem = serde_json::from_value(serde_json::json!({
+            "label": "Beta",
+            "additionalTextEdits": [
+                {
+                    "range": { "start": { "line": 0, "character": 4 }, "end": { "line": 0, "character": 6 } },
+                    "newText": "XYZ"
+                }
+            ]
+        }))
+        .unwrap();
+        let mut editor = Editor::new("let x = 1;\n");
+        editor.set_carets(&[TextOffset(5)]);
+        let popup = CompletionPopup::new(vec![item], 4).unwrap();
+        popup.apply(&mut editor).unwrap();
+        // The place of the item is changed by the item: the edit that
+        // reaches into it is not made.
+        assert_eq!(editor.text(), "let Beta = 1;\n");
     }
 
     #[test]

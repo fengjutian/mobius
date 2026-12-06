@@ -38,6 +38,7 @@ pub mod index_process;
 #[path = "services/screenshot.rs"] mod screenshot;
 #[path = "ui/file_icons.rs"] pub mod file_icons;
 #[path = "editor/find.rs"] pub mod find;
+#[path = "editor/clicks.rs"] mod clicks;
 #[path = "ui/folder_picker.rs"] mod folder_picker;
 #[path = "editor/folding.rs"] mod folding;
 #[path = "services/git.rs"] mod git;
@@ -77,6 +78,7 @@ pub mod index_process;
 #[path = "ui/status_bar.rs"] mod status_bar;
 #[path = "ui/symbol_panel.rs"] mod symbol_panel;
 #[path = "services/task.rs"] mod task;
+#[path = "services/trash.rs"] mod trash;
 #[path = "services/telemetry.rs"] mod telemetry;
 #[path = "services/terminal.rs"] mod terminal;
 #[path = "services/large_file.rs"] mod large_file;
@@ -88,6 +90,7 @@ mod fault;
 #[path = "support/testing.rs"] mod testing;
 #[path = "config/user_settings.rs"] mod user_settings;
 #[path = "ui/workspace_box.rs"] mod workspace_box;
+#[path = "ui/compare.rs"] mod compare;
 #[path = "ui/welcome.rs"] mod welcome;
 #[path = "config/workspace_file.rs"] pub mod workspace_file;
 #[path = "config/workspace_settings.rs"] pub mod workspace_settings;
@@ -112,7 +115,7 @@ use codeweaver_editor_core::Editor;
 use codeweaver_editor_core::indent::{self, Indent};
 use codeweaver_lsp::{
     Client as LspClient, LspEvent, ServerConfig,
-    protocol::{TextEdit, WorkspaceEdit},
+    protocol::{CodeAction, TextEdit, WorkspaceEdit},
 };
 use codeweaver_render::{
     Color, FrameScene, Point, Rect, Renderer, RendererError, Size, TextFamily, TextStyle,
@@ -126,7 +129,7 @@ use codeweaver_workspace::{
     index::SymbolIndex,
 };
 use codeweaver_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
-use code_action::ActionPopup;
+use code_action::{ActionPopup, THE_KINDS};
 use command::CommandBox;
 use command_palette::{CommandPalette, PaletteCommand};
 use commands::{CommandRegistry, Keybinding, Context as CommandContext, When};
@@ -144,6 +147,7 @@ use market_box::{MarketBox, MarketItem, MarketState};
 use explorer_menu::{Action as ExplorerMenuAction, ExplorerMenu};
 use activity_bar::{Activity, Badges, Section, SideBar};
 use find::{FindBar, FindField};
+use clicks::Clicks;
 use git::{GitAsking, GitBox, GitPanel, GitStatus, GitView};
 use groups::Groups;
 use input::TextInputState;
@@ -284,7 +288,7 @@ impl Prompt {
                 if *removed {
                     "这个文件在磁盘上被删除了。\nR 关闭这个标签 · I 先不管".to_owned()
                 } else {
-                    "这个文件在磁盘上被改过了。\nR 重新加载（丢弃我的修改） · S 保留我的修改（覆盖磁盘） · I 先不管"
+                    "这个文件在磁盘上被改过了。\nC 比较（看看两边的差别） · R 重新加载（丢弃我的修改） · S 保留我的修改（覆盖磁盘） · A 另存为（写到别的文件） · I 先不管"
                         .to_owned()
                 }
             }
@@ -584,6 +588,13 @@ pub struct NativeApplication {
     endpoint: Option<EndpointSettings>,
     /// Where the mouse is, in logical pixels.
     cursor: Option<Point>,
+    /// The clicks that were made in a row, and where.
+    ///
+    /// A click that comes right after the one before it, in the same place,
+    /// is a double click — and a third one in a row is a triple click. The
+    /// double click picks the word under the pointer, the triple click picks
+    /// the line, the way they do in VS Code.
+    clicks: Clicks,
     wheel_remainder: f32,
     window_focused: bool,
     sidebar_width: f32,
@@ -929,6 +940,15 @@ pub struct NativeApplication {
     detector: ChangeDetector,
     /// The question the window is asking the user, if it is asking one.
     prompt: Option<Prompt>,
+    /// The comparison of the file on disk with the buffer, when it is shown.
+    ///
+    /// The file was changed on disk while it was open: the two versions are
+    /// put next to each other, so that the person can see what happened.
+    compare: Option<Compare>,
+    /// The box that asks for the path of the file to write.
+    ///
+    /// The path is a text, so the box is the one that asks for a name.
+    save_as_box: Option<RenameBox>,
     /// The page of the settings, when it is open.
     settings_page: Option<SettingsPage>,
     /// The page of the keys of the commands, when it is open.
@@ -1301,6 +1321,18 @@ struct PendingConflict {
     selected: usize,
     /// What the user chose for each conflict.
     choices: Vec<codeweaver_diff::Choice>,
+}
+
+/// The comparison of the file on disk with the text in the editor.
+///
+/// The file was changed on disk while it was open. Both versions are put
+/// next to each other, so that the person can see what happened before
+/// deciding what to do.
+struct Compare {
+    /// The path of the file.
+    path: String,
+    /// The rows of the comparison.
+    rows: Vec<compare::Difference>,
 }
 
 /// What the editor has to say to a host that asked something.
@@ -1783,6 +1815,7 @@ impl NativeApplication {
             status,
             endpoint: None,
             cursor: None,
+            clicks: Clicks::default(),
             wheel_remainder: 0.0,
             window_focused: true,
             sidebar_width: layout::SIDEBAR_WIDTH,
@@ -1901,6 +1934,8 @@ impl NativeApplication {
             remove_root_box: None,
             detector,
             prompt: None,
+            compare: None,
+            save_as_box: None,
             settings_page: None,
             shortcuts_page: None,
             user_settings,
@@ -2302,6 +2337,9 @@ impl NativeApplication {
             }
         };
         let language = self.the_language_of(opened.path());
+        // A file that is not written in UTF-8 says so: the person has to know
+        // that the text they see is not the text the bytes spell out.
+        let encoding = opened.encoding();
         let mut pane = EditorPane::opened(tab, opened, language);
         // The queries of the extensions are added to the ones of the
         // language: an extension colours more of the language.
@@ -2318,6 +2356,12 @@ impl NativeApplication {
             self.status = Some(format!(
                 "{} 太大，只读打开：语言服务器没有接管它",
                 path.display()
+            ));
+        } else if encoding != codeweaver_workspace::Encoding::Utf8 {
+            self.status = Some(format!(
+                "{} 是用 {} 写的：保存时还是用这个编码",
+                path.display(),
+                encoding.name()
             ));
         }
         // The file is watched, so a change behind the editor's back is
@@ -3227,11 +3271,11 @@ impl NativeApplication {
         // The spaces at the end of the lines are taken away before the file is
         // written, and the buffer is changed as well: the screen says what
         // the file says, and one Ctrl+Z takes the change back.
-        if self.trim_trailing_whitespace {
-            if let Err(error) = self.panes[index].editor.trim_trailing_whitespace() {
-                self.status = Some(format!("保存失败：{error}"));
-                return;
-            }
+        if self.trim_trailing_whitespace
+            && let Err(error) = self.panes[index].editor.trim_trailing_whitespace()
+        {
+            self.status = Some(format!("保存失败：{error}"));
+            return;
         }
         let Some(mut document) = self.panes[index].document.take() else {
             self.status = Some("这个标签还没有文件".to_owned());
@@ -5467,6 +5511,14 @@ impl NativeApplication {
                 self.prompt = None;
                 self.save_over_tab(tab);
             }
+            (Prompt::ChangedOnDisk { tab, .. }, Some('c')) => {
+                self.prompt = None;
+                self.compare_the_file_on_disk(tab);
+            }
+            (Prompt::ChangedOnDisk { tab, .. }, Some('a')) => {
+                self.prompt = None;
+                self.open_the_save_as_box(tab);
+            }
             // Anything else leaves the question without an answer, which is
             // the same as saying "not now".
             _ => {
@@ -6194,6 +6246,129 @@ impl NativeApplication {
                 self.status = Some(format!("保存失败：{error}"));
             }
         }
+    }
+
+    /// Puts the file on disk next to the text of the editor.
+    ///
+    /// The file was changed on disk while it was open: the two versions are
+    /// put next to each other, so that the person can see what happened
+    /// before deciding what to do.
+    fn compare_the_file_on_disk(&mut self, tab: TabId) {
+        let Some(index) = self.tabs.index_of(tab) else {
+            return;
+        };        let Some(path) = self.panes[index]
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf())
+        else {
+            self.status = Some("这个标签还没有文件".to_owned());
+            return;
+        };
+        // The file is read again, so that the comparison is with the file
+        // as it is on disk now.
+        let disk = match self.workspace.open(&path) {
+            Ok(document) => document.saved_text().to_owned(),
+            Err(error) => {
+                self.status = Some(format!("没法比较：{error}"));
+                return;
+            }
+        };
+        let buffer = self.panes[index].editor.text();
+        let rows = compare::the_differences(&disk, &buffer);
+        let changed = compare::how_many_changed(&rows);
+        self.compare = Some(Compare {
+            path: path.display().to_string(),
+            rows,
+        });
+        self.status = Some(format!(
+            "磁盘上的文件和编辑器里的差 {changed} 处：Esc 关掉比较"
+        ));
+    }
+
+    /// Asks for the path of the file to write the buffer to.
+    ///
+    /// The box starts with the path the file has now, so that the name of
+    /// the file is the first thing the person changes.
+    fn open_the_save_as_box(&mut self, tab: TabId) {
+        let Some(index) = self.tabs.index_of(tab) else {
+            return;
+        };
+        let path = self.panes[index]
+            .document
+            .as_ref()
+            .map(|document| document.path().display().to_string())
+            .unwrap_or_default();
+        let mut box_ = RenameBox::message("另存为：写到哪个文件");
+        box_.set_text(&path);
+        self.save_as_box = Some(box_);
+    }
+
+    /// Writes the buffer of a tab to another file.
+    ///
+    /// The tab keeps its place in the strip and points at the new file: the
+    /// person is still working on the same text.
+    fn save_as_tab(&mut self, index: usize, path: &Path) -> bool {
+        let Some(tab) = self.tabs.tabs().get(index).map(|tab| tab.id) else {
+            return false;
+        };
+        let text = self.panes[index].editor.text();
+        // A buffer that has no file yet gets one that is not on the disk.
+        let mut document = match self.panes[index].document.take() {
+            Some(document) => document,
+            None => self.workspace.a_new_document(path),
+        };
+        match self.workspace.save_as(&mut document, path, &text) {
+            Ok(()) => {
+                self.panes[index].document = Some(document);
+                // The file is watched from its new state.
+                if let Some(document) = self.panes[index].document.as_ref() {
+                    self.detector.watch(document.path(), document.fingerprint());
+                }
+                // The tab points at the file that was written.
+                self.tabs
+                    .set_the_file_of(tab, path.to_path_buf(), shell::title_of(path));
+                self.refresh_crumbs_of(index);
+                self.sync_dirty_flags();
+                self.status = Some(format!("已另存为 {}", path.display()));
+                true
+            }
+            Err(error) => {
+                self.panes[index].document = Some(document);
+                self.status = Some(format!("另存为失败：{error}"));
+                false
+            }
+        }
+    }
+
+    /// Gives a key to the box that asks for the path to write to.
+    fn handle_save_as_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+        let Some(mut box_) = self.save_as_box.take() else {
+            return false;
+        };
+        // Whether the box stays open.
+        let mut keep = true;
+        match key {
+            Key::Named(NamedKey::Escape) => {
+                self.status = Some("算了，没有另存".to_owned());
+                keep = false;
+            }
+            Key::Named(NamedKey::Enter) => {
+                let path = box_.text().trim().to_owned();
+                if path.is_empty() {
+                    self.status = Some("要写文件的路径".to_owned());
+                } else {
+                    let index = front_tab(&self.groups);
+                    keep = !self.save_as_tab(index, Path::new(&path));
+                }
+            }
+            _ => {
+                box_.handle_key(key, text, self.modifiers.control_key());
+            }
+        }
+        if keep {
+            self.save_as_box = Some(box_);
+        }
+        true
     }
 
     /// Brings the tab that was clicked to the front.
@@ -7324,6 +7499,10 @@ impl NativeApplication {
             Some(server) => server.drain_resolved_items(),
             None => Vec::new(),
         };
+        let resolved_actions = match self.server.as_ref() {
+            Some(server) => server.drain_resolved_code_actions(),
+            None => Vec::new(),
+        };
         let locations = match self.server.as_ref() {
             Some(server) => server.drain_responses(),
             None => Vec::new(),
@@ -7407,11 +7586,18 @@ impl NativeApplication {
             // The snippets of the extensions are **one list** with the ones
             // of the server: a snippet and a suggestion of the server are
             // both things that could come next at the caret.
-            let mut offered = list.items;
+            //
+            // The list of the server may say the same thing for all of its
+            // items instead of saying it again and again: the defaults of
+            // the list are filled in here.
+            let commit_characters = list.the_commit_characters();
+            let mut offered = list.the_items();
             offered.extend(self.the_snippet_items());
             let items = completion::matching(offered, &prefix);
             let start = completion::word_start(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
-            if let Some(popup) = CompletionPopup::new(items, start) {
+            if let Some(popup) =
+                CompletionPopup::with_commit_characters(items, start, commit_characters)
+            {
                 self.completion = Some(popup);
                 self.completion_origin = Some(origin);
                 // The list of the server and the suggestion of the model are
@@ -7437,6 +7623,21 @@ impl NativeApplication {
             if popup.resolve(&label, item) {
                 changed = true;
             }
+        }
+        // The whole of the thing the server offered: it is done now.
+        for answer in resolved_actions {
+            let Ok(action) = answer else {
+                continue;
+            };
+            if action.is_disabled() {
+                self.status = Some(format!(
+                    "做不了：{}",
+                    action.the_reason().unwrap_or("服务器没有说为什么")
+                ));
+                continue;
+            }
+            self.put_the_code_action_into_the_files(&action);
+            changed = true;
         }
         for answer in locations {
             if self.hover_pending {
@@ -8046,6 +8247,15 @@ impl NativeApplication {
         if !body.contains(cursor) {
             return;
         }
+        // The find bar floats over the text: a click on one of its buttons
+        // turns a rule of the search on and off, and does not move the caret
+        // of the document behind it.
+        if self.find.is_some()
+            && let Some(rule) = find_rule_at(body, self.find.as_ref().is_some_and(|find| find.replacing()), cursor)
+        {
+            self.toggle_the_rule_of_the_search(rule);
+            return;
+        }
         // Alt+click adds another caret; Ctrl+click follows the definition,
         // matching the navigation gesture used by VS Code.
         let follow_definition = self.modifiers.control_key() && !self.modifiers.alt_key();
@@ -8060,10 +8270,34 @@ impl NativeApplication {
             cursor.y - body.origin.y,
             add,
         );
+        // A double click picks the word under the pointer and a triple click
+        // picks the line, the way they do in VS Code.
+        let clicks = self.clicks.note(cursor, std::time::Instant::now());
+        if clicks >= 2 {
+            self.pick_the_word_or_the_line(tab, clicks);
+        }
         self.keep_caret_visible(scale_factor);
         if follow_definition {
             self.request_navigation(NavigationRequest::Definition);
         }
+    }
+
+    /// Picks the word under the caret, or the line it is on.
+    ///
+    /// The second click picks the word and the third one picks the line.
+    fn pick_the_word_or_the_line(&mut self, tab: usize, clicks: u32) {
+        let pane = &mut self.panes[tab];
+        let caret = TextOffset(pane.editor.caret().0);
+        let buffer = pane.editor.buffer();
+        let range = if clicks >= 3 {
+            Some(codeweaver_editor_core::select::the_line_at(buffer, caret))
+        } else {
+            codeweaver_editor_core::select::the_word_at(buffer, caret)
+        };
+        let Some(range) = range else {
+            return;
+        };
+        pane.editor.select_range(range.start, range.end);
     }
 
     /// Opens the context menu of the Explorer row under the pointer.
@@ -8770,20 +9004,21 @@ impl NativeApplication {
                     return true;
                 }
                 Key::Named(NamedKey::Enter) | Key::Named(NamedKey::Tab) => {
-                    let editor = &mut self.panes[front_tab(&self.groups)].editor;
-                    match completion.apply(editor) {
-                        // A snippet has places in it that the person fills in,
-                        // and the tab key walks through them.
-                        Ok(session) => {
-                            self.snippet = session;
-                            self.note_the_place_in_the_snippet();
-                        }
-                        Err(error) => {
-                            self.status = Some(format!("无法插入补全：{error}"));
-                            self.snippet = None;
-                        }
-                    }
+                    self.take_the_completion(completion);
                     return true;
+                }
+                Key::Character(character)
+                    if !self.modifiers.control_key()
+                        && !self.modifiers.alt_key()
+                        && !character.as_ref().chars().any(char::is_control)
+                        && completion.ends_with_text(character.as_ref()) =>
+                {
+                    // The character ends the item that is picked: the item
+                    // goes into the document, and the character is typed
+                    // after it.
+                    self.take_the_completion(completion);
+                    // The character still belongs to the document.
+                    return false;
                 }
                 _ => {
                     // The key was not one of the list: the list closes and
@@ -8799,10 +9034,48 @@ impl NativeApplication {
 
         // Ctrl+Space asks the server what could come next.
         if self.modifiers.control_key() && is_space(key) {
-            self.request_completion(codeweaver_lsp::protocol::CompletionTrigger::Invoked);
+            self.request_completion(lsp::CompletionTrigger::Invoked);
             return true;
         }
         false
+    }
+
+    /// Puts the item that is picked into the document.
+    ///
+    /// The list of the completions closes, and the places of a snippet, when
+    /// the item was one, are filled in with the tab key afterwards.
+    fn take_the_completion(&mut self, completion: CompletionPopup) {
+        let editor = &mut self.panes[front_tab(&self.groups)].editor;
+        match completion.apply(editor) {
+            // A snippet has places in it that the person fills in, and the
+            // tab key walks through them.
+            Ok(session) => {
+                self.snippet = session;
+                self.note_the_place_in_the_snippet();
+            }
+            Err(error) => {
+                self.status = Some(format!("无法插入补全：{error}"));
+                self.snippet = None;
+            }
+        }
+    }
+
+    /// Takes the item that is picked when the text that is typed ends it.
+    ///
+    /// A server that says that a dot ends the item means that the dot takes
+    /// the item into the document: the item goes in first, and the text is
+    /// typed after it. This is the way the text of an input method ends an
+    /// item as well.
+    fn take_the_completion_of_the_commit_character(&mut self, text: &str) -> bool {
+        let Some(completion) = self.completion.as_ref() else {
+            return false;
+        };
+        if !completion.ends_with_text(text) {
+            return false;
+        }
+        let completion = self.completion.take().expect("the list is open");
+        self.take_the_completion(completion);
+        true
     }
 
     /// Handles the keys that the suggestion at the caret takes.
@@ -8930,7 +9203,7 @@ impl NativeApplication {
         })
     }
 
-    fn request_completion(&mut self, trigger: codeweaver_lsp::protocol::CompletionTrigger) {
+    fn request_completion(&mut self, trigger: lsp::CompletionTrigger) {
         self.completion = None;
         self.completion_origin = None;
         self.completion_request = None;
@@ -9696,7 +9969,7 @@ impl NativeApplication {
         let outcome = self
             .server
             .as_ref()
-            .map(|server| server.request_code_action(&uri, range, &diagnostics));
+            .map(|server| server.request_code_action(&uri, range, &diagnostics, &THE_KINDS));
         match outcome {
             Some(Ok(())) => {
                 // The file the operations are about, and the version of its
@@ -9716,13 +9989,59 @@ impl NativeApplication {
     }
 
     /// Does the thing the user picked from the list.
-    ///
-    /// A code action either brings edits of its own or runs a command; the
-    /// first is put into the files, the second is given to the server.
     fn apply_code_action(&mut self, actions: &ActionPopup) {
         let Some(action) = actions.selected_action() else {
             return;
         };
+        self.do_the_code_action(action);
+    }
+
+    /// Does the thing the server offered.
+    ///
+    /// The server may keep the changes to itself and offer the thing by its
+    /// name only: the whole thing is asked for again first.
+    fn do_the_code_action(&mut self, action: &CodeAction) {
+        // A thing the server cannot do is not done: the reason it gave is
+        // said instead.
+        if action.is_disabled() {
+            self.status = Some(format!(
+                "做不了：{}",
+                action.the_reason().unwrap_or("服务器没有说为什么")
+            ));
+            return;
+        }
+        if action.needs_resolving() {
+            self.ask_the_server_for_the_whole_action(action);
+            return;
+        }
+        self.put_the_code_action_into_the_files(action);
+    }
+
+    /// Asks the server to say the whole of one thing it offered.
+    ///
+    /// The answer comes later: the window collects it and does the thing.
+    fn ask_the_server_for_the_whole_action(&mut self, action: &CodeAction) {
+        let outcome = self
+            .server
+            .as_ref()
+            .map(|server| server.request_code_action_resolve(action));
+        match outcome {
+            Some(Ok(())) => {
+                self.status = Some(format!("正在问服务器怎么做：{}", action.title));
+            }
+            Some(Err(error)) => {
+                tracing::warn!("could not ask the server to say more about a code action: {error}");
+                self.status = Some(format!("代码操作没问清楚：{error}"));
+            }
+            None => self.status = Some("没有语言服务器，这个操作做不了".to_owned()),
+        }
+    }
+
+    /// Puts the changes of a code action into the files.
+    ///
+    /// A code action either brings edits of its own or runs a command; the
+    /// first is put into the files, the second is given to the server.
+    fn put_the_code_action_into_the_files(&mut self, action: &CodeAction) {
         let title = action.title.clone();
         if let Some(edit) = action.edit.as_ref() {
             // The operations belong to the file they were asked about, not to
@@ -10518,6 +10837,25 @@ impl NativeApplication {
         self.find = Some(find);
     }
 
+    /// Turns one of the rules of the search on and off.
+    ///
+    /// The rules are the same ones the search panel of the side bar has, so
+    /// that the two ways of finding text in a project do not disagree about
+    /// what a match is.
+    fn toggle_the_rule_of_the_search(&mut self, rule: FindRule) {
+        let Some(mut find) = self.find.take() else {
+            return;
+        };
+        let editor = &self.panes[front_tab(&self.groups)].editor;
+        match rule {
+            FindRule::Case => find.toggle_case_sensitive(editor),
+            FindRule::WholeWord => find.toggle_whole_word(editor),
+            FindRule::Regex => find.toggle_regex(editor),
+        }
+        self.status = Some(format!("{} 处匹配", find.match_count()));
+        self.find = Some(find);
+    }
+
     /// Opens the find bar and searches for the given text.
     ///
     /// This is what the editor does when it is started with a search, so the
@@ -10578,7 +10916,7 @@ impl NativeApplication {
         if !wanted {
             return;
         }
-        self.request_completion(codeweaver_lsp::protocol::CompletionTrigger::TriggerCharacter(
+        self.request_completion(lsp::CompletionTrigger::TriggerCharacter(
             character,
         ));
     }
@@ -10588,7 +10926,7 @@ impl NativeApplication {
     /// This is what the editor does when it is started with `--complete`, so
     /// that the list of completions can be looked at without a keyboard.
     pub fn open_completion(&mut self) {
-        self.request_completion(codeweaver_lsp::protocol::CompletionTrigger::Invoked);
+        self.request_completion(lsp::CompletionTrigger::Invoked);
     }
 
     /// The status line: the open file, whether it changed, and the last
@@ -11306,12 +11644,48 @@ impl NativeApplication {
             rows.push(sidebar::Row::text(title, diagnostics.len().to_string()));
             for diagnostic in diagnostics {
                 let line = diagnostic.range.start.line as usize + 1;
-                let mut row = sidebar::Row::text(diagnostic.message.clone(), format!("第 {line} 行"));
+                let mut detail = format!("第 {line} 行");
+                // The server may say that the thing is old, or that it is not
+                // needed: the person has to know that.
+                for tag in diagnostic.tags.iter().flatten() {
+                    let name = match tag {
+                        1 => "不需要",
+                        2 => "已废弃",
+                        _ => continue,
+                    };
+                    detail.push_str(&format!(" · {name}"));
+                }
+                let mut row = sidebar::Row::text(diagnostic.message.clone(), detail);
                 row.depth = 1;
                 if let Some(path) = &path {
                     row.action = SideBarAction::OpenFileAt { path: path.clone(), line };
                 }
                 rows.push(row);
+                // The places that belong to the problem are rows of their
+                // own: they are places the person can go to.
+                for related in diagnostic.related_information.iter().flatten() {
+                    let related_path =
+                        codeweaver_lsp::protocol::uri_to_path(&related.location.uri);
+                    let related_line = related.location.range.start.line as usize + 1;
+                    let name = related_path
+                        .as_ref()
+                        .and_then(|path| path.file_name())
+                        .and_then(|name| name.to_str())
+                        .unwrap_or(&related.location.uri)
+                        .to_owned();
+                    let mut row = sidebar::Row::text(
+                        related.message.clone(),
+                        format!("{name} 第 {related_line} 行"),
+                    );
+                    row.depth = 2;
+                    if let Some(path) = &related_path {
+                        row.action = SideBarAction::OpenFileAt {
+                            path: path.clone(),
+                            line: related_line,
+                        };
+                    }
+                    rows.push(row);
+                }
             }
         }
         rows
@@ -12565,10 +12939,21 @@ impl NativeApplication {
                 Some(target)
             }
             ExplorerEdit::Delete(path) => {
-                if path.is_dir() {
-                    std::fs::remove_dir_all(&path).map_err(|error| format!("删除文件夹失败：{error}"))?;
-                } else {
-                    std::fs::remove_file(&path).map_err(|error| format!("删除文件失败：{error}"))?;
+                // The file goes into the trash of the machine: a file that
+                // is deleted by a mistake can be put back.
+                match trash::into_the_trash(&path) {
+                    Ok(trash::Outcome::IntoTheTrash) => {
+                        self.status = Some(format!("{} 进了回收站", path.display()));
+                    }
+                    Ok(trash::Outcome::Gone) => {
+                        self.status = Some(format!(
+                            "{} 删掉了：这个位置没有回收站，文件找不回来了",
+                            path.display()
+                        ));
+                    }
+                    Err(error) => {
+                        return Err(format!("删除失败：{error}"));
+                    }
                 }
                 None
             }
@@ -12790,6 +13175,8 @@ impl NativeApplication {
             || self.launch_picker.is_some()
             || self.git_box.is_some()
             || self.add_folder_box.is_some()
+            || self.save_as_box.is_some()
+            || self.compare.is_some()
             || self.explorer_edit.is_some()
             || self.explorer_menu.is_some()
             || self.tab_menu.is_some()
@@ -14720,6 +15107,11 @@ impl NativeApplication {
                     self.sync_dirty_flags();
                 }
             }
+            "workbench.saveAs" => {
+                if let Some(tab) = self.tabs.active().map(|tab| tab.id) {
+                    self.open_the_save_as_box(tab);
+                }
+            }
             "workbench.closeTab" => self.request_close(front_tab(&self.groups)),
             "workspace.save" => self.save_the_workspace(),
             "workspace.openFolder" => self.open_the_folder_box(),
@@ -14774,6 +15166,8 @@ impl NativeApplication {
             "editor.deleteLines" => self.delete_the_lines(),
             "editor.insertCursorAbove" => self.add_a_cursor_vertically(-1),
             "editor.insertCursorBelow" => self.add_a_cursor_vertically(1),
+            "editor.expandSelection" => self.grow_the_selection(),
+            "editor.shrinkSelection" => self.shrink_the_selection(),
             "editor.documentPreview" => {
                 if self.document_preview.take().is_some() {
                     return true;
@@ -16188,6 +16582,36 @@ impl NativeApplication {
         pane.view.add_cursor_vertically(&mut pane.editor, direction);
     }
 
+    /// Grows the selection outwards: from the word to the line, from the line
+    /// to the brackets around it, and from there to the whole document.
+    ///
+    /// The rule is the one VS Code uses, so that the hand that learned it in
+    /// another editor finds it here too.
+    fn grow_the_selection(&mut self) {
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        let buffer = pane.editor.buffer();
+        let selection = pane.editor.selection().range(buffer);
+        let Some(bigger) = codeweaver_editor_core::select::grow(buffer, selection) else {
+            self.status = Some("选区已经是最外面的了".to_owned());
+            return;
+        };
+        pane.editor.select_range(bigger.start, bigger.end);
+    }
+
+    /// Makes the selection smaller, to the range inside it.
+    fn shrink_the_selection(&mut self) {
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        let buffer = pane.editor.buffer();
+        let selection = pane.editor.selection().range(buffer);
+        let Some(smaller) = codeweaver_editor_core::select::shrink(buffer, selection) else {
+            self.status = Some("选区已经是最里面的了".to_owned());
+            return;
+        };
+        pane.editor.select_range(smaller.start, smaller.end);
+    }
+
     /// Takes back the last change.
     ///
     /// The change may be one the person made in this document, or one that
@@ -17172,6 +17596,8 @@ impl ApplicationHandler for NativeApplication {
                             self.agent_input.type_text(&text);
                         } else if let Some(rename) = self.rename_box.as_mut() {
                             rename.type_text(&text);
+                        } else if let Some(save_as) = self.save_as_box.as_mut() {
+                            save_as.type_text(&text);
                         } else if let Some(extension) = self.extension_box.as_mut() {
                             extension.type_text(&text);
                         } else if let Some(commit) = self.commit_box.as_mut() {
@@ -17197,10 +17623,16 @@ impl ApplicationHandler for NativeApplication {
                             search.type_text(&text);
                         } else if self.terminal_has_focus {
                             self.write_terminal_input(&text);
-                        } else if let Err(error) = self.panes[front_tab(&self.groups)].editor.insert(&text) {
-                            tracing::error!("failed to commit IME text: {error}");
                         } else {
-                            into_the_document = true;
+                            // The text may end the item that is picked: the
+                            // item goes into the document first, and the
+                            // text is typed after it.
+                            self.take_the_completion_of_the_commit_character(&text);
+                            if let Err(error) = self.panes[front_tab(&self.groups)].editor.insert(&text) {
+                                tracing::error!("failed to commit IME text: {error}");
+                            } else {
+                                into_the_document = true;
+                            }
                         }
                         if into_the_document {
                             // The composed text is text of the document, so
@@ -17474,6 +17906,9 @@ impl ApplicationHandler for NativeApplication {
                     window.request_redraw();
                     return;
                 }
+                // A key is not a click: the clicks that were made in a row are
+                // over, so that the next click is a first click again.
+                self.clicks.forget();
                 if self.handle_tab_menu_key(&event.logical_key.as_ref()) {
                     window.request_redraw();
                     return;
@@ -17489,6 +17924,17 @@ impl ApplicationHandler for NativeApplication {
                 }
                 // While the window is asking a question, it takes every key.
                 if self.handle_prompt_key(&event.logical_key.as_ref()) {
+                    window.request_redraw();
+                    return;
+                }
+                // The comparison of the file on disk with the buffer takes
+                // the escape key: the person is looking at the two versions,
+                // and the escape key is how they say they have seen enough.
+                if self.compare.is_some()
+                    && matches!(event.logical_key.as_ref(), Key::Named(NamedKey::Escape))
+                {
+                    self.compare = None;
+                    self.status = Some("比较关掉了".to_owned());
                     window.request_redraw();
                     return;
                 }
@@ -17628,6 +18074,13 @@ impl ApplicationHandler for NativeApplication {
                 // While the box that asks for the new name is open, the keys
                 // go to it.
                 if self.handle_rename_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
+                    window.request_redraw();
+                    return;
+                }
+                // The box that asks for the path to write to takes every key
+                // while it is open: a path that is typed into the document is
+                // not a path.
+                if self.handle_save_as_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
                     window.request_redraw();
                     return;
                 }
@@ -18061,6 +18514,8 @@ impl ApplicationHandler for NativeApplication {
                         breakpoint_box: self.breakpoint_box.as_ref().map(|box_| box_.field()),
                         expression: self.debug_expression.as_ref().map(|box_| box_.field()),
                         add_folder: self.add_folder_box.as_ref(),
+                        save_as: self.save_as_box.as_ref(),
+                        compare: self.compare.as_ref(),
                         explorer_edit: self.explorer_edit.as_ref().map(|(_, box_)| box_),
                         explorer_menu: self.explorer_menu.as_ref(),
                         tab_menu: self.tab_menu.as_ref(),
@@ -18410,6 +18865,10 @@ struct Chrome<'a> {
     expression: Option<&'a RenameBox>,
     /// The box that asks for the path of the folder to add to the workspace.
     add_folder: Option<&'a RenameBox>,
+    /// The box that asks for the path to write the file to.
+    save_as: Option<&'a RenameBox>,
+    /// The comparison of the file on disk with the buffer.
+    compare: Option<&'a Compare>,
     /// The input or confirmation box of an Explorer file operation.
     explorer_edit: Option<&'a RenameBox>,
     /// The context menu of the selected Explorer entry.
@@ -19174,10 +19633,23 @@ fn build_scene(
             .or(chrome.commit)
             .or(chrome.git_box.map(|box_| &box_.input))
             .or(chrome.add_folder)
+            .or(chrome.save_as)
             .or(chrome.explorer_edit),
         &mut ui_measurer,
         theme,
     );
+    // The comparison of the file on disk with the buffer floats over the body
+    // as well: the person is looking at the two versions of the file.
+    if let Some(compare) = chrome.compare {
+        compare::draw(
+            &mut scene,
+            viewport,
+            body,
+            &compare.path,
+            &compare.rows,
+            theme,
+        );
+    }
     // The difference of a rename waits for the user to say yes: it is drawn
     // over the body, because the difference is what the person is looking at
     // before the name is changed.
@@ -19664,15 +20136,61 @@ fn preview_area(place: &ColumnLayout) -> Rect {
 ///
 /// The bar is flush with the right edge of the body, so that the text it
 /// covers is exactly the text under it.
+/// The place of the find bar in the corner of the editor body.
+///
+/// The bar is flush with the right edge of the body, so that the text it
+/// covers is exactly the text under it.
 fn find_bar_rect(body: Rect, replacing: bool) -> Rect {
-    let width = 420.0f32.min(body.size.width.max(1.0));
-    let height = if replacing { 86.0 } else { 60.0 };
+    let width = FIND_BAR_WIDTH.min(body.size.width.max(1.0));
+    let height = if replacing { FIND_BAR_HEIGHT_REPLACING } else { FIND_BAR_HEIGHT };
     Rect::new(
         body.origin.x + body.size.width - width,
         body.origin.y + 8.0,
         width,
         height,
     )
+}
+
+/// The width of the find bar.
+const FIND_BAR_WIDTH: f32 = 520.0;
+/// The height of the find bar when it only finds.
+const FIND_BAR_HEIGHT: f32 = 86.0;
+/// The height of the find bar when it replaces as well as finds.
+const FIND_BAR_HEIGHT_REPLACING: f32 = 112.0;
+
+/// The rule of the search that a button of the find bar turns on and off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FindRule {
+    /// The case of the letters counts.
+    Case,
+    /// The text has to be a whole word.
+    WholeWord,
+    /// The text that is looked for is a regular expression.
+    Regex,
+}
+
+/// The buttons of the find bar that turn the rules of the search on and off.
+///
+/// They stand in a row next to the box the text is written in, the way they
+/// stand in the search panel of the side bar: the same rules, in the same
+/// place, so that the two ways of finding text do not disagree.
+fn find_rule_buttons(body: Rect, replacing: bool) -> [(Rect, FindRule); 3] {
+    let bar = find_bar_rect(body, replacing);
+    let left = bar.origin.x + 400.0;
+    let top = bar.origin.y + 8.0;
+    [
+        (Rect::new(left, top, 26.0, 24.0), FindRule::Case),
+        (Rect::new(left + 30.0, top, 26.0, 24.0), FindRule::WholeWord),
+        (Rect::new(left + 60.0, top, 26.0, 24.0), FindRule::Regex),
+    ]
+}
+
+/// Which rule of the search the click is on, if it is on one.
+fn find_rule_at(body: Rect, replacing: bool, point: Point) -> Option<FindRule> {
+    find_rule_buttons(body, replacing)
+        .into_iter()
+        .find(|(rect, _)| rect.contains(point))
+        .map(|(_, rule)| rule)
 }
 
 /// Draws the find bar in the corner of the editor body.
@@ -19699,7 +20217,7 @@ fn push_find_bar(
         viewport,
     );
 
-    let field_width = (bar.size.width - 104.0).max(1.0);
+    let field_width = (bar.size.width - 148.0).max(1.0);
     let query_field = Rect::new(bar.origin.x + 12.0, bar.origin.y + 10.0, field_width, 24.0);
     push_find_field(
         scene,
@@ -19726,11 +20244,28 @@ fn push_find_bar(
         );
     }
 
+    // The buttons that turn the rules of the search on and off. The rule
+    // that is on is drawn in the colour of the caret: the person has to see
+    // which rules are in force.
+    for (place, rule) in find_rule_buttons(body, find.replacing()) {
+        let on = match rule {
+            FindRule::Case => find.case_sensitive(),
+            FindRule::WholeWord => find.whole_word(),
+            FindRule::Regex => find.regex(),
+        };
+        let label = match rule {
+            FindRule::Case => "Aa",
+            FindRule::WholeWord => "ab",
+            FindRule::Regex => ".*",
+        };
+        push_find_rule_button(scene, viewport, place, label, on, measurer, theme);
+    }
+
     // How many matches were found.
     let status = Rect::new(
         bar.origin.x + 12.0 + field_width + 8.0,
         bar.origin.y + 12.0,
-        (width - field_width - 32.0).max(1.0),
+        (width - field_width - 148.0).max(1.0),
         20.0,
     );
     scene.push_text(
@@ -19751,11 +20286,84 @@ fn push_find_bar(
         18.0,
     );
     scene.push_text(
-        "Enter 下一个 · Shift+Enter 上一个 · Tab 切换 · Alt+Enter 全选匹配 · Alt+C 大小写",
+        "Enter 下一个 · Shift+Enter 上一个 · Tab 切换 · Alt+Enter 全选匹配 · Alt+C 大小写 · Alt+W 全字 · Alt+R 正则",
         hints,
         TextStyle {
             clip: viewport,
             color: theme.window.text_faint,
+            font_size: 12.0,
+            line_height: 16.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+}
+
+/// Draws one of the buttons of the find bar that turn a rule on and off.
+///
+/// The rule that is on is drawn in the colour of the caret, the rule that is
+/// off in the quiet colour of the border: the person has to see which rules
+/// are in force.
+fn push_find_rule_button(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    place: Rect,
+    label: &str,
+    on: bool,
+    measurer: &mut dyn TextMeasurer,
+    theme: &theme::Palette,
+) {
+    scene.push_quad(place, theme.window.list_background, viewport);
+    let border = if on {
+        theme.window.focus_border
+    } else {
+        theme.window.input_border
+    };
+    scene.push_quad(
+        Rect::new(place.origin.x, place.origin.y, place.size.width, 2.0),
+        border,
+        viewport,
+    );
+    scene.push_quad(
+        Rect::new(
+            place.origin.x,
+            place.origin.y + place.size.height - 2.0,
+            place.size.width,
+            2.0,
+        ),
+        border,
+        viewport,
+    );
+    scene.push_quad(
+        Rect::new(place.origin.x, place.origin.y, 2.0, place.size.height),
+        border,
+        viewport,
+    );
+    scene.push_quad(
+        Rect::new(
+            place.origin.x + place.size.width - 2.0,
+            place.origin.y,
+            2.0,
+            place.size.height,
+        ),
+        border,
+        viewport,
+    );
+    let width = measurer.measure(label, 12.0).width;
+    scene.push_text(
+        label.to_owned(),
+        Rect::new(
+            place.origin.x + (place.size.width - width) / 2.0,
+            place.origin.y + 5.0,
+            width + 2.0,
+            18.0,
+        ),
+        TextStyle {
+            clip: place,
+            color: if on {
+                theme.window.list_foreground
+            } else {
+                theme.window.text_faint
+            },
             font_size: 12.0,
             line_height: 16.0,
             family: TextFamily::SansSerif,
@@ -23079,6 +23687,115 @@ mod tests {
         assert_eq!(find.current_index(), 1);
     }
 
+    #[test]
+    fn the_find_bar_has_the_same_rules_as_the_search_panel() {
+        let mut app = app_with_find("cat catalog cat");
+        app.handle_find_bar_key(&character("c"), Some("c"));
+        app.handle_find_bar_key(&character("a"), Some("a"));
+        app.handle_find_bar_key(&character("t"), Some("t"));
+        let find = app.find.as_ref().expect("the find bar is open");
+        assert_eq!(find.match_count(), 3);
+
+        // Alt+W turns the whole word rule on: `cat` in `catalog` is not a
+        // whole word.
+        app.modifiers = ModifiersState::ALT;
+        app.handle_find_bar_key(&character("w"), None);
+        app.modifiers = ModifiersState::default();
+        let find = app.find.as_ref().expect("the find bar is open");
+        assert!(find.whole_word());
+        assert_eq!(find.match_count(), 2);
+    }
+
+    #[test]
+    fn the_query_of_the_find_bar_can_be_a_regular_expression() {
+        let mut app = app_with_find("a1 b2 c3");
+        app.handle_find_bar_key(&character("["), Some("["));
+        app.handle_find_bar_key(&character("a"), Some("a"));
+        app.handle_find_bar_key(&character("-"), Some("-"));
+        app.handle_find_bar_key(&character("c"), Some("c"));
+        app.handle_find_bar_key(&character("]"), Some("]"));
+        app.handle_find_bar_key(&character("1"), Some("1"));
+        let find = app.find.as_ref().expect("the find bar is open");
+        assert_eq!(find.match_count(), 0);
+
+        // Alt+R turns the regular expression rule on.
+        app.modifiers = ModifiersState::ALT;
+        app.handle_find_bar_key(&character("r"), None);
+        app.modifiers = ModifiersState::default();
+        let find = app.find.as_ref().expect("the find bar is open");
+        assert!(find.regex());
+        assert_eq!(find.match_count(), 1);
+    }
+
+    #[test]
+    fn a_click_on_the_button_of_a_rule_turns_the_rule_on_and_off() {
+        let mut app = app_with_find("cat catalog cat");
+        app.handle_find_bar_key(&character("c"), Some("c"));
+        app.handle_find_bar_key(&character("a"), Some("a"));
+        app.handle_find_bar_key(&character("t"), Some("t"));
+
+        let body = Rect::new(0.0, 0.0, 1200.0, 800.0);
+        let (_, whole_word) = find_rule_buttons(body, false)[1];
+        let place = find_rule_buttons(body, false)[1].0;
+        let point = Point { x: place.origin.x + 4.0, y: place.origin.y + 4.0 };
+        assert_eq!(find_rule_at(body, false, point), Some(whole_word));
+
+        app.toggle_the_rule_of_the_search(whole_word);
+        let find = app.find.as_ref().expect("the find bar is open");
+        assert!(find.whole_word());
+        assert_eq!(find.match_count(), 2);
+    }
+
+    #[test]
+    fn the_selection_grows_from_the_word_to_the_line() {
+        let mut app = app_with_body("fn main() {\n    let x = 1;\n}\n");
+        // The caret is in the word `main`.
+        app.editor_mut()
+            .select_range(TextOffset(5), TextOffset(5));
+        // The first step picks the word the caret is in.
+        assert!(app.run_named_command("editor.expandSelection"));
+        {
+            let editor = app.editor();
+            let range = editor.selection().range(editor.buffer());
+            assert_eq!(range, TextOffset(3)..TextOffset(7));
+        }
+        // The second step picks the line the word is on, with its line break.
+        assert!(app.run_named_command("editor.expandSelection"));
+        let editor = app.editor();
+        let range = editor.selection().range(editor.buffer());
+        assert_eq!(range, TextOffset(0)..TextOffset(12));
+    }
+
+    #[test]
+    fn the_selection_shrinks_back_to_the_word() {
+        let mut app = app_with_body("fn main() {\n    let x = 1;\n}\n");
+        app.editor_mut()
+            .select_range(TextOffset(0), TextOffset(12));
+        assert!(app.run_named_command("editor.shrinkSelection"));
+        let editor = app.editor();
+        let range = editor.selection().range(editor.buffer());
+        assert_eq!(range, TextOffset(0)..TextOffset(2));
+    }
+
+    #[test]
+    fn a_double_click_picks_the_word_and_a_triple_click_picks_the_line() {
+        let mut app = app_with_body("let value = 1;\n");
+        let tab = front_tab(&app.groups);
+        // The pointer is on the word `value`.
+        app.editor_mut()
+            .select_range(TextOffset(5), TextOffset(5));
+        app.pick_the_word_or_the_line(tab, 2);
+        let editor = app.editor();
+        let range = editor.selection().range(editor.buffer());
+        assert_eq!(range, TextOffset(4)..TextOffset(9));
+
+        // The third click picks the line.
+        app.pick_the_word_or_the_line(tab, 3);
+        let editor = app.editor();
+        let range = editor.selection().range(editor.buffer());
+        assert_eq!(range, TextOffset(0)..TextOffset(15));
+    }
+
     /// An application with a file that is open, and the panel of the search
     /// open on it.
     fn app_with_search() -> NativeApplication {
@@ -23305,6 +24022,130 @@ mod tests {
 
         assert!(app.handle_lsp_key(&named(NamedKey::Tab)));
         assert_eq!(app.editor().text(), "let value = 42;\n");
+    }
+
+    /// A completion item that says which characters end it.
+    fn an_item_that_ends_with_a_dot() -> codeweaver_lsp::protocol::CompletionItem {
+        serde_json::from_value(serde_json::json!({
+            "label": "value",
+            "commitCharacters": ["."]
+        }))
+        .expect("the item of the completion")
+    }
+
+    #[test]
+    fn a_character_that_ends_the_item_takes_the_item_into_the_document() {
+        let mut app = app_with_body("let val = 1;\n");
+        // The caret stands after "val".
+        app.editor_mut().set_carets(&[TextOffset(7)]);
+        app.completion = CompletionPopup::new(vec![an_item_that_ends_with_a_dot()], 4);
+        // The character is not a key of the list: it goes on to the editor,
+        // and the item is in the document before it.
+        assert!(!app.handle_lsp_key(&character(".")));
+        assert_eq!(app.editor().text(), "let value = 1;\n");
+        assert!(app.completion.is_none(), "the list closes");
+    }
+
+    #[test]
+    fn a_character_that_does_not_end_the_item_leaves_the_document_alone() {
+        let mut app = app_with_body("let val = 1;\n");
+        app.editor_mut().set_carets(&[TextOffset(7)]);
+        app.completion = CompletionPopup::new(vec![an_item_that_ends_with_a_dot()], 4);
+        assert!(!app.handle_lsp_key(&character("x")));
+        assert_eq!(app.editor().text(), "let val = 1;\n");
+    }
+
+    #[test]
+    fn the_buffer_can_be_written_to_another_file() {
+        let path = scratch("save-as-source.txt");
+        let other = scratch("save-as-target.txt");
+        let _ = fs::remove_file(&other);
+        fs::write(&path, "hello\n").unwrap();
+        let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+        app.editor_mut().load_text("hello world\n");
+
+        // The command opens the box that asks for the path.
+        app.run_named_command("workbench.saveAs");
+        assert!(app.save_as_box.is_some(), "the box asks for the path");
+
+        // The path is written into the box, and the box writes the file.
+        app.save_as_box
+            .as_mut()
+            .expect("the box is open")
+            .set_text(&other.display().to_string());
+        assert!(app.handle_save_as_box_key(&named(NamedKey::Enter), None));
+        assert_eq!(fs::read_to_string(&other).unwrap(), "hello world\n");
+        // The tab points at the file that was written.
+        let document = app
+            .panes
+            .first()
+            .and_then(|pane| pane.document.as_ref())
+            .expect("the tab still has a file");
+        assert_eq!(document.path(), other.as_path());
+    }
+
+    #[test]
+    fn a_file_that_is_already_there_is_not_written_over() {
+        let path = scratch("save-as-keep-source.txt");
+        let other = scratch("save-as-keep-target.txt");
+        fs::write(&path, "hello\n").unwrap();
+        fs::write(&other, "keep me\n").unwrap();
+        let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+        app.editor_mut().load_text("hello world\n");
+
+        app.run_named_command("workbench.saveAs");
+        app.save_as_box
+            .as_mut()
+            .expect("the box is open")
+            .set_text(&other.display().to_string());
+        assert!(app.handle_save_as_box_key(&named(NamedKey::Enter), None));
+        assert_eq!(fs::read_to_string(&other).unwrap(), "keep me\n");
+        assert!(app.status.as_deref().is_some_and(|said| said.contains("另存为失败")));
+    }
+
+    #[test]
+    fn the_file_on_disk_can_be_compared_with_the_buffer() {
+        let path = scratch("compare.txt");
+        fs::write(&path, "one\ntwo\n").unwrap();
+        let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+        app.editor_mut().load_text("one\nTWO\n");
+        let tab = app.tabs.active().map(|tab| tab.id).expect("a tab is open");
+
+        // The file changed on disk, and the question is asked.
+        app.prompt = Some(Prompt::ChangedOnDisk { tab, removed: false });
+        assert!(app.handle_prompt_key(&character("c")));
+        let comparison = app
+            .compare
+            .as_ref()
+            .expect("the two versions are put next to each other");
+        assert_eq!(comparison.rows.len(), 2);
+        assert_eq!(compare::how_many_changed(&comparison.rows), 1);
+    }
+
+    #[test]
+    fn the_buffer_can_be_written_to_another_file_when_the_file_changed_on_disk() {
+        let path = scratch("save-as-conflict.txt");
+        let other = scratch("save-as-conflict-target.txt");
+        let _ = fs::remove_file(&other);
+        fs::write(&path, "one\n").unwrap();
+        let mut app =
+            NativeApplication::new(Some(path.clone())).expect("the application starts");
+        app.editor_mut().load_text("two\n");
+        let tab = app.tabs.active().map(|tab| tab.id).expect("a tab is open");
+
+        // The file changed on disk, and the answer is to write the buffer
+        // somewhere else.
+        app.prompt = Some(Prompt::ChangedOnDisk { tab, removed: false });
+        assert!(app.handle_prompt_key(&character("a")));
+        assert!(app.save_as_box.is_some(), "the box asks for the path");
+        app.save_as_box
+            .as_mut()
+            .expect("the box is open")
+            .set_text(&other.display().to_string());
+        assert!(app.handle_save_as_box_key(&named(NamedKey::Enter), None));
+        assert_eq!(fs::read_to_string(&other).unwrap(), "two\n");
+        // The file on disk is left alone.
+        assert_eq!(fs::read_to_string(&path).unwrap(), "one\n");
     }
 
     #[test]
@@ -26784,6 +27625,8 @@ mod tests {
             kind: Some("quickfix".to_owned()),
             edit: Some(rename_edit(uri, new_text)),
             command: None,
+            disabled: None,
+            data: None,
         }
     }
 
@@ -26798,6 +27641,37 @@ mod tests {
                 command: "some.command".to_owned(),
                 arguments: Vec::new(),
             }),
+            disabled: None,
+            data: None,
+        }
+    }
+
+    /// A code action the server kept to itself.
+    ///
+    /// The server offers the thing by its name only: the changes are asked
+    /// for again.
+    fn an_unresolved_action() -> CodeAction {
+        CodeAction {
+            title: "慢慢来".to_owned(),
+            kind: Some("quickfix".to_owned()),
+            edit: None,
+            command: None,
+            disabled: None,
+            data: Some(serde_json::json!({ "id": 7 })),
+        }
+    }
+
+    /// A code action the server cannot do.
+    fn a_disabled_action() -> CodeAction {
+        CodeAction {
+            title: "做不了".to_owned(),
+            kind: Some("quickfix".to_owned()),
+            edit: None,
+            command: None,
+            disabled: Some(codeweaver_lsp::protocol::Disabled {
+                reason: "没有这个依赖".to_owned(),
+            }),
+            data: None,
         }
     }
 
@@ -26846,8 +27720,39 @@ mod tests {
     }
 
     #[test]
-    fn the_list_of_actions_is_picked_with_the_arrow_keys() {
+    fn a_code_action_the_server_kept_to_itself_is_asked_for_again() {
         let mut app = NativeApplication::new(None).expect("the application starts");
+        let popup = ActionPopup::new(vec![an_unresolved_action()]).expect("there is a list");
+
+        app.apply_code_action(&popup);
+
+        assert!(
+            app.status
+                .as_ref()
+                .expect("the editor said something")
+                .contains("没有语言服务器"),
+            "the editor has to ask the server for the whole thing"
+        );
+    }
+
+    #[test]
+    fn a_code_action_the_server_cannot_do_is_not_done() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        let popup = ActionPopup::new(vec![a_disabled_action()]).expect("there is a list");
+
+        app.apply_code_action(&popup);
+
+        assert!(
+            app.status
+                .as_ref()
+                .expect("the editor said something")
+                .contains("没有这个依赖"),
+            "the editor has to say why the thing cannot be done"
+        );
+    }
+
+    #[test]
+    fn the_list_of_actions_is_picked_with_the_arrow_keys() {        let mut app = NativeApplication::new(None).expect("the application starts");
         let uri = "file:///tmp/main.rs";
         app.actions = Some(
             ActionPopup::new(vec![code_action(uri, "one"), code_action(uri, "two")])

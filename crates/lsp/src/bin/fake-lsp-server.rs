@@ -92,6 +92,7 @@ fn handle(message: &Value, output: &mut impl Write, documents: &mut HashMap<Stri
                 });
                 capabilities["signatureHelpProvider"] = json!({ "triggerCharacters": ["(", ","] });
                 capabilities["codeLensProvider"] = json!({ "resolveProvider": false });
+                capabilities["codeActionProvider"] = json!({ "resolveProvider": true });
                 capabilities["documentSymbolProvider"] = json!(true);
                 capabilities["workspaceSymbolProvider"] = json!(true);
                 capabilities["definitionProvider"] = json!(true);
@@ -214,8 +215,8 @@ fn handle(message: &Value, output: &mut impl Write, documents: &mut HashMap<Stri
             write(output, &answer);
         }
         (Some(id), "textDocument/codeAction") => {
-            // Two actions: one that changes the text of the document and
-            // one that runs a command.
+            // Three actions: one that changes the text of the document, one
+            // that runs a command, and one that the server keeps to itself.
             let answer = json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -240,8 +241,39 @@ fn handle(message: &Value, output: &mut impl Write, documents: &mut HashMap<Stri
                     {
                         "title": "Run the tests",
                         "command": "cargo.test"
+                    },
+                    {
+                        "title": "Do it later",
+                        "kind": "refactor",
+                        "data": { "id": 7 }
                     }
                 ]
+            });
+            write(output, &answer);
+        }
+        (Some(id), "codeAction/resolve") => {
+            // The whole thing, with the changes in it.
+            let answer = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "title": "Do it later",
+                    "kind": "refactor",
+                    "data": message["params"]["data"],
+                    "edit": {
+                        "changes": {
+                            "file:///tmp/main.rs": [
+                                {
+                                    "range": {
+                                        "start": { "line": 0, "character": 3 },
+                                        "end": { "line": 0, "character": 7 }
+                                    },
+                                    "newText": "later"
+                                }
+                            ]
+                        }
+                    }
+                }
             });
             write(output, &answer);
         }

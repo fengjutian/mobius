@@ -197,6 +197,48 @@ pub struct CodeAction {
     /// The command the action runs, when it runs one.
     #[serde(default, deserialize_with = "read_command")]
     pub command: Option<ServerCommand>,
+    /// Why the action cannot be done.
+    ///
+    /// A server that offers an action it cannot do says so here, and the
+    /// person sees why instead of pressing a key that does nothing.
+    #[serde(default)]
+    pub disabled: Option<Disabled>,
+    /// What the server needs to be asked again before the action can be
+    /// done.
+    ///
+    /// A server may answer with the name of an action and nothing else,
+    /// and keep the changes it would make to itself. The client then asks
+    /// the server for the whole action again, and this is the word that
+    /// says which action it means.
+    #[serde(default)]
+    pub data: Option<serde_json::Value>,
+}
+
+/// Why an action cannot be done.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Disabled {
+    /// The reason the server gives.
+    pub reason: String,
+}
+
+impl CodeAction {
+    /// Whether the action cannot be done.
+    pub fn is_disabled(&self) -> bool {
+        self.disabled.is_some()
+    }
+
+    /// Why the action cannot be done.
+    pub fn the_reason(&self) -> Option<&str> {
+        self.disabled.as_ref().map(|disabled| disabled.reason.as_str())
+    }
+
+    /// Whether the action has to be asked for again before it can be done.
+    ///
+    /// The server kept the changes to itself and left a word that says
+    /// which action it means: the client asks for the whole action again.
+    pub fn needs_resolving(&self) -> bool {
+        self.data.is_some() && self.edit.is_none()
+    }
 }
 
 /// Reads the command of a code action.
@@ -656,6 +698,43 @@ impl CompletionItem {
         self.commit_characters.as_deref().unwrap_or(&[])
     }
 
+    /// Whether the item says which characters end it.
+    ///
+    /// An item that says nothing leaves the question to the list it is in:
+    /// the list may say the characters for all of its items. An item that
+    /// says an empty list says that nothing ends it.
+    pub fn says_the_commit_characters(&self) -> bool {
+        self.commit_characters.is_some()
+    }
+
+    /// The item with the things that the list says for all of its items.
+    ///
+    /// A list of a thousand items does not say the same thing a thousand
+    /// times: it says it once in its defaults, and every item that does
+    /// not say it itself has it.
+    pub fn with_the_defaults(&self, defaults: &CompletionItemDefaults) -> CompletionItem {
+        let mut item = self.clone();
+        if item.commit_characters.is_none() {
+            item.commit_characters = defaults.commit_characters.clone();
+        }
+        if item.insert_text_format.is_none() {
+            item.insert_text_format = defaults.insert_text_format;
+        }
+        if item.filter_text.is_none() {
+            item.filter_text = defaults.filter_text.clone();
+        }
+        // The range of the edit: the list may say it for all of its items.
+        if item.text_edit.is_none()
+            && let Some(range) = defaults.edit_range.as_ref()
+        {
+            item.text_edit = Some(CompletionTextEdit {
+                new_text: item.insert_text().to_owned(),
+                range: range.clone(),
+            });
+        }
+        item
+    }
+
     /// Whether the item is the one that is picked when the list opens.
     pub fn is_preselected(&self) -> bool {
         self.preselect.unwrap_or(false)
@@ -667,11 +746,13 @@ impl CompletionItem {
     }
 
     /// The text the list is sorted and filtered by.
+    ///
+    /// The text the server says for filtering is used; when it says
+    /// nothing, the name of the item is used. The text it says for
+    /// sorting is not used here: it says which item is the one that is
+    /// wanted, not which items are worth showing.
     pub fn filter_text(&self) -> &str {
-        self.filter_text
-            .as_deref()
-            .or(self.sort_text.as_deref())
-            .unwrap_or(&self.label)
+        self.filter_text.as_deref().unwrap_or(&self.label)
     }
 
     /// Documentation in either the plain-string or MarkupContent shape.
@@ -699,6 +780,59 @@ pub struct CompletionList {
     pub is_incomplete: bool,
     #[serde(default)]
     pub items: Vec<CompletionItem>,
+    /// The things that are the same for every item of the list.
+    ///
+    /// A server that offers a thousand items does not say the same thing a
+    /// thousand times: it says it once here, and every item that does not say
+    /// it itself has it.
+    #[serde(default, rename = "itemDefaults", alias = "item_defaults")]
+    pub item_defaults: Option<CompletionItemDefaults>,
+}
+
+/// The things that are the same for every item of a list of completions.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CompletionItemDefaults {
+    /// The characters that end an item when they are typed.
+    #[serde(default, rename = "commitCharacters", alias = "commit_characters")]
+    pub commit_characters: Option<Vec<String>>,
+    /// The text that every item of the list gets.
+    #[serde(default, rename = "editRange", alias = "edit_range")]
+    pub edit_range: Option<Range>,
+    /// The text that goes in when an item of the list is taken.
+    #[serde(default, rename = "insertTextFormat", alias = "insert_text_format")]
+    pub insert_text_format: Option<u32>,
+    /// The text the list is sorted and filtered by.
+    #[serde(default, rename = "filterText", alias = "filter_text")]
+    pub filter_text: Option<String>,
+}
+
+impl CompletionList {
+    /// The characters that end an item of the list when they are typed.
+    ///
+    /// The list says them once for all of its items, and an item may say them
+    /// for itself: the ones of the item come first.
+    pub fn the_commit_characters(&self) -> Vec<String> {
+        self.item_defaults
+            .as_ref()
+            .and_then(|defaults| defaults.commit_characters.clone())
+            .unwrap_or_default()
+    }
+
+    /// The items of the list, with the things that are the same for all of
+    /// them filled in.
+    ///
+    /// The defaults of the list are a short way of saying the same thing
+    /// for every item: an item that says it itself keeps what it says.
+    pub fn the_items(&self) -> Vec<CompletionItem> {
+        match self.item_defaults.as_ref() {
+            Some(defaults) => self
+                .items
+                .iter()
+                .map(|item| item.with_the_defaults(defaults))
+                .collect(),
+            None => self.items.clone(),
+        }
+    }
 }
 
 /// The kinds of token the server paints, and the ways it marks them.
@@ -1321,6 +1455,9 @@ pub struct ServerCapabilities {
     /// Whether the server can complete code.
     #[serde(default, rename = "completionProvider")]
     pub completion_provider: Option<serde_json::Value>,
+    /// What the server says about the things it offers to do about a place.
+    #[serde(default, rename = "codeActionProvider")]
+    pub code_action_provider: Option<serde_json::Value>,
     /// How the server wants to be told about changes to a document.
     #[serde(
         default,
@@ -1437,6 +1574,19 @@ impl ServerCapabilities {
     /// the item is looked at.
     pub fn supports_completion_resolve(&self) -> bool {
         self.completion_provider
+            .as_ref()
+            .and_then(|provider| provider.get("resolveProvider"))
+            .and_then(|resolve| resolve.as_bool())
+            .unwrap_or(false)
+    }
+
+    /// Whether the server can say more about a thing it offers to do.
+    ///
+    /// The server says it in the options of the things it offers:
+    /// `resolveProvider` says that the whole thing comes when the person
+    /// picks it.
+    pub fn supports_code_action_resolve(&self) -> bool {
+        self.code_action_provider
             .as_ref()
             .and_then(|provider| provider.get("resolveProvider"))
             .and_then(|resolve| resolve.as_bool())
@@ -2115,5 +2265,61 @@ mod tests {
             .expect("the other places of the document");
         assert_eq!(edits.len(), 1);
         assert_eq!(edits[0].new_text, "use alpha::Beta;\n");
+    }
+
+    #[test]
+    fn the_defaults_of_a_list_are_filled_in_for_its_items() {
+        let list: CompletionList = serde_json::from_str(
+            r#"{
+                "isIncomplete": false,
+                "itemDefaults": {
+                    "commitCharacters": [".", "("],
+                    "insertTextFormat": 1,
+                    "filterText": "shared"
+                },
+                "items": [
+                    { "label": "alpha" },
+                    { "label": "beta", "commitCharacters": [";"], "filterText": "own" }
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(list.the_commit_characters(), [".", "("]);
+        let items = list.the_items();
+        // An item that says nothing has what the list says.
+        assert_eq!(items[0].commit_characters(), [".", "("]);
+        assert_eq!(items[0].filter_text(), "shared");
+        assert!(items[0].says_the_commit_characters());
+        // An item that says it itself keeps what it says.
+        assert_eq!(items[1].commit_characters(), [";"]);
+        assert_eq!(items[1].filter_text(), "own");
+    }
+
+    #[test]
+    fn an_item_that_says_nothing_about_its_commit_characters_leaves_the_question_to_the_list() {
+        let item: CompletionItem = serde_json::from_str(r#"{ "label": "alpha" }"#).unwrap();
+        assert!(!item.says_the_commit_characters());
+        assert!(item.commit_characters().is_empty());
+    }
+
+    #[test]
+    fn the_range_of_the_edit_may_be_the_same_for_all_the_items_of_a_list() {
+        let list: CompletionList = serde_json::from_str(
+            r#"{
+                "itemDefaults": {
+                    "editRange": {
+                        "start": { "line": 0, "character": 4 },
+                        "end": { "line": 0, "character": 8 }
+                    }
+                },
+                "items": [ { "label": "alpha", "insertText": "alphabet" } ]
+            }"#,
+        )
+        .unwrap();
+        let items = list.the_items();
+        let edit = items[0].text_edit.as_ref().expect("the range of the edit");
+        assert_eq!(edit.new_text, "alphabet");
+        assert_eq!(edit.range.start, Position::new(0, 4));
+        assert_eq!(edit.range.end, Position::new(0, 8));
     }
 }

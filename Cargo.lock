@@ -598,6 +598,7 @@ name = "codeweaver-editor-core"
 version = "0.12.0"
 dependencies = [
  "codeweaver-text",
+ "regex",
  "thiserror 2.0.21",
 ]
 

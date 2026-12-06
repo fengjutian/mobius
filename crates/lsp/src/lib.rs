@@ -114,6 +114,9 @@ enum Pending {
     PrepareRename(Sender<Result<Option<Range>, LspError>>),
     /// The code actions the server offers, and the commands that go with them.
     CodeActions(Sender<Result<Vec<CodeAction>, LspError>>),
+    /// The answer of a request that asks for the whole of one thing the
+    /// server offers to do.
+    ResolvedCodeAction(Sender<Result<CodeAction, LspError>>),
     /// The answer of a command the editor ran for the server.
     Command(Sender<Result<Value, LspError>>),
     /// The tokens the server paints in a document.
@@ -199,6 +202,8 @@ pub struct Abilities {
     pub code_lens: bool,
     /// Whether the server can say more about an item of a completion list.
     pub completion_resolve: bool,
+    /// Whether the server can say more about a thing it offers to do.
+    pub code_action_resolve: bool,
     /// Whether the server can list the symbols of a document.
     pub document_symbols: bool,
     /// Whether the server can look for symbols in the workspace.
@@ -241,6 +246,11 @@ impl Abilities {
     /// Whether the server can say more about an item of a completion list.
     pub fn supports_completion_resolve(&self) -> bool {
         self.completion_resolve
+    }
+
+    /// Whether the server can say more about a thing it offers to do.
+    pub fn supports_code_action_resolve(&self) -> bool {
+        self.code_action_resolve
     }
 
     /// Whether the server can list the symbols of a document.
@@ -307,6 +317,7 @@ impl Default for Abilities {
             signature_help: false,
             code_lens: false,
             completion_resolve: false,
+            code_action_resolve: false,
             document_symbols: false,
             workspace_symbols: false,
             definitions: false,
@@ -345,6 +356,10 @@ pub struct Client {
     code_actions: Receiver<Result<Vec<CodeAction>, LspError>>,
     /// Where the answers of the code action requests go.
     code_action_sender: Sender<Result<Vec<CodeAction>, LspError>>,
+    resolved_code_actions: Receiver<Result<CodeAction, LspError>>,
+    /// Where the answers of the requests that ask for the whole of one thing
+    /// the server offers to do go.
+    resolved_code_action_sender: Sender<Result<CodeAction, LspError>>,
     commands: Receiver<Result<Value, LspError>>,
     /// Where the answers of the commands go.
     command_sender: Sender<Result<Value, LspError>>,
@@ -418,6 +433,7 @@ impl Client {
         let (on_type_formatting_sender, on_type_formattings) = channel();
         let (prepare_rename_sender, prepare_renames) = channel();
         let (code_action_sender, code_actions) = channel();
+        let (resolved_code_action_sender, resolved_code_actions) = channel();
         let (command_sender, commands) = channel();
         let (semantic_token_sender, semantic_tokens) = channel();
         let (signature_help_sender, signature_helps) = channel();
@@ -434,6 +450,7 @@ impl Client {
         let client_on_type_formattings = on_type_formatting_sender.clone();
         let client_prepare_renames = prepare_rename_sender.clone();
         let client_code_actions = code_action_sender.clone();
+        let client_resolved_code_actions = resolved_code_action_sender.clone();
         let client_commands = command_sender.clone();
         let client_semantic_tokens = semantic_token_sender.clone();
         let client_signature_helps = signature_help_sender.clone();
@@ -504,6 +521,8 @@ impl Client {
             prepare_rename_sender: client_prepare_renames,
             code_actions,
             code_action_sender: client_code_actions,
+            resolved_code_actions,
+            resolved_code_action_sender: client_resolved_code_actions,
             commands,
             command_sender: client_commands,
             semantic_tokens,
@@ -842,11 +861,16 @@ impl Client {
     /// Asks the server what it offers to do about a place in the document.
     ///
     /// The answer arrives later: it is in [`Client::drain_code_actions`].
+    ///
+    /// The kinds are the kinds of things the person wants to hear about: a
+    /// server is free to answer with the things of those kinds only. An
+    /// empty list means that every kind is wanted.
     pub fn request_code_action(
         &self,
         uri: &str,
         range: Range,
         diagnostics: &[Diagnostic],
+        only: &[&str],
     ) -> Result<(), LspError> {
         let id = self.next_id();
         self.pending
@@ -854,6 +878,10 @@ impl Client {
             .expect("the pending lock is not poisoned")
             .insert(id, Pending::CodeActions(self.code_action_sender.clone()));
 
+        let mut context = json!({ "diagnostics": diagnostics });
+        if !only.is_empty() {
+            context["only"] = json!(only);
+        }
         let message = json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -861,8 +889,41 @@ impl Client {
             "params": {
                 "textDocument": TextDocumentIdentifier { uri: uri.to_owned() },
                 "range": range,
-                "context": { "diagnostics": diagnostics },
+                "context": context,
             },
+        });
+        self.write(&message)
+    }
+
+    /// Asks the server for the whole of one thing it offers to do.
+    ///
+    /// A server may offer a thing by its name only, and keep the changes it
+    /// would make to itself. The answer arrives later: it is in
+    /// [`Client::drain_resolved_code_actions`].
+    pub fn request_code_action_resolve(&self, action: &CodeAction) -> Result<(), LspError> {
+        let id = self.next_id();
+        self.pending
+            .lock()
+            .expect("the pending lock is not poisoned")
+            .insert(
+                id,
+                Pending::ResolvedCodeAction(self.resolved_code_action_sender.clone()),
+            );
+
+        let mut params = json!({ "title": action.title });
+        if let Some(kind) = action.kind.as_ref() {
+            params["kind"] = json!(kind);
+        }
+        // The word that says which thing is meant: the server keeps the
+        // changes to itself and says them here.
+        if let Some(data) = action.data.as_ref() {
+            params["data"] = json!(data);
+        }
+        let message = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "codeAction/resolve",
+            "params": params,
         });
         self.write(&message)
     }
@@ -1442,6 +1503,12 @@ impl Client {
         self.code_actions.try_iter().collect()
     }
 
+    /// Returns the answers of the requests that asked for the whole of one
+    /// thing the server offers to do.
+    pub fn drain_resolved_code_actions(&self) -> Vec<Result<CodeAction, LspError>> {
+        self.resolved_code_actions.try_iter().collect()
+    }
+
     /// Returns the answers of the commands that arrived since the last call.
     pub fn drain_commands(&self) -> Vec<Result<Value, LspError>> {
         self.commands.try_iter().collect()
@@ -1516,6 +1583,13 @@ impl Client {
         self.abilities
             .get()
             .is_some_and(|abilities| abilities.supports_completion_resolve())
+    }
+
+    /// Whether the server can say more about a thing it offers to do.
+    pub fn supports_code_action_resolve(&self) -> bool {
+        self.abilities
+            .get()
+            .is_some_and(|abilities| abilities.supports_code_action_resolve())
     }
 
     /// Whether the server can list the symbols of a document.
@@ -1675,6 +1749,7 @@ fn handshake(
             signature_help: capabilities.supports_signature_help(),
             code_lens: capabilities.supports_code_lens(),
             completion_resolve: capabilities.supports_completion_resolve(),
+            code_action_resolve: capabilities.supports_code_action_resolve(),
             document_symbols: capabilities.supports_document_symbols(),
             workspace_symbols: capabilities.supports_workspace_symbols(),
             definitions: capabilities.supports_definitions(),
@@ -1790,6 +1865,9 @@ fn read_loop(
                 let _ = sender.send(Err(LspError::Closed));
             }
             Pending::CodeActions(sender) => {
+                let _ = sender.send(Err(LspError::Closed));
+            }
+            Pending::ResolvedCodeAction(sender) => {
                 let _ = sender.send(Err(LspError::Closed));
             }
             Pending::Command(sender) => {
@@ -1911,6 +1989,9 @@ fn dispatch(
                 Pending::CodeActions(sender) => {
                     let _ = sender.send(outcome.and_then(code_actions));
                 }
+                Pending::ResolvedCodeAction(sender) => {
+                    let _ = sender.send(outcome.and_then(one_code_action));
+                }
                 Pending::Command(sender) => {
                     let _ = sender.send(outcome);
                 }
@@ -2031,11 +2112,17 @@ fn completion_list(value: Value) -> CompletionList {
                 .iter()
                 .filter_map(|item| serde_json::from_value(item.clone()).ok())
                 .collect(),
+            // The list may say the same thing for all of its items instead
+            // of saying it again and again.
+            item_defaults: value
+                .get("itemDefaults")
+                .and_then(|defaults| serde_json::from_value(defaults.clone()).ok()),
         };
     }
     CompletionList {
         is_incomplete: false,
         items: serde_json::from_value(value).unwrap_or_default(),
+        item_defaults: None,
     }
 }
 
@@ -2096,12 +2183,38 @@ fn code_actions(value: Value) -> Result<Vec<CodeAction>, LspError> {
                     kind: None,
                     edit: None,
                     command: Some(command),
+                    disabled: None,
+                    data: None,
                 }
             }
         };
         actions.push(action);
     }
     Ok(actions)
+}
+
+/// The server answers with the one thing it was asked to say more about.
+///
+/// An answer that is a list of one thing is the same thing: some servers
+/// answer that way.
+fn one_code_action(value: Value) -> Result<CodeAction, LspError> {
+    if let Some(entries) = value.as_array() {
+        let Some(first) = entries.first() else {
+            return Err(LspError::Protocol(
+                "the server answered with nothing about the thing it was asked about".to_owned(),
+            ));
+        };
+        return serde_json::from_value::<CodeAction>(first.clone()).map_err(|error| {
+            LspError::Protocol(format!(
+                "the server answered with a code action that could not be read: {error}"
+            ))
+        });
+    }
+    serde_json::from_value::<CodeAction>(value).map_err(|error| {
+        LspError::Protocol(format!(
+            "the server answered with a code action that could not be read: {error}"
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -2117,6 +2230,7 @@ mod tests {
             semantic_tokens: result.capabilities.semantic_tokens_legend(),
             signature_help: result.capabilities.supports_signature_help(),
             code_lens: result.capabilities.supports_code_lens(),
+            code_action_resolve: result.capabilities.supports_code_action_resolve(),
             ..Abilities::default()
         }
     }
@@ -2155,5 +2269,48 @@ mod tests {
         );
         assert!(abilities.supports_signature_help());
         assert!(abilities.supports_code_lens());
+    }
+
+    #[test]
+    fn the_server_says_whether_it_says_more_about_a_thing_it_offers() {
+        let abilities = abilities_of(r#"{"codeActionProvider":{"resolveProvider":true}}"#);
+        assert!(abilities.supports_code_action_resolve());
+        let abilities = abilities_of(r#"{"codeActionProvider":true}"#);
+        assert!(!abilities.supports_code_action_resolve());
+    }
+
+    #[test]
+    fn a_thing_the_server_kept_to_itself_has_to_be_asked_for_again() {
+        let action: CodeAction = serde_json::from_str(
+            r#"{"title":"慢慢来","kind":"quickfix","data":{"id":7}}"#,
+        )
+        .expect("the action is read");
+        assert!(action.needs_resolving());
+        let action: CodeAction =
+            serde_json::from_str(r#"{"title":"马上做","kind":"quickfix"}"#).expect("read");
+        assert!(!action.needs_resolving());
+    }
+
+    #[test]
+    fn the_answer_about_one_thing_is_read_whether_it_comes_alone_or_in_a_list() {
+        let action = one_code_action(serde_json::json!({
+            "title": "慢慢来",
+            "kind": "quickfix",
+            "edit": { "changes": { "file:///a.rs": [] } }
+        }))
+        .expect("the answer is read");
+        assert_eq!(action.title, "慢慢来");
+        assert!(action.edit.is_some());
+
+        let action = one_code_action(serde_json::json!([
+            { "title": "慢慢来", "kind": "quickfix" }
+        ]))
+        .expect("the answer is read");
+        assert_eq!(action.title, "慢慢来");
+    }
+
+    #[test]
+    fn an_answer_that_is_nothing_is_an_error() {
+        assert!(one_code_action(serde_json::json!([])).is_err());
     }
 }

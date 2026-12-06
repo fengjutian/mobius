@@ -7,6 +7,7 @@
 | 启动、命令行与会话恢复 | [app/main.rs](../crates/app/src/main.rs) 中的 `main` 和 `build_application`，随后进入 `NativeApplication::run`。 |
 | 窗口、键盘、IME 和快捷键 | [platform/lib.rs](../crates/platform/src/lib.rs)，从 `NativeApplication` 和事件处理查起。 |
 | 打开、保存、自动保存 | 在 [platform](../crates/platform/src/lib.rs) 找 `open_file_with_preview`、`save_tab`，在 [workspace](../crates/workspace/src/lib.rs) 查磁盘读写和保存冲突。 |
+| 收尾：另存为、冲突比较、回收站、编码 | 另存为与冲突提示在 [platform](../crates/platform/src/lib.rs) 的 `save_as_tab` / `compare_the_file_on_disk` / `Prompt::ChangedOnDisk`，双栏比较画在 [platform/ui/compare.rs](../crates/platform/src/ui/compare.rs)，删除进回收站在 [platform/services/trash.rs](../crates/platform/src/services/trash.rs)，编码（UTF-8 / UTF-16 / Latin-1）在 [workspace](../crates/workspace/src/lib.rs) 的 `Encoding`。 |
 | 编辑、选区、查找与撤销 | [editor-core](../crates/editor-core/src/lib.rs) 管理编辑行为，[text](../crates/text/src/lib.rs) 管理缓冲区、快照、位置和事务。 |
 | 排版、命中测试与画帧 | [ui](../crates/ui/src/lib.rs) 负责排版和命中测试，[platform](../crates/platform/src/lib.rs) 组装场景，[render](../crates/render/src/lib.rs) 消费 `FrameScene`。 |
 | 标签、分栏与工作台 | 从 [workbench](../crates/workbench/src/lib.rs) 的状态模型和 [platform](../crates/platform/src/lib.rs) 的交互逻辑查起。 |

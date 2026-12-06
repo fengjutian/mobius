@@ -76,6 +76,7 @@ pub const MENUS: [Menu; 8] = [
             Entry::run("移出工作区…", "workspace.removeFolder"),
             Entry::separator(),
             Entry::run("保存文件", "workbench.save"),
+            Entry::run("另存为…", "workbench.saveAs"),
             Entry::run("保存全部", "workbench.saveAll"),
             Entry::run("保存工作区", "workspace.save"),
     Entry::run("把窗口存成图片", "window.exportPicture"),
@@ -117,6 +118,9 @@ pub const MENUS: [Menu; 8] = [
     Menu {
         title: "Selection",
         entries: &[
+            Entry::run("扩展选区", "editor.expandSelection"),
+            Entry::run("收缩选区", "editor.shrinkSelection"),
+            Entry::separator(),
             Entry::run("列选择向上", "editor.columnSelectUp"),
             Entry::run("列选择向下", "editor.columnSelectDown"),
             Entry::run("列选择向左", "editor.columnSelectLeft"),

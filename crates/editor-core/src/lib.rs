@@ -3,6 +3,7 @@ use std::ops::Range;
 pub mod comment;
 pub mod indent;
 pub mod lines;
+pub mod select;
 pub mod snippet;
 
 use codeweaver_text::{

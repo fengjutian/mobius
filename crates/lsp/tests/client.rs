@@ -221,6 +221,7 @@ fn the_code_actions_of_the_server_arrive() {
                 end: Position::new(0, 12),
             },
             &[],
+            &["quickfix", "refactor", "source"],
         )
         .expect("the request goes through");
 
@@ -229,7 +230,7 @@ fn the_code_actions_of_the_server_arrive() {
         (!answers.is_empty()).then(|| answers.remove(0))
     });
     let actions = answer.expect("the server answered");
-    assert_eq!(actions.len(), 2);
+    assert_eq!(actions.len(), 3);
     assert_eq!(actions[0].title, "Rename the function");
     // The first action brings edits of its own.
     let edit = actions[0].edit.as_ref().expect("the action has an edit");
@@ -243,6 +244,53 @@ fn the_code_actions_of_the_server_arrive() {
         .as_ref()
         .expect("the action has a command");
     assert_eq!(command.command, "cargo.test");
+    // The third one the server kept to itself: it has to be asked for again.
+    assert!(actions[2].needs_resolving());
+    assert!(actions[2].edit.is_none());
+}
+
+#[test]
+fn a_thing_the_server_kept_to_itself_is_asked_for_again() {
+    let client = client();
+    client
+        .did_open("file:///tmp/main.rs", "rust", 1, "fn main() {}\n")
+        .expect("the document opens");
+    assert!(client.supports_code_action_resolve());
+
+    client
+        .request_code_action(
+            "file:///tmp/main.rs",
+            Range {
+                start: Position::new(0, 0),
+                end: Position::new(0, 12),
+            },
+            &[],
+            &["quickfix", "refactor", "source"],
+        )
+        .expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_code_actions();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let actions = answer.expect("the server answered");
+    let kept = actions
+        .iter()
+        .find(|action| action.needs_resolving())
+        .expect("the server kept one thing to itself");
+
+    client
+        .request_code_action_resolve(kept)
+        .expect("the request goes through");
+    let answer = wait_for(|| {
+        let mut answers = client.drain_resolved_code_actions();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let whole = answer.expect("the server answered");
+    assert_eq!(whole.title, "Do it later");
+    let edit = whole.edit.as_ref().expect("the whole thing has an edit");
+    let edits = edit.edits_of("file:///tmp/main.rs");
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].new_text, "later");
 }
 
 #[test]

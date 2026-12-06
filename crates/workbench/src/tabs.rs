@@ -154,6 +154,28 @@ impl TabBar {
         id
     }
 
+    /// Points a tab at another file.
+    ///
+    /// A file that is saved under another name is still the file the person
+    /// is working on, so the tab keeps its place in the strip and only its
+    /// name and its path change.
+    ///
+    /// Returns whether the tab was there.
+    pub fn set_the_file_of(
+        &mut self,
+        id: TabId,
+        path: impl Into<PathBuf>,
+        title: impl Into<String>,
+    ) -> bool {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
+            return false;
+        };
+        tab.path = Some(path.into());
+        tab.title = title.into();
+        tab.kind = TabKind::File;
+        true
+    }
+
     /// Opens a tab that has no file behind it yet and focuses it.
     ///
     /// Every call makes a new tab, even for the same title: two scratch
