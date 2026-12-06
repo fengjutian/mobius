@@ -416,9 +416,12 @@ CODEWEAVER_FRAME_STATS=<path>
   `crates/workspace/src/semantic.rs`（`THE_FILE`、`save_to` 建文件夹）、
   `crates/platform/src/lib.rs`（`the_roots_of_the_project()` / `the_path_of_the_semantic_index()` /
   `the_semantic_index_of()`）；
-- 未完成：**符号索引还是全局的一份**（`symbol-index.txt` 还在设置文件旁边）——
-  它的形状和语义索引一样，也该按工程分目录；**工程改名或移动会丢缓存**
-  （哈希跟着路径走，和 VS Code 一样）；上一版放在设置文件旁边的那个 `semantic.index`
+- **符号索引也搬进来了**：同一个文件夹里现在有两个缓存——
+  `semantic.index`（向量）和 `symbol-index.txt`（符号）。符号索引的形状和语义索引
+  一样，之前它还是全局的一份（`symbol-index.txt` 在设置文件旁边），打开另一个工程
+  就被覆盖；现在各工程各有一份。`SymbolIndex::save_to` 同样会先建文件夹；
+- 未完成：**工程改名或移动会丢缓存**（哈希跟着路径走，和 VS Code 一样）；
+  上一版放在设置文件旁边的那个 `semantic.index` 和 `symbol-index.txt`
   成了没人读的旧文件（缓存，删了也没事）；ADR-0014 的增量失效、
   没有模型时的界面入口、补全流式、真 tokenizer 仍然没做。
 

@@ -30974,7 +30974,9 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.settings_path = Some(directory.join("settings.json"));
 
-        let path = app.the_path_of_the_symbol_index().expect("the path is there");
+        let path = app
+            .the_path_of_the_symbol_index()
+            .expect("the path is there");
 
         assert_eq!(path.file_name().unwrap(), "symbol-index.txt");
         assert_eq!(
@@ -30993,7 +30995,9 @@ mod tests {
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
         app.settings_path = Some(directory.join("settings.json"));
 
-        let symbols = app.the_path_of_the_symbol_index().expect("the path is there");
+        let symbols = app
+            .the_path_of_the_symbol_index()
+            .expect("the path is there");
         let meaning = app
             .the_path_of_the_semantic_index()
             .expect("the path is there");
@@ -31037,7 +31041,11 @@ mod tests {
         let directory = scratch_dir("symbol-index-round-trip");
         let project = scratch_project("symbol-index-round-trip-project");
         let file = project.join("main.rs");
-        fs::write(&file, "fn main() { let answer = 42; }\n").unwrap();
+        fs::write(
+            &file,
+            "fn answer() -> u32 { 42 }\nfn main() { let x = answer(); }\n",
+        )
+        .unwrap();
         let settings = directory.join("settings.json");
 
         let mut app = NativeApplication::new(Some(file)).expect("the application starts");
@@ -31063,10 +31071,7 @@ mod tests {
         let index = read_back.expect("there is an index");
         assert!(index.files >= 1, "the file of the project is in it");
         assert!(
-            index
-                .entries
-                .iter()
-                .any(|entry| entry.name == "answer"),
+            index.entries.iter().any(|entry| entry.name == "answer"),
             "the symbol of the project is in it"
         );
     }
