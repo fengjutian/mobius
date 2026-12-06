@@ -161,6 +161,15 @@ use rename::RenameBox;
 use search::{SearchCommand, SearchPanel};
 use quick_open::{Command as QuickOpenCommand, QuickOpen};
 
+/// One path that was deleted, and what is known about where it went.
+#[derive(Clone, Debug)]
+struct DeletedEntry {
+    /// Where the path was before it was deleted.
+    path: PathBuf,
+    /// Whether the machine kept it in the trash, where it can be put back.
+    in_the_trash: bool,
+}
+
 #[derive(Clone, Debug)]
 enum ExplorerEdit {
     NewFile(PathBuf),
@@ -709,8 +718,25 @@ pub struct NativeApplication {
     /// It is asked for once and then kept, so that the badge on the activity
     /// bar can say how many files changed without asking git every frame.
     source_control: Option<GitStatus>,
-    /// The path most recently picked in the Explorer.
-    explorer_selection: Option<PathBuf>,
+    /// The paths picked in the Explorer.
+    ///
+    /// More than one at a time, the way VS Code picks them: a click picks one,
+    /// Ctrl+click adds one or takes it away, and Shift+click picks everything
+    /// between the anchor and the row that was clicked.
+    explorer_selection: Vec<PathBuf>,
+    /// The row the last click picked, where a Shift+click starts from.
+    explorer_anchor: Option<PathBuf>,
+    /// Whether the keyboard is on the tree of the Explorer.
+    ///
+    /// The tree takes the keys when a row is clicked: the arrow keys walk the
+    /// rows, Enter opens them, F2 renames and Delete deletes — the keys VS
+    /// Code gives the tree while its view has the focus.
+    explorer_focus: bool,
+    /// What was deleted lately, so that it can be put back.
+    ///
+    /// A deletion is not undone by the editor itself: the file is in the trash
+    /// of the machine, and the entry says where it came from.
+    explorer_deleted: Vec<DeletedEntry>,
     explorer_clipboard: Option<(PathBuf, bool)>,
     explorer_drag: Option<(PathBuf, Point)>,
     /// The last directory pressed in the Explorer. A double click is one
@@ -1211,6 +1237,13 @@ pub struct NativeApplication {
     /// point it somewhere else: a test that changes the size must not write
     /// into the settings of the person who runs the tests.
     settings_path: Option<PathBuf>,
+    /// Where the keys of the person are remembered.
+    ///
+    /// It is `None` until the entry point of the editor says otherwise: a
+    /// test that changes a key must not write into the keys of the person
+    /// who runs the tests, and an editor that was not told where the keys
+    /// are keeps them in its memory only.
+    keybindings_path: Option<PathBuf>,
     /// Where the shape of the window is remembered.
     ///
     /// It is `None` until the entry point of the editor says otherwise: a
@@ -1481,6 +1514,15 @@ struct PendingDiff {
 pub fn dev_log_path() -> PathBuf {
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     folder.join(".dev-logs").join("editor.log")
+}
+
+/// Where the keys of the person are remembered.
+///
+/// The keys are written in the file of the user, next to the file of the
+/// settings. A machine that says none of the places where the files of a
+/// user live has no file of the user, which is not an error.
+pub fn user_keybindings_path() -> Option<PathBuf> {
+    keybindings::user_path()
 }
 
 impl NativeApplication {
@@ -1882,7 +1924,10 @@ impl NativeApplication {
             git_clone_result: None,
             current_branch: None,
             source_control: None,
-            explorer_selection: None,
+            explorer_selection: Vec::new(),
+            explorer_anchor: None,
+            explorer_focus: false,
+            explorer_deleted: Vec::new(),
             explorer_clipboard: None,
             explorer_drag: None,
             last_explorer_directory_click: None,
@@ -2012,6 +2057,7 @@ impl NativeApplication {
             user_zoom: zoom,
             settings_in_force: workspace_settings::Resolved::default(),
             settings_path,
+            keybindings_path: None,
             session_path: None,
             session_saving_failed: false,
             agent_history: None,
@@ -2821,6 +2867,19 @@ impl NativeApplication {
             let lines = pane.editor.buffer().line_count();
             pane.view.view.first_line = (scroll as usize).min(lines.saturating_sub(1));
         }
+    }
+
+    /// Says where the keys of the person are remembered.
+    ///
+    /// A key that is changed in the editor is written into that file, so
+    /// that the change is still there the next time the editor starts. It is
+    /// the file of the user, next to the file of the settings.
+    ///
+    /// The entry point calls this: a test that changes a key says where the
+    /// key is to be written, so that the keys of the person who runs the
+    /// tests are left alone.
+    pub fn set_keybindings_path(&mut self, path: Option<PathBuf>) {
+        self.keybindings_path = path;
     }
 
     /// Starts remembering the shape of the window in the file of the user.
@@ -5190,7 +5249,9 @@ impl NativeApplication {
         };
         self.tree = Some(FileForest::single(path.clone()));
         self.folder_opened_explicitly = true;
-        self.explorer_selection = None;
+        self.explorer_selection.clear();
+        self.explorer_anchor = None;
+        self.explorer_focus = false;
         self.recent_projects.retain(|recent| recent != &path);
         self.recent_projects.insert(0, path.clone());
         self.recent_projects.truncate(8);
@@ -5956,14 +6017,57 @@ impl NativeApplication {
         if let Some(page) = self.shortcuts_page.as_mut() {
             page.set_key(&row.command, &written);
         }
-        self.status = Some(match conflict {
+        let mut status = match conflict {
             Some(conflict) => format!(
                 "{} 和 {} 都要 {}：按下的这个键会先给排在前面的一条",
                 conflict.first, conflict.second, written
             ),
             None => format!("{} 的键位改成 {written}", row.title),
-        });
+        };
+        // The key that was just given to the command is written down, so
+        // that it is still there the next time the editor starts.
+        status.push_str(&self.write_the_key_down(&row.command, &text));
+        self.status = Some(status);
         true
+    }
+
+    /// Writes the key of a command into the file of the keys.
+    ///
+    /// The file of the user is the one that is written: the keys of a
+    /// project belong to the project, and the person is the one who changed
+    /// the key here.
+    ///
+    /// What is written is a line that says the command has that key, and the
+    /// condition of the command when it has one that is written in words.
+    /// The lines of the other commands are left alone.
+    ///
+    /// A file that cannot be written is **said out loud**: a change that is
+    /// not written down is a change that is gone when the editor closes.
+    /// The words that are returned say what happened, and they are said
+    /// after what the editor did.
+    fn write_the_key_down(&mut self, command: &str, key: &str) -> String {
+        let Some(path) = self.keybindings_path.clone() else {
+            return "，但这次没有写进文件".to_owned();
+        };
+        let when = self.commands.get(command).and_then(|command| match &command.when {
+            When::Clause(clause) => Some(clause.text()),
+            _ => None,
+        });
+        let binding = keybindings::Binding {
+            key: key.to_owned(),
+            command: command.to_owned(),
+            when,
+        };
+        match keybindings::write_a_change(&path, &binding) {
+            Ok(()) => {
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.display().to_string());
+                format!("，已写进 {name}")
+            }
+            Err(reason) => format!("，但没有写进文件：{reason}"),
+        }
     }
 
     /// Puts a secret in the store of the secrets of the person.
@@ -6556,7 +6660,7 @@ impl NativeApplication {
                         let requires_selection = matches!(
                             action.command.as_str(), "explorer.rename" | "explorer.delete"
                         );
-                        let enabled = (!requires_selection || self.explorer_selection.is_some())
+                        let enabled = (!requires_selection || !self.explorer_selection.is_empty())
                             && self.commands.is_enabled_with(&action.command, &context, &keys);
                         ExplorerMenuAction::Command {
                             id: action.command,
@@ -6583,20 +6687,36 @@ impl NativeApplication {
         let rows = self.sidebar_rows(content);
         let Some(row) = sidebar::hit(&rows, point) else {
             if content.contains(point) && self.sidebar.section == Section::Builtin(Activity::Files) {
-                self.explorer_selection = None;
+                self.explorer_selection.clear();
+                self.explorer_anchor = None;
             }
             return;
         };
+        // The tree takes the keyboard where it is clicked, the way the panel
+        // of VS Code does: the arrows walk the rows from then on.
+        let mut opens_the_row = true;
         if matches!(self.sidebar.section, Section::Builtin(Activity::Files)) {
-            self.explorer_selection = match &row.action {
+            self.explorer_focus = true;
+            match &row.action {
                 SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) => {
-                    Some(path.clone())
+                    let path = path.clone();
+                    if self.modifiers.shift_key() {
+                        self.explorer_pick_until(&path);
+                        opens_the_row = false;
+                    } else if self.modifiers.control_key() {
+                        self.explorer_pick_more(&path);
+                        opens_the_row = false;
+                    } else {
+                        self.explorer_pick(&path);
+                    }
                 }
-                _ => self.explorer_selection.clone(),
-            };
+                _ => {}
+            }
         }
-        // A directory of the tree is opened and closed.
-        match &row.action {
+        // A directory of the tree is opened and closed. A click that picked a
+        // row with a modifier only picked it: the entry is not opened then.
+        if opens_the_row {
+            match &row.action {
             SideBarAction::None => {}
             SideBarAction::OpenFile(path) => {
                 self.open_file_with_preview(path, self.modifiers.alt_key());
@@ -6643,6 +6763,7 @@ impl NativeApplication {
                 // A row that has no command says so: a row that is pressed and
                 // nothing happens is the one thing that must not be.
                 self.status = Some("这一行没有命令".to_owned());
+            }
             }
         }
     }
@@ -6833,7 +6954,7 @@ impl NativeApplication {
             tree.nodes().len(), content.size.height, sidebar::ROW_HEIGHT,
         );
         self.explorer_scroll = list.reveal(self.explorer_scroll, index);
-        self.explorer_selection = Some(path.to_path_buf());
+        self.explorer_pick(path);
         true
     }
 
@@ -8390,7 +8511,7 @@ impl NativeApplication {
             SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) => path.clone(),
             _ => return,
         };
-        self.explorer_selection = Some(path.clone());
+        self.explorer_pick(&path);
         self.explorer_menu = Some(ExplorerMenu::new(path, cursor));
     }
 
@@ -8477,7 +8598,7 @@ impl NativeApplication {
             }
             return;
         }
-        self.explorer_selection = Some(menu.path.clone());
+        self.explorer_pick(&menu.path);
         let command = match action {
             ExplorerMenuAction::Copy => return self.remember_explorer_clipboard(false),
             ExplorerMenuAction::Cut => return self.remember_explorer_clipboard(true),
@@ -8494,7 +8615,8 @@ impl NativeApplication {
             ExplorerMenuAction::Command { .. } => unreachable!(),
         };
         if matches!(action, ExplorerMenuAction::NewFile | ExplorerMenuAction::NewFolder) {
-            self.explorer_selection = Some(menu.target_directory().to_path_buf());
+            let directory = menu.target_directory().to_path_buf();
+        self.explorer_pick(&directory);
         }
         self.open_explorer_edit(command);
     }
@@ -11392,9 +11514,9 @@ impl NativeApplication {
                     let mut rows = sidebar::tree_rows(&tree.nodes()[list.visible(self.explorer_scroll)], panel);
                     for row in &mut rows {
                         if let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
-                            && self.explorer_selection.as_ref() == Some(path)
+                            && self.explorer_selection.iter().any(|picked| picked == path)
                         {
-                            row.title.insert_str(0, "● ");
+                            row.selected = true;
                         }
                     }
                     // The name of a new file or folder is typed in the tree,
@@ -12868,10 +12990,81 @@ impl NativeApplication {
         self.status = Some("资源管理器已全部折叠".to_owned());
     }
 
+    /// The path the Explorer is standing on, when it has to pick one.
+    ///
+    /// It is the last path that was picked: the one a name is typed for, and
+    /// the one the tree walks from.
+    fn explorer_primary(&self) -> Option<&Path> {
+        self.explorer_selection.last().map(PathBuf::as_path)
+    }
+
+    /// Picks one path and lets the rest go.
+    fn explorer_pick(&mut self, path: &Path) {
+        self.explorer_selection = vec![path.to_path_buf()];
+        self.explorer_anchor = Some(path.to_path_buf());
+    }
+
+    /// Adds a path to the pick, or takes it away when it was already picked.
+    fn explorer_pick_more(&mut self, path: &Path) {
+        if let Some(index) = self
+            .explorer_selection
+            .iter()
+            .position(|picked| picked == path)
+        {
+            self.explorer_selection.remove(index);
+        } else {
+            self.explorer_selection.push(path.to_path_buf());
+        }
+        self.explorer_anchor = Some(path.to_path_buf());
+    }
+
+    /// Picks every path between the anchor and this one, the way a Shift+click
+    /// does in VS Code.
+    fn explorer_pick_until(&mut self, path: &Path) {
+        let rows = self.visible_explorer_rows();
+        let paths: Vec<PathBuf> = rows
+            .iter()
+            .filter_map(|row| match &row.action {
+                SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) => {
+                    Some(path.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        let anchor = self
+            .explorer_anchor
+            .clone()
+            .or_else(|| self.explorer_primary().map(Path::to_path_buf));
+        let Some(anchor) = anchor else {
+            self.explorer_pick(path);
+            return;
+        };
+        let (Some(from), Some(to)) = (
+            paths.iter().position(|picked| picked == &anchor),
+            paths.iter().position(|picked| picked == path),
+        ) else {
+            self.explorer_pick(path);
+            return;
+        };
+        let (from, to) = if from <= to { (from, to) } else { (to, from) };
+        self.explorer_selection = paths[from..=to].to_vec();
+    }
+
+    /// The rows of the Explorer as they are drawn right now.
+    fn visible_explorer_rows(&self) -> Vec<SideBarRow> {
+        let scale_factor = self
+            .window
+            .as_ref()
+            .map(|window| window.scale_factor())
+            .unwrap_or(1.0);
+        let content = self.window_layout(self.window_size(scale_factor)).sidebar_content();
+        self.sidebar_rows(content)
+    }
+
     fn explorer_target_directory(&self) -> Option<PathBuf> {
-        if let Some(path) = self.explorer_selection.as_ref() {
+        if let Some(path) = self.explorer_primary() {
             if path.is_dir() {
-                return Some(path.clone());
+                return Some(path.to_path_buf());
             }
             return path.parent().map(Path::to_path_buf);
         }
@@ -12889,9 +13082,8 @@ impl NativeApplication {
         self.explorer_refresh_at = Some(Instant::now());
         let before = tree.nodes().to_vec();
         let _ = tree.refresh();
-        if self.explorer_selection.as_ref().is_some_and(|path| !path.exists()) {
-            self.explorer_selection = None;
-        }
+        self.explorer_selection.retain(|path| path.exists());
+        self.explorer_anchor = self.explorer_anchor.filter(|path| path.exists());
         before != tree.nodes()
     }
 
@@ -12911,7 +13103,7 @@ impl NativeApplication {
     }
 
     fn remember_explorer_clipboard(&mut self, cut: bool) {
-        if let Some(path) = self.explorer_selection.clone() {
+        if let Some(path) = self.explorer_primary().map(Path::to_path_buf) {
             self.status = Some(format!("已{} {}，请选择目标文件夹后粘贴", if cut { "剪切" } else { "复制" }, path.display()));
             self.explorer_clipboard = Some((path, cut));
         } else {
@@ -12931,7 +13123,7 @@ impl NativeApplication {
     }
 
     fn copy_explorer_path(&mut self) {
-        let Some(path) = &self.explorer_selection else {
+        let Some(path) = self.explorer_primary() else {
             self.status = Some("请先选择文件或文件夹".to_owned());
             return;
         };
@@ -12996,7 +13188,7 @@ impl NativeApplication {
         match result {
             Ok(target) => {
                 if let Some(tree) = self.tree.as_mut() { let _ = tree.refresh(); }
-                self.explorer_selection = Some(target.clone());
+                self.explorer_pick(&target);
                 self.status = Some(format!("已{}到 {}", if moving { "移动" } else { "复制" }, target.display()));
                 self.save_session();
                 true
@@ -13033,8 +13225,12 @@ impl NativeApplication {
         let edit = match kind {
             "newFile" => self.explorer_target_directory().map(ExplorerEdit::NewFile),
             "newFolder" => self.explorer_target_directory().map(ExplorerEdit::NewFolder),
-            "rename" => self.explorer_selection.clone().map(ExplorerEdit::Rename),
-            "delete" => self.explorer_selection.clone().map(ExplorerEdit::Delete),
+            "rename" => self.explorer_primary().map(Path::to_path_buf).map(ExplorerEdit::Rename),
+            "delete" => self
+                .explorer_selection
+                .first()
+                .cloned()
+                .map(ExplorerEdit::Delete),
             _ => None,
         };
         let Some(edit) = edit else {
@@ -13168,7 +13364,8 @@ impl NativeApplication {
         if new_file && let Some(path) = changed.as_ref() {
             self.open_file(path);
         }
-        self.explorer_selection = changed.clone();
+        self.explorer_selection = changed.clone().into_iter().collect();
+        self.explorer_anchor = changed.clone();
         Ok(changed)
     }
 
@@ -15171,8 +15368,10 @@ impl NativeApplication {
         keys.set_bool("hasFile", pane.document.is_some());
         keys.set_bool(
             "editorTextFocus",
-            !self.a_modal_is_open() && !self.terminal_has_focus,
+            !self.a_modal_is_open() && !self.terminal_has_focus && !self.explorer_focus,
         );
+        keys.set_bool("explorerFocus", self.explorer_focus);
+        keys.set_bool("explorerHasSelection", !self.explorer_selection.is_empty());
         keys.set_bool("editorReadonly", pane.read_only);
         keys.set_bool(
             "editorHasSelection",
@@ -15214,9 +15413,24 @@ impl NativeApplication {
             shift: self.modifiers.shift_key(),
             cmd: false,
         };
-        self.commands
-            .by_key(&pressed)
-            .map(|command| command.id.clone())
+        let context = self.command_context();
+        let keys = self.command_context_keys();
+        // The key can mean more than one thing: F2 renames a name in the text
+        // and a file in the tree, and Ctrl+C copies the selection of the text
+        // and the files of the tree. The command that asks for the tree is
+        // taken first while the tree has the keyboard; while it does not, that
+        // command lets the key go, and the command that is always there has it.
+        let mut fallback = None;
+        for command in self.commands.matching(&pressed) {
+            if matches!(command.when, commands::When::ExplorerFocus) {
+                if self.commands.is_enabled_with(&command.id, &context, &keys) {
+                    return Some(command.id.clone());
+                }
+            } else if fallback.is_none() {
+                fallback = Some(command.id.clone());
+            }
+        }
+        fallback
     }
 
     /// Runs the command whose key was pressed.
@@ -15245,6 +15459,7 @@ impl NativeApplication {
                 Some(When::HasNameAtCaret) => "光标处没有名字，这条命令用不了".to_owned(),
                 Some(When::HasRepository) => "这个文件不在仓库里，这条命令用不了".to_owned(),
                 Some(When::HasWorkspace) => "还没有工作区，先打开一个工作区文件".to_owned(),
+                Some(When::ExplorerFocus) => "先把键盘交给资源管理器".to_owned(),
                 Some(When::Clause(clause)) => {
                     format!("条件「{}」现在不成立，这条命令用不了", clause.text())
                 }
@@ -18705,6 +18920,7 @@ impl ApplicationHandler for NativeApplication {
                         agent_history_text: self.agent_history_text.as_deref(),
                         agent_input: &self.agent_input,
                         agent_input_focused: self.agent_input_focused,
+                        explorer_focus: self.explorer_focus,
                         agent_scroll: &self.agent_scroll,
                         agent_scroll_limit: &self.agent_scroll_limit,
                         status,
@@ -18738,7 +18954,14 @@ impl ApplicationHandler for NativeApplication {
                         add_folder: self.add_folder_box.as_ref(),
                         save_as: self.save_as_box.as_ref(),
                         compare: self.compare.as_ref(),
-                        explorer_edit: self.explorer_edit.as_ref().map(|(_, box_)| box_),
+                        // The name of a new file or folder, and the new name of
+                        // one that is there, are typed in the tree: only the
+                        // question about a deletion floats over the text.
+                        explorer_edit: self
+                            .explorer_edit
+                            .as_ref()
+                            .filter(|(edit, _)| matches!(edit, ExplorerEdit::Delete(_)))
+                            .map(|(_, box_)| box_),
                         explorer_menu: self.explorer_menu.as_ref(),
                         tab_menu: self.tab_menu.as_ref(),
                         app_menu: self.app_menu.as_ref(),
@@ -19012,6 +19235,8 @@ struct Chrome<'a> {
     agent_input: &'a RenameBox,
     /// Whether the AI conversation input owns the keyboard.
     agent_input_focused: bool,
+    /// Whether the tree of the Explorer owns the keyboard.
+    explorer_focus: bool,
     agent_scroll: &'a std::cell::Cell<Option<f32>>,
     agent_scroll_limit: &'a std::cell::Cell<f32>,
     /// The status bar at the bottom of the window.
@@ -19828,6 +20053,7 @@ fn build_scene(
             &buttons,
             chrome.sidebar_rows,
             name_caret,
+            chrome.explorer_focus,
             &mut ui_measurer,
             theme,
         );
@@ -20034,6 +20260,7 @@ fn build_scene(
                     list,
                     chrome.problems,
                     None,
+                    false,
                     &mut ui_measurer,
                     theme,
                 )
@@ -29282,6 +29509,125 @@ mod tests {
         );
     }
 
+    /// Opens the page of the keys, with the command that is named picked.
+    fn the_page_of_the_keys(app: &mut NativeApplication, title: &str) {
+        app.open_shortcuts();
+        let index = app
+            .shortcuts_page
+            .as_ref()
+            .expect("the page is open")
+            .rows()
+            .iter()
+            .position(|row| row.title.contains(title))
+            .expect("the command is listed");
+        let page = app.shortcuts_page.as_mut().expect("the page is open");
+        for _ in 0..index {
+            page.move_selection(1);
+        }
+    }
+
+    #[test]
+    fn the_key_that_is_changed_is_written_into_the_file_of_the_user() {
+        let directory = scratch_dir("keybindings-written");
+        let file = directory.join("notes.txt");
+        fs::write(&file, "the first line\n").expect("the file is written");
+        // The file of the keys of the user is not the file of the project.
+        let user = scratch_dir("keybindings-written-user").join("keybindings.json");
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.keybindings_path = Some(user.clone());
+
+        the_page_of_the_keys(&mut app, "格式化文档");
+        // Enter waits for the new key.
+        app.handle_page_key(&named(NamedKey::Enter), None);
+        app.modifiers = ModifiersState::CONTROL | ModifiersState::ALT;
+        assert!(app.handle_page_key(&character("k"), None));
+        app.modifiers = ModifiersState::default();
+
+        let written = fs::read_to_string(&user).expect("the key is written down");
+        assert!(written.contains("editor.format"), "got {written}");
+        assert!(written.contains("ctrl+alt+k"), "got {written}");
+        let said = app.status.clone().expect("the editor says what it did");
+        assert!(said.contains("已写进"), "got {said}");
+    }
+
+    #[test]
+    fn the_key_that_was_changed_is_the_key_the_next_run_has() {
+        let directory = scratch_dir("keybindings-next-run");
+        let file = directory.join("notes.txt");
+        fs::write(&file, "the first line\n").expect("the file is written");
+        let user = scratch_dir("keybindings-next-run-user").join("keybindings.json");
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        app.keybindings_path = Some(user.clone());
+
+        the_page_of_the_keys(&mut app, "格式化文档");
+        app.handle_page_key(&named(NamedKey::Enter), None);
+        app.modifiers = ModifiersState::CONTROL | ModifiersState::ALT;
+        assert!(app.handle_page_key(&character("k"), None));
+        app.modifiers = ModifiersState::default();
+
+        // The next run reads the file of the user and puts the keys in.
+        let changes = keybindings::read(&user);
+        assert!(changes.errors.is_empty(), "got {:?}", changes.errors);
+        let mut next = NativeApplication::new(Some(file)).expect("the application starts");
+        let errors = keybindings::apply(&mut next.commands, &changes.bindings);
+        assert!(errors.is_empty(), "got {errors:?}");
+        let pressed = commands::PressedKey {
+            letter: Some('k'),
+            ctrl: true,
+            alt: true,
+            ..commands::PressedKey::default()
+        };
+        assert_eq!(
+            next.commands.by_key(&pressed).map(|command| command.id.as_str()),
+            Some("editor.format"),
+            "the next run has the key that was changed"
+        );
+    }
+
+    #[test]
+    fn a_file_of_keys_that_cannot_be_written_is_said_out_loud() {
+        let directory = scratch_dir("keybindings-cannot-write");
+        let file = directory.join("notes.txt");
+        fs::write(&file, "the first line\n").expect("the file is written");
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        // The folder of the file of the keys is the file itself: the key
+        // cannot be written there.
+        app.keybindings_path = Some(file.join("keybindings.json"));
+
+        the_page_of_the_keys(&mut app, "格式化文档");
+        app.handle_page_key(&named(NamedKey::Enter), None);
+        app.modifiers = ModifiersState::CONTROL | ModifiersState::ALT;
+        assert!(app.handle_page_key(&character("k"), None));
+        app.modifiers = ModifiersState::default();
+
+        let said = app.status.clone().expect("the editor says what it did");
+        assert!(said.contains("没有写进文件"), "got {said}");
+        // The key is the new one in the editor all the same.
+        let pressed = commands::PressedKey {
+            letter: Some('k'),
+            ctrl: true,
+            alt: true,
+            ..commands::PressedKey::default()
+        };
+        assert_eq!(
+            app.commands.by_key(&pressed).map(|command| command.id.as_str()),
+            Some("editor.format"),
+            "the command has the new key"
+        );
+    }
+
+    #[test]
+    fn a_change_of_a_key_without_a_file_to_write_it_in_is_said_out_loud() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+
+        the_page_of_the_keys(&mut app, "格式化文档");
+        app.handle_page_key(&named(NamedKey::Enter), None);
+        assert!(app.handle_page_key(&character("k"), None));
+
+        let said = app.status.clone().expect("the editor says what it did");
+        assert!(said.contains("没有写进文件"), "got {said}");
+    }
+
     #[test]
     fn the_keys_of_the_file_are_in_force_when_the_editor_starts() {
         let directory = scratch_dir("keybindings-start");
@@ -31071,6 +31417,61 @@ mod tests {
         assert!(app.open_project_folder(&root));
         app.show_tree_of(&root.join("nested").join("notes.txt"));
         assert_eq!(app.tree.as_ref().unwrap().roots()[0], root);
+    }
+
+    #[test]
+    fn the_name_of_a_new_folder_is_typed_where_the_folder_will_stand() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        let root = scratch_dir("explorer-new-folder-row");
+        fs::create_dir(root.join("internal")).expect("the folder is made");
+        fs::write(root.join("main.go"), "package worker\n").expect("the file is written");
+        fs::write(root.join("internal").join("store.go"), "package store\n")
+            .expect("the file is written");
+        assert!(app.open_project_folder(&root));
+        app.show_tree_of(&root.join("internal"));
+        let panel = Rect::new(0.0, 0.0, 220.0, 300.0);
+
+        // The folder that is selected is the one the entry goes into.
+        app.explorer_selection = Some(root.join("internal"));
+        app.open_explorer_edit("newFolder");
+        assert!(app.explorer_edit.is_some());
+        app.explorer_edit.as_mut().expect("the box is open").1.set_text("sqls");
+
+        let rows = app.sidebar_rows(panel);
+        let index = rows
+            .iter()
+            .position(|row| matches!(row.action, SideBarAction::Editing(_)))
+            .expect("the name is typed in a row of the tree");
+        let row = &rows[index];
+        assert!(row.directory, "the mark in front of the name is a folder");
+        assert_eq!(row.title, "sqls");
+        assert!(
+            rows[index - 1].title.ends_with("internal"),
+            "the row stands inside the folder that is selected, first among its children"
+        );
+        assert_eq!(row.depth, rows[index - 1].depth + 1);
+        assert!(
+            rows.len() > index + 1,
+            "the rows under the name move down: the row of the file that was there is still drawn"
+        );
+    }
+
+    #[test]
+    fn the_name_of_a_new_file_goes_to_the_top_of_the_tree_when_nothing_is_selected() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        let root = scratch_dir("explorer-new-file-row");
+        fs::write(root.join("main.go"), "package worker\n").expect("the file is written");
+        assert!(app.open_project_folder(&root));
+        app.explorer_selection = None;
+        app.open_explorer_edit("newFile");
+        assert!(app.explorer_edit.is_some());
+        app.explorer_edit.as_mut().expect("the box is open").1.set_text("notes.txt");
+
+        let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 300.0));
+        assert_eq!(rows[0].title, "notes.txt");
+        assert!(!rows[0].directory, "a new file is marked as a file");
+        assert!(matches!(rows[0].action, SideBarAction::Editing(_)));
+        assert_eq!(rows[0].depth, 0);
     }
 
     #[test]

@@ -9,7 +9,7 @@
 //! without a window, and it keeps the keys in one place instead of in twenty
 //! branches that each know one feature.
 
-use crate::when::{Clause, ContextKeys, parse_clause};
+use crate::when::{Clause, ContextKeys, ContextValue, parse_clause};
 
 /// A key with the modifiers that go with it.
 ///
@@ -196,6 +196,13 @@ pub enum When {
     HasRepository,
     /// A workspace is open, so its folders can be changed.
     HasWorkspace,
+    /// The keyboard is on the tree of the Explorer.
+    ///
+    /// The keys of the tree are the keys of the text otherwise: F2 renames
+    /// the file that is picked while the tree has the keys, and the name at
+    /// the caret while the text has them. A command with this condition does
+    /// not take a key at all while the tree does not have it.
+    ExplorerFocus,
     /// A condition written out in words.
     Clause(Clause),
 }
@@ -231,6 +238,8 @@ impl When {
             When::HasNameAtCaret => context.has_name_at_caret,
             When::HasRepository => context.has_repository,
             When::HasWorkspace => context.has_workspace,
+            // The tree is not asked about here: this answer has no keys.
+            When::ExplorerFocus => true,
             When::Clause(_) => true,
         }
     }
@@ -246,6 +255,9 @@ impl When {
             When::HasNameAtCaret => context.has_name_at_caret,
             When::HasRepository => context.has_repository,
             When::HasWorkspace => context.has_workspace,
+            When::ExplorerFocus => keys
+                .get("explorerFocus")
+                .is_some_and(|value| matches!(value, ContextValue::Bool(true))),
             When::Clause(clause) => clause.allows(keys),
         }
     }
@@ -383,14 +395,26 @@ impl CommandRegistry {
 
     /// The command that the key runs, if there is one.
     pub fn by_key(&self, pressed: &PressedKey) -> Option<&Command> {
-        self.commands
-            .iter()
-            .find(|command| {
-                command
-                    .keybinding
-                    .as_ref()
-                    .is_some_and(|keybinding| keybinding.matches(pressed))
-            })
+        self.matching(pressed).next()
+    }
+
+    /// Every command whose key is the one that was pressed, in the order they
+    /// were registered.
+    ///
+    /// A key can mean more than one thing: F2 renames a name in the text and
+    /// a file in the tree, and which one it is depends on the part of the
+    /// window that has the keyboard. The caller reads the conditions of the
+    /// commands and picks the one that is in force.
+    pub fn matching<'a>(
+        &'a self,
+        pressed: &'a PressedKey,
+    ) -> impl Iterator<Item = &'a Command> + 'a {
+        self.commands.iter().filter(move |command| {
+            command
+                .keybinding
+                .as_ref()
+                .is_some_and(|keybinding| keybinding.matches(pressed))
+        })
     }
 
     /// Gives a command another key.

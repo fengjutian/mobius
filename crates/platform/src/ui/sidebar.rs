@@ -88,6 +88,8 @@ pub struct Row {
     pub expanded: bool,
     /// What happens when the row is clicked.
     pub action: Action,
+    /// Whether the row is one of the rows that are picked.
+    pub selected: bool,
     /// Where the row is drawn.
     pub rect: Rect,
 }
@@ -102,6 +104,7 @@ impl Row {
             directory: false,
             expanded: false,
             action: Action::None,
+            selected: false,
             rect: Rect::new(0.0, 0.0, 0.0, 0.0),
         }
     }
@@ -236,6 +239,7 @@ pub fn tree_rows(nodes: &[TreeNode], panel: Rect) -> Vec<Row> {
             } else {
                 Action::OpenFile(node.path.clone())
             },
+            selected: false,
             rect: Rect::new(panel.origin.x, y, panel.size.width, ROW_HEIGHT),
         });
         y += ROW_HEIGHT;
@@ -317,6 +321,9 @@ pub fn draw(
     // `Editing`, and for no other: a name that is not being typed has no
     // caret of its own.
     name_caret: Option<usize>,
+    // Whether the section has the keyboard: a row that is picked is drawn in
+    // the color of the selection that is in force while it does.
+    focus: bool,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
@@ -406,7 +413,7 @@ pub fn draw(
         );
     }
 
-    draw_rows(scene, viewport, panel, rows, name_caret, measurer, theme);
+    draw_rows(scene, viewport, panel, rows, name_caret, focus, measurer, theme);
 }
 
 pub fn draw_rows(
@@ -416,6 +423,8 @@ pub fn draw_rows(
     rows: &[Row],
     // Where the caret stands in the name of the row that is being named.
     name_caret: Option<usize>,
+    // Whether the section has the keyboard.
+    focus: bool,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
@@ -440,6 +449,21 @@ pub fn draw_rows(
                 },
             );
             continue;
+        }
+        // A row that is picked has the ground of the selection: the color of
+        // the one that is in force while the section has the keyboard, and a
+        // quieter one while it does not, the way VS Code draws a list it is
+        // not writing in.
+        if row.selected {
+            scene.push_quad(
+                row.rect,
+                if focus {
+                    theme.window.list_active_selection_background
+                } else {
+                    theme.window.list_inactive_selection_background
+                },
+                panel,
+            );
         }
         let indent = codeweaver_ui::tree::indent_x(row.rect.origin.x + PADDING, row.depth, INDENT);
         // Thin hierarchy guides make a deep tree readable without spending
@@ -546,6 +570,8 @@ pub fn draw_rows(
                 // apart by their color.
                 color: if editing {
                     theme.window.input_foreground
+                } else if row.selected && focus {
+                    theme.window.list_active_selection_foreground
                 } else if row.directory {
                     theme.window.side_bar_directory_foreground
                 } else {
@@ -688,6 +714,7 @@ mod tests {
             "文件",
             &[],
             &rows,
+            None,
             &mut measurer,
             &theme(),
         );
@@ -715,6 +742,7 @@ mod tests {
             "文件",
             &[],
             &rows,
+            None,
             &mut measurer,
             &theme(),
         );

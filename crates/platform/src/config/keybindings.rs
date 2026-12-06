@@ -20,6 +20,10 @@
 //! It is looked for in the folder of the project that is open and in the
 //! folder of the user; the project wins when both name the same command.
 //!
+//! A key that is changed in the editor is **written down** in the file of the
+//! user: a change that is only in the memory of the editor is gone when the
+//! editor closes, and the person believes it is kept.
+//!
 //! A change that cannot be made is **said to be wrong**, one line per change,
 //! with the reason: a file that is silently half applied is a file the person
 //! cannot trust.
@@ -221,6 +225,76 @@ pub fn apply(registry: &mut CommandRegistry, bindings: &[Binding]) -> Vec<String
         }
     }
     errors
+}
+
+/// Writes a change of a key into the file of the keys.
+///
+/// The file is read first: the entries of that command are taken out of it,
+/// and the new entry is put at the end of it. The last entry of a command is
+/// the one that is in force, so the key that is written down is the key that
+/// will be used.
+///
+/// The file that is written is the one that is named. It is the file of the
+/// user: the keys of a project belong to the project, and the person is the
+/// one who changed the key.
+///
+/// A file that cannot be read is **not** written over: the person wrote it
+/// by hand, and a file that is only half understood must not be made
+/// shorter. The reason is named instead.
+pub fn write_a_change(path: &Path, binding: &Binding) -> Result<(), String> {
+    let mut entries = read_the_entries(path)?;
+    // The entries of that command are taken out: the new one is the only one
+    // that is left, and it is the last one, so it is the one that counts.
+    entries.retain(|entry| {
+        entry.get("command").and_then(Value::as_str) != Some(binding.command.as_str())
+    });
+    let mut entry = serde_json::Map::new();
+    entry.insert("key".to_owned(), Value::String(binding.key.clone()));
+    entry.insert("command".to_owned(), Value::String(binding.command.clone()));
+    if let Some(when) = binding.when.as_deref() {
+        entry.insert("when".to_owned(), Value::String(when.to_owned()));
+    }
+    entries.push(Value::Object(entry));
+    write_the_entries(path, &entries)
+}
+
+/// The entries of a file of keys, as they are written down.
+///
+/// A file that is not there has no entries: it is the first change that is
+/// made. A file that cannot be read is **said to be wrong**, and the file is
+/// left alone.
+fn read_the_entries(path: &Path) -> Result<Vec<Value>, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("{} 读不出来：{error}", path.display())),
+    };
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|error| format!("{} 读不出来：{error}", path.display()))?;
+    match value {
+        Value::Array(entries) => Ok(entries),
+        _ => Err(format!(
+            "{} 要是一个列表：[{{ \"key\": ..., \"command\": ... }}]",
+            path.display()
+        )),
+    }
+}
+
+/// Writes the entries of a file of keys.
+///
+/// The file is written the way a person writes it: one entry under the other,
+/// with a line at the end.
+fn write_the_entries(path: &Path, entries: &[Value]) -> Result<(), String> {
+    let mut text = serde_json::to_string_pretty(&Value::Array(entries.to_vec()))
+        .map_err(|error| format!("键位文件写不出来：{error}"))?;
+    text.push('\n');
+    if let Some(folder) = path.parent()
+        && !folder.as_os_str().is_empty()
+    {
+        fs::create_dir_all(folder)
+            .map_err(|error| format!("{} 的文件夹建不出来：{error}", folder.display()))?;
+    }
+    fs::write(path, text).map_err(|error| format!("{} 写不进去：{error}", path.display()))
 }
 
 #[cfg(test)]
@@ -473,5 +547,170 @@ mod tests {
             registry.is_enabled_with("editor.rename", &Context::default(), &keys),
             "the command keeps the condition it had"
         );
+    }
+
+    /// The file of a change of a key, in a folder of its own.
+    fn the_file_of_a_change(name: &str) -> PathBuf {
+        crate::testing::scratch_dir(name).join(FILE_NAME)
+    }
+
+    #[test]
+    fn a_change_of_a_key_is_written_into_the_file() {
+        let path = the_file_of_a_change("keybindings-write");
+        write_a_change(
+            &path,
+            &Binding {
+                key: "ctrl+shift+p".to_owned(),
+                command: "editor.format".to_owned(),
+                when: None,
+            },
+        )
+        .expect("the change is written");
+        let text = fs::read_to_string(&path).expect("the file is there");
+        // The file that is written can be read again.
+        let changes = parse(&text);
+        assert!(changes.errors.is_empty(), "got {:?}", changes.errors);
+        assert_eq!(changes.bindings.len(), 1);
+        assert_eq!(changes.bindings[0].key, "ctrl+shift+p");
+        assert_eq!(changes.bindings[0].command, "editor.format");
+    }
+
+    #[test]
+    fn the_entries_of_the_same_command_are_replaced_and_the_others_are_left_alone() {
+        let path = the_file_of_a_change("keybindings-replace");
+        fs::write(
+            &path,
+            r#"[{ "key": "alt+shift+f", "command": "editor.format" },
+                { "key": "f2", "command": "editor.rename" }]"#,
+        )
+        .expect("the file is written");
+        write_a_change(
+            &path,
+            &Binding {
+                key: "ctrl+shift+p".to_owned(),
+                command: "editor.format".to_owned(),
+                when: None,
+            },
+        )
+        .expect("the change is written");
+        let changes = parse(&fs::read_to_string(&path).expect("the file is there"));
+        assert!(changes.errors.is_empty(), "got {:?}", changes.errors);
+        assert_eq!(changes.bindings.len(), 2, "got {:?}", changes.bindings);
+        let format = changes
+            .bindings
+            .iter()
+            .find(|binding| binding.command == "editor.format")
+            .expect("the command is there");
+        assert_eq!(format.key, "ctrl+shift+p", "the old key is gone");
+        assert!(
+            changes
+                .bindings
+                .iter()
+                .any(|binding| binding.command == "editor.rename"),
+            "the other command is left alone"
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_written_over() {
+        let path = the_file_of_a_change("keybindings-broken");
+        fs::write(&path, "this is not json").expect("the file is written");
+        let said = write_a_change(
+            &path,
+            &Binding {
+                key: "f2".to_owned(),
+                command: "editor.rename".to_owned(),
+                when: None,
+            },
+        )
+        .expect_err("the file is not written");
+        assert!(said.contains("读不出来"), "got {said}");
+        assert_eq!(
+            fs::read_to_string(&path).expect("the file is there"),
+            "this is not json",
+            "the file of the person is left alone"
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_list_is_not_written_over() {
+        let path = the_file_of_a_change("keybindings-not-a-list");
+        fs::write(&path, r#"{ "key": "f2" }"#).expect("the file is written");
+        let said = write_a_change(
+            &path,
+            &Binding {
+                key: "f2".to_owned(),
+                command: "editor.rename".to_owned(),
+                when: None,
+            },
+        )
+        .expect_err("the file is not written");
+        assert!(said.contains("列表"), "got {said}");
+        assert_eq!(
+            fs::read_to_string(&path).expect("the file is there"),
+            r#"{ "key": "f2" }"#,
+            "the file of the person is left alone"
+        );
+    }
+
+    #[test]
+    fn the_when_of_a_command_is_written_when_it_has_one() {
+        let path = the_file_of_a_change("keybindings-when");
+        write_a_change(
+            &path,
+            &Binding {
+                key: "f2".to_owned(),
+                command: "editor.rename".to_owned(),
+                when: Some("editorTextFocus".to_owned()),
+            },
+        )
+        .expect("the change is written");
+        let changes = parse(&fs::read_to_string(&path).expect("the file is there"));
+        assert!(changes.errors.is_empty(), "got {:?}", changes.errors);
+        assert_eq!(changes.bindings[0].when.as_deref(), Some("editorTextFocus"));
+    }
+
+    #[test]
+    fn the_key_that_was_written_down_is_the_key_the_command_has() {
+        let path = the_file_of_a_change("keybindings-round-trip");
+        write_a_change(
+            &path,
+            &Binding {
+                key: "ctrl+shift+p".to_owned(),
+                command: "editor.format".to_owned(),
+                when: None,
+            },
+        )
+        .expect("the change is written");
+        // The next run reads the file and puts the keys in: the key that was
+        // changed is the key the command has.
+        let changes = read(&path);
+        assert!(changes.errors.is_empty(), "got {:?}", changes.errors);
+        let mut registry = registry();
+        let errors = apply(&mut registry, &changes.bindings);
+        assert!(errors.is_empty(), "got {errors:?}");
+        assert_eq!(
+            registry
+                .get("editor.format")
+                .and_then(|command| command.keybinding.as_ref())
+                .map(|key| key.text()),
+            Some("Ctrl+Shift+P".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_folder_of_the_file_is_made_when_it_is_not_there() {
+        let directory = crate::testing::scratch_dir("keybindings-folder");
+        let path = directory.join("keys").join(FILE_NAME);
+        write_a_change(
+            &path,
+            &Binding {
+                key: "f2".to_owned(),
+                command: "editor.rename".to_owned(),
+                when: None,
+            },
+        )
+        .expect("the change is written");
+        assert!(path.is_file(), "the file is there");
     }
 }

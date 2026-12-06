@@ -8,7 +8,7 @@
 - 判定原则：**只报能证实的**。没有在源码里找到实现，就写「零命中 + 搜过什么」。
 - 时间：2026-12-06，对应仓库 HEAD `e3fa15f`。
 - **状态**：P0 与 P1 里的大部分条目已经补上；补法、边界与已知取舍见文末
-  「这次是怎么做的」。P2 一条未动。
+  「这次是怎么做的」。P2 里补了两条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）。
 
 ## 怎么读这份清单
 
@@ -54,7 +54,8 @@
 | 第 3 批 | P1-13 cursorUndo（Ctrl+U 回到上次的光标位置） | ✅ 已补 |
 | 第 4 批 | P2-3 fuzzy 搜索 + 最近使用（命令面板 / 快速打开） | ✅ 已补 |
 | 第 5 批 | P1-11 片段同编号占位符联动 | ✅ 已补 |
-| 未动 | P2-1、P2-2、P2-4 ～ P2-23 | ⬜ 未做 |
+| 第 6 批 | P2-1 改键落盘（改键写进用户的 keybindings.json） | ✅ 已补 |
+| 未动 | P2-2、P2-4 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -91,11 +92,11 @@
 
 ## P2：工作台与生态
 
-做了一条：P2-3。其余一条未动。
+做了两条：P2-3（fuzzy 与最近使用）与 P2-1（改键落盘）。其余一条未动。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
-| P2-1 | **改键不落盘** | `lib.rs:5661` 只调 `commands.rebind(...)`（内存）；`crates/platform/src/config/keybindings.rs` 全文只有 `parse/read/load/apply`，**没有写盘函数** | — | `vs/workbench/contrib/preferences/browser/keybindingsEditor.ts:264` |
+| P2-1 | **改键不落盘** | 原来：`lib.rs:5661` 只调 `commands.rebind(...)`（内存）；`crates/platform/src/config/keybindings.rs` 全文只有 `parse/read/load/apply`，**没有写盘函数** | ✅ 改键写进**用户的** `keybindings.json`（`config/keybindings.rs` 的 `write_a_change`）：该命令的旧条目删掉、新条目追加到最后；文件坏了不覆盖，写不进去如实说 | `vs/workbench/contrib/preferences/browser/keybindingsEditor.ts:264` |
 | P2-2 | **context key 只有 6 个** | `lib.rs:14345-14368` 只设 `hasFile/editorTextFocus/editorReadonly/editorHasSelection/hasWorkspace/resourceLangId`；`when` 表达式解析器（`crates/platform/src/config/when.rs`）其实早写好了，等于半空转 | — | `vs/editor/common/editorContextKeys.ts`（61 处） |
 | P2-3 | **命令面板与快速打开是子串匹配，没有 fuzzy、没有最近使用** | 原来：`crates/platform/src/ui/command_palette.rs:211` 与 `crates/platform/src/ui/quick_open.rs:135` 都用 `contains`；命令顺序是 id 字典序 | ✅ 三个面板共用一个 fuzzy 评分器（`crates/platform/src/fuzzy.rs`，照 VS Code 的逐字加分）；命令面板与快速打开按分数排序，最近用过的命令与文件存进 `recent.json`，空查询时置顶 | `vs/base/common/fuzzyScorer.ts` |
 | P2-4 | **快速打开没有 `>`/`:` 前缀** | `Ctrl+P` 与命令面板是两个独立面板（`lib.rs:15272` vs `14430`），没有「`>` 切命令」「`:` 跳行」 | — | `vs/workbench/browser/parts/editor/editorQuickAccess.ts:16` |
@@ -128,8 +129,9 @@ P0 与 P1 已经全部补完：P1-11（片段同编号占位符联动）也做�
 P2 按原来的分组推进：
 
 **第 2 批（工作台「可配置」名实一致）**
-P2-1 改键落盘 · P2-2 context key 补齐 · P2-7/P2-8 设置作用域 ·
-P2-5 文件树多选与角标。（P2-3 fuzzy 搜索已补，见上面「fuzzy 搜索与最近使用」。）
+P2-2 context key 补齐 · P2-7/P2-8 设置作用域 ·
+P2-5 文件树多选与角标。（P2-3 fuzzy 搜索与 P2-1 改键落盘已补，
+见上面「fuzzy 搜索与最近使用」与「改键落盘」。）
 
 **第 3 批（生态与工程化）**
 P2-9 Git hunk 级 · P2-11 任务系统 · P2-12 终端 profile ·
@@ -219,6 +221,35 @@ VS Code 的光标重做是 Ctrl+Shift+U，本编辑器那个键给了「运行�
 - `Ctrl+Shift+S` 给了**另存为**（对齐 VS Code）。
 - VS Code 的「保存工作区」是 `Ctrl+K S`（和弦键位），本编辑器不支持和弦，
   改用 `Ctrl+Alt+Shift+Z`。
+
+### 改键落盘
+
+在「键盘快捷方式」页改了键，**写进用户的 `keybindings.json`**
+（`%APPDATA%/CodeWeaver/keybindings.json`，与 `settings.json` 同一个目录）。
+写法照 VS Code 的 `keybindingsEditor.ts`：
+
+- **读原文件 → 删掉该命令的旧条目 → 把新条目追加到最后**。一个命令的最后
+  一条说了算，所以新键就是下次启动时用的键；别的命令的条目原样留着。
+- 命令的条件是写出来的（`Clause`）时一并写上；条件是内部默认值
+  （`HasFile` 之类）时不写。
+- **文件坏了不覆盖**：不是 JSON、或者不是一个列表，就**不写**，把原因说出来。
+  人手写的文件只被读懂一半时，不能把它改短。
+- 写不进去（文件夹不存在、那个路径是个文件）**如实说**「没有写进文件」，
+  但**键在编辑器里照样改好了**——内存里的键位先改，落盘是后补的。
+- 写好了状态栏会说「已写进 keybindings.json」。
+
+跟 VS Code 不一样的地方：
+
+- **不写 `-command` 移除条目**。VS Code 改默认键时会往用户文件里追加一条
+  `{ "key": "escape", "command": "-a" }`，用来撤掉默认键。我们的键位文件
+  **不认识** `-` 开头的命令名，写了会让自己的加载器报「没有叫 -a 的命令」。
+  所以改成**直接删掉该命令在用户文件里的旧条目**——效果一样，文件更干净。
+- **写用户的文件，不写工程的**。工程的 `keybindings.json` 优先级更高：
+  同一个命令两边都写了，**工程赢**（`load_from` 先读用户、再读工程，工程后读）。
+  所以在编辑器里改了键，而工程里也写了同一个命令时，工程那条仍然盖住
+  用户那条——这跟 VS Code 的优先级一样，本编辑器不额外提示。
+- **没有「恢复默认键」按钮**：把条目从用户文件里删掉就是恢复默认，
+  但目前编辑器里没有这个按钮（P2 里也没单列这一条）。
 
 ### 冲突比较
 
@@ -329,7 +360,8 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
 
 - **context key 表达式解析器**：`crates/platform/src/config/when.rs` 已经完整实现
   `editorTextFocus && !editorReadonly` 这类表达式与 `resourceLangId == rust` 比较，
-  `keybindings.json` 也能解析并加载（`config/keybindings.rs`）——缺的只是**键太少**和**改键不落盘**。
+  `keybindings.json` 也能解析并加载（`config/keybindings.rs`）——缺的只是**键太少**
+  （改键不落盘已经补上了，见上面「改键落盘」）。
 - **命令注册表与命令面板显示键位**：`crates/platform/src/workbench/commands.rs` 有完整命令表，
   面板会显示键位（`ui/command_palette.rs:393`）。
 - **多光标**：Alt+Click 加光标（`lib.rs:7852`）、Ctrl+D 选下一处（`lib.rs:2899`）、

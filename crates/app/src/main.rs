@@ -82,6 +82,10 @@ fn main() -> Result<()> {
     let options = Options::parse(args);
 
     let mut application = build_application(&options)?;
+    // The keys that are changed in the editor are written in the file of the
+    // user: a change that is only in the memory of the editor is gone when
+    // the editor closes.
+    application.set_keybindings_path(codeweaver_platform::user_keybindings_path());
     // A window that is opened without a file is the window of the last run:
     // the files, the columns and the workspace are put back the way they
     // were. A file on the command line is the person saying what to open, so
