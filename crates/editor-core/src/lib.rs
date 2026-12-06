@@ -98,6 +98,13 @@ pub struct Editor {
     /// tree of the last parse, and the buffer only keeps the text that is
     /// there now.
     last_change: Option<BufferChange>,
+    /// Where the caret has been, so that the cursor undo can go back to it.
+    ///
+    /// This is a stack of its own: the undo of the text is about what the
+    /// text said, this one is about where the caret was. The stack is
+    /// emptied when the text changes, because a place in the old text is no
+    /// place in the new one.
+    cursor_undo: Vec<Vec<(TextOffset, TextOffset)>>,
 }
 
 impl Default for Editor {
@@ -114,6 +121,7 @@ impl Editor {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             last_change: None,
+            cursor_undo: Vec::new(),
         };
         editor.set_carets(&[TextOffset(0)]);
         editor
@@ -130,7 +138,8 @@ impl Editor {
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.last_change = None;
-        self.set_carets(&[TextOffset(0)]);
+        self.forget_the_cursors();
+        self.put_the_carets(&[TextOffset(0)]);
     }
 
     /// What the last change to the buffer was.
@@ -390,6 +399,7 @@ impl Editor {
 
     /// Moves the head of every selection, keeping the anchors.
     pub fn set_selection_heads(&mut self, heads: &[TextOffset]) {
+        self.remember_the_cursor();
         for (selection, head) in self.selections.iter_mut().zip(heads) {
             self.buffer.release_anchor(&selection.head);
             selection.head = self.buffer.anchor(*head, Bias::Right);
@@ -430,6 +440,7 @@ impl Editor {
 
     /// Selects the range `start..end`, dropping the other carets.
     pub fn select_range(&mut self, start: TextOffset, end: TextOffset) {
+        self.remember_the_cursor();
         self.release_selections();
         let anchor = self.buffer.anchor(start, Bias::Left);
         let head = self.buffer.anchor(end, Bias::Right);
@@ -444,6 +455,7 @@ impl Editor {
         let Some(selection) = self.selections.get(index).copied() else {
             return;
         };
+        self.remember_the_cursor();
         self.buffer.release_anchor(&selection.anchor);
         self.buffer.release_anchor(&selection.head);
         let anchor = self.buffer.anchor(start, Bias::Left);
@@ -463,6 +475,7 @@ impl Editor {
         {
             return index;
         }
+        self.remember_the_cursor();
         let anchor = self.buffer.anchor(offset, Bias::Right);
         let head = self.buffer.anchor(offset, Bias::Right);
         let selection = Selection { anchor, head };
@@ -483,6 +496,7 @@ impl Editor {
     /// always the topmost caret. An offset that already has a caret on it is
     /// skipped: two carets in the same place are one caret.
     pub fn add_cursors(&mut self, offsets: &[TextOffset]) {
+        self.remember_the_cursor();
         for offset in offsets {
             if self
                 .selections
@@ -523,7 +537,20 @@ impl Editor {
 
     /// Points the selections at `carets`, dropping the selections
     /// themselves.
+    ///
+    /// Where the caret was is remembered, so that the cursor undo can go
+    /// back to it.
     pub fn set_carets(&mut self, carets: &[TextOffset]) {
+        self.remember_the_cursor();
+        self.put_the_carets(carets);
+    }
+
+    /// Points the selections at `carets` without remembering where the caret
+    /// was.
+    ///
+    /// This is what an edit uses: the text changed, so the places the caret
+    /// has been are of no use anymore.
+    fn put_the_carets(&mut self, carets: &[TextOffset]) {
         self.release_selections();
         let mut selections = Vec::with_capacity(carets.len());
         for caret in carets {
@@ -539,6 +566,65 @@ impl Editor {
             selections.push(Selection { anchor, head });
         }
         self.selections = selections;
+    }
+
+    /// Remembers where the caret is, so that the cursor undo can go back to
+    /// it.
+    fn remember_the_cursor(&mut self) {
+        let state: Vec<(TextOffset, TextOffset)> = self
+            .selections
+            .iter()
+            .map(|selection| {
+                (
+                    self.buffer.resolve_anchor(&selection.anchor).unwrap_or_default(),
+                    self.buffer.resolve_anchor(&selection.head).unwrap_or_default(),
+                )
+            })
+            .collect();
+        // The same place twice in a row is not two places.
+        if self.cursor_undo.last().is_some_and(|last| *last == state) {
+            return;
+        }
+        self.cursor_undo.push(state);
+        // The stack does not grow without end: fifty places are plenty.
+        if self.cursor_undo.len() > 50 {
+            self.cursor_undo.remove(0);
+        }
+    }
+
+    /// Empties the stack of the places the caret has been.
+    ///
+    /// The text changed, so the places it has been are places in a text that
+    /// is not there anymore.
+    fn forget_the_cursors(&mut self) {
+        self.cursor_undo.clear();
+    }
+
+    /// Puts the caret back where it was before the last move.
+    ///
+    /// This is the undo of the caret alone: the text is not touched. It is
+    /// empty after a change of the text, because a place in the old text is
+    /// no place in the new one.
+    ///
+    /// Returns whether the caret went anywhere.
+    pub fn cursor_undo(&mut self) -> bool {
+        let Some(state) = self.cursor_undo.pop() else {
+            return false;
+        };
+        self.release_selections();
+        let mut selections = Vec::with_capacity(state.len());
+        for (anchor, head) in state {
+            let anchor = self.buffer.anchor(anchor, Bias::Left);
+            let head = self.buffer.anchor(head, Bias::Right);
+            selections.push(Selection { anchor, head });
+        }
+        if selections.is_empty() {
+            let anchor = self.buffer.anchor(TextOffset(0), Bias::Right);
+            let head = self.buffer.anchor(TextOffset(0), Bias::Right);
+            selections.push(Selection { anchor, head });
+        }
+        self.selections = selections;
+        true
     }
 
     /// The ranges of every selection, in the order of the text.
@@ -587,7 +673,8 @@ impl Editor {
         };
         let applied = self.buffer.replay(entry.transaction.clone())?;
         self.last_change = Some(applied.change.clone());
-        self.set_carets(&entry.carets_to);
+        self.forget_the_cursors();
+        self.put_the_carets(&entry.carets_to);
         self.redo_stack.push(HistoryEntry {
             transaction: applied.inverse,
             carets_from: entry.carets_to,
@@ -602,7 +689,8 @@ impl Editor {
         };
         let applied = self.buffer.replay(entry.transaction.clone())?;
         self.last_change = Some(applied.change.clone());
-        self.set_carets(&entry.carets_to);
+        self.forget_the_cursors();
+        self.put_the_carets(&entry.carets_to);
         self.undo_stack.push(HistoryEntry {
             transaction: applied.inverse,
             carets_from: entry.carets_to,
@@ -666,7 +754,8 @@ impl Editor {
     ) -> Result<(), ApplyError> {
         let applied = self.buffer.replay(transaction)?;
         self.last_change = Some(applied.change.clone());
-        self.set_carets(carets);
+        self.forget_the_cursors();
+        self.put_the_carets(carets);
         Ok(())
     }
 
@@ -710,7 +799,10 @@ impl Editor {
         });
         // A new edit invalidates the redo branch.
         self.redo_stack.clear();
-        self.set_carets(&carets_to);
+        // The text changed, so the places the caret has been are places in a
+        // text that is not there anymore.
+        self.forget_the_cursors();
+        self.put_the_carets(&carets_to);
         Ok(())
     }
 
@@ -780,7 +872,10 @@ impl Editor {
         });
         // A new edit invalidates the redo branch.
         self.redo_stack.clear();
-        self.set_carets(&carets_to);
+        // The text changed, so the places the caret has been are places in a
+        // text that is not there anymore.
+        self.forget_the_cursors();
+        self.put_the_carets(&carets_to);
         Ok(())
     }
 

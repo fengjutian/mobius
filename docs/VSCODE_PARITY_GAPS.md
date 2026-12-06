@@ -50,7 +50,8 @@
 | 第 2 批 | P0-5 Save As · P0-6 冲突比较/另存 | ✅ 已补 |
 | 第 2 批 | P0-2 回收站 · P0-7 非 UTF-8 编码 | ✅ 已补 |
 | 第 3 批 | P1-14 诊断 · P1-15 语义 token · P1-16 代码操作 | ✅ 已补 |
-| 未动 | P1-10 auto surround · P1-11 片段联动 · P1-13 cursorUndo | ⬜ 未做 |
+| 第 3 批 | P1-10 auto surround（选中后打引号包住） | ✅ 已补 |
+| 未动 | P1-11 片段联动 · P1-13 cursorUndo | ⬜ 未做 |
 | 未动 | P2-1 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
@@ -78,7 +79,7 @@
 | P1-7 | **Ctrl+F 只有「区分大小写」** | `crates/platform/src/editor/find.rs:29` 只有 `case_sensitive` | ✅ 正则与全字都接上了，与搜索面板能力一致 | `vs/editor/contrib/find/browser/findController.ts` |
 | P1-8 | **智能选区全缺** | 双击选词、三击选行、Ctrl+Alt+↑ 扩到括号都没有 | ✅ 双击选词、三击选行、扩展/缩小选区都有 | `vs/editor/contrib/smartSelect/browser/smartSelect.ts` |
 | P1-9 | **缩进单位写死 4 空格** | `editor_view.rs:30` `const INDENT_STEP: usize = 4`；`editor.tabSize` 被归进 unknown 设置丢掉 | ✅ `editor.tabSize` / `insertSpaces` / `detectIndentation` 都生效 | `vs/editor/common/model.ts:1236` |
-| P1-10 | **auto surround 对选区无效** | `crates/platform/src/editor/smart_edit.rs:30` 选区非空直接 `return None` | ⬜ 未做 | `vs/editor/common/cursor/cursorTypeEditOperations.ts` |
+| P1-10 | **auto surround 对选区无效** | `crates/platform/src/editor/smart_edit.rs:30` 选区非空直接 `return None` | ✅ 选中一段后打引号或括号会包住它；规则照 VS Code 的四条硬条件 | `vs/editor/common/cursor/cursorTypeEditOperations.ts` |
 | P1-11 | **片段同编号占位符不联动** | `crates/platform/src/editor/completion.rs:27` 解析时 `seen` 去重，同 index 只留第一处 | ⬜ 未做 | `vs/editor/contrib/snippet/browser/snippetSession.ts:259` |
 | P1-12 | **撤销/重做进不了命令体系** | 键硬编码在事件分支里，命令表没有 `editor.undo/redo` | ✅ `editor.undo` / `editor.redo` 进命令表与 Edit 菜单 | `vs/editor/browser/editorExtensions.ts:646` |
 | P1-13 | **无 cursorUndo（Ctrl+U 回上次光标位置）** | `crates/editor-core/src/lib.rs` 的 undo/redo 只回放文本 | ⬜ 未做 | `vs/editor/contrib/cursorUndo/browser/cursorUndo.ts:136` |
@@ -120,13 +121,11 @@
 
 ## 剩下的事（建议顺序）
 
-P0 与 P1 里没做的只剩三条，都不是「打字时那半秒」：
+P0 与 P1 里没做的只剩两条，都不是「打字时那半秒」：
 
-1. **P1-10 auto surround 对选区无效** —— 选中一段后打引号不包住。改动小，在
-   `crates/platform/src/editor/smart_edit.rs` 放开选区分支即可。
-2. **P1-13 cursorUndo（Ctrl+U 回上次光标位置）** —— 要在 `crates/editor-core`
+1. **P1-13 cursorUndo（Ctrl+U 回上次光标位置）** —— 要在 `crates/editor-core`
    里记光标位置，和现有的文本 undo 栈是两条线。
-3. **P1-11 片段同编号占位符不联动** —— 要给片段会话留状态，牵扯到
+2. **P1-11 片段同编号占位符不联动** —— 要给片段会话留状态，牵扯到
    `crates/platform/src/editor/completion.rs` 的占位符模型。
 
 P2 按原来的分组推进：
@@ -168,6 +167,24 @@ P2-13 DAP 异常断点 · P2-14 扩展贡献点。
   `vscode-main/src/vs/editor/contrib/suggest/browser/suggestCommitCharacters.ts`：
   在字符**真正写进文档之前**采纳补全，字符随后照常写入；Ctrl/Alt 组合键
   不触发。
+
+### 自动包裹（选中后打引号）
+
+规则照 `vscode-main/src/vs/editor/common/cursor/cursorTypeEditOperations.ts` 的
+`SurroundSelectionOperation` 抄，四条硬条件缺一不可：
+
+1. 字符在配对表里（`{ }` `[ ]` `( )` `< >` `"` `'` `` ` ``，与 VS Code 的
+   默认 surrounding pairs 一致）。
+2. 选区不空。
+3. 选中的文字**不全是空白**——全空白是在缩进，不是在引用。
+4. 引号盖在引号上时**不包裹**：那是换引号，不是加引号。
+
+包裹之后，**选区还在原来那段文字上**（VS Code 的
+`SurroundSelectionCommand.computeCursorState` 就是这么算的），并且一对括号
+是**一次事务**：一次 Ctrl+Z 把两边一起拿走。
+
+已知限制：**只支持单选区**。多选区时字符照旧替换所有选区——要支持多选区，
+得先给 `editor-core` 加一个「设置多个选区」的接口。
 
 ### 文件与编码
 

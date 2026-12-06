@@ -18254,12 +18254,14 @@ impl ApplicationHandler for NativeApplication {
                         && !text.chars().any(char::is_control) =>
                     {
                         let editor = &mut self.panes[front_tab(&self.groups)].editor;
-                        let outcome = match smart_edit::type_pair(editor, &text) {
-                            Some(outcome) => outcome.map(|inserted| {
-                                if !inserted.is_empty() { typed = Some(inserted); }
-                            }),
-                            None => editor.insert(&text).map(|()| { typed = Some(text.to_string()); }),
-                        };
+                        // What typing the character does: it may go around the
+                        // selection, it may bring its pair with it, or it may
+                        // go in as it is.
+                        let outcome = smart_edit::type_text(editor, &text).map(|written| {
+                            if !written.is_empty() {
+                                typed = Some(written);
+                            }
+                        });
                         if outcome.is_ok() {
                             // Only text that really went in is text the server may be asked about.
                         }
