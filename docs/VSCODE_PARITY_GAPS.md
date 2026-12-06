@@ -8,8 +8,8 @@
 - 判定原则：**只报能证实的**。没有在源码里找到实现，就写「零命中 + 搜过什么」。
 - 时间：2026-12-06，对应仓库 HEAD `e3fa15f`。
 - **状态**：P0 与 P1 里的大部分条目已经补上；补法、边界与已知取舍见文末
-  「这次是怎么做的」。P2 里补了三条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、
-  P2-2（context key 与 when 表达式）。
+  「这次是怎么做的」。P2 里补了四条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、
+  P2-2（context key 与 when 表达式）、P2-8（设置作用域）。
 
 ## 怎么读这份清单
 
@@ -57,6 +57,7 @@
 | 第 5 批 | P1-11 片段同编号占位符联动 | ✅ 已补 |
 | 第 6 批 | P2-1 改键落盘（改键写进用户的 keybindings.json） | ✅ 已补 |
 | 第 7 批 | P2-2 context key 补齐（42 个键 + `when` 的 `=~` 正则比较） | ✅ 已补 |
+| 第 8 批 | P2-8 设置作用域（Folder 层 + settings.json 原文入口） | ✅ 已补 |
 | 未动 | P2-4 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
@@ -94,7 +95,8 @@
 
 ## P2：工作台与生态
 
-做了三条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）与 P2-2（context key 与 when 表达式）。其余一条未动。
+做了四条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、P2-2（context key 与 when 表达式）
+与 P2-8（设置作用域：Folder 层 + settings.json 原文入口）。其余一条未动。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
@@ -104,8 +106,8 @@
 | P2-4 | **快速打开没有 `>`/`:` 前缀** | `Ctrl+P` 与命令面板是两个独立面板（`lib.rs:15272` vs `14430`），没有「`>` 切命令」「`:` 跳行」 | — | `vs/workbench/browser/parts/editor/editorQuickAccess.ts:16` |
 | P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | 多选 ✅（Ctrl/Shift+单击）、树键盘导航 ✅；**还缺**：筛选框、Git 角标、展开态持久化、拖拽的复制/落点高亮 | `vs/workbench/contrib/files/common/explorerModel.ts` |
 | P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | ✅ 树有键盘时 Ctrl+Z 从系统回收站拿回来（只记本次会话） | `vs/workbench/contrib/files/browser/fileActions.ts` |
-| P2-7 | **工作区设置只有字号生效** | `crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | — | `vs/workbench/services/configuration/common/configurationModels.ts` |
-| P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | `crates/platform/src/ui/settings.rs:83` `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | — | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
+| P2-7 | **工作区设置只有字号生效** | 原来：`crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | ✅ 认 10 个键：`editor.fontSize`/`formatOnSave`/`formatOnType`/`files.trimTrailingWhitespace`/`files.autoSave`/`files.autoSaveDelay`/`workbench.colorTheme`/`editor.tabSize`/`editor.insertSpaces`/`editor.detectIndentation`，全部生效 | `vs/workbench/services/configuration/common/configurationModels.ts` |
+| P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
 | P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | — | `vs/workbench/contrib/scm/common/scmService.ts` |
 | P2-10 | **提交信息框是空的** | `lib.rs:12449` 只弹一个空输入框，无生成、无历史复用 | — | `vs/workbench/contrib/scm/browser/scmViewPane.ts` |
 | P2-11 | **任务系统只有一个「构建」按钮** | `crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | — | `vs/workbench/contrib/tasks/browser/taskService.ts` |
@@ -302,8 +304,50 @@ VS Code 里没有同名的键：`editorUndo` / `editorRedo`（VS Code 叫 `canUn
   这里的键位文件写它，那一条**永远不成立**（键不在表里就是假）。
 - **只有 `==`、`!=`、`=~` 和 `!`**：VS Code 的 `when` 还有 `<`、`<=`、`>`、`>=`
   和 `in`；这里写了别的，那一条会被点名拒绝。
-- **没有 `config.xxx` 条件**：VS Code 允许 `config.editor.tabSize == 4`。
-  这里的键位文件写它，那一条**永远不成立**（键不在表里就是假）。
+
+### 设置作用域
+
+设置现在有**三层**，和 VS Code 一样的优先级：
+
+**工作区 > 文件夹 > 用户**。
+
+- **用户层**：`%APPDATA%\CodeWeaver\settings.json`（Windows）。老规矩。
+- **文件夹层**：`<folder>/.vscode/settings.json`。文件与工作区一样，是 VS Code 的写法，
+  **值保留自己的种类**（数字是数字，开关是开关），读进来才转成文本，
+  这样其余的代码不用管这件事。
+- **工作区层**：`.code-workspace` 文件里的 `settings`。
+
+设置页顶部现在有三个作用域的按钮：**用户 / 文件夹 / 工作区**，从左到右
+就是优先级从低到高。选了「文件夹」，改设置就写进那个文件夹的
+`.vscode/settings.json`；写之前会**把文件重新读一遍**，文件里编辑器不认识的
+设置要留着，文件不是对象的时候**不覆盖**。
+
+**坏的值往下掉一层**：工作区里 `editor.fontSize` 写成了 `"big"`，这一条会被点名，
+然后去看文件夹层；文件夹层也没有就用用户的。坏设置不能把编辑器带下去，
+但也不能被吞掉。
+
+**三个命令打开设置原文**（在命令面板里，**没有键**——VS Code 也是这么给的）：
+
+- `workbench.openSettingsJson` —— 打开设置(JSON)
+- `workbench.openWorkspaceSettingsJson` —— 打开工作区设置(JSON)
+- `workbench.openFolderSettingsJson` —— 打开文件夹设置(JSON)
+
+文件不在的时候**先建一个**（内容是 `{}`），因为想打开它的人就是要往里写。
+工作区的设置文件是 `.code-workspace`，它**当文本打开**，不当工作区打开——
+想看 JSON 的人是想看 JSON。
+
+跟 VS Code 不一样的地方：
+
+- **多根工作区只取第一个根**的 `.vscode/settings.json`。VS Code 是每个根各有各的；
+  这里只取第一个，因为设置页只有一层「文件夹」。
+- **文件夹层认 10 个设置**（和 P2-7 的工作区层是同一批）：
+  `editor.fontSize`、`editor.formatOnSave`、`editor.formatOnType`、
+  `files.trimTrailingWhitespace`、`files.autoSave`、`files.autoSaveDelay`、
+  `workbench.colorTheme`、`editor.tabSize`、`editor.insertSpaces`、
+  `editor.detectIndentation`。别的键会**被点名**（「这个设置编辑器还不认」），
+  但不会被丢掉。
+- **字号是谁定的会说清楚**：状态栏写「文件夹定的」还是「工作区定的」，
+  而不是一律写「工作区定的」。
 
 ### 冲突比较
 

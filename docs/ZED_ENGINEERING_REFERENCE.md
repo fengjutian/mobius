@@ -10,29 +10,25 @@ Zed 源码路径以本地 `zed/` checkout `2a1fed50ce` 为基准。下表可作�
 |---|---|---|
 | GPUI 状态与帧调度 | 主线程拥有界面状态，后台任务回传结果。按焦点和上下文分发动作，在状态变化后请求重绘。[窗口](../zed/crates/gpui/src/window.rs) · [键位](../zed/crates/gpui/src/keymap.rs) | 继续沿用现有窗口和渲染栈。后续可测量输入、布局、绘制和任务回传各阶段的耗时。[窗口层](../crates/platform/src/lib.rs) |
 | 显示坐标 | 将缓冲区坐标经过内联内容、折叠和软换行映射到视觉行，使光标、选区和鼠标命中使用同一结果。[Display Map](../zed/crates/editor/src/display_map.rs) · [折叠](../zed/crates/editor/src/display_map/fold_map.rs) · [换行](../zed/crates/editor/src/display_map/wrap_map.rs) · [内联内容](../zed/crates/editor/src/display_map/inlay_map.rs) | 现有布局统一了软换行和折叠后的定位，支持换行边界方向、垂直移动首选列和 LSP 内联提示。后续可验证密集提示、多光标与输入法组合输入。[布局](../crates/ui/src/layout.rs) · [编辑器视图](../crates/platform/src/editor_view.rs) |
-| 大文本与稳定位置 | 用树节点摘要实现快速定位，使用快照和 Anchor 表示跨编辑的位置。[SumTree](../zed/crates/sum_tree/src/sum_tree.rs) · [Rope](../zed/crates/rope/src/rope.rs) · [文本模型](../zed/crates/text/src/text.rs) | 当前缓冲区使用 `ropey`，保有快照、事务和 Anchor。`sum_tree` 已独立纳入 workspace，可先用于有基准需求的增量索引。[文本模型](../crates/text/src/lib.rs) |
+| 大文本与稳定位置 | 用树节点摘要实现快速定位，使用快照和 Anchor 表示跨编辑的位置。[SumTree](../zed/crates/sum_tree/src/sum_tree.rs) · [Rope](../zed/crates/rope/src/rope.rs) · [文本模型](../zed/crates/text/src/text.rs) | 当前缓冲区使用 `ropey`，保有快照、事务和 Anchor。摘要树没有引入：现有索引量级还不需要，需要时再按基准决定。[文本模型](../crates/text/src/lib.rs) |
 | 工作区索引 | 以工作树快照连接目录扫描、忽略规则和文件变更，让多个入口共享文件视图。[Worktree](../zed/crates/worktree/src/worktree.rs) | 项目树、Quick Open 和内容搜索共用目录缓存，目录在下次读取时按修改时间复查。Quick Open 已能在打开时刷新。内容搜索仍可继续补文件级增量刷新。[目录缓存](../crates/workspace/src/worktree.rs) · [内容搜索](../crates/workspace/src/search.rs) |
 | 文件模糊匹配 | 文件候选按缩写、路径和命中位置排序，并将命中位置交给界面用于高亮。[Fuzzy Nucleo](../zed/crates/fuzzy_nucleo/src/fuzzy_nucleo.rs) | Quick Open 已做路径子串筛选和自动刷新。可以在候选列表之上增加模糊评分和命中高亮。[Quick Open](../crates/platform/src/quick_open.rs) |
 | 语法层与嵌入语言 | 外层语法树定位嵌入范围，内层解析器按语言解析，再把字节偏移映射回文档。[Syntax Map](../zed/crates/language/src/syntax_map.rs) | Markdown 围栏已接入嵌入高亮，按语言和内容缓存解析结果。后续可扩展到 HTML 等嵌入语言，并测量大文档的编辑和滚动成本。[Markdown 高亮](../crates/syntax/src/markdown.rs) · [语法工作线程](../crates/syntax/src/worker.rs) |
 | Agent 差异和审批 | 将工具调用、编辑前快照、流式差异与最终待审变更关联起来。[ACP Thread](../zed/crates/acp_thread/src/acp_thread.rs) · [Buffer Diff](../zed/crates/buffer_diff/src/buffer_diff.rs) · [Streaming Diff](../zed/crates/streaming_diff/src/streaming_diff.rs) | 编辑器支持 ACP 快照预览和逐块审批，应用时复查基线。快照路径已有脚本化 ACP 端到端覆盖。当前 Hermes 后端仍发送统一补丁，真实快照流需要后端接线。[Agent 面板](../crates/agent-ui/src/panel.rs) · [差异审批](../crates/platform/src/diff_review.rs) |
-| 扩展边界 | 用版本化 WIT 描述扩展与宿主之间的能力接口，从最小调用验证加载和初始化。[扩展 SDK](../zed/crates/extension_api/Cargo.toml) · [扩展宿主](../zed/crates/extension_host/Cargo.toml) | 已迁入 SDK 与 WIT 定义并通过 Wasm 目标检查。实际运行 Zed 扩展仍需实现宿主能力和兼容性测试。[本地 SDK](../crates/zed-extension-api/Cargo.toml) · [本地扩展宿主](../crates/extension-host/Cargo.toml) |
+| 扩展边界 | 用版本化 WIT 描述扩展与宿主之间的能力接口，从最小调用验证加载和初始化。[扩展 SDK](../zed/crates/extension_api/Cargo.toml) · [扩展宿主](../zed/crates/extension_host/Cargo.toml) | Wasm 宿主走自己的 JSON-RPC 契约，不依赖 Zed 的 WIT SDK。实际运行 Zed 扩展仍需实现宿主能力和兼容性测试。[本地扩展宿主](../crates/extension-host/Cargo.toml) · [扩展契约](EXTENSION_API.md) |
 
-## 已纳入工作区的可复用模块
+## 沿用自 Zed 的模块
 
 | 模块 | 当前用途 |
 |---|---|
-| `sum_tree` | 可独立使用的摘要树。现有文本缓冲区继续由 `ropey` 提供。[源码](../crates/sum_tree/src/sum_tree.rs) |
 | `zed-path` | 已接到工作区索引的路径规范化。[索引](../crates/workspace/src/index.rs) |
-| `streaming_diff` | 独立的字符级增量差异库。当前 Agent 快照预览由既有行级 diff 计算。[字符级核心](../crates/streaming-diff/src/lib.rs) |
-| `html_to_markdown` | 独立的 HTML 转 Markdown API，可供导入和 Agent 内容转换使用。[转换入口](../crates/html-to-markdown/src/html_to_markdown.rs) |
-| `zed-scheduler` | 前台、后台和专用线程调度基础库。当前窗口事件循环和任务仍使用已有接线。[调度器](../crates/zed-scheduler/Cargo.toml) |
-| `refineable` 与 `derive_refineable` | 生成逐字段覆盖类型，支持嵌套配置和优先级级联。编辑器设置加载仍待接入。[级联实现](../crates/refineable/src/refineable.rs) · [派生宏](../crates/refineable/derive_refineable/Cargo.toml) |
 | `http_client`、`http_client_tls` 与 `reqwest_client` | HTTP 接口、TLS 支持与 Reqwest 传输。已接入扩展 ZIP 的 URL 安装。[下载入口](../crates/extensions/src/download.rs) |
-| `zed_extension_api` | Rust 扩展 SDK 与 WIT 接口定义，可用于验证扩展侧构建。[SDK](../crates/zed-extension-api/Cargo.toml) |
+
+从 Zed 搬来但一直没有接进编辑器的模块（`sum_tree`、`refineable`、`streaming-diff`、`zed-scheduler`、`zed-extension-api`、`html-to-markdown`）已经删除：它们不进依赖图，只增加 `--workspace` 构建与维护成本。需要时再按当时的代码重新引入，而不是留一份没人验证的副本。
 
 ## 后续开发顺序
 
 1. **内容搜索增量刷新。** 复用共享工作区索引，重搜新增或改动文件，移除已删除文件的命中。验收时验证查询、筛选和仍存在的选中结果保持稳定。
 2. **真实 Agent 快照闭环。** 让 Hermes 在编辑工具运行期间发送 `oldText` 和 `newText`，完成后用真实会话验证预览刷新、逐块审批和基线冲突处理。
-3. **设置分层。** 用 `refineable` 合并默认、用户和项目设置。先接入一项现有编辑器设置，验证字段覆盖与重新加载，再扩大范围。
-4. **最小 Zed 扩展。** 选一个只需要少量宿主能力的扩展，验证 Wasm 加载、初始化、调用和错误回传，然后逐项增加 WIT 接口。
+3. **设置分层的收尾。** 默认、用户、工程与文件夹四层的合并已经在 `workspace_settings` 落地，后续补上键位与语言作用域，并验证冲突时的提示。
+4. **最小 Wasm 扩展。** 选一个只需要少量宿主能力的扩展，按 [扩展契约](EXTENSION_API.md) 验证 Wasm 加载、初始化、调用和错误回传，然后逐项增加宿主方法。

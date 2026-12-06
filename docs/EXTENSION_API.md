@@ -363,13 +363,14 @@
 代码：`compat::check_permissions`、`compat::permission_of_method`，
 运行期的门在 `platform/src/lib.rs` 的 `the_answer_of_the_host`。
 
-### 别的扩展（`crates/zed-extension-api`）
+### Wasm 扩展
 
-仓库里还有 `crates/zed-extension-api`——那是一套 **WASM/WIT** 的 API，给用 Rust 写
-WASM 组件的扩展作者用，跟这份契约**不是一回事**。
+Wasm 扩展和进程扩展说**同一套 JSON-RPC**（见上文「说话的方式完全一样」），宿主实现在
+`crates/extension-host/src/wasm.rs`，没有第二套 ABI。
 
-**它今天没有接进编辑器**：仓库里没有任何一个编辑器 crate 依赖它。本文件说的
-是**清单扩展**这一套（`extension.json` + JSON-RPC 的 host），那一套**不在 v0.1 契约里**。
+仓库里曾经带一份 Zed 的 WASM/WIT SDK（`crates/zed-extension-api`），但从未有编辑器
+crate 依赖它，已经删除。将来要给 Rust 扩展作者提供 SDK，应当从这份契约生成，而不是
+再引入一份与它并行的定义。
 
 ---
 
