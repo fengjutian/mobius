@@ -10,8 +10,10 @@
 //!   long-lived references survive edits.
 
 mod anchor;
+pub mod tokens;
 
 pub use anchor::{Anchor, AnchorId, AnchorRange, Bias};
+pub use tokens::{TokenIndex, token_boundaries, token_count};
 
 use std::{collections::BTreeMap, ops::Range};
 

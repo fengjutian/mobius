@@ -498,6 +498,7 @@ dependencies = [
 name = "codeweaver-context"
 version = "0.12.0"
 dependencies = [
+ "codeweaver-text",
  "serde",
  "serde_json",
 ]

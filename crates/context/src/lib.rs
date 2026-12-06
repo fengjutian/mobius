@@ -23,6 +23,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use codeweaver_text::{TokenIndex, token_count};
 use serde::{Deserialize, Serialize};
 
 /// The number the next snapshot gets.
@@ -223,8 +224,15 @@ impl Piece {
     }
 
     /// How many tokens the piece is worth.
+    ///
+    /// The count is the one of the token index of the text crate: a word is
+    /// worth a token for every four characters, a wide character is worth one
+    /// of its own, and a run of white space is worth one however long it is.
+    /// It is not the number the model counts — the model counts with its own
+    /// vocabulary — but it is the same every time, which is what a budget
+    /// needs.
     pub fn tokens(&self) -> usize {
-        estimate_tokens(&self.text)
+        token_count(&self.text)
     }
 
     /// Marks the piece as one that may not leave the machine.
@@ -467,12 +475,18 @@ const MINIMUM_PIECE_TOKENS: usize = 16;
 const MARKER: &str = "…（截断）";
 
 /// What the marker costs.
-const MARKER_TOKENS: usize = 6;
+///
+/// The marker is "…（截断）": an ellipsis and four wide characters, which is
+/// five tokens by the count of the token index. The test below holds this
+/// number to the count, so that a change of the marker does not quietly make
+/// the pieces bigger than the budget they were cut to.
+const MARKER_TOKENS: usize = 5;
 
 /// Cuts the text of a piece down to what fits in `tokens`.
 ///
 /// The part around the caret is kept when the piece says where the caret is;
-/// otherwise the beginning of the text is kept.
+/// otherwise the beginning of the text is kept. The cut is at a boundary of a
+/// token, so what is left is whole tokens and not half of one.
 fn cut_to_fit(piece: &mut Piece, tokens: usize) {
     let room = tokens.saturating_sub(MARKER_TOKENS);
     let text = match piece.caret_at {
@@ -484,89 +498,21 @@ fn cut_to_fit(piece: &mut Piece, tokens: usize) {
                 .unwrap_or(0);
             let before = room * 2 / 3;
             let after = room - before;
+            let head = &piece.text[..caret];
+            let tail = &piece.text[caret..];
             format!(
                 "{}{MARKER}{}",
-                tail_within(&piece.text[..caret], before),
-                head_within(&piece.text[caret..], after)
+                TokenIndex::of(head).tail_within(head, before),
+                TokenIndex::of(tail).head_within(tail, after)
             )
         }
-        None => format!("{}{MARKER}", head_within(&piece.text, room)),
+        None => {
+            let whole = &piece.text;
+            format!("{}{MARKER}", TokenIndex::of(whole).head_within(whole, room))
+        }
     };
     piece.text = text;
     piece.truncated = true;
-}
-
-/// The beginning of the text that fits in `tokens`.
-fn head_within(text: &str, tokens: usize) -> &str {
-    let mut wide = 0usize;
-    let mut other = 0usize;
-    for (index, ch) in text.char_indices() {
-        if is_wide(ch) {
-            wide += 1;
-        } else {
-            other += ch.len_utf8();
-        }
-        if wide + other.div_ceil(4) > tokens {
-            return &text[..index];
-        }
-    }
-    text
-}
-
-/// The end of the text that fits in `tokens`.
-fn tail_within(text: &str, tokens: usize) -> &str {
-    let mut wide = 0usize;
-    let mut other = 0usize;
-    for (index, ch) in text.char_indices().rev() {
-        if is_wide(ch) {
-            wide += 1;
-        } else {
-            other += ch.len_utf8();
-        }
-        if wide + other.div_ceil(4) > tokens {
-            return &text[index + ch.len_utf8()..];
-        }
-    }
-    text
-}
-
-/// How many tokens a text is worth.
-///
-/// The number is an estimate: the tokenizers that count exactly are not ours
-/// to keep, and the budget only has to be about right to keep a request from
-/// being too large. A wide character is worth a token of its own, and the
-/// other text is worth a token for every four bytes.
-pub fn estimate_tokens(text: &str) -> usize {
-    let mut wide = 0usize;
-    let mut other = 0usize;
-    for ch in text.chars() {
-        if is_wide(ch) {
-            wide += 1;
-        } else {
-            other += ch.len_utf8();
-        }
-    }
-    wide + other.div_ceil(4)
-}
-
-/// Whether a character is one that a tokenizer counts as a token of its own.
-///
-/// These are the characters that are written with a full width: the Chinese
-/// and the Japanese, the Korean, and the punctuation that goes with them.
-fn is_wide(ch: char) -> bool {
-    matches!(ch as u32,
-        0x1100..=0x115F
-        | 0x2E80..=0x303E
-        | 0x3041..=0x33FF
-        | 0x3400..=0x4DBF
-        | 0x4E00..=0x9FFF
-        | 0xA000..=0xA4CF
-        | 0xAC00..=0xD7A3
-        | 0xF900..=0xFAFF
-        | 0xFE30..=0xFE4F
-        | 0xFF00..=0xFF60
-        | 0xFFE0..=0xFFE6
-        | 0x20000..=0x2FA1F)
 }
 
 /// The hash of some bytes, folded into the hash that came before.
@@ -651,16 +597,21 @@ mod tests {
     }
 
     #[test]
-    fn the_tokens_of_ordinary_text_are_counted_in_four_bytes() {
-        assert_eq!(estimate_tokens("abcd"), 1);
-        assert_eq!(estimate_tokens("abcde"), 2);
-        assert_eq!(estimate_tokens(""), 0);
+    fn the_tokens_of_ordinary_text_are_counted_in_four_characters() {
+        assert_eq!(token_count("abcd"), 1);
+        assert_eq!(token_count("abcde"), 2);
+        assert_eq!(token_count(""), 0);
     }
 
     #[test]
     fn a_wide_character_is_worth_a_token_of_its_own() {
-        assert_eq!(estimate_tokens("中文"), 2);
-        assert_eq!(estimate_tokens("a中"), 2);
+        assert_eq!(token_count("中文"), 2);
+        assert_eq!(token_count("a中"), 2);
+    }
+
+    #[test]
+    fn the_marker_costs_what_is_said_of_it() {
+        assert_eq!(token_count(MARKER), MARKER_TOKENS);
     }
 
     #[test]
