@@ -51,6 +51,12 @@ pub struct SharedSemanticIndex {
     inner: Arc<Mutex<Option<SemanticIndex>>>,
     /// Why the index could not be written down, when it could not.
     problem: Arc<Mutex<Option<String>>>,
+    /// The work that was done, for the telemetry.
+    ///
+    /// The index is built on a thread of its own, and the thread does not
+    /// have the window: the facts of the work wait here until the window
+    /// takes them and writes them down.
+    works: Arc<Mutex<Vec<crate::telemetry::Work>>>,
 }
 
 impl SharedSemanticIndex {
@@ -59,6 +65,7 @@ impl SharedSemanticIndex {
         Self {
             inner: Arc::new(Mutex::new(index)),
             problem: Arc::new(Mutex::new(None)),
+            works: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -83,6 +90,24 @@ impl SharedSemanticIndex {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         slot.take()
+    }
+
+    /// Says that a piece of work was done.
+    pub fn say_the_work(&self, work: crate::telemetry::Work) {
+        let mut slot = self
+            .works
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        slot.push(work);
+    }
+
+    /// The work that was done, and forgets it.
+    pub fn take_the_works(&self) -> Vec<crate::telemetry::Work> {
+        let mut slot = self
+            .works
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        std::mem::take(&mut *slot)
     }
 }
 

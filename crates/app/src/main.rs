@@ -64,6 +64,18 @@ fn main() -> Result<()> {
         println!("已安装 {}", installed.manifest.id());
         return Ok(());
     }
+    // The editor is started again to build the index of the meaning: the work
+    // is heavy and it does not belong in the process of the window
+    // ([ADR-0013] §3). The program that is started this way does not open a
+    // window: it builds the index, writes it down, and ends.
+    if args.peek().is_some_and(|arg| arg == codeweaver_platform::index_process::THE_WORD) {
+        args.next();
+        if let Err(reason) = codeweaver_platform::index_process::run_from_the_command_line(args) {
+            eprintln!("{reason}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let options = Options::parse(args);
 
     let mut application = build_application(&options)?;

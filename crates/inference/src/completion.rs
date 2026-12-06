@@ -449,6 +449,25 @@ pub fn backend_for_with(
     backend_for_route(route)
 }
 
+/// The backend for a kind of work, with the state of the machine taken into
+/// account.
+///
+/// A model that does not fit in the memory that is free, or that would run on
+/// a machine that is on the battery, is not the route that is used: the
+/// routing table of [ADR-0013] §2 decides, and the caller only says what the
+/// machine is like.
+pub fn backend_for_device(
+    configured: &crate::Configured,
+    privacy: crate::Privacy,
+    device: crate::Device,
+) -> Result<Arc<dyn CompletionBackend>, CompletionError> {
+    let router = crate::Router::from_env_and(configured);
+    let route = router
+        .choose(crate::Task::Completion, privacy, device)
+        .map_err(|_| CompletionError::NotConfigured)?;
+    backend_for_route(route)
+}
+
 /// How long the editor waits for an answer.
 pub fn budget_from_env() -> Duration {
     std::env::var(COMPLETION_BUDGET)

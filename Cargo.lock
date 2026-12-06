@@ -664,6 +664,7 @@ version = "0.12.0"
 dependencies = [
  "codeweaver-inference",
  "codeweaver-syntax",
+ "codeweaver-text",
  "regex",
  "thiserror 2.0.21",
  "zed-path",

@@ -175,6 +175,17 @@ pub struct Inline {
     waiting: VecDeque<Answer>,
     /// The answer that is coming, piece by piece.
     coming: Option<Coming>,
+    /// Where the work of the completion goes: `local` or `remote`.
+    ///
+    /// It is the place of the route of the routing table
+    /// ([ADR-0013] §2), and it is written down with the work
+    /// ([ADR-0013] §6).
+    place: &'static str,
+    /// The work that was done, for the telemetry.
+    ///
+    /// The facts and nothing else: the kind of work, where it went, how many
+    /// tokens it was, how long it took and whether it was called off.
+    works: Vec<crate::telemetry::Work>,
 }
 
 impl Default for Inline {
@@ -206,7 +217,25 @@ impl Inline {
             gate: GpuGate::open(),
             waiting: VecDeque::new(),
             coming: None,
+            place: "local",
+            works: Vec::new(),
         }
+    }
+
+    /// Says where the work of the completion goes.
+    ///
+    /// It is the place of the route: `local` when the model runs on this
+    /// machine, `remote` when the code goes somewhere else.
+    pub fn set_the_place_the_work_goes(&mut self, place: &'static str) {
+        self.place = place;
+    }
+
+    /// The work that was done, and is not written down yet.
+    ///
+    /// The window takes them and writes them down: the service does not know
+    /// whether the person allows the telemetry to be written.
+    pub fn take_the_works(&mut self) -> Vec<crate::telemetry::Work> {
+        std::mem::take(&mut self.works)
     }
 
     /// Puts the model that answers in place.
@@ -456,12 +485,14 @@ impl Inline {
                 // The answer is over: no more pieces are coming.
                 self.answer = None;
                 self.coming = None;
+                let duration = answer.asked_at.elapsed().as_millis() as u64;
                 match result {
                     Ok(text) => {
                         // The answer is of no use when it is late: the person
                         // has moved on, and the text it was written for is
                         // gone.
                         if answer.asked_at.elapsed() > self.budget {
+                            self.remember_the_work(0, duration, true);
                             return true;
                         }
                         // The answer is of no use when the text has moved on
@@ -474,16 +505,20 @@ impl Inline {
                             // question about it is asked again.
                             self.asked = None;
                             self.pending = Some((answer.tab, Instant::now()));
+                            self.remember_the_work(codeweaver_text::token_count(&text), duration, true);
                             return true;
                         }
                         // The answer is of no use when the caret is somewhere
                         // else.
                         if answer.offset != caret {
+                            self.remember_the_work(codeweaver_text::token_count(&text), duration, true);
                             return true;
                         }
                         if text.trim().is_empty() {
+                            self.remember_the_work(0, duration, true);
                             return true;
                         }
+                        self.remember_the_work(codeweaver_text::token_count(&text), duration, false);
                         self.suggestion = Some(Suggestion {
                             text,
                             offset: answer.offset,
@@ -495,12 +530,24 @@ impl Inline {
                         // A model that cannot be reached is not the business
                         // of the person who is typing: the editor says
                         // nothing.
+                        self.remember_the_work(0, duration, true);
                         tracing::warn!("the model did not answer: {error}");
                     }
                 }
                 true
             }
         }
+    }
+
+    /// Writes down that a piece of work was done.
+    ///
+    /// What is written down is the facts of the work and nothing about what
+    /// the work was about ([ADR-0013] §6).
+    fn remember_the_work(&mut self, tokens: usize, duration_ms: u64, cancelled: bool) {
+        let work = crate::telemetry::Work::new("completion", self.place)
+            .worth(tokens)
+            .took(duration_ms);
+        self.works.push(if cancelled { work.called_off() } else { work });
     }
 
     /// The suggestion that is on offer.

@@ -130,6 +130,71 @@ impl Event {
     }
 }
 
+/// The facts of a piece of work that went through the routing table.
+///
+/// [ADR-0013] §6 says what may be written down about the work of the models:
+/// the kind of work, where the work went, how many tokens it was worth, how
+/// long it took and whether it was called off. **Nothing else**: no prompt,
+/// no code, no path of a file. The file of the events is on the machine of
+/// the person, and it says how the work went and nothing about what the work
+/// was about.
+///
+/// [ADR-0013]: ../../../docs/adr/0013-inference-backend.md
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Work {
+    /// The kind of work: `completion`, `embedding` or `question`.
+    pub task: &'static str,
+    /// Where the work went: `local` or `remote`.
+    pub placement: &'static str,
+    /// How many tokens the work was worth.
+    pub tokens: usize,
+    /// How long the work took, in milliseconds.
+    pub duration_ms: u64,
+    /// Whether the work was called off before it could be used.
+    pub cancelled: bool,
+}
+
+impl Work {
+    /// A piece of work of a kind, that went somewhere.
+    pub fn new(task: &'static str, placement: &'static str) -> Self {
+        Self {
+            task,
+            placement,
+            tokens: 0,
+            duration_ms: 0,
+            cancelled: false,
+        }
+    }
+
+    /// Says how many tokens the work was worth.
+    pub fn worth(mut self, tokens: usize) -> Self {
+        self.tokens = tokens;
+        self
+    }
+
+    /// Says how long the work took.
+    pub fn took(mut self, duration_ms: u64) -> Self {
+        self.duration_ms = duration_ms;
+        self
+    }
+
+    /// Says that the work was called off.
+    pub fn called_off(mut self) -> Self {
+        self.cancelled = true;
+        self
+    }
+
+    /// The event that says that this work happened.
+    pub fn to_event(self, name: &str) -> Event {
+        Event::new(name, Kind::Usage)
+            .with("task", self.task)
+            .with("placement", self.placement)
+            .with("tokens", self.tokens)
+            .with("duration_ms", self.duration_ms)
+            .with("cancelled", self.cancelled)
+    }
+}
+
 /// The place the events are written to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Destination {

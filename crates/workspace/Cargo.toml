@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 codeweaver-inference = { path = "../inference" }
 codeweaver-syntax = { path = "../syntax" }
+codeweaver-text = { path = "../text" }
 regex = "=1.13.1"
 thiserror.workspace = true
 zed-path = { path = "../zed-path" }

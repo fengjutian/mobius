@@ -150,7 +150,7 @@ impl Scale {
     /// take a route away that the person asked for.
     pub fn of_model(model: &str) -> Scale {
         match the_size_in_the_name(model) {
-            Some(billions) if billions > 3 => Scale::Large,
+            Some(billions) if billions > 3.0 => Scale::Large,
             _ => Scale::Tiny,
         }
     }
@@ -495,12 +495,12 @@ impl Router {
                 .filter(|model| !model.is_empty())
                 .unwrap_or(crate::DEFAULT_MODEL)
                 .to_owned();
-            routes.push(Route {
-                task: Task::Embedding,
-                placement: placement_of(url),
-                endpoint: url.to_owned(),
-                model,
-            });
+            routes.push(Route::at(
+                Task::Embedding,
+                url,
+                &model,
+                placement_of(url),
+            ));
         }
         if let Some(url) = configured.completion_endpoint() {
             let model = configured
@@ -510,59 +510,55 @@ impl Router {
                 .filter(|model| !model.is_empty())
                 .unwrap_or(crate::completion::DEFAULT_MODEL)
                 .to_owned();
-            routes.push(Route {
-                task: Task::Completion,
-                placement: placement_of(url),
-                endpoint: url.to_owned(),
-                model,
-            });
+            routes.push(Route::at(
+                Task::Completion,
+                url,
+                &model,
+                placement_of(url),
+            ));
         }
         if let Some(url) = endpoint_from_env(crate::EMBEDDING_URL) {
             let model = std::env::var(crate::EMBEDDING_MODEL)
                 .ok()
                 .filter(|model| !model.trim().is_empty())
                 .unwrap_or_else(|| crate::DEFAULT_MODEL.to_owned());
-            routes.push(Route {
-                task: Task::Embedding,
-                placement: placement_of(&url),
-                endpoint: url,
-                model,
-            });
+            routes.push(Route::at(
+                Task::Embedding,
+                &url,
+                &model,
+                placement_of(&url),
+            ));
         }
         // The vector that is worked out in the process is the last resort of
         // the embedding, and it is on this machine: a private project can
         // always be indexed, even when the model is somewhere else.
-        routes.push(Route::local(
-            Task::Embedding,
-            "process",
-            crate::LEXICAL_MODEL,
-        ));
+        routes.push(Route::in_process(Task::Embedding, crate::LEXICAL_MODEL));
         if let Some(url) = endpoint_from_env(crate::completion::COMPLETION_URL) {
             let model = std::env::var(crate::completion::COMPLETION_MODEL)
                 .ok()
                 .filter(|model| !model.trim().is_empty())
                 .unwrap_or_else(|| crate::completion::DEFAULT_MODEL.to_owned());
-            routes.push(Route {
-                task: Task::Completion,
-                placement: placement_of(&url),
-                endpoint: url,
-                model,
-            });
+            routes.push(Route::at(
+                Task::Completion,
+                &url,
+                &model,
+                placement_of(&url),
+            ));
         }
         if let Some(program) = endpoint_from_env(crate::AGENT_COMMAND) {
-            routes.push(Route {
-                task: Task::Question,
+            routes.push(Route::at(
+                Task::Question,
+                &program,
+                crate::AGENT_MODEL,
                 // The program is on this machine; the model behind it is not
                 // something the editor can see. So it counts as *may leave*
                 // until the user says otherwise.
-                placement: if the_agent_is_local() {
+                if the_agent_is_local() {
                     Placement::Local
                 } else {
                     Placement::Remote
                 },
-                endpoint: program,
-                model: crate::AGENT_MODEL.to_owned(),
-            });
+            ));
         }
         Self { routes }
     }
@@ -610,11 +606,49 @@ impl Router {
     }
 
     /// The route for a kind of work, with the privacy mark taken into account.
+    ///
+    /// The state of the machine is not taken into account here: the machine is
+    /// asked about itself elsewhere. Use [`Router::choose`] when the state of
+    /// the machine is known.
     pub fn route_for(&self, task: Task, privacy: Privacy) -> Result<&Route, RouteError> {
-        match privacy {
-            Privacy::MayLeave => self.route(task),
-            Privacy::LocalOnly => self.local_route(task),
+        self.choose(task, privacy, Device::default())
+    }
+
+    /// The route that does this kind of work, with every input of the table.
+    ///
+    /// The routes are walked in the order of preference and the first one that
+    /// is allowed is the one that is used. A route is turned down when:
+    ///
+    /// - the data may not leave and the route is not on this machine;
+    /// - there is no device to run the model on;
+    /// - the model does not fit in the memory that is free;
+    /// - the machine runs on the battery and the work is heavy.
+    ///
+    /// When every route is turned down, the reason that says the most is the
+    /// answer: a machine that is on the battery and out of memory is told
+    /// about the memory, because that is the one that has to be fixed.
+    pub fn choose(
+        &self,
+        task: Task,
+        privacy: Privacy,
+        device: Device,
+    ) -> Result<&Route, RouteError> {
+        let mut refused: Option<RouteError> = None;
+        for route in self.routes.iter().filter(|route| route.task == task) {
+            match is_allowed(route, privacy, device) {
+                Ok(()) => return Ok(route),
+                Err(reason) => {
+                    let worth = how_much_a_reason_is_worth(&reason);
+                    let better = refused
+                        .as_ref()
+                        .is_none_or(|old| how_much_a_reason_is_worth(old) < worth);
+                    if better {
+                        refused = Some(reason);
+                    }
+                }
+            }
         }
+        Err(refused.unwrap_or(RouteError::NoRoute { task }))
     }
 
     /// Whether the work may go this way.
@@ -728,6 +762,46 @@ pub fn privacy_of(local_only: bool) -> Privacy {
     } else {
         Privacy::MayLeave
     }
+}
+
+/// Whether a route may be used, and why it may not.
+///
+/// The device has an opinion only about the work that happens on this
+/// machine: a model behind an address on another machine takes the memory of
+/// that machine, not this one.
+fn is_allowed(route: &Route, privacy: Privacy, device: Device) -> Result<(), RouteError> {
+    if privacy == Privacy::LocalOnly && route.placement != Placement::Local {
+        return Err(RouteError::NotLocal {
+            task: route.task,
+            endpoint: route.endpoint.clone(),
+        });
+    }
+    if route.memory_wanted == 0 {
+        return Ok(());
+    }
+    if !device.backend_available {
+        return Err(RouteError::NoBackend {
+            task: route.task,
+            endpoint: route.endpoint.clone(),
+        });
+    }
+    if let Some(free) = device.memory_free {
+        if free < route.memory_wanted {
+            return Err(RouteError::DoesNotFit {
+                task: route.task,
+                endpoint: route.endpoint.clone(),
+                wanted: route.memory_wanted,
+                free,
+            });
+        }
+    }
+    if device.on_battery && route.task.is_heavy() {
+        return Err(RouteError::OnBattery {
+            task: route.task,
+            endpoint: route.endpoint.clone(),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -851,5 +925,166 @@ mod tests {
             route.describe(),
             "completion -> http://127.0.0.1:1234 (local, qwen)"
         );
+    }
+
+    #[test]
+    fn the_name_of_a_model_says_how_big_it_is() {
+        assert_eq!(Scale::of_model("qwen2.5-coder:7b"), Scale::Large);
+        assert_eq!(Scale::of_model("llama-3.1-8b-instruct"), Scale::Large);
+        assert_eq!(Scale::of_model("gemma3:1b"), Scale::Tiny);
+        assert_eq!(Scale::of_model("nomic-embed-text"), Scale::Tiny);
+        assert_eq!(Scale::of_model(""), Scale::Tiny);
+    }
+
+    #[test]
+    fn a_model_that_does_not_fit_is_turned_down() {
+        let router = Router::of(vec![Route::local(
+            Task::Embedding,
+            "http://127.0.0.1:11434",
+            "qwen2.5-coder:7b",
+        )]);
+        let device = Device {
+            memory_free: Some(GIB),
+            on_battery: false,
+            backend_available: true,
+        };
+        let error = router
+            .choose(Task::Embedding, Privacy::MayLeave, device)
+            .expect_err("the model does not fit");
+        assert_eq!(
+            error,
+            RouteError::DoesNotFit {
+                task: Task::Embedding,
+                endpoint: "http://127.0.0.1:11434".to_owned(),
+                wanted: 8 * GIB,
+                free: GIB,
+            }
+        );
+    }
+
+    #[test]
+    fn a_model_that_fits_is_used() {
+        let router = Router::of(vec![Route::local(
+            Task::Embedding,
+            "http://127.0.0.1:11434",
+            "qwen2.5-coder:7b",
+        )]);
+        let device = Device {
+            memory_free: Some(16 * GIB),
+            on_battery: false,
+            backend_available: true,
+        };
+        let route = router
+            .choose(Task::Embedding, Privacy::MayLeave, device)
+            .expect("the model fits");
+        assert_eq!(route.endpoint, "http://127.0.0.1:11434");
+    }
+
+    #[test]
+    fn a_route_that_needs_no_memory_is_not_turned_down_by_the_machine() {
+        let router = Router::of(vec![Route::in_process(Task::Embedding, "lexical")]);
+        let device = Device {
+            memory_free: Some(0),
+            on_battery: true,
+            backend_available: false,
+        };
+        let route = router
+            .choose(Task::Embedding, Privacy::LocalOnly, device)
+            .expect("the vector in the process is always there");
+        assert_eq!(route.endpoint, "process");
+    }
+
+    #[test]
+    fn a_machine_on_the_battery_is_not_given_the_heavy_work() {
+        let device = Device {
+            memory_free: Some(16 * GIB),
+            on_battery: true,
+            backend_available: true,
+        };
+        let index = Router::of(vec![Route::local(
+            Task::Embedding,
+            "http://127.0.0.1:11434",
+            "nomic-embed-text",
+        )]);
+        assert!(
+            index
+                .choose(Task::Embedding, Privacy::MayLeave, device)
+                .is_err(),
+            "the index is heavy work"
+        );
+        let completion = Router::of(vec![Route::local(
+            Task::Completion,
+            "http://127.0.0.1:11434",
+            "nomic-embed-text",
+        )]);
+        assert!(
+            completion
+                .choose(Task::Completion, Privacy::MayLeave, device)
+                .is_ok(),
+            "a completion has to answer within 300 ms"
+        );
+    }
+
+    #[test]
+    fn a_route_that_goes_to_another_machine_is_not_turned_down_by_this_one() {
+        let router = Router::of(vec![Route::remote(
+            Task::Completion,
+            "https://api.example.com",
+            "gpt-4o",
+        )]);
+        let device = Device {
+            memory_free: Some(0),
+            on_battery: true,
+            backend_available: false,
+        };
+        assert!(
+            router
+                .choose(Task::Completion, Privacy::MayLeave, device)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_machine_without_a_device_has_no_local_model() {
+        let router = Router::of(vec![Route::local(
+            Task::Completion,
+            "http://127.0.0.1:11434",
+            "nomic-embed-text",
+        )]);
+        let device = Device {
+            memory_free: None,
+            on_battery: false,
+            backend_available: false,
+        };
+        let error = router
+            .choose(Task::Completion, Privacy::MayLeave, device)
+            .expect_err("there is no device to run the model on");
+        assert_eq!(
+            error,
+            RouteError::NoBackend {
+                task: Task::Completion,
+                endpoint: "http://127.0.0.1:11434".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn the_route_that_is_turned_down_says_the_most_useful_reason() {
+        let router = Router::of(vec![
+            Route::remote(Task::Embedding, "https://api.example.com", "big"),
+            Route::local(Task::Embedding, "http://127.0.0.1:11434", "qwen2.5-coder:7b"),
+        ]);
+        let device = Device {
+            memory_free: Some(GIB),
+            on_battery: true,
+            backend_available: true,
+        };
+        // The remote route is turned down because the data may not leave, the
+        // local one because the model does not fit: the second reason is the
+        // one that has to be fixed, so it is the one that is given.
+        let error = router
+            .choose(Task::Embedding, Privacy::LocalOnly, device)
+            .expect_err("nothing can be used");
+        assert!(matches!(error, RouteError::DoesNotFit { .. }), "got {error}");
     }
 }

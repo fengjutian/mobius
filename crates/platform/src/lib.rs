@@ -31,6 +31,8 @@
 #[path = "services/extension_process.rs"] mod extension_process;
 #[path = "services/ai_ask.rs"] mod ai_ask;
 #[path = "services/ai_endpoints.rs"] mod ai_endpoints;
+#[path = "services/device.rs"] mod device;
+#[path = "services/index_process.rs"] pub mod index_process;
 #[path = "services/gpu_gate.rs"] mod gpu_gate;
 #[path = "services/screenshot.rs"] mod screenshot;
 #[path = "ui/file_icons.rs"] pub mod file_icons;
@@ -383,6 +385,17 @@ fn panel_edge_at(layout: &WindowLayout, point: Point) -> Option<PanelEdge> {
             line.size.width + 6.0, line.size.height + 6.0);
         hit.contains(point).then_some(PanelEdge::Split(index, axis))
     })
+}
+
+/// The question that was asked of the agent, and when it went out.
+///
+/// It is what the telemetry writes down when the turn ends: how long the
+/// work took, and how many tokens it was worth ([ADR-0013] §6).
+struct AgentTurn {
+    /// When the question went out.
+    started_at: Instant,
+    /// How many tokens the question and its material were worth.
+    tokens: usize,
 }
 
 /// An agent session that is being started on a thread of its own.
@@ -1219,12 +1232,25 @@ pub struct NativeApplication {
     /// ([ADR-0014] §5); the routing table reads it and decides whether the
     /// context may go where the agent endpoint is ([ADR-0013] §2).
     context_is_local_only: bool,
+    /// The question that was asked of the agent, when one is on its way.
+    ///
+    /// It is what the telemetry writes down when the turn ends: how long the
+    /// work took and how many tokens it was worth ([ADR-0013] §6).
+    agent_turn: Option<AgentTurn>,
     /// The pieces of text that have already been read for the context.
     ///
     /// The context is cut again every time the file moves, and the text of a
     /// piece that did not change is not read again ([ADR-0014] §4). The cache
     /// is what knows which piece did not change.
     context_cache: context::Cache,
+    /// What the machine is like right now.
+    ///
+    /// It is one of the four inputs of the routing table
+    /// ([ADR-0013] §2): how much memory is free, whether the machine runs on
+    /// the battery, and whether there is a device to run a model on.
+    device_state: codeweaver_inference::Device,
+    /// When the machine was last asked how it is.
+    device_state_asked_at: Option<Instant>,
     /// The command that was last run in the terminal.
     terminal_last_command: String,
     /// The command that is being typed in the terminal.
@@ -1673,10 +1699,15 @@ impl NativeApplication {
         // read is said out loud, and the usual size is used.
         let status = status.or_else(|| settings_errors.first().cloned());
 
+        // The machine is asked how it is before the models are chosen: the
+        // routing table reads the answer ([ADR-0013] §2).
+        let device_state = device::the_state_of_the_machine();
+
         // The model of the line completion is asked before the editor is made:
         // where it is comes from the settings of the person, and the settings
         // of the person are read already.
-        let completion_backend = ai_endpoints::the_completion_backend(&user_settings);
+        let completion_backend =
+            ai_endpoints::the_completion_backend_on(&user_settings, device_state);
 
         let mut application = NativeApplication {
             windows: Vec::new(),
@@ -1887,7 +1918,10 @@ impl NativeApplication {
     export_picture: None,
     pending_material: Vec::new(),
     context_is_local_only: false,
+    agent_turn: None,
     context_cache: context::Cache::new(),
+    device_state,
+    device_state_asked_at: None,
     terminal_last_command: String::new(),
     terminal_command: String::new(),
         };
@@ -5765,8 +5799,14 @@ impl NativeApplication {
     /// told which model it is and where its data ends up: a model that is
     /// somewhere else is not the same thing as a model on this machine.
     fn apply_the_endpoints_of_the_models(&mut self) {
-        let backend = ai_endpoints::the_completion_backend(&self.user_settings);
+        let backend = ai_endpoints::the_completion_backend_on(&self.user_settings, self.device_state);
         self.inline.set_backend(backend);
+        // Where the work of the completion goes is written down with the work
+        // ([ADR-0013] §6).
+        self.inline.set_the_place_the_work_goes(ai_endpoints::the_place_of_the_completion(
+            &self.user_settings,
+            self.device_state,
+        ));
         self.status = Some(format!(
             "行内补全：{}；语义索引：{}",
             ai_endpoints::the_name_of_the_completion_model(&self.user_settings),
@@ -6478,8 +6518,40 @@ impl NativeApplication {
         }
         if was_running {
             self.remember_the_finished_turn();
+            self.remember_the_work_of_the_question();
         }
         arrived
+    }
+
+    /// Writes down what a question of the agent was worth.
+    ///
+    /// It is called when the turn ends. The facts and nothing else: the kind
+    /// of work, where it went, how many tokens it was, how long it took and
+    /// whether it was called off ([ADR-0013] §6).
+    fn remember_the_work_of_the_question(&mut self) {
+        let Some(turn) = self.agent_turn.take() else {
+            return;
+        };
+        let (tokens, cancelled) = match self.agent.as_ref() {
+            Some(session) => {
+                let panel = session.panel();
+                // The number the endpoint gave is the real one; the count of
+                // the editor is what there is when the endpoint said nothing.
+                let tokens = panel
+                    .usage
+                    .and_then(|usage| usage.total)
+                    .map(|total| total as usize)
+                    .unwrap_or(turn.tokens);
+                // A turn that ended without an answer was called off.
+                (tokens, panel.transcript.trim().is_empty())
+            }
+            None => (turn.tokens, true),
+        };
+        let work = telemetry::Work::new("question", ai_endpoints::the_place_of_the_questions())
+            .worth(tokens)
+            .took(turn.started_at.elapsed().as_millis() as u64);
+        let work = if cancelled { work.called_off() } else { work };
+        self.telemetry.record(work.to_event("ai.question"));
     }
 
     /// Writes down what a turn of the agent did.
@@ -8610,7 +8682,13 @@ impl NativeApplication {
             return false;
         }
         let editor = &self.panes[front_tab(&self.groups)].editor;
-        self.inline.poll(editor)
+        let changed = self.inline.poll(editor);
+        // What the work of the completion was, is written down now: the
+        // facts and nothing else ([ADR-0013] §6).
+        for work in self.inline.take_the_works() {
+            self.telemetry.record(work.to_event("ai.completion"));
+        }
+        changed
     }
 
     /// Whether the code around the caret may go where the completion
@@ -8628,10 +8706,13 @@ impl NativeApplication {
         if !self.the_front_file_is_kept_out() {
             return true;
         }
-        router.allows(
-            codeweaver_inference::Task::Completion,
-            codeweaver_inference::Privacy::LocalOnly,
-        )
+        router
+            .choose(
+                codeweaver_inference::Task::Completion,
+                codeweaver_inference::Privacy::LocalOnly,
+                self.device_state,
+            )
+            .is_ok()
     }
 
     /// Asks the server what could come next at the caret.
@@ -11159,6 +11240,14 @@ impl NativeApplication {
                 // added to the next one.
                 self.pending_material.clear();
                 self.agent_error = None;
+                // The question is on its way: what it was worth and when it
+                // went out are kept, so that the work can be written down
+                // when the turn ends ([ADR-0013] §6).
+                let tokens: usize = context.iter().map(|item| item.piece.tokens()).sum();
+                self.agent_turn = Some(AgentTurn {
+                    started_at: Instant::now(),
+                    tokens: tokens + codeweaver_text::token_count(prompt),
+                });
                 true
             }
             Err(error) => {
@@ -11874,6 +11963,23 @@ impl NativeApplication {
             // person for: the editor is still working.
             self.note(&format!("遥测写不进去：{error}"));
         }
+    }
+
+    /// Asks the machine how it is, so that the routing table can decide.
+    ///
+    /// The machine is asked every half minute and not on every keystroke:
+    /// the driver is asked over the system, and that is not free. What it
+    /// says is what the routing table of [ADR-0013] §2 reads.
+    fn refresh_the_state_of_the_machine_if_it_is_time(&mut self) {
+        let now = Instant::now();
+        if self
+            .device_state_asked_at
+            .is_some_and(|asked| now.duration_since(asked) < Duration::from_secs(30))
+        {
+            return;
+        }
+        self.device_state_asked_at = Some(now);
+        self.device_state = device::the_state_of_the_machine();
     }
 
     /// Opens the panel that shows what git knows about the files.
@@ -14948,6 +15054,13 @@ impl NativeApplication {
     /// takes long enough that the window must not wait for it. The files
     /// that did not change keep the vectors they had, so the work is done
     /// once and then only for what moved.
+    ///
+    /// The index of a whole project is the heavy work of the editor, and it
+    /// is done **in a program of its own** ([ADR-0013] §3): a batch of
+    /// embeddings holds the graphics card for seconds, and a driver that
+    /// crashes must not take the unsaved work with it. When the program
+    /// cannot be started, the index is built in the editor after all, and the
+    /// person is told that it was.
     fn start_the_semantic_index(&mut self) {
         let roots = self.the_roots_to_search();
         if roots.is_empty() {
@@ -14963,8 +15076,15 @@ impl NativeApplication {
         let gate = self.gpu_gate.clone();
         // The model of the vectors is worked out before the thread starts: the
         // thread does not have the settings of the person.
-        let backend = ai_endpoints::the_embedding_backend(&self.user_settings);
+        let backend = ai_endpoints::the_embedding_backend_on(&self.user_settings, self.device_state);
+        // Where the vectors come from, in the words of the program that is
+        // started: the address of the endpoint and the model to ask for.
+        let endpoint = ai_endpoints::the_endpoint_of_the_semantic_index(&self.user_settings, self.device_state);
+        // The file the program of the index writes down, and the editor reads
+        // back.
+        let building = index_process::the_file_of_the_building_index(path.as_deref());
         std::thread::spawn(move || {
+            let started_at = Instant::now();
             let mut guard = shared.lock();
             // An index of another project is of no use here: the project the
             // panel searches is the one the index is made of. The same goes
@@ -14983,14 +15103,38 @@ impl NativeApplication {
                 );
                 true
             };
+            // Why the index could not be built the way it should have been.
+            let mut problem: Option<String> = None;
             if stale {
-                *guard = Some(
-                    codeweaver_workspace::semantic::SemanticIndex::build_with_gate(
-                        &roots,
-                        backend.as_ref(),
-                        &mut ask,
-                    ),
-                );
+                // The index is built in a program of its own. When that does
+                // not work, it is built here after all: an index that is
+                // built late is better than no index at all.
+                let built = index_process::build_the_index_in_another_process(
+                    &roots,
+                    &endpoint.address,
+                    &endpoint.model,
+                    &building,
+                )
+                .and_then(|()| {
+                    codeweaver_workspace::semantic::SemanticIndex::load_from(&building)
+                        .map_err(|error| format!("索引读不回来：{error}"))
+                });
+                match built {
+                    Ok(index) => *guard = Some(index),
+                    Err(reason) => {
+                        // The reason is kept and said at the end: the reason
+                        // why the index could not be written down is more
+                        // important than the reason why it was built here.
+                        problem = Some(format!("语义索引是在编辑器里建的（{reason}）"));
+                        *guard = Some(
+                            codeweaver_workspace::semantic::SemanticIndex::build_with_gate(
+                                &roots,
+                                backend.as_ref(),
+                                &mut ask,
+                            ),
+                        );
+                    }
+                }
             } else if let Some(index) = guard.as_mut() {
                 index.refresh_with_gate(&roots, backend.as_ref(), &mut ask);
             }
@@ -14998,16 +15142,22 @@ impl NativeApplication {
             // have to read the whole project again. It is written here, on
             // this thread, because writing it on the thread of the window
             // would make the window wait for a file of a few megabytes.
-            let problem = match path {
-                Some(path) => match guard.as_ref() {
-                    Some(index) => index
-                        .save_to(&path)
-                        .err()
-                        .map(|error| format!("语义索引没有写下来：{error}")),
-                    None => None,
-                },
-                None => None,
-            };
+            if let Some(path) = path {
+                if let Some(index) = guard.as_ref()
+                    && let Err(error) = index.save_to(&path)
+                    && problem.is_none()
+                {
+                    problem = Some(format!("语义索引没有写下来：{error}"));
+                }
+            }
+            // What the work was, and how long it took: the facts and nothing
+            // else ([ADR-0013] §6).
+            let tokens = guard.as_ref().map(|index| index.tokens()).unwrap_or(0);
+            shared.say_the_work(
+                telemetry::Work::new("embedding", endpoint.place)
+                    .worth(tokens)
+                    .took(started_at.elapsed().as_millis() as u64),
+            );
             shared.say_the_problem(problem);
         });
     }
@@ -15752,6 +15902,12 @@ impl NativeApplication {
         if let Some(problem) = self.semantic_index.take_the_problem() {
             self.status = Some(problem);
         }
+        // The facts of the work of the index are written down: the kind of
+        // work, where it went, how many tokens it was, how long it took
+        // ([ADR-0013] §6).
+        for work in self.semantic_index.take_the_works() {
+            self.telemetry.record(work.to_event("ai.embedding"));
+        }
         let Some(panel) = self.search.as_mut() else {
             return false;
         };
@@ -16388,6 +16544,9 @@ impl ApplicationHandler for NativeApplication {
         // person who is busy typing does not make the editor write to the
         // disk over and over.
         self.write_the_telemetry();
+        // The machine is asked how it is now and then: the driver is asked
+        // over the system, and that is not free.
+        self.refresh_the_state_of_the_machine_if_it_is_time();
         if self.pump_task()
         {
             self.ask_the_windows_to_be_drawn();

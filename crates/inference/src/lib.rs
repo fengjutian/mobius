@@ -25,7 +25,9 @@
 pub mod completion;
 pub mod router;
 
-pub use router::{Configured, Placement, Privacy, Route, RouteError, Router, Task};
+pub use router::{
+    Configured, Device, Placement, Privacy, Route, RouteError, Router, Scale, Task,
+};
 
 use std::{fmt, sync::Arc};
 
@@ -383,6 +385,27 @@ pub fn the_backend_for_with(
 ) -> Box<dyn EmbeddingBackend> {
     let router = Router::from_env_and(configured);
     let Ok(route) = router.route_for(Task::Embedding, privacy) else {
+        return Box::new(LexicalBackend::default());
+    };
+    if route.model == LEXICAL_MODEL {
+        return Box::new(LexicalBackend::default());
+    }
+    backend_for_route(route).unwrap_or_else(|_| Box::new(LexicalBackend::default()))
+}
+
+/// The backend for a kind of work, with the state of the machine taken into
+/// account.
+///
+/// A model that does not fit in the memory that is free is not the route that
+/// is used. The vector that is worked out in the process is always there as
+/// the way out: an index is still built, only less well.
+pub fn the_backend_for_device(
+    configured: &router::Configured,
+    privacy: Privacy,
+    device: Device,
+) -> Box<dyn EmbeddingBackend> {
+    let router = Router::from_env_and(configured);
+    let Ok(route) = router.choose(Task::Embedding, privacy, device) else {
         return Box::new(LexicalBackend::default());
     };
     if route.model == LEXICAL_MODEL {

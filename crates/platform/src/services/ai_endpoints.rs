@@ -16,8 +16,8 @@
 use std::sync::Arc;
 
 use codeweaver_inference::{
-    Configured, EmbeddingBackend, Placement, Privacy, Task,
-    completion::{CompletionBackend, backend_for_with},
+    Configured, Device, EmbeddingBackend, Placement, Privacy, Task,
+    completion::{CompletionBackend, backend_for_device, backend_for_with},
 };
 
 use crate::user_settings::UserSettings;
@@ -60,6 +60,19 @@ pub fn the_completion_backend(settings: &UserSettings) -> Option<Arc<dyn Complet
     backend_for_with(&the_configured_endpoints(settings), Privacy::MayLeave).ok()
 }
 
+/// The backend of the line completion, with the state of the machine taken
+/// into account.
+///
+/// A model that does not fit in the memory that is free is not the route that
+/// is used: the routing table of [ADR-0013] §2 decides, and the caller only
+/// says what the machine is like.
+pub fn the_completion_backend_on(
+    settings: &UserSettings,
+    device: Device,
+) -> Option<Arc<dyn CompletionBackend>> {
+    backend_for_device(&the_configured_endpoints(settings), Privacy::MayLeave, device).ok()
+}
+
 /// The backend of the semantic index.
 ///
 /// The vector that is worked out in the process is always there as the
@@ -70,6 +83,86 @@ pub fn the_embedding_backend(settings: &UserSettings) -> Box<dyn EmbeddingBacken
         &the_configured_endpoints(settings),
         Privacy::MayLeave,
     )
+}
+
+/// The backend of the semantic index, with the state of the machine taken
+/// into account.
+///
+/// A model that does not fit in the memory that is free is not the route that
+/// is used, and the vector that is worked out in the process is the way out:
+/// the index is still built, only less well.
+pub fn the_embedding_backend_on(
+    settings: &UserSettings,
+    device: Device,
+) -> Box<dyn EmbeddingBackend> {
+    codeweaver_inference::the_backend_for_device(
+        &the_configured_endpoints(settings),
+        Privacy::MayLeave,
+        device,
+    )
+}
+
+/// Where the vectors of the semantic index come from.
+///
+/// It is the route of the routing table, in the words the program that builds
+/// the index understands: the address of the endpoint and the model to ask
+/// for. The vector that is worked out in the process is the way out when
+/// there is no endpoint, or when the model does not fit on this machine
+/// ([ADR-0013] §2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Endpoint {
+    /// The address of the endpoint, or `process` for the vector that is
+    /// worked out in the editor.
+    pub address: String,
+    /// The model to ask for.
+    pub model: String,
+    /// Where the work goes: `local` or `remote`.
+    pub place: &'static str,
+}
+
+/// The endpoint of the semantic index.
+pub fn the_endpoint_of_the_semantic_index(
+    settings: &UserSettings,
+    device: Device,
+) -> Endpoint {
+    let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
+    match router.choose(Task::Embedding, Privacy::MayLeave, device) {
+        Ok(route) => Endpoint {
+            place: the_place_of_a_placement(route.placement),
+            address: route.endpoint.clone(),
+            model: route.model.clone(),
+        },
+        Err(_) => Endpoint {
+            address: crate::index_process::THE_PROCESS.to_owned(),
+            model: codeweaver_inference::LEXICAL_MODEL.to_owned(),
+            place: "local",
+        },
+    }
+}
+
+/// The place the work of the line completion goes: `local` or `remote`.
+///
+/// It is the place of the route, and it is written down with the work
+/// ([ADR-0013] §6).
+pub fn the_place_of_the_completion(settings: &UserSettings, device: Device) -> &'static str {
+    let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
+    match router.choose(Task::Completion, Privacy::MayLeave, device) {
+        Ok(route) => the_place_of_a_placement(route.placement),
+        Err(_) => "local",
+    }
+}
+
+/// The place the work of the questions goes: `local` or `remote`.
+///
+/// The agent endpoint is a program on this machine, but the model behind it
+/// is not something the editor can see: it counts as *may leave* unless the
+/// person says that it is local ([ADR-0013] §2).
+pub fn the_place_of_the_questions() -> &'static str {
+    let router = codeweaver_inference::Router::from_env_and(&Configured::default());
+    match router.route(Task::Question) {
+        Ok(route) => the_place_of_a_placement(route.placement),
+        Err(_) => "remote",
+    }
 }
 
 /// The name of the model of the line completion, and where it is.
@@ -106,6 +199,14 @@ fn the_name_of_the_place(placement: Placement) -> &'static str {
     match placement {
         Placement::Local => "本机",
         Placement::Remote => "远程",
+    }
+}
+
+/// The name of a place, as the telemetry writes it: `local` or `remote`.
+fn the_place_of_a_placement(placement: Placement) -> &'static str {
+    match placement {
+        Placement::Local => "local",
+        Placement::Remote => "remote",
     }
 }
 

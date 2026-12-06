@@ -58,7 +58,7 @@ const MAGIC: &[u8; 8] = b"CWSEMIDX";
 pub const THE_FILE: &str = "semantic.index";
 
 /// The version of the format of an index that was written down.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// One block of code the index holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +108,13 @@ pub struct SemanticIndex {
     dimensions: usize,
     /// The name of the backend that made the vectors.
     backend: String,
+    /// How many tokens were turned into vectors.
+    ///
+    /// It is the size of the work that was done, and it is written down with
+    /// the work ([ADR-0013] §6). It is not the number the model counts: it is
+    /// the number of the token index of the editor, which is the same every
+    /// time.
+    tokens: usize,
 }
 
 impl SemanticIndex {
@@ -118,6 +125,7 @@ impl SemanticIndex {
             roots: Vec::new(),
             dimensions: backend.dimensions(),
             backend: backend.name().to_owned(),
+            tokens: 0,
         }
     }
 
@@ -252,6 +260,14 @@ impl SemanticIndex {
         &self.backend
     }
 
+    /// How many tokens were turned into vectors.
+    ///
+    /// It is the size of the work that was done, and it is what the
+    /// telemetry writes down with the work ([ADR-0013] §6).
+    pub fn tokens(&self) -> usize {
+        self.tokens
+    }
+
     /// The roots the index was made of.
     pub fn roots(&self) -> &[PathBuf] {
         &self.roots
@@ -324,6 +340,7 @@ impl SemanticIndex {
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&(VERSION as u64).to_le_bytes());
         bytes.extend_from_slice(&(self.dimensions as u64).to_le_bytes());
+        bytes.extend_from_slice(&(self.tokens as u64).to_le_bytes());
         bytes.extend_from_slice(&(self.backend.len() as u64).to_le_bytes());
         bytes.extend_from_slice(self.backend.as_bytes());
         bytes.extend_from_slice(&(self.roots.len() as u64).to_le_bytes());
@@ -369,6 +386,7 @@ impl SemanticIndex {
             return Err(damaged(path, "它是另一个版本的索引"));
         }
         let dimensions = reader.number()? as u32;
+        let tokens = reader.number()? as usize;
         let backend = reader.text()?;
         let roots = reader.number()? as u32;
         let mut root_paths = Vec::new();
@@ -414,6 +432,7 @@ impl SemanticIndex {
             roots: root_paths,
             dimensions: dimensions as usize,
             backend,
+            tokens,
         })
     }
 
@@ -461,9 +480,10 @@ impl SemanticIndex {
                 changes.kept += 1;
                 continue;
             }
-            let chunks = chunks_of(&path, backend);
+            let (chunks, tokens) = chunks_of(&path, backend);
             changes.chunks += chunks.len();
             changes.read += 1;
+            self.tokens += tokens;
             // The size of the vectors is what the vectors are, and not what
             // the backend says it makes: a backend that does not know yet
             // (one that asks a server) says zero, and the vectors of the
@@ -547,20 +567,23 @@ fn files_of(roots: &[PathBuf], worktree: &Worktree) -> Vec<PathBuf> {
     files
 }
 
-/// The blocks of a file, with their vectors.
-fn chunks_of(path: &Path, backend: &dyn EmbeddingBackend) -> Vec<SemanticChunk> {
+/// The blocks of a file, with their vectors, and how many tokens they were.
+///
+/// The tokens are the size of the work that was done: they are written down
+/// with the work ([ADR-0013] §6).
+fn chunks_of(path: &Path, backend: &dyn EmbeddingBackend) -> (Vec<SemanticChunk>, usize) {
     let Ok(bytes) = fs::read(path) else {
-        return Vec::new();
+        return (Vec::new(), 0);
     };
     if crate::search::holds_no_text(&bytes) {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     let Ok(text) = String::from_utf8(bytes) else {
-        return Vec::new();
+        return (Vec::new(), 0);
     };
     let lines: Vec<&str> = text.lines().collect();
     if lines.is_empty() {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     let mut blocks: Vec<(usize, usize, String)> = Vec::new();
     let mut first = 0usize;
@@ -581,18 +604,22 @@ fn chunks_of(path: &Path, backend: &dyn EmbeddingBackend) -> Vec<SemanticChunk> 
         first += CHUNK_STRIDE;
     }
     if blocks.is_empty() {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
+    let texts: Vec<String> = blocks
+        .iter()
+        .map(|(start, last, _)| lines[(*start - 1)..*last].join("\n"))
+        .collect();
+    // How many tokens the work was worth: the size of the text that was
+    // turned into vectors.
+    let tokens: usize = texts.iter().map(|text| codeweaver_text::token_count(text)).sum();
     let request = EmbedRequest {
-        texts: blocks
-            .iter()
-            .map(|(start, last, _)| lines[(*start - 1)..*last].join("\n"))
-            .collect(),
+        texts: texts.clone(),
     };
     let Ok(batch) = backend.embed(&request) else {
         // A backend that cannot answer leaves the file unindexed: the file
         // is read again the next time, and the index is not wrong.
-        return Vec::new();
+        return (Vec::new(), 0);
     };
     let mut chunks: Vec<SemanticChunk> = Vec::new();
     for (index, (start, last, summary)) in blocks.into_iter().enumerate() {
@@ -607,7 +634,7 @@ fn chunks_of(path: &Path, backend: &dyn EmbeddingBackend) -> Vec<SemanticChunk> 
             vector: vector.clone(),
         });
     }
-    chunks
+    (chunks, tokens)
 }
 
 /// The error of an index that cannot be written or read.
@@ -753,8 +780,9 @@ mod tests {
             .join("\n");
         fs::write(&file, &text).unwrap();
         let backend = LexicalBackend::default();
-        let chunks = chunks_of(&file, &backend);
+        let (chunks, tokens) = chunks_of(&file, &backend);
         assert!(chunks.len() > 1);
+        assert!(tokens > 0, "the blocks are worth tokens");
         assert_eq!(chunks[0].start_line, 1);
         assert_eq!(chunks[0].end_line, CHUNK_LINES);
         assert_eq!(chunks[1].start_line, CHUNK_STRIDE + 1);
