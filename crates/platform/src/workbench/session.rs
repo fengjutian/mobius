@@ -863,4 +863,41 @@ mod tests {
         assert_eq!(shape.leaves(), 3);
         assert!(shape.has_stacked(), "the window is divided downwards");
     }
+
+    #[test]
+    fn the_folders_that_were_open_are_read_from_the_file() {
+        let loaded = parse(r#"{ "expanded": ["C:\\work\\src", "C:\\work\\docs"] }"#);
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        assert_eq!(
+            loaded.session.expanded,
+            vec!["C:\\work\\src".to_owned(), "C:\\work\\docs".to_owned()]
+        );
+    }
+
+    #[test]
+    fn the_folders_that_were_open_are_written_and_read_again() {
+        let folder = scratch_dir("session-expanded");
+        let path = folder.join(FILE_NAME);
+        let session = Session {
+            expanded: vec!["C:\\work\\src".to_owned()],
+            ..Session::default()
+        };
+
+        write(&path, &session).expect("the session is written");
+
+        let loaded = read(&path);
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        assert_eq!(loaded.session.expanded, vec!["C:\\work\\src".to_owned()]);
+    }
+
+    #[test]
+    fn a_list_of_folders_that_is_not_a_list_is_named() {
+        let loaded = parse(r#"{ "expanded": "C:\\work\\src" }"#);
+        assert!(loaded.session.expanded.is_empty(), "nothing is used");
+        assert!(
+            loaded.errors.iter().any(|error| error.contains("列表")),
+            "got {:?}",
+            loaded.errors
+        );
+    }
 }

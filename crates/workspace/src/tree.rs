@@ -1216,4 +1216,82 @@ mod tests {
 
         assert_eq!(forest_names(&forest), vec!["甲", "main.rs", "new.rs"]);
     }
+
+    /// A folder with a folder in it, and a file in that one.
+    fn folder_with_a_folder_in_it(name: &str) -> (PathBuf, PathBuf) {
+        let root = scratch(name);
+        let inner = root.join("src");
+        fs::create_dir_all(&inner).unwrap();
+        write_file(&inner.join("main.rs"), "fn main() {}\n");
+        (root, inner)
+    }
+
+    #[test]
+    fn the_folders_that_are_open_are_remembered() {
+        let (root, inner) = folder_with_a_folder_in_it("tree-open-folders");
+        let mut tree = FileTree::new(&root);
+
+        assert!(tree.expanded_paths().is_empty(), "nothing is open yet");
+        tree.toggle(&inner);
+
+        assert_eq!(tree.expanded_paths(), vec![inner.clone()]);
+    }
+
+    #[test]
+    fn a_folder_that_was_open_is_open_again_from_its_path() {
+        let (root, inner) = folder_with_a_folder_in_it("tree-open-again");
+        let mut tree = FileTree::new(&root);
+
+        assert!(tree.expand(&inner), "the folder is opened");
+        assert!(tree.is_expanded(&inner), "the folder is open");
+        assert_eq!(tree.expanded_paths(), vec![inner]);
+    }
+
+    #[test]
+    fn a_folder_that_is_not_there_is_not_opened() {
+        let root = scratch("tree-open-missing");
+        let mut tree = FileTree::new(&root);
+
+        assert!(!tree.expand(&root.join("nowhere")), "there is nothing there");
+        assert!(tree.expanded_paths().is_empty());
+    }
+
+    #[test]
+    fn a_forest_remembers_the_folders_of_every_root() {
+        let (first, inner) = folder_with_a_folder_in_it("forest-open-first");
+        let second = scratch("forest-open-second");
+        fs::create_dir_all(second.join("docs")).unwrap();
+        let mut forest = FileForest::many(vec![
+            ("甲".to_owned(), first.clone()),
+            ("乙".to_owned(), second.clone()),
+        ]);
+
+        forest.expand_paths(&[inner.clone(), second.join("docs")]);
+
+        let opened = forest.expanded_paths();
+        assert!(opened.contains(&inner), "the folder of the first root is open");
+        assert!(
+            opened.contains(&second.join("docs")),
+            "the folder of the second root is open"
+        );
+    }
+
+    #[test]
+    fn a_forest_opens_the_folders_of_the_root_that_is_named() {
+        let (first, inner) = folder_with_a_folder_in_it("forest-open-one");
+        let second = scratch("forest-open-other");
+        let mut forest = FileForest::many(vec![
+            ("甲".to_owned(), first.clone()),
+            ("乙".to_owned(), second.clone()),
+        ]);
+
+        // Only the first root is named: the second one stays closed.
+        forest.expand_paths(&[first.clone()]);
+
+        assert!(forest.expanded_paths().contains(&first));
+        assert!(
+            !forest.expanded_paths().contains(&second),
+            "the folder that was not named stays closed"
+        );
+    }
 }

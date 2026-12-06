@@ -673,7 +673,7 @@ mod tests {
 
     #[test]
     fn the_rows_of_the_tree_are_under_each_other() {
-        let rows = tree_rows(&nodes(), panel());
+        let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].rect.origin.y, panel().origin.y);
         assert_eq!(rows[1].rect.origin.y, panel().origin.y + ROW_HEIGHT);
@@ -681,7 +681,7 @@ mod tests {
 
     #[test]
     fn a_directory_is_told_from_a_file() {
-        let rows = tree_rows(&nodes(), panel());
+        let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
         assert!(rows[0].directory);
         assert!(rows[0].expanded);
         assert!(!rows[1].directory);
@@ -691,13 +691,13 @@ mod tests {
     #[test]
     fn the_rows_that_do_not_fit_are_left_out() {
         let small = Rect::new(48.0, 0.0, 220.0, 30.0);
-        let rows = tree_rows(&nodes(), small);
+        let rows = tree_rows(&nodes(), small, &BTreeMap::new());
         assert_eq!(rows.len(), 1);
     }
 
     #[test]
     fn the_row_that_was_clicked_is_the_one_under_the_point() {
-        let rows = tree_rows(&nodes(), panel());
+        let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
         let first = rows[0].rect;
         assert_eq!(
             hit(&rows, Point { x: 60.0, y: first.origin.y + 4.0 }),
@@ -708,7 +708,7 @@ mod tests {
 
     #[test]
     fn clicking_a_row_of_the_tree_opens_the_file() {
-        let rows = tree_rows(&nodes(), panel());
+        let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
         assert_eq!(rows[1].action, Action::OpenFile(PathBuf::from("src/main.rs")));
     }
 
@@ -716,7 +716,7 @@ mod tests {
     fn the_file_has_a_mark_that_says_what_kind_of_file_it_is() {
         let mut scene = FrameScene::default();
         let mut measurer = MonospaceMeasurer::new(8.0);
-        let rows = tree_rows(&nodes(), panel());
+        let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
         draw(
             &mut scene,
             Rect::new(0.0, 0.0, 800.0, 600.0),
@@ -745,7 +745,7 @@ mod tests {
     fn the_name_of_the_file_starts_after_its_mark() {
         let mut scene = FrameScene::default();
         let mut measurer = MonospaceMeasurer::new(8.0);
-        let rows = tree_rows(&nodes(), panel());
+        let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
         draw(
             &mut scene,
             Rect::new(0.0, 0.0, 800.0, 600.0),

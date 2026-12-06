@@ -668,6 +668,13 @@ pub struct ExplorerState {
     /// They are worked out when git is asked about the repository, and kept:
     /// the tree is drawn on every frame, and git is not asked every frame.
     badges: BTreeMap<PathBuf, String>,
+    /// The answer of git, when git is still working on it.
+    ///
+    /// Git is asked on a thread of its own: the window does not wait for the
+    /// answer of a program of the machine.
+    badges_result: Option<Receiver<std::result::Result<BTreeMap<PathBuf, String>, String>>>,
+    /// When git was asked the last time.
+    badges_asked_at: Option<Instant>,
 }
 
 /// 源代码管理：面板、分支、状态与提交框。
@@ -2172,6 +2179,8 @@ impl NativeApplication {
                 explorer_menu: None,
                 expanded_paths: Vec::new(),
                 badges: BTreeMap::new(),
+                badges_result: None,
+                badges_asked_at: None,
             },
 
             agent_state: AgentState {
@@ -11819,7 +11828,11 @@ impl NativeApplication {
                     let list = codeweaver_ui::list::ListViewport::new(
                         tree.nodes().len(), panel.size.height, sidebar::ROW_HEIGHT,
                     );
-                    let mut rows = sidebar::tree_rows(&tree.nodes()[list.visible(self.explorer_state.explorer_scroll)], panel);
+                    let mut rows = sidebar::tree_rows(
+        &tree.nodes()[list.visible(self.explorer_state.explorer_scroll)],
+        panel,
+        &self.explorer_state.badges,
+    );
                     for row in &mut rows {
                         if let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
                             && self.explorer_state.explorer_selection.iter().any(|picked| picked == path)
@@ -13522,14 +13535,94 @@ impl NativeApplication {
         {
             return false;
         }
-        let Some(tree) = self.explorer_state.tree.as_mut() else { return false; };
+        // Git is asked about the project now and then, so that the letters
+        // next to the files stay true. Git is asked on a thread of its own:
+        // the window does not wait for the answer of a program of the
+        // machine.
+        if self
+            .explorer_state
+            .badges_asked_at
+            .is_none_or(|time| time.elapsed() >= Duration::from_secs(5))
+        {
+            self.ask_git_about_the_badges();
+        }
+        let badges_changed = self.take_the_badges();
+        let Some(tree) = self.explorer_state.tree.as_mut() else { return badges_changed; };
         self.explorer_state.explorer_refresh_at = Some(Instant::now());
         let before = tree.nodes().to_vec();
         let _ = tree.refresh();
         self.explorer_state.explorer_selection.retain(|path| path.exists());
         let anchor = self.explorer_state.explorer_anchor.take();
         self.explorer_state.explorer_anchor = anchor.filter(|path| path.exists());
-        before != tree.nodes()
+        before != tree.nodes() || badges_changed
+    }
+
+    /// Asks git, on a thread of its own, what changed in the project.
+    ///
+    /// The letters are put on the files when the answer comes. A question
+    /// that is being answered is not asked again.
+    fn ask_git_about_the_badges(&mut self) {
+        if self.explorer_state.badges_result.is_some() {
+            // Git is still working on the last question.
+            return;
+        }
+        let Some(root) = self.the_repository_of_the_tree() else {
+            return;
+        };
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let said = match git::status(&root) {
+                Ok(status) => Ok(git::badges(&root, &status)),
+                Err(error) => Err(error),
+            };
+            let _ = sender.send(said);
+        });
+        self.explorer_state.badges_result = Some(receiver);
+        self.explorer_state.badges_asked_at = Some(Instant::now());
+    }
+
+    /// Takes the answer of git, when it comes.
+    ///
+    /// Returns whether the letters changed: the tree is drawn again when they
+    /// do.
+    fn take_the_badges(&mut self) -> bool {
+        let Some(receiver) = self.explorer_state.badges_result.as_ref() else {
+            return false;
+        };
+        let answer = match receiver.try_recv() {
+            Ok(answer) => answer,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                self.explorer_state.badges_result = None;
+                return false;
+            }
+        };
+        self.explorer_state.badges_result = None;
+        match answer {
+            Ok(badges) => {
+                if badges == self.explorer_state.badges {
+                    return false;
+                }
+                self.explorer_state.badges = badges;
+                true
+            }
+            // Git could not answer: the letters stay as they were. The
+            // person is told when they ask git themselves.
+            Err(_) => false,
+        }
+    }
+
+    /// The repository the tree of files is in.
+    ///
+    /// It is the repository of the first folder of the tree: the tree is
+    /// about that folder, and the letters are about that repository.
+    fn the_repository_of_the_tree(&self) -> Option<PathBuf> {
+        let root = self
+            .explorer_state
+            .tree
+            .as_ref()
+            .and_then(|tree| tree.roots().first().copied())?;
+        git::repository_root(root)
     }
 
     fn reveal_current_file(&mut self) {
