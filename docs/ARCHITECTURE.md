@@ -86,8 +86,9 @@ trait，由 `platform` 用 `Renderer::measure_text` 实现并注入。换行只�
 编辑器是 ACP 客户端，通过 stdio 与 CodeWeaver 的 agent endpoint 说 JSON-RPC 2.0，
 详见 [ADR-0003](adr/0003-acp-integration.md)。
 
-- `agent-acp`：帧格式（写 ndjson、读 ndjson 与 Content-Length）、stdio 传输、
-  请求分发；对外是 `SessionEvent`。
+- `rpc-framing`：帧格式（ndjson 与 `Content-Length` 的读写），由 `agent-acp`、
+  `lsp`、`dap` 共用，三处不再各写一份；
+- `agent-acp`：stdio 传输、请求分发；对外是 `SessionEvent`。
 - `agent-ui`：编辑器自己的面板模型，把 `SessionEvent` 变成可绘制的内容。
 - 事件循环不阻塞：每帧 `pump()` 一次收集 Agent 输出。
 - 权限必须由人回答；端点关闭、超时、解析失败一律按拒绝处理。
