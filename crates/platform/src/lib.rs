@@ -38,6 +38,7 @@ pub mod index_process;
 #[path = "services/screenshot.rs"] mod screenshot;
 #[path = "ui/file_icons.rs"] pub mod file_icons;
 #[path = "editor/find.rs"] pub mod find;
+#[path = "fuzzy.rs"] mod fuzzy;
 #[path = "editor/clicks.rs"] mod clicks;
 #[path = "ui/folder_picker.rs"] mod folder_picker;
 #[path = "editor/folding.rs"] mod folding;

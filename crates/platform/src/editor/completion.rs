@@ -454,7 +454,7 @@ pub fn matching(items: Vec<CompletionItem>, prefix: &str) -> Vec<CompletionItem>
         items
             .into_iter()
             .filter_map(|item| {
-                let score = the_score_of(item.filter_text(), prefix)?;
+                let score = crate::fuzzy::the_score_of(item.filter_text(), prefix)?;
                 Some((score, item))
             })
             .collect()
@@ -472,86 +472,6 @@ pub fn matching(items: Vec<CompletionItem>, prefix: &str) -> Vec<CompletionItem>
         })
     });
     items.into_iter().map(|(_, item)| item).collect()
-}
-
-/// How well the text of an item matches the word that has been typed.
-///
-/// The word is in the text when its letters are in it, in the same order:
-/// `fb` is in `FooBar`. The score says how well it is in there: a word
-/// that stands at the front of the text is a better match than one that is
-/// spread over it, and the letters that stand at the beginning of a word
-/// of the text are a better match than the ones in the middle of it.
-///
-/// `None` means that the word is not in the text at all: the item is of
-/// no use then.
-fn the_score_of(text: &str, needle: &str) -> Option<i32> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    let letters: Vec<char> = text.chars().collect();
-    let wanted: Vec<char> = needle.chars().collect();
-    let mut score = 0i32;
-    let mut taken = 0usize;
-    let mut first = None;
-    let mut last = None;
-    for (index, letter) in letters.iter().enumerate() {
-        if taken >= wanted.len() {
-            break;
-        }
-        if !letter.eq_ignore_ascii_case(&wanted[taken]) {
-            continue;
-        }
-        if first.is_none() {
-            first = Some(index);
-            // The nearer the front of the text the first letter stands, the
-            // better the match.
-            score -= index as i32;
-        }
-        if last.is_some_and(|previous| previous + 1 == index) {
-            // Letters that stand together are a better match than letters
-            // that stand apart.
-            score += 10;
-        }
-        if starts_a_word(&letters, index) {
-            // A letter that stands at the beginning of a word of the text is
-            // a better match than one in the middle of it.
-            score += 15;
-        }
-        last = Some(index);
-        taken += 1;
-    }
-    if taken < wanted.len() {
-        return None;
-    }
-    // The word is in the text.
-    score += 100;
-    // A word that stands at the front of the text is a better match than one
-    // that is spread over it.
-    if first == Some(0) {
-        score += 100;
-    }
-    // The whole word is the text: nothing matches that better.
-    if letters.len() == wanted.len() {
-        score += 50;
-    }
-    Some(score)
-}
-
-/// Whether the letter at `index` stands at the beginning of a word.
-///
-/// The beginning of a word is the start of the text, the place after a sign
-/// that is not a letter, and the hump of a name that is written in camel
-/// case: `FooBar` has two words in it.
-fn starts_a_word(letters: &[char], index: usize) -> bool {
-    if index == 0 {
-        return true;
-    }
-    let before = letters[index - 1];
-    let here = letters[index];
-    if !before.is_alphanumeric() {
-        return true;
-    }
-    before.is_lowercase() && here.is_uppercase()
 }
 
 /// Draws the list under the caret.

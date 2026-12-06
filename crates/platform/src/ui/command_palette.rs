@@ -70,6 +70,11 @@ pub struct CommandPalette {
     shown: Vec<usize>,
     /// Which of the shown rows is picked.
     selected: usize,
+    /// The commands that were used lately, the newest first.
+    ///
+    /// They come before the others when nothing has been written: the person
+    /// reaches for the same command every day.
+    recent: Vec<String>,
 }
 
 impl CommandPalette {
@@ -88,6 +93,7 @@ impl CommandPalette {
         context: &Context,
         keys: &ContextKeys,
         translator: &Translator,
+        recent: &[String],
     ) -> Self {
         let mut rows: Vec<PaletteRow> = registry
             .all()
@@ -109,13 +115,16 @@ impl CommandPalette {
                 .cmp(&right.command.category)
                 .then_with(|| left.command.title.cmp(&right.command.title))
         });
-        let shown = (0..rows.len()).collect();
-        Self {
+        let mut palette = Self {
             input: RenameBox::message("命令"),
             rows,
-            shown,
+            shown: Vec::new(),
             selected: 0,
-        }
+            recent: recent.to_vec(),
+        };
+        // The commands that were used lately come first.
+        palette.shown = palette.in_the_order_of_use();
+        palette
     }
 
     /// The commands that are shown now.
@@ -208,23 +217,62 @@ impl CommandPalette {
     /// The case of the letters does not count: `for` finds「格式化」as well
     /// as `FOR`. The group is looked at too: the name of an extension finds
     /// the commands of that extension.
+    ///
+    /// The letters of the word do not have to stand next to each other:
+    /// `fb` finds `formatBar`, the way VS Code finds it. The command that
+    /// matches the word best comes first, and the commands that were used
+    /// lately come before the others when nothing has been written.
     fn filter(&mut self) {
-        let needle = self.input.text().trim().to_lowercase();
-        self.shown = self
+        let needle = self.input.text().trim();
+        if needle.is_empty() {
+            // Nothing has been written: the commands that were used lately
+            // come first, and the rest keep the order of their groups.
+            self.shown = self.in_the_order_of_use();
+            self.selected = 0;
+            return;
+        }
+        let mut scored: Vec<(i32, usize)> = self
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| {
-                if needle.is_empty() {
-                    return true;
-                }
-                row.command.title.to_lowercase().contains(&needle)
-                    || row.command.id.to_lowercase().contains(&needle)
-                    || row.command.category.to_lowercase().contains(&needle)
+            .filter_map(|(index, row)| {
+                let score = crate::fuzzy::the_best_score_of(
+                    [
+                        row.command.title.as_str(),
+                        row.command.id.as_str(),
+                        row.command.category.as_str(),
+                    ],
+                    needle,
+                )?;
+                Some((score, index))
             })
-            .map(|(index, _)| index)
             .collect();
+        // The sort is stable: the commands that match the word equally well
+        // keep the order of their groups.
+        scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+        self.shown = scored.into_iter().map(|(_, index)| index).collect();
         self.selected = 0;
+    }
+
+    /// The commands in the order they are shown when nothing has been written.
+    ///
+    /// The commands that were used lately come first, the newest first. The
+    /// rest keep the order of their groups.
+    fn in_the_order_of_use(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = Vec::with_capacity(self.rows.len());
+        for id in &self.recent {
+            if let Some(index) = self.rows.iter().position(|row| &row.command.id == id)
+                && !order.contains(&index)
+            {
+                order.push(index);
+            }
+        }
+        for index in 0..self.rows.len() {
+            if !order.contains(&index) {
+                order.push(index);
+            }
+        }
+        order
     }
 
     /// Picks the command after this one.

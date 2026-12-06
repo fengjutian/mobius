@@ -43,6 +43,11 @@ pub struct QuickOpen {
     git_ignored: Vec<Option<HashSet<String>>>,
     next_refresh: Instant,
     refresh: Option<Receiver<Vec<PathBuf>>>,
+    /// The files that were opened lately, the newest first.
+    ///
+    /// They come before the others when nothing has been written: the person
+    /// reaches for the same file every day.
+    recent: Vec<PathBuf>,
 }
 
 impl QuickOpen {
@@ -133,13 +138,55 @@ impl QuickOpen {
             .unwrap_or(path).to_string_lossy().replace('\\', "/")
     }
     fn filter(&mut self) {
-        let query = self.input.text().to_lowercase();
+        let query = self.input.text().trim();
+        if query.is_empty() {
+            // Nothing has been written: the files that were opened lately come
+            // first, and the rest keep the order they were found in.
+            self.shown = self.in_the_order_of_use();
+            self.selected = 0;
+            return;
+        }
         let roots = &self.roots;
-        self.shown = self.files.iter().enumerate().filter_map(|(i, path)| {
-            let relative = roots.iter().find_map(|root| path.strip_prefix(root).ok()).unwrap_or(path);
-            relative.to_string_lossy().to_lowercase().contains(&query).then_some(i)
-        }).collect();
+        let mut scored: Vec<(i32, usize)> = self
+            .files
+            .iter()
+            .enumerate()
+            .filter_map(|(index, path)| {
+                let relative = roots
+                    .iter()
+                    .find_map(|root| path.strip_prefix(root).ok())
+                    .unwrap_or(path);
+                let relative = relative.to_string_lossy().replace('\\', "/");
+                let score = crate::fuzzy::the_score_of(&relative, query)?;
+                Some((score, index))
+            })
+            .collect();
+        // The sort is stable: the files that match the word equally well keep
+        // the order they were found in.
+        scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+        self.shown = scored.into_iter().map(|(_, index)| index).collect();
         self.selected = 0;
+    }
+
+    /// The files in the order they are shown when nothing has been written.
+    ///
+    /// The files that were opened lately come first, the newest first. The
+    /// rest keep the order they were found in.
+    fn in_the_order_of_use(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = Vec::with_capacity(self.files.len());
+        for path in &self.recent {
+            if let Some(index) = self.files.iter().position(|file| file == path)
+                && !order.contains(&index)
+            {
+                order.push(index);
+            }
+        }
+        for index in 0..self.files.len() {
+            if !order.contains(&index) {
+                order.push(index);
+            }
+        }
+        order
     }
     pub fn handle<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>, control: bool) -> Command {
         match key {
