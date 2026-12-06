@@ -99,6 +99,9 @@ pub const SECRETS: &str = "secrets";
 pub enum Scope {
     /// The settings of the person, in the file of the person.
     User,
+    /// The settings of the folder the editor is in, in the file of that
+    /// folder.
+    Folder,
     /// The settings of the project, in the file of the workspace.
     Workspace,
 }
@@ -108,6 +111,7 @@ impl Scope {
     pub fn title(self) -> &'static str {
         match self {
             Scope::User => "用户",
+            Scope::Folder => "文件夹",
             Scope::Workspace => "工作区",
         }
     }
@@ -1088,6 +1092,8 @@ pub struct Layout {
     pub list: Rect,
     /// The scope of the user.
     pub scope_user: Rect,
+    /// The scope of the folder.
+    pub scope_folder: Rect,
     /// The scope of the workspace.
     pub scope_workspace: Rect,
 }
@@ -1119,9 +1125,17 @@ pub fn layout(body: Rect) -> Layout {
         scope_width,
         CONTROL_HEIGHT,
     );
-    let scope_user = Rect::new(
+    // The three scopes stand next to each other, in the order of what wins:
+    // the user, the folder, the workspace.
+    let scope_folder = Rect::new(
         scope_workspace.origin.x - scope_width,
         scope_workspace.origin.y,
+        scope_width,
+        CONTROL_HEIGHT,
+    );
+    let scope_user = Rect::new(
+        scope_folder.origin.x - scope_width,
+        scope_folder.origin.y,
         scope_width,
         CONTROL_HEIGHT,
     );
@@ -1143,6 +1157,7 @@ pub fn layout(body: Rect) -> Layout {
         tree,
         list,
         scope_user,
+        scope_folder,
         scope_workspace,
     }
 }
@@ -1175,6 +1190,8 @@ pub enum Hit {
     Search,
     /// The scope of the user.
     ScopeUser,
+    /// The scope of the folder.
+    ScopeFolder,
     /// The scope of the workspace.
     ScopeWorkspace,
     /// A kind of settings in the tree.
@@ -1196,6 +1213,9 @@ pub fn hit(page: &Page, layout: &Layout, point: Point) -> Hit {
     }
     if layout.scope_user.contains(point) {
         return Hit::ScopeUser;
+    }
+    if layout.scope_folder.contains(point) {
+        return Hit::ScopeFolder;
     }
     if layout.scope_workspace.contains(point) {
         return Hit::ScopeWorkspace;
@@ -1401,9 +1421,11 @@ fn draw_header(
         },
     );
 
-    // The scopes: the settings of the person, or the ones of the project.
+    // The scopes: the settings of the person, of the folder, or of the
+    // project.
     for (scope, rect) in [
         (Scope::User, layout.scope_user),
+        (Scope::Folder, layout.scope_folder),
         (Scope::Workspace, layout.scope_workspace),
     ] {
         let picked = page.scope() == scope;
