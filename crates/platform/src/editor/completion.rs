@@ -342,7 +342,9 @@ impl CompletionPopup {
         let mut edits = vec![(TextOffset(start)..TextOffset(end), text.clone())];
         edits.extend(extra);
         editor.replace_edits(edits)?;
-        editor.select_range(TextOffset(caret), TextOffset(caret));
+        // The caret goes where the text that was put in ends: the text
+        // changed, so the place the caret was in is a place in the old text.
+        editor.put_the_selection(TextOffset(caret), TextOffset(caret));
         // The places of the snippet are in the text of the snippet; they are
         // in the document once the text is put in.
         let placeholders = placeholders

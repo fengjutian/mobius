@@ -114,7 +114,7 @@ pub fn surround_selection(editor: &mut Editor, text: &str) -> Option<Result<Stri
         // it and did not take it away.
         let start = range.start.0 + open.len();
         let end = range.end.0 + open.len();
-        editor.select_range(TextOffset(start), TextOffset(end));
+        editor.put_the_selection(TextOffset(start), TextOffset(end));
     }
     Some(applied.map(|()| text.to_owned()))
 }
@@ -255,6 +255,17 @@ mod tests {
         type_text(&mut editor, "\"").unwrap();
         editor.undo().unwrap();
         assert_eq!(editor.text(), "say hi");
+    }
+
+    #[test]
+    fn the_wrap_leaves_no_place_for_the_caret_to_go_back_to() {
+        let mut editor = Editor::new("say hi".to_owned());
+        editor.select_range(TextOffset(0), TextOffset(3));
+        type_text(&mut editor, "\"").unwrap();
+        assert!(
+            !editor.cursor_undo(),
+            "the text changed, so the old place is no place"
+        );
     }
 
     #[test]

@@ -205,10 +205,10 @@ pub fn the_ranges_around(buffer: &Buffer, offset: TextOffset) -> Vec<Range<TextO
     if let Some(part) = the_part_of_the_word_at(buffer, offset) {
         ranges.push(part);
     }
-    if let Some(word) = the_word_at(buffer, offset) {
-        if !ranges.contains(&word) {
-            ranges.push(word);
-        }
+    if let Some(word) = the_word_at(buffer, offset)
+        && !ranges.contains(&word)
+    {
+        ranges.push(word);
     }
     let line = the_line_at(buffer, offset);
     if !ranges.contains(&line) {

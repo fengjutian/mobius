@@ -1006,4 +1006,13 @@ mod tests {
         let redo = registry.get("editor.redo").expect("the redo is a command");
         assert_eq!(redo.key_text().as_deref(), Some("Ctrl+Y"));
     }
+
+    #[test]
+    fn the_undo_of_the_caret_has_the_key_of_vs_code() {
+        let registry = default_registry();
+        let cursor_undo = registry
+            .get("editor.cursorUndo")
+            .expect("the undo of the caret is a command");
+        assert_eq!(cursor_undo.key_text().as_deref(), Some("Ctrl+U"));
+    }
 }

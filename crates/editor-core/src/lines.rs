@@ -260,7 +260,6 @@ fn ends_with_a_break(buffer: &Buffer) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::Editor;
     use codeweaver_text::TextOffset;
 

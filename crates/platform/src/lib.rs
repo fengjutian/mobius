@@ -27769,7 +27769,20 @@ mod tests {
     }
 
     #[test]
-    fn the_list_of_actions_is_picked_with_the_arrow_keys() {        let mut app = NativeApplication::new(None).expect("the application starts");
+    fn the_command_puts_the_caret_back_where_it_was() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.editor_mut().load_text("one two");
+        app.editor_mut().move_right();
+        app.editor_mut().move_right();
+        assert_eq!(app.editor().caret(), TextOffset(2));
+
+        assert!(app.run_named_command("editor.cursorUndo"));
+        assert_eq!(app.editor().caret(), TextOffset(1));
+    }
+
+    #[test]
+    fn the_list_of_actions_is_picked_with_the_arrow_keys() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
         let uri = "file:///tmp/main.rs";
         app.actions = Some(
             ActionPopup::new(vec![code_action(uri, "one"), code_action(uri, "two")])

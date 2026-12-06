@@ -441,6 +441,16 @@ impl Editor {
     /// Selects the range `start..end`, dropping the other carets.
     pub fn select_range(&mut self, start: TextOffset, end: TextOffset) {
         self.remember_the_cursor();
+        self.put_the_selection(start, end);
+    }
+
+    /// Selects the range `start..end` without remembering where the caret
+    /// was.
+    ///
+    /// This is for the editor that has just changed the text and puts the
+    /// caret where it belongs afterwards: the place the caret was in is a
+    /// place in the text that is not there anymore.
+    pub fn put_the_selection(&mut self, start: TextOffset, end: TextOffset) {
         self.release_selections();
         let anchor = self.buffer.anchor(start, Bias::Left);
         let head = self.buffer.anchor(end, Bias::Right);
@@ -995,6 +1005,52 @@ fn covers_same_text(a: &Range<TextOffset>, b: &Range<TextOffset>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_caret_goes_back_to_the_place_it_was_in() {
+        let mut editor = Editor::new("one two");
+        editor.move_right();
+        editor.move_right();
+        assert_eq!(editor.caret(), TextOffset(2));
+        assert!(editor.cursor_undo());
+        assert_eq!(editor.caret(), TextOffset(1));
+        assert!(editor.cursor_undo());
+        assert_eq!(editor.caret(), TextOffset(0));
+        assert!(!editor.cursor_undo(), "there is nowhere left to go");
+    }
+
+    #[test]
+    fn the_selection_goes_back_too() {
+        let mut editor = Editor::new("one two");
+        editor.select_range(TextOffset(0), TextOffset(3));
+        editor.move_right();
+        assert_eq!(editor.caret(), TextOffset(3));
+        assert!(editor.cursor_undo());
+        assert_eq!(
+            editor.selection().range(editor.buffer()),
+            TextOffset(0)..TextOffset(3)
+        );
+    }
+
+    #[test]
+    fn a_change_of_the_text_empties_the_places_the_caret_has_been() {
+        let mut editor = Editor::new("one two");
+        editor.move_right();
+        editor.insert("x").unwrap();
+        assert!(
+            !editor.cursor_undo(),
+            "a place in the old text is no place in the new one"
+        );
+    }
+
+    #[test]
+    fn the_text_undo_does_not_move_the_caret_back() {
+        let mut editor = Editor::new("one two");
+        editor.move_right();
+        editor.insert("x").unwrap();
+        editor.undo().unwrap();
+        assert_eq!(editor.text(), "one two");
+    }
 
     #[test]
     fn inserts_and_deletes_unicode_at_utf8_boundaries() {

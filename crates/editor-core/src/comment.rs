@@ -114,7 +114,6 @@ fn where_the_comment_is(text: &str, token: &str) -> Option<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::Editor;
     use codeweaver_text::TextOffset;
 

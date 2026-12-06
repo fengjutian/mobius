@@ -51,7 +51,8 @@
 | 第 2 批 | P0-2 回收站 · P0-7 非 UTF-8 编码 | ✅ 已补 |
 | 第 3 批 | P1-14 诊断 · P1-15 语义 token · P1-16 代码操作 | ✅ 已补 |
 | 第 3 批 | P1-10 auto surround（选中后打引号包住） | ✅ 已补 |
-| 未动 | P1-11 片段联动 · P1-13 cursorUndo | ⬜ 未做 |
+| 第 3 批 | P1-13 cursorUndo（Ctrl+U 回到上次的光标位置） | ✅ 已补 |
+| 未动 | P1-11 片段联动 | ⬜ 未做 |
 | 未动 | P2-1 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
@@ -82,7 +83,7 @@
 | P1-10 | **auto surround 对选区无效** | `crates/platform/src/editor/smart_edit.rs:30` 选区非空直接 `return None` | ✅ 选中一段后打引号或括号会包住它；规则照 VS Code 的四条硬条件 | `vs/editor/common/cursor/cursorTypeEditOperations.ts` |
 | P1-11 | **片段同编号占位符不联动** | `crates/platform/src/editor/completion.rs:27` 解析时 `seen` 去重，同 index 只留第一处 | ⬜ 未做 | `vs/editor/contrib/snippet/browser/snippetSession.ts:259` |
 | P1-12 | **撤销/重做进不了命令体系** | 键硬编码在事件分支里，命令表没有 `editor.undo/redo` | ✅ `editor.undo` / `editor.redo` 进命令表与 Edit 菜单 | `vs/editor/browser/editorExtensions.ts:646` |
-| P1-13 | **无 cursorUndo（Ctrl+U 回上次光标位置）** | `crates/editor-core/src/lib.rs` 的 undo/redo 只回放文本 | ⬜ 未做 | `vs/editor/contrib/cursorUndo/browser/cursorUndo.ts:136` |
+| P1-13 | **无 cursorUndo（Ctrl+U 回上次光标位置）** | `crates/editor-core/src/lib.rs` 的 undo/redo 只回放文本 | ✅ `Ctrl+U` 把光标放回上次的位置；文字没动 | `vs/editor/contrib/cursorUndo/browser/cursorUndo.ts:136` |
 | P1-14 | **诊断丢了 relatedInformation / tags / code** | `crates/lsp/src/protocol.rs:272` 只有 range/severity/message/source，但 initialize 对外宣称支持 relatedInformation | ✅ 三个字段都读进来；tags 在问题行上标出来，relatedInformation 变成可跳转的子行 | `vs/workbench/contrib/markers/browser/markersView.ts` |
 | P1-15 | **semantic token 的 modifiers 全丢** | `crates/platform/src/services/semantic_tokens.rs:67` `chunks_exact(5)` 只取前 4 个，忽略 modifiers 位掩码 | ✅ 第 5 个字段读进来并解析成 modifier 名单 | `vs/editor/common/services/semanticTokensStyling.ts` |
 | P1-16 | **代码操作没有分组、没有 disabled 原因、没有 resolve** | `crates/lsp/src/protocol.rs:186` 无 `disabled` 字段；`code_action.rs:150` 把 kind 当普通文本画；请求无 `context.only` | ✅ 按 kind 分组（快速修复 / 重构 / 源代码操作）、disabled 项画出并写明原因、请求带 `context.only`、服务器留着改动时走 `codeAction/resolve` | `vs/editor/contrib/codeAction/browser/codeActionModel.ts` |
@@ -121,11 +122,9 @@
 
 ## 剩下的事（建议顺序）
 
-P0 与 P1 里没做的只剩两条，都不是「打字时那半秒」：
+P0 与 P1 里没做的只剩一条：
 
-1. **P1-13 cursorUndo（Ctrl+U 回上次光标位置）** —— 要在 `crates/editor-core`
-   里记光标位置，和现有的文本 undo 栈是两条线。
-2. **P1-11 片段同编号占位符不联动** —— 要给片段会话留状态，牵扯到
+1. **P1-11 片段同编号占位符不联动** —— 要给片段会话留状态，牵扯到
    `crates/platform/src/editor/completion.rs` 的占位符模型。
 
 P2 按原来的分组推进：
@@ -186,6 +185,24 @@ P2-13 DAP 异常断点 · P2-14 扩展贡献点。
 已知限制：**只支持单选区**。多选区时字符照旧替换所有选区——要支持多选区，
 得先给 `editor-core` 加一个「设置多个选区」的接口。
 
+### 光标的撤销（Ctrl+U）
+
+和 VS Code 的 `cursorUndo` 一样：**文字不动，光标回到上次的地方**。
+规则也照 `vscode-main/src/vs/editor/contrib/cursorUndo/browser/cursorUndo.ts`：
+
+- 挪光标、扩选、点选都把「刚才在哪儿」记下来；
+- **文字一变，栈就清空**——旧文字里的位置在新文字里不是位置了；
+- 栈最多 50 层，同一个位置连着记不算两层。
+
+编辑本身把光标放回该在的地方（自动包裹后把选区放回原文、补全落位后把光标
+放到词尾）**不算一次移动**——那是编辑的一部分，不是人挪了光标。
+
+所以 Ctrl+U 只在「没改文字、只是挪光标」的时候有用，这跟 VS Code 一样。
+
+键位：`editor.cursorUndo` = **Ctrl+U**（VS Code 也是 Ctrl+U）。
+VS Code 的光标重做是 Ctrl+Shift+U，本编辑器那个键给了「运行命令…」，
+所以**光标重做没有做**。
+
 ### 文件与编码
 
 - **另存为拒绝覆盖已存在的别的文件**（`WorkspaceError::AlreadyThere`）。这跟
@@ -241,7 +258,8 @@ P2-13 DAP 异常断点 · P2-14 扩展贡献点。
   （`crates/editor-core/src/lib.rs:866`）都在。
 - **撤销的「按资源分组」语义**：VS Code 的 `undoRedoService` 是单一栈按资源分组，
   我们用「每文档一条栈 + 跨文件组栈」达到了等价行为（`crates/platform/src/services/workspace_undo.rs`）。
-  真正缺的是 cursorUndo 与命令化（命令化已补，cursorUndo 未补）。
+  真正缺的是 cursorUndo 与命令化——**两个都补上了**（`editor.cursorUndo`，
+  Ctrl+U，见上面「光标的撤销」）。
 - **折叠**：能折的地方由语法树说了算，折叠状态记锚点，跟着文字走；
   `editor.foldAll`/`editor.unfoldAll`/`editor.toggleFold` 命令也在（`commands.rs:545-547`）。
   缺的是 LSP foldingRange 与按缩进折叠。
