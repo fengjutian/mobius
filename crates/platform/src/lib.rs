@@ -1571,6 +1571,19 @@ impl NativeApplication {
                 }
             }
         });
+        // The index of the meaning, if it was there the last time the editor
+        // was closed.
+        //
+        // It is a cache like the index of the symbols: a file that cannot be
+        // read is a file that is thrown away and made again, and the reason
+        // is said all the same.
+        let semantic_index = match the_semantic_index_of(settings_path.as_deref()) {
+            Ok(index) => index,
+            Err(error) => {
+                settings_errors.push(error);
+                None
+            }
+        };
         // The way the files are saved.
         let trim_trailing_whitespace = user_settings
             .flag(settings::TRIM_TRAILING_WHITESPACE)
@@ -1815,7 +1828,7 @@ impl NativeApplication {
             terminal_has_focus: false,
             search: None,
             search_index: search::SharedIndex::default(),
-            semantic_index: search::SharedSemanticIndex::default(),
+            semantic_index: search::SharedSemanticIndex::of(semantic_index),
             symbol_panel: None,
             symbol_index,
             quick_open: None,
@@ -14715,7 +14728,7 @@ impl NativeApplication {
         // The index in vectors is shared for the same reason, and it is made
         // in the background: it takes a vector for every block of every file
         // of the project.
-        panel.share_the_semantic_index(Arc::clone(&self.semantic_index));
+        panel.share_the_semantic_index(self.semantic_index.clone());
         // The door of the device: the index is background work, and it asks
         // the scheduler before it reads another file.
         panel.set_gate(self.gpu_gate.clone());
@@ -14766,18 +14779,21 @@ impl NativeApplication {
         if roots.is_empty() {
             return;
         }
-        let shared = Arc::clone(&self.semantic_index);
+        let shared = self.semantic_index.clone();
+        // The file the index is written to. It is known here and not in the
+        // thread, because the thread does not have the window.
+        let path = self.the_path_of_the_semantic_index();
         // The index is background work: the thread asks the scheduler of the
         // device before it reads another file, and waits when the frame has
         // no room for it.
         let gate = self.gpu_gate.clone();
         std::thread::spawn(move || {
             let backend = codeweaver_inference::the_backend();
-            let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
+            let mut guard = shared.lock();
             // An index of another project is of no use here: the project the
             // panel searches is the one the index is made of. The same goes
             // for an index of another model.
-            let stale = shared
+            let stale = guard
                 .as_ref()
                 .map(|index| {
                     index.roots() != roots.as_slice()
@@ -14792,17 +14808,43 @@ impl NativeApplication {
                 true
             };
             if stale {
-                *shared = Some(
+                *guard = Some(
                     codeweaver_workspace::semantic::SemanticIndex::build_with_gate(
                         &roots,
                         backend.as_ref(),
                         &mut ask,
                     ),
                 );
-            } else if let Some(index) = shared.as_mut() {
+            } else if let Some(index) = guard.as_mut() {
                 index.refresh_with_gate(&roots, backend.as_ref(), &mut ask);
             }
+            // The index is written down: the next run of the editor does not
+            // have to read the whole project again. It is written here, on
+            // this thread, because writing it on the thread of the window
+            // would make the window wait for a file of a few megabytes.
+            let problem = match path {
+                Some(path) => match guard.as_ref() {
+                    Some(index) => index
+                        .save_to(&path)
+                        .err()
+                        .map(|error| format!("语义索引没有写下来：{error}")),
+                    None => None,
+                },
+                None => None,
+            };
+            shared.say_the_problem(problem);
         });
+    }
+
+    /// The file the index of the meaning is written to.
+    ///
+    /// It is next to the file of the settings of the person, the same place
+    /// the index of the symbols goes: both are caches of the editor, and
+    /// neither is part of a project.
+    fn the_path_of_the_semantic_index(&self) -> Option<std::path::PathBuf> {
+        self.settings_path
+            .as_ref()
+            .map(|path| path.with_file_name("semantic.index"))
     }
 
     /// Handles the keys of the panel that lists the symbols.
@@ -15526,6 +15568,12 @@ impl NativeApplication {
     /// The search runs on a thread of its own, so the window has to wake up
     /// to hear what it found.
     fn pump_search(&mut self) -> bool {
+        // What happened to the index of the meaning is said out loud: an
+        // index that could not be written down is an index the next run of
+        // the editor has to make again.
+        if let Some(problem) = self.semantic_index.take_the_problem() {
+            self.status = Some(problem);
+        }
         let Some(panel) = self.search.as_mut() else {
             return false;
         };
@@ -20256,6 +20304,33 @@ fn push_agent_panel(
             family: TextFamily::SansSerif,
         },
     );
+}
+
+/// The index of the meaning that was written down, if it is there.
+///
+/// The file is next to the file of the settings of the person, the same place
+/// the index of the symbols goes: both are caches of the editor, and neither
+/// is part of a project.
+///
+/// A file that is not there is not a mistake: it is the first run, and the
+/// index is made when the panel of the search is opened. A file that is there
+/// and cannot be read **is** said out loud: the index is a cache, and a cache
+/// that cannot be read is made again, but the person is told why it was not
+/// there.
+fn the_semantic_index_of(
+    settings_path: Option<&std::path::Path>,
+) -> Result<Option<codeweaver_workspace::semantic::SemanticIndex>, String> {
+    let Some(path) = settings_path else {
+        return Ok(None);
+    };
+    let path = path.with_file_name("semantic.index");
+    if !path.exists() {
+        return Ok(None);
+    }
+    match codeweaver_workspace::semantic::SemanticIndex::load_from(&path) {
+        Ok(index) => Ok(Some(index)),
+        Err(error) => Err(format!("语义索引 {} 读不出来：{error}", path.display())),
+    }
 }
 
 #[cfg(test)]
@@ -30574,6 +30649,119 @@ mod tests {
         assert!(
             app.the_completion_may_leave_with(&local),
             "the model is on this machine, so the code may go"
+        );
+    }
+
+    /// The file the index of the meaning is written to.
+    #[test]
+    fn the_index_of_the_meaning_goes_next_to_the_settings() {
+        let directory = scratch_dir("semantic-index-path");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.settings_path = Some(directory.join("settings.json"));
+
+        let path = app
+            .the_path_of_the_semantic_index()
+            .expect("the path is there");
+
+        assert_eq!(path.file_name().unwrap(), "semantic.index");
+        assert_eq!(
+            path.parent().unwrap(),
+            directory.as_path(),
+            "the index is a cache of the editor, not of the project"
+        );
+    }
+
+    #[test]
+    fn there_is_no_index_of_the_meaning_on_the_first_run() {
+        let directory = scratch_dir("semantic-index-first-run");
+        let settings = directory.join("settings.json");
+
+        let index = the_semantic_index_of(Some(&settings)).expect("the file is not there yet");
+
+        assert!(index.is_none(), "there is nothing to read");
+    }
+
+    #[test]
+    fn the_index_of_the_meaning_is_read_back_from_the_disk() {
+        let directory = scratch_dir("semantic-index-read-back");
+        let project = scratch_project("semantic-index-read-back-project");
+        fs::write(project.join("main.rs"), "fn main() {}\n").unwrap();
+        let settings = directory.join("settings.json");
+        let backend = codeweaver_inference::the_backend();
+        let index = codeweaver_workspace::semantic::SemanticIndex::build(
+            std::slice::from_ref(&project),
+            backend.as_ref(),
+        );
+        index
+            .save_to(&settings.with_file_name("semantic.index"))
+            .expect("the index is written down");
+
+        let read_back = the_semantic_index_of(Some(&settings)).expect("the index is read");
+
+        let index = read_back.expect("there is an index");
+        assert_eq!(
+            index.roots(),
+            [project].as_slice(),
+            "the index is of that project"
+        );
+        assert!(index.files() >= 1, "the file of the project is in it");
+    }
+
+    #[test]
+    fn an_index_of_the_meaning_that_is_damaged_is_said_out_loud() {
+        let directory = scratch_dir("semantic-index-damaged");
+        let settings = directory.join("settings.json");
+        fs::write(settings.with_file_name("semantic.index"), "not an index").unwrap();
+
+        let problem = the_semantic_index_of(Some(&settings)).expect_err("the file cannot be read");
+
+        assert!(problem.contains("读不出来"), "got {problem}");
+    }
+
+    #[test]
+    fn the_index_of_the_meaning_is_written_down_and_read_back() {
+        let directory = scratch_dir("semantic-index-round-trip");
+        let project = scratch_project("semantic-index-round-trip-project");
+        let file = project.join("main.rs");
+        fs::write(&file, "fn main() { println!(\"hello\"); }\n").unwrap();
+        let settings = directory.join("settings.json");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.settings_path = Some(settings.clone());
+        app.start_the_semantic_index();
+
+        // The index is made on a thread of its own: the file is there when
+        // that thread is done.
+        let path = settings.with_file_name("semantic.index");
+        let mut waited = 0;
+        while !path.exists() && waited < 10_000 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            waited += 20;
+        }
+        assert!(path.exists(), "the index is written down");
+
+        let read_back = the_semantic_index_of(Some(&settings)).expect("the index is read");
+        let index = read_back.expect("there is an index");
+        assert_eq!(
+            index.roots(),
+            [project].as_slice(),
+            "the index is of that project"
+        );
+        assert!(index.files() >= 1, "the file of the project is in it");
+    }
+
+    #[test]
+    fn the_reason_the_index_of_the_meaning_was_not_written_is_said_out_loud() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.semantic_index
+            .say_the_problem(Some("语义索引没有写下来：没有地方了".to_owned()));
+
+        app.pump_search();
+
+        assert_eq!(
+            app.status.as_deref(),
+            Some("语义索引没有写下来：没有地方了"),
+            "the person is told why the next run has to make the index again"
         );
     }
 }

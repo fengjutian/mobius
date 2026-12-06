@@ -40,7 +40,51 @@ pub type SharedIndex = Arc<Mutex<Option<SearchIndex>>>;
 /// It is shared for the same reason as the index of the files: making it
 /// takes a vector for every block of every file of the project, and that is
 /// not worth doing twice.
-pub type SharedSemanticIndex = Arc<Mutex<Option<SemanticIndex>>>;
+///
+/// It is also **written down**, so that the next run of the editor does not
+/// have to read the whole project again. The index is written on a thread of
+/// its own, so the reason it could not be written waits here until the
+/// window asks for it.
+#[derive(Clone, Default)]
+pub struct SharedSemanticIndex {
+    /// The index itself, when there is one.
+    inner: Arc<Mutex<Option<SemanticIndex>>>,
+    /// Why the index could not be written down, when it could not.
+    problem: Arc<Mutex<Option<String>>>,
+}
+
+impl SharedSemanticIndex {
+    /// The shared index, with an index in it or without one.
+    pub fn of(index: Option<SemanticIndex>) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(index)),
+            problem: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// The index, with the lock on it.
+    pub fn lock(&self) -> std::sync::MutexGuard<'_, Option<SemanticIndex>> {
+        self.inner.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Says why the index could not be written down.
+    pub fn say_the_problem(&self, problem: Option<String>) {
+        let mut slot = self
+            .problem
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *slot = problem;
+    }
+
+    /// The problem the index had, and forgets it.
+    pub fn take_the_problem(&self) -> Option<String> {
+        let mut slot = self
+            .problem
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        slot.take()
+    }
+}
 
 /// The place of the box, from the left of the window.
 const BOX_LEFT: f32 = 16.0;
@@ -641,7 +685,7 @@ impl SearchPanel {
     /// window, and the files that did not change keep the vectors they had.
     fn start_the_search_by_meaning(&mut self, needle: String) -> bool {
         let roots = self.roots.clone();
-        let shared = Arc::clone(&self.semantic_index);
+        let shared = self.semantic_index.clone();
         let (sender, answers) = channel();
         let backend = codeweaver_inference::the_backend();
         // The index of the project is background work: the thread asks the
@@ -652,7 +696,7 @@ impl SearchPanel {
         self.status = format!("正在按意思找 {needle}…");
         std::thread::spawn(move || {
             let results = {
-                let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
+                let mut shared = shared.lock();
                 // An index of another project is of no use here: the project
                 // the panel searches is the one the index is made of. The
                 // same goes for an index of another model.
@@ -2087,5 +2131,35 @@ mod tests {
         };
         assert!(panel.press_sidebar_field(area, point));
         assert_eq!(panel.focus(), SearchFocus::Type);
+    }
+
+    #[test]
+    fn the_shared_index_holds_the_index_and_the_reason_it_was_not_written() {
+        let shared = SharedSemanticIndex::of(None);
+        assert!(shared.lock().is_none(), "there is no index yet");
+
+        shared.say_the_problem(Some("没有地方写了".to_owned()));
+        assert_eq!(
+            shared.take_the_problem().as_deref(),
+            Some("没有地方写了"),
+            "the reason waits until the window asks for it"
+        );
+        assert!(
+            shared.take_the_problem().is_none(),
+            "the reason is said only once"
+        );
+    }
+
+    #[test]
+    fn the_shared_index_is_the_same_one_in_every_hand() {
+        let shared = SharedSemanticIndex::of(None);
+        let other = shared.clone();
+        shared.say_the_problem(Some("写不下来".to_owned()));
+
+        assert_eq!(
+            other.take_the_problem().as_deref(),
+            Some("写不下来"),
+            "the hand that asks is not the hand that writes"
+        );
     }
 }
