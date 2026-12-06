@@ -6628,6 +6628,9 @@ impl NativeApplication {
             SideBarAction::ToggleDirectory(path) => {
                 self.toggle_explorer_directory(path);
             }
+            // The row a name is being typed into is the row the keys go to:
+            // a click on it does nothing else.
+            SideBarAction::Editing(_) => {}
             SideBarAction::ToggleExtension(id) => {
                 let id = id.clone();
                 self.toggle_extension(&id);
@@ -11394,7 +11397,9 @@ impl NativeApplication {
                             row.title.insert_str(0, "● ");
                         }
                     }
-                    rows
+                    // The name of a new file or folder is typed in the tree,
+                    // where the entry will stand, the way VS Code asks for it.
+                    self.rows_with_the_name_being_typed(rows, panel)
                 }
                 None => {
                     let mut open = sidebar::Row::text(self.translator.t("panel.explorer.open_folder"), "");
@@ -11691,6 +11696,83 @@ impl NativeApplication {
             ),
             Section::View { id, name, .. } => self.rows_of_a_view(id, name, panel),
         }
+    }
+
+    /// Puts the row whose name is being typed into the rows of the tree.
+    ///
+    /// VS Code asks for the name of a new file or folder **in the tree**: the
+    /// row stands where the entry will stand, the rows under it move down,
+    /// and the mark in front of the name is the mark of the file the name
+    /// would make. A name that is being changed takes the row of the entry it
+    /// belongs to.
+    fn rows_with_the_name_being_typed(
+        &self,
+        rows: Vec<SideBarRow>,
+        panel: Rect,
+    ) -> Vec<SideBarRow> {
+        let Some((edit, box_)) = self.explorer_edit.as_ref() else {
+            return rows;
+        };
+        let mut rows = rows;
+        match edit {
+            ExplorerEdit::NewFile(parent) | ExplorerEdit::NewFolder(parent) => {
+                let directory = matches!(edit, ExplorerEdit::NewFolder(_));
+                // The entry goes inside a directory that is selected, beside
+                // a file that is selected, and at the top of the tree when
+                // nothing is selected — the places VS Code puts it in.
+                let (index, depth) = match self.explorer_selection.as_ref() {
+                    Some(selected) if selected.is_dir() => rows
+                        .iter()
+                        .position(|row| {
+                            matches!(&row.action, SideBarAction::ToggleDirectory(path) if path == selected)
+                        })
+                        .map(|index| (index + 1, rows[index].depth + 1))
+                        .unwrap_or((0, 0)),
+                    Some(selected) => rows
+                        .iter()
+                        .position(|row| {
+                            matches!(
+                                &row.action,
+                                SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path)
+                                    if path == selected
+                            )
+                        })
+                        .map(|index| (index + 1, rows[index].depth))
+                        .unwrap_or((0, 0)),
+                    None => (0, 0),
+                };
+                let name = box_.text().trim().to_owned();
+                rows.insert(
+                    index.min(rows.len()),
+                    SideBarRow {
+                        title: box_.text().to_owned(),
+                        detail: String::new(),
+                        depth,
+                        directory,
+                        expanded: false,
+                        // The mark follows the name: a file that is being
+                        // named is marked as that kind of file.
+                        action: SideBarAction::Editing(parent.join(name)),
+                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    },
+                );
+            }
+            ExplorerEdit::Rename(path) => {
+                if let Some(row) = rows.iter_mut().find(|row| {
+                    matches!(
+                        &row.action,
+                        SideBarAction::OpenFile(open) | SideBarAction::ToggleDirectory(open)
+                            if open == path
+                    )
+                }) {
+                    row.title = box_.text().to_owned();
+                    row.action = SideBarAction::Editing(path.clone());
+                }
+            }
+            // A deletion is not a name that is typed into the tree.
+            ExplorerEdit::Delete(_) => {}
+        }
+        sidebar::list_rows(panel, rows)
     }
 
     fn problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
@@ -12959,6 +13041,19 @@ impl NativeApplication {
             self.status = Some("请先在资源管理器中选择目标".to_owned());
             return;
         };
+        // The name is typed where the entry will stand: the place is shown
+        // before the box takes the keys, and the folder the entry goes into is
+        // opened so that the row has somewhere to be. This is what VS Code
+        // does with the name of a new file or folder.
+        match &edit {
+            ExplorerEdit::NewFile(directory) | ExplorerEdit::NewFolder(directory) => {
+                self.show_the_row_of(directory);
+            }
+            ExplorerEdit::Rename(path) => {
+                self.show_the_row_of(path);
+            }
+            ExplorerEdit::Delete(_) => {}
+        }
         let prompt = match &edit {
             ExplorerEdit::NewFile(_) => "新文件名称",
             ExplorerEdit::NewFolder(_) => "新文件夹名称",
@@ -12974,6 +13069,12 @@ impl NativeApplication {
         {
             box_.set_text(name);
         }
+        self.status = Some(match &edit {
+            ExplorerEdit::NewFile(_) => "输入新文件名：Enter 创建，Esc 取消".to_owned(),
+            ExplorerEdit::NewFolder(_) => "输入新文件夹名：Enter 创建，Esc 取消".to_owned(),
+            ExplorerEdit::Rename(_) => "输入新名称：Enter 确认，Esc 取消".to_owned(),
+            ExplorerEdit::Delete(_) => self.status.clone().unwrap_or_default(),
+        });
         self.explorer_edit = Some((edit, box_));
     }
 
@@ -13003,6 +13104,7 @@ impl NativeApplication {
             }),
             _ => false,
         };
+        let new_file = matches!(edit, ExplorerEdit::NewFile(_));
         let changed = match edit {
             ExplorerEdit::NewFile(parent) => {
                 validate_explorer_name(trimmed)?;
@@ -13060,6 +13162,11 @@ impl NativeApplication {
         }
         if let Some(tree) = self.tree.as_mut() {
             let _ = tree.refresh();
+        }
+        // A file that was just made is the file the person wants to write in:
+        // VS Code opens it, and so does the editor.
+        if new_file && let Some(path) = changed.as_ref() {
+            self.open_file(path);
         }
         self.explorer_selection = changed.clone();
         Ok(changed)
@@ -19702,6 +19809,17 @@ fn build_scene(
             chrome.sidebar_actions,
             &mut ui_measurer,
         );
+        // The caret of a name that is being typed into the tree stands where
+        // the next character would go, the way the caret of a box does.
+        let name_caret = if chrome
+            .sidebar_rows
+            .iter()
+            .any(|row| matches!(row.action, SideBarAction::Editing(_)))
+        {
+            chrome.explorer_edit.map(RenameBox::caret)
+        } else {
+            None
+        };
         sidebar::draw(
             &mut scene,
             viewport,
@@ -19709,6 +19827,7 @@ fn build_scene(
             &chrome.sidebar_title,
             &buttons,
             chrome.sidebar_rows,
+            name_caret,
             &mut ui_measurer,
             theme,
         );
@@ -19914,6 +20033,7 @@ fn build_scene(
                     list,
                     list,
                     chrome.problems,
+                    None,
                     &mut ui_measurer,
                     theme,
                 )
@@ -23123,6 +23243,8 @@ mod tests {
     fn the_tab_key_walks_through_the_places_of_a_snippet() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.editor_mut().insert("abcdefgh").unwrap();
+        // The places of a snippet, and the place where the caret ends up when
+        // there is nothing left to fill in.
         app.snippet = Some(
             completion::SnippetSession::new(vec![
                 completion::SnippetPlaceholder {
@@ -23133,6 +23255,11 @@ mod tests {
                 completion::SnippetPlaceholder {
                     index: 2,
                     start: 5,
+                    end: 8,
+                },
+                completion::SnippetPlaceholder {
+                    index: 0,
+                    start: 8,
                     end: 8,
                 },
             ])
@@ -23146,6 +23273,35 @@ mod tests {
         app.modifiers = ModifiersState::SHIFT;
         assert!(app.handle_snippet_key(&named(NamedKey::Tab)));
         assert_eq!(app.editor().selection_ranges(), [TextOffset(0)..TextOffset(3)]);
+    }
+
+    #[test]
+    fn the_tab_key_at_the_end_of_a_snippet_finishes_it() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.editor_mut().insert("abcdefgh").unwrap();
+        app.snippet = Some(
+            completion::SnippetSession::new(vec![
+                completion::SnippetPlaceholder {
+                    index: 1,
+                    start: 0,
+                    end: 3,
+                },
+                completion::SnippetPlaceholder {
+                    index: 0,
+                    start: 8,
+                    end: 8,
+                },
+            ])
+            .expect("a snippet with places in it has a session"),
+        );
+
+        // The tab key goes to the place where the caret ends up, and the
+        // snippet is done.
+        assert!(app.handle_snippet_key(&named(NamedKey::Tab)));
+        assert_eq!(app.editor().selection_ranges(), [TextOffset(8)..TextOffset(8)]);
+        assert!(app.snippet.is_none(), "the snippet is finished");
+        // The tab key does not belong to the snippet any more.
+        assert!(!app.handle_snippet_key(&named(NamedKey::Tab)));
     }
 
     #[test]

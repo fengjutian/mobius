@@ -55,6 +55,12 @@ pub enum Action {
     UnstageGitPath(String),
     /// A directory of the tree is opened, or closed.
     ToggleDirectory(PathBuf),
+    /// The name of an entry is being typed in this row.
+    ///
+    /// The path is the one the entry has, or the one it is about to have: the
+    /// mark in front of the name is the mark of that kind of file, and it
+    /// follows the name while the name is typed.
+    Editing(PathBuf),
     /// An extension is switched on, or off.
     ///
     /// The id is the one the extension is known by: `publisher.name`.
@@ -280,6 +286,9 @@ pub fn hit(rows: &[Row], point: Point) -> Option<&Row> {
 fn file_path(action: &Action) -> Option<&Path> {
     match action {
         Action::OpenFile(path) | Action::OpenFileAt { path, .. } => Some(path),
+        // The mark of the row that is being named follows the name: it is the
+        // mark of the file the name would make.
+        Action::Editing(path) => Some(path),
         Action::None
         | Action::OpenFolder(_)
         | Action::ToggleSearchGroup(_)
@@ -303,6 +312,11 @@ pub fn draw(
     title: &str,
     buttons: &[TitleButton],
     rows: &[Row],
+    // Where the caret stands in the name that is being typed in one of the
+    // rows, counted in bytes. It is given for the row whose action is
+    // `Editing`, and for no other: a name that is not being typed has no
+    // caret of its own.
+    name_caret: Option<usize>,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
@@ -392,7 +406,7 @@ pub fn draw(
         );
     }
 
-    draw_rows(scene, viewport, panel, rows, measurer, theme);
+    draw_rows(scene, viewport, panel, rows, name_caret, measurer, theme);
 }
 
 pub fn draw_rows(
@@ -400,6 +414,8 @@ pub fn draw_rows(
     viewport: Rect,
     panel: Rect,
     rows: &[Row],
+    // Where the caret stands in the name of the row that is being named.
+    name_caret: Option<usize>,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
@@ -437,27 +453,61 @@ pub fn draw_rows(
             );
         }
         let path = file_path(&row.action);
-        let tree_entry = matches!(&row.action, Action::ToggleDirectory(_) | Action::OpenFile(_));
+        let editing = matches!(&row.action, Action::Editing(_));
+        let tree_entry =
+            matches!(&row.action, Action::ToggleDirectory(_) | Action::OpenFile(_) | Action::Editing(_));
         let icon_x = indent + if tree_entry { DISCLOSURE_WIDTH } else { 0.0 };
         let name_x = if row.directory || path.is_some() {
             icon_x + MARK_WIDTH
         } else {
             indent
         };
-        if row.directory {
-            let marker = if row.expanded {
-                icons::Icon::ChevronDown
-            } else {
-                icons::Icon::ChevronRight
-            };
-            icons::draw(
-                scene,
+        // The name that is being typed is typed into a field of its own, in
+        // the row where the entry will stand: the way VS Code asks for the
+        // name of a new file or folder. The field has the ground of an input,
+        // and the caret stands where the next character will go.
+        let field = Rect::new(
+            name_x - 4.0,
+            row.rect.origin.y + 1.0,
+            (panel.max_x() - name_x - PADDING + 4.0).max(1.0),
+            ROW_HEIGHT - 2.0,
+        );
+        if editing {
+            scene.push_quad(field, theme.window.input_background, panel);
+            scene.push_quad(
+                Rect::new(field.origin.x, field.origin.y, 1.0, field.size.height),
+                theme.window.focus_border,
                 panel,
-                Rect::new(indent, row.rect.origin.y + 5.0, DISCLOSURE_WIDTH, 12.0),
-                marker,
-                // The color of the name of a directory.
-                theme.window.side_bar_directory_foreground,
             );
+            scene.push_quad(
+                Rect::new(field.origin.x, field.origin.y, field.size.width, 1.0),
+                theme.window.focus_border,
+                panel,
+            );
+            scene.push_quad(
+                Rect::new(field.origin.x, field.max_y() - 1.0, field.size.width, 1.0),
+                theme.window.focus_border,
+                panel,
+            );
+        }
+        if row.directory {
+            // A row that is being named has no arrow yet: there is nothing
+            // under it to open.
+            if !editing {
+                let marker = if row.expanded {
+                    icons::Icon::ChevronDown
+                } else {
+                    icons::Icon::ChevronRight
+                };
+                icons::draw(
+                    scene,
+                    panel,
+                    Rect::new(indent, row.rect.origin.y + 5.0, DISCLOSURE_WIDTH, 12.0),
+                    marker,
+                    // The color of the name of a directory.
+                    theme.window.side_bar_directory_foreground,
+                );
+            }
             if tree_entry {
                 icons::draw(
                     scene, panel,
@@ -491,10 +541,12 @@ pub fn draw_rows(
                 18.0,
             ),
             TextStyle {
-                clip: panel,
+                clip: if editing { field } else { panel },
                 // The name of a directory and the name of a file are told
                 // apart by their color.
-                color: if row.directory {
+                color: if editing {
+                    theme.window.input_foreground
+                } else if row.directory {
                     theme.window.side_bar_directory_foreground
                 } else {
                     theme.window.side_bar_file_foreground
@@ -504,6 +556,21 @@ pub fn draw_rows(
                 family: TextFamily::SansSerif,
             },
         );
+        if editing {
+            let caret = name_caret.unwrap_or(row.title.len()).min(row.title.len());
+            let before = row.title.get(..caret).unwrap_or(&row.title);
+            let width = measurer.measure(before, 13.0).width;
+            scene.push_overlay_quad(
+                Rect::new(
+                    name_x + width + 1.0,
+                    row.rect.origin.y + 4.0,
+                    1.0,
+                    ROW_HEIGHT - 8.0,
+                ),
+                theme.window.editor_cursor_foreground,
+                field,
+            );
+        }
         if !row.detail.is_empty() {
             let width = measurer.measure(&row.detail, 12.0).width;
             scene.push_text(
