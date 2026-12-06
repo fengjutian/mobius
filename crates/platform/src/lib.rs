@@ -28730,7 +28730,14 @@ mod tests {
             app.handle_palette_key(&character(letter), Some(letter));
         }
         let palette = app.palette.as_ref().expect("the panel is open");
-        assert_eq!(palette.rows().len(), 1, "only one command is left");
+        // The word is found in more than one command — the panel is fuzzy —
+        // but the command that opens the settings is the one that matches the
+        // word best, so it is the one that is picked.
+        assert_eq!(
+            palette.rows().first().map(|row| row.command.id.as_str()),
+            Some("workbench.settings"),
+            "the command that matches the word best comes first"
+        );
 
         // Enter runs it: the settings panel opens.
         app.handle_palette_key(&named(NamedKey::Enter), None);
