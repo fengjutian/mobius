@@ -21,6 +21,7 @@ pub mod cache;
 pub mod ignore;
 pub mod index;
 pub mod search;
+pub mod secrets;
 pub mod semantic;
 pub mod tree;
 pub mod watch;

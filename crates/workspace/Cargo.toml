@@ -10,5 +10,14 @@ codeweaver-inference = { path = "../inference" }
 codeweaver-syntax = { path = "../syntax" }
 codeweaver-text = { path = "../text" }
 regex = "=1.13.1"
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 zed-path = { path = "../zed-path" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_System_Memory",
+] }
