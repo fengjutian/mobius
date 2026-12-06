@@ -23,6 +23,9 @@
 //! [ADR-0013]: ../../../docs/adr/0013-inference-backend.md
 
 pub mod completion;
+pub mod router;
+
+pub use router::{Placement, Privacy, Route, RouteError, Router, Task};
 
 use std::{fmt, sync::Arc};
 
@@ -37,6 +40,19 @@ pub const EMBEDDING_MODEL: &str = "CODEWEAVER_EMBEDDING_MODEL";
 
 /// The model that is asked for when the server is not told which one to use.
 pub const DEFAULT_MODEL: &str = "nomic-embed-text";
+
+/// The environment variable that says how the agent endpoint is started.
+///
+/// The agent endpoint is a program of its own; it answers the questions about
+/// the place ([ADR-0013] §2), and it is the one way out of the editor that
+/// this crate knows of.
+pub const AGENT_COMMAND: &str = "CODEWEAVER_ACP_COMMAND";
+
+/// The name the agent endpoint goes by in the routing table.
+pub const AGENT_MODEL: &str = "agent";
+
+/// The name the vector that is worked out in the process goes by.
+pub const LEXICAL_MODEL: &str = "lexical";
 
 /// How many numbers the lexical vector has.
 ///
@@ -141,6 +157,12 @@ pub struct HttpBackend {
     base_url: String,
     /// The model the server should use.
     model: String,
+    /// The name the editor shows: the model, and where it is.
+    ///
+    /// Where it is matters as much as which model it is: the same model on
+    /// this machine and the same model across the city are not the same thing
+    /// to the person whose code is going there.
+    label: String,
     client: Arc<dyn HttpClient>,
 }
 
@@ -149,9 +171,16 @@ impl HttpBackend {
     pub fn new(base_url: impl Into<String>, model: impl Into<String>) -> Result<Self, EmbedError> {
         let client = reqwest_client::ReqwestClient::proxy_and_user_agent(None, "CodeWeaver")
             .map_err(|error| EmbedError::Unreachable(error.to_string()))?;
+        let base_url = base_url.into();
+        let model = model.into();
+        let placement = match router::placement_of(&base_url) {
+            Placement::Local => "本机",
+            Placement::Remote => "远程",
+        };
         Ok(Self {
-            base_url: base_url.into(),
-            model: model.into(),
+            label: format!("{model}（{placement}）"),
+            base_url,
+            model,
             client: Arc::new(client),
         })
     }
@@ -190,7 +219,7 @@ struct OneVector {
 
 impl EmbeddingBackend for HttpBackend {
     fn name(&self) -> &str {
-        &self.model
+        &self.label
     }
 
     fn dimensions(&self) -> usize {
@@ -311,7 +340,7 @@ impl Default for LexicalBackend {
 
 impl EmbeddingBackend for LexicalBackend {
     fn name(&self) -> &str {
-        "词法向量（没有模型）"
+        "词法向量（没有模型，本机）"
     }
 
     fn dimensions(&self) -> usize {
@@ -329,10 +358,27 @@ impl EmbeddingBackend for LexicalBackend {
 
 /// The backend the editor uses.
 ///
-/// The server is used when there is one, and the lexical vector is used when
-/// there is not: the editor does not lose the feature because no model was
+/// The routing table decides where the vectors come from: the server when the
+/// table names one, and the vector that is worked out in this process when the
+/// table does not. The editor does not lose the feature because no model was
 /// installed, and it says which of the two answered.
 pub fn the_backend() -> Box<dyn EmbeddingBackend> {
+    the_backend_for(Privacy::MayLeave)
+}
+
+/// The backend for a kind of work, with the privacy mark taken into account.
+///
+/// The mark is read, not guessed ([ADR-0014] §5): when the data must not
+/// leave this machine, only the routes that are on this machine are allowed,
+/// and the vector that is worked out in the process is one of them.
+pub fn the_backend_for(privacy: Privacy) -> Box<dyn EmbeddingBackend> {
+    let router = Router::from_env();
+    let Ok(route) = router.route_for(Task::Embedding, privacy) else {
+        return Box::new(LexicalBackend::default());
+    };
+    if route.model == LEXICAL_MODEL {
+        return Box::new(LexicalBackend::default());
+    }
     backend_from_env().unwrap_or_else(|_| Box::new(LexicalBackend::default()))
 }
 
@@ -476,6 +522,23 @@ mod tests {
         assert_eq!(
             backend.vector_of("save the file"),
             backend.vector_of("save the file")
+        );
+    }
+
+    #[test]
+    fn the_name_of_the_server_says_where_it_is() {
+        let local = HttpBackend::new("http://127.0.0.1:11434", "qwen").expect("the client is made");
+        assert_eq!(local.name(), "qwen（本机）");
+        let remote =
+            HttpBackend::new("https://api.example.com", "gpt").expect("the client is made");
+        assert_eq!(remote.name(), "gpt（远程）");
+    }
+
+    #[test]
+    fn the_vector_that_is_worked_out_here_says_that_it_is_here() {
+        assert_eq!(
+            LexicalBackend::default().name(),
+            "词法向量（没有模型，本机）"
         );
     }
 

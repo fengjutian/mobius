@@ -37,7 +37,7 @@ impl EndpointSettings {
     /// directory comes from `CODEWEAVER_ACP_CWD`, and defaults to the
     /// editor's own working directory.
     pub fn from_env() -> Option<Self> {
-        let program = env::var("CODEWEAVER_ACP_COMMAND").ok()?;
+        let program = env::var(codeweaver_inference::AGENT_COMMAND).ok()?;
         let args = env::var("CODEWEAVER_ACP_ARGS")
             .unwrap_or_default()
             .split_whitespace()

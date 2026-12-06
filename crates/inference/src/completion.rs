@@ -229,15 +229,29 @@ impl CompletionBackend for HttpBackend {
 ///
 /// There is none when no model is named: the editor cannot write code on its
 /// own, and it does not pretend to.
+///
+/// The route comes from the routing table ([ADR-0013] §2), so the policy about
+/// where the work goes lives in one place instead of in this function.
 pub fn backend_from_env() -> Result<Arc<dyn CompletionBackend>, CompletionError> {
-    let Ok(url) = std::env::var(COMPLETION_URL) else {
-        return Err(CompletionError::NotConfigured);
-    };
-    if url.trim().is_empty() {
-        return Err(CompletionError::NotConfigured);
-    }
+    let router = crate::Router::from_env();
+    let route = router
+        .route(crate::Task::Completion)
+        .map_err(|_| CompletionError::NotConfigured)?;
     let model = std::env::var(COMPLETION_MODEL).unwrap_or_else(|_| DEFAULT_MODEL.to_owned());
-    Ok(Arc::new(HttpBackend::new(url.trim(), model)?))
+    Ok(Arc::new(HttpBackend::new(route.endpoint.trim(), model)?))
+}
+
+/// The backend for a kind of work, with the privacy mark taken into account.
+///
+/// When the data must not leave this machine, a remote endpoint is not a
+/// fallback but a leak: the request is refused, and the editor says so.
+pub fn backend_for(privacy: crate::Privacy) -> Result<Arc<dyn CompletionBackend>, CompletionError> {
+    let router = crate::Router::from_env();
+    let route = router
+        .route_for(crate::Task::Completion, privacy)
+        .map_err(|_| CompletionError::NotConfigured)?;
+    let model = std::env::var(COMPLETION_MODEL).unwrap_or_else(|_| DEFAULT_MODEL.to_owned());
+    Ok(Arc::new(HttpBackend::new(route.endpoint.trim(), model)?))
 }
 
 /// How long the editor waits for an answer.

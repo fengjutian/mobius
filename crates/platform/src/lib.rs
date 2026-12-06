@@ -1205,6 +1205,13 @@ pub struct NativeApplication {
     /// The material is a piece of the context of the request: it is shown in
     /// the panel of the agent, and it travels with the question.
     pending_material: Vec<codeweaver_context::Piece>,
+    /// Whether the context of the last snapshot is marked "only this
+    /// machine".
+    ///
+    /// The mark is written by whoever built the snapshot
+    /// ([ADR-0014] §5); the routing table reads it and decides whether the
+    /// context may go where the agent endpoint is ([ADR-0013] §2).
+    context_is_local_only: bool,
     /// The command that was last run in the terminal.
     terminal_last_command: String,
     /// The command that is being typed in the terminal.
@@ -1839,6 +1846,7 @@ impl NativeApplication {
     gpu_gate: gpu_gate::GpuGate::open(),
     export_picture: None,
     pending_material: Vec::new(),
+    context_is_local_only: false,
     terminal_last_command: String::new(),
     terminal_command: String::new(),
         };
@@ -6549,6 +6557,9 @@ impl NativeApplication {
             &diagnostics,
             &codeweaver_context::BudgetPolicy::default(),
         );
+        // The mark of the snapshot is kept: the routing table reads it when
+        // the context is about to be sent ([ADR-0014] §5).
+        self.context_is_local_only = snapshot.local_only;
         let material = self.pending_material.clone();
         let Some(session) = self.agent.as_mut() else {
             return;
@@ -8481,8 +8492,34 @@ impl NativeApplication {
     /// once the window wakes up — the same way the answer of the language
     /// server is. Returns whether something the user can see changed.
     fn pump_inline(&mut self) -> bool {
+        // The same door as the agent's: a file the project keeps out does not
+        // go to an endpoint that is somewhere else ([ADR-0014] §5). Nothing is
+        // said about it: the interactive layer never interrupts a person who
+        // is typing ([ADR-0013] §5).
+        if !self.the_completion_may_leave() {
+            return false;
+        }
         let editor = &self.panes[front_tab(&self.groups)].editor;
         self.inline.poll(editor)
+    }
+
+    /// Whether the code around the caret may go where the completion
+    /// endpoint is.
+    fn the_completion_may_leave(&self) -> bool {
+        let router = codeweaver_inference::Router::from_env();
+        self.the_completion_may_leave_with(&router)
+    }
+
+    /// Whether the code around the caret may go where the completion
+    /// endpoint is.
+    fn the_completion_may_leave_with(&self, router: &codeweaver_inference::Router) -> bool {
+        if !self.the_front_file_is_kept_out() {
+            return true;
+        }
+        router.allows(
+            codeweaver_inference::Task::Completion,
+            codeweaver_inference::Privacy::LocalOnly,
+        )
     }
 
     /// Asks the server what could come next at the caret.
@@ -10992,6 +11029,14 @@ impl NativeApplication {
         // The files the user may send travel with the question, and the list
         // is up to date before it is read.
         self.refresh_agent_context();
+        if self.agent.is_none() {
+            return false;
+        }
+        // The door of the privacy: a context that is marked "only this
+        // machine" does not go to an endpoint that is somewhere else.
+        if !self.the_context_may_leave() {
+            return false;
+        }
         let context = self.chosen_context();
         let Some(session) = self.agent.as_mut() else {
             return false;
@@ -11012,6 +11057,47 @@ impl NativeApplication {
         }
     }
 
+    /// Whether the context may go where the agent endpoint is.
+    ///
+    /// The table is the one the environment asks for.
+    fn the_context_may_leave(&mut self) -> bool {
+        let router = codeweaver_inference::Router::from_env();
+        self.the_context_may_leave_with(&router)
+    }
+
+    /// Whether the context may go where the agent endpoint is.
+    ///
+    /// The mark on the snapshot decides ([ADR-0014] §5), and the routing table
+    /// knows where the endpoint is ([ADR-0013] §2). A context that is marked
+    /// "only this machine" and an endpoint that is somewhere else do not go
+    /// together: the question is not sent, and the person is told why.
+    ///
+    /// The agent endpoint is a program on this machine, but the model behind
+    /// it may not be: the editor cannot see that, so the endpoint counts as
+    /// "somewhere else" until the user says it is local
+    /// (`CODEWEAVER_AGENT_LOCAL=1`).
+    fn the_context_may_leave_with(&mut self, router: &codeweaver_inference::Router) -> bool {
+        let marked = self.context_is_local_only
+            || self.pending_material.iter().any(|piece| piece.local_only);
+        if !marked {
+            return true;
+        }
+        match router.route_for(
+            codeweaver_inference::Task::Question,
+            codeweaver_inference::Privacy::LocalOnly,
+        ) {
+            Ok(_) => true,
+            Err(error) => {
+                self.status = Some(format!(
+                    "这份上下文标记为仅本机，没有发出去：{error}。\
+                     如果那个端点确实在本机，设 {} = 1。",
+                    codeweaver_inference::router::AGENT_LOCAL
+                ));
+                false
+            }
+        }
+    }
+
     /// Asks the agent one question about something of the editor.
     ///
     /// This is the **one action** of the five features: the selection, the
@@ -11022,6 +11108,16 @@ impl NativeApplication {
     fn ask_the_agent_about(&mut self, question: ai_ask::Question) -> bool {
         self.agent_panel_open = true;
         self.pending_material = question.pieces();
+        // The material comes from the place the question is about. When that
+        // place is a file the project keeps out, the material may not leave
+        // the machine either ([ADR-0014] §5).
+        if self.the_front_file_is_kept_out() {
+            for piece in &mut self.pending_material {
+                if !piece.local_only {
+                    *piece = piece.clone().local();
+                }
+            }
+        }
         let asked = self.start_agent_turn_with_prompt(question.question.clone());
         if !asked {
             // The agent is not there yet: the question waits for it, and the
@@ -11033,6 +11129,12 @@ impl NativeApplication {
             self.status = Some(format!("{}：{said}", question.title));
         }
         asked
+    }
+
+    /// Whether the file that is on screen is one the project keeps out.
+    fn the_front_file_is_kept_out(&self) -> bool {
+        let front = front_tab(&self.groups);
+        self.panes.get(front).is_some_and(|pane| pane.kept_out)
     }
 
     /// Asks the agent to explain the code that is selected.
@@ -30369,6 +30471,110 @@ mod tests {
         ] {
             assert!(commands.contains(&id), "the menu offers {id}: {commands:?}");
         }
+    }
+
+    /// A routing table with one agent endpoint that is not on this machine.
+    fn an_agent_that_is_not_local() -> codeweaver_inference::Router {
+        codeweaver_inference::Router::of(vec![codeweaver_inference::Route::remote(
+            codeweaver_inference::Task::Question,
+            "the-agent",
+            "the-agent",
+        )])
+    }
+
+    #[test]
+    fn a_context_that_is_not_marked_may_leave() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.context_is_local_only = false;
+
+        assert!(
+            app.the_context_may_leave_with(&an_agent_that_is_not_local()),
+            "a context that is not marked goes where the agent is"
+        );
+    }
+
+    #[test]
+    fn a_context_marked_local_only_does_not_go_to_an_endpoint_that_is_not_local() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.context_is_local_only = true;
+
+        assert!(
+            !app.the_context_may_leave_with(&an_agent_that_is_not_local()),
+            "the context stays here"
+        );
+        let status = app.status.clone().expect("the editor says something");
+        assert!(status.contains("仅本机"), "got {status}");
+        assert!(status.contains("没有发出去"), "got {status}");
+    }
+
+    #[test]
+    fn a_context_marked_local_only_goes_to_an_endpoint_that_is_local() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.context_is_local_only = true;
+        let router = codeweaver_inference::Router::of(vec![codeweaver_inference::Route::local(
+            codeweaver_inference::Task::Question,
+            "the-agent",
+            "the-agent",
+        )]);
+
+        assert!(
+            app.the_context_may_leave_with(&router),
+            "the endpoint is on this machine, so the context may go"
+        );
+    }
+
+    #[test]
+    fn the_material_of_a_file_the_project_keeps_out_may_not_leave() {
+        let directory = scratch_dir("material-kept-out");
+        std::fs::create_dir_all(directory.join(".git")).unwrap();
+        std::fs::write(directory.join(".gitignore"), "notes.md\n").unwrap();
+        let file = directory.join("notes.md");
+        std::fs::write(&file, "the first line\n").unwrap();
+
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        assert!(
+            app.the_front_file_is_kept_out(),
+            "the project keeps this file out"
+        );
+
+        app.ask_about_the_selection();
+
+        let material = the_material(&app);
+        assert_eq!(material.len(), 1, "the question carries one piece");
+        assert!(
+            material[0].local_only,
+            "the material of a file that stays here may not leave"
+        );
+    }
+
+    #[test]
+    fn the_code_of_a_file_the_project_keeps_out_is_not_sent_to_a_remote_completion() {
+        let directory = scratch_dir("completion-kept-out");
+        std::fs::create_dir_all(directory.join(".git")).unwrap();
+        std::fs::write(directory.join(".gitignore"), "notes.md\n").unwrap();
+        let file = directory.join("notes.md");
+        std::fs::write(&file, "the first line\n").unwrap();
+
+        let app = NativeApplication::new(Some(file)).expect("the application starts");
+        let remote = codeweaver_inference::Router::of(vec![codeweaver_inference::Route::remote(
+            codeweaver_inference::Task::Completion,
+            "https://api.example.com",
+            "gpt",
+        )]);
+        assert!(
+            !app.the_completion_may_leave_with(&remote),
+            "the code around the caret stays here"
+        );
+
+        let local = codeweaver_inference::Router::of(vec![codeweaver_inference::Route::local(
+            codeweaver_inference::Task::Completion,
+            "http://127.0.0.1:1234",
+            "qwen",
+        )]);
+        assert!(
+            app.the_completion_may_leave_with(&local),
+            "the model is on this machine, so the code may go"
+        );
     }
 }
 
