@@ -394,7 +394,14 @@ impl CommandRegistry {
     }
 
     /// The command that the key runs, if there is one.
-    pub fn by_key(&self, pressed: &PressedKey) -> Option<&Command> {
+    /// The first command whose key is the one that was pressed.
+    ///
+    /// The window reads every command that matches instead of only the first
+    /// one: the tree of the Explorer and the text share keys, and which one
+    /// has it is said by their conditions. This is the shortcut for the
+    /// callers that know there is only one.
+    #[cfg(test)]
+    pub fn by_key<'a>(&'a self, pressed: &'a PressedKey) -> Option<&'a Command> {
         self.matching(pressed).next()
     }
 
@@ -446,7 +453,17 @@ impl CommandRegistry {
                 let Some(other_key) = other.keybinding.as_ref() else {
                     continue;
                 };
-                if keybinding == other_key {
+                if keybinding != other_key {
+                    continue;
+                }
+                // A key of the tree and a key of the text are the same key
+                // and no conflict: the part of the window that has the
+                // keyboard says which command it is. Two commands of the same
+                // part are a conflict, and so are two commands without a
+                // condition.
+                let tree_and_text = matches!(command.when, When::ExplorerFocus)
+                    != matches!(other.when, When::ExplorerFocus);
+                if !tree_and_text {
                     conflicts.push(Conflict {
                         keybinding: keybinding.clone(),
                         first: command.id.clone(),
@@ -565,12 +582,37 @@ pub fn default_registry() -> CommandRegistry {
         command("explorer.collapseAll", "折叠资源管理器中的文件夹", "文件", "ctrl+alt+shift+c", When::Always),
         command("explorer.newFile", "资源管理器：新建文件", "文件", "ctrl+alt+shift+n", When::Always),
         command("explorer.newFolder", "资源管理器：新建文件夹", "文件", "ctrl+alt+shift+f", When::Always),
-        command("explorer.rename", "资源管理器：重命名", "文件", "ctrl+alt+shift+r", When::Always),
-        command("explorer.delete", "资源管理器：删除", "文件", "ctrl+alt+shift+d", When::Always),
-        command("explorer.copy", "资源管理器：复制", "文件", "ctrl+alt+shift+y", When::Always),
-        command("explorer.cut", "资源管理器：剪切", "文件", "ctrl+alt+shift+x", When::Always),
-        command("explorer.paste", "资源管理器：粘贴", "文件", "ctrl+alt+shift+v", When::Always),
+        // The keys of the Explorer are the keys of the text while the text has
+        // them, and the keys of the tree while the tree does: F2 renames the
+        // name at the caret, and the file that is picked in the tree.
+        command("explorer.rename", "资源管理器：重命名", "文件", "f2", When::ExplorerFocus),
+        command("explorer.delete", "资源管理器：删除", "文件", "delete", When::ExplorerFocus),
+        command("explorer.copy", "资源管理器：复制", "文件", "ctrl+c", When::ExplorerFocus),
+        command("explorer.cut", "资源管理器：剪切", "文件", "ctrl+x", When::ExplorerFocus),
+        command("explorer.paste", "资源管理器：粘贴", "文件", "ctrl+v", When::ExplorerFocus),
+        command("explorer.undoDelete", "资源管理器：撤销删除", "文件", "ctrl+z", When::ExplorerFocus),
         command("explorer.copyPath", "资源管理器：复制路径", "文件", "ctrl+alt+shift+p", When::Always),
+        command(
+            "explorer.copyRelativePath",
+            "资源管理器：复制相对路径",
+            "文件",
+            "ctrl+alt+shift+u",
+            When::ExplorerFocus,
+        ),
+        command(
+            "explorer.revealInOs",
+            "资源管理器：在文件管理器中显示",
+            "文件",
+            "ctrl+alt+shift+o",
+            When::ExplorerFocus,
+        ),
+        command(
+            "explorer.openInTerminal",
+            "资源管理器：在终端中打开",
+            "文件",
+            "ctrl+alt+shift+t",
+            When::ExplorerFocus,
+        ),
         command("explorer.reveal", "资源管理器：定位当前文件", "文件", "alt+shift+e", When::HasFile),
         command("editor.format", "格式化文档", "编辑", "alt+shift+f", When::HasFile),
         // The three commands of the clipboard. The keys are the ones that

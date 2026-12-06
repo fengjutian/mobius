@@ -33,6 +33,7 @@ vt100 = "=0.15.2"
 serde_json.workspace = true
 serde_yaml = "0.9"
 pulldown-cmark = { version = "0.13", default-features = false }
+regex = "=1.13.1"
 tracing.workspace = true
 tracing-log = "0.2"
 tracing-subscriber.workspace = true

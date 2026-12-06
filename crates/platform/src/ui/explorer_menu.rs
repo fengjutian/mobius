@@ -11,6 +11,9 @@ pub enum Action {
     Cut,
     Paste,
     CopyPath,
+    CopyRelativePath,
+    RevealInOs,
+    OpenInTerminal,
     NewFile,
     NewFolder,
     Rename,
@@ -30,6 +33,9 @@ impl Action {
             Self::Cut => "剪切",
             Self::Paste => "粘贴",
             Self::CopyPath => "复制路径",
+            Self::CopyRelativePath => "复制相对路径",
+            Self::RevealInOs => "在文件管理器中显示",
+            Self::OpenInTerminal => "在终端中打开",
             Self::NewFile => "新建文件",
             Self::NewFolder => "新建文件夹",
             Self::Rename => "重命名",
@@ -57,6 +63,7 @@ impl ExplorerMenu {
         }
         actions.extend([Action::Rename, Action::Delete]);
         actions.extend([Action::Copy, Action::Cut, Action::Paste, Action::CopyPath]);
+        actions.extend([Action::CopyRelativePath, Action::RevealInOs, Action::OpenInTerminal]);
         Self { path, origin, actions, selected: Some(0) }
     }
 
@@ -181,7 +188,8 @@ mod tests {
     fn a_file_has_only_file_actions() {
         let menu = ExplorerMenu::new(PathBuf::from("src/main.rs"), Point { x: 10.0, y: 10.0 });
         assert_eq!(menu.actions, vec![Action::Preview, Action::Rename, Action::Delete,
-            Action::Copy, Action::Cut, Action::Paste, Action::CopyPath]);
+            Action::Copy, Action::Cut, Action::Paste, Action::CopyPath,
+            Action::CopyRelativePath, Action::RevealInOs, Action::OpenInTerminal]);
     }
 
     #[test]

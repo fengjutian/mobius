@@ -2,7 +2,7 @@
 //!
 //! They are written the way VS Code writes them:
 //! `editorTextFocus && !editorReadonly`, `resourceLangId == rust`,
-//! `editorHasSelection || terminalFocus`.
+//! `editorHasSelection || terminalFocus`, `resourceFilename =~ /\.md$/`.
 //! The text is read into a tree of [`Clause`]s, and the tree is then asked
 //! whether it holds, with the editor as it is now ([`ContextKeys`]).
 //!
@@ -20,6 +20,8 @@
 
 use std::collections::HashMap;
 
+use regex::{Regex, RegexBuilder};
+
 /// The value of a context key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ContextValue {
@@ -33,7 +35,7 @@ impl ContextValue {
     /// What the value says when it is read as text.
     ///
     /// A bool reads as `true` or `false`, so it can be compared with a word.
-    fn as_text(&self) -> &str {
+    pub fn as_text(&self) -> &str {
         match self {
             ContextValue::Bool(true) => "true",
             ContextValue::Bool(false) => "false",
@@ -44,7 +46,7 @@ impl ContextValue {
     /// Whether the value counts as being there.
     ///
     /// An empty text counts as nothing: an empty thing is not a thing.
-    fn is_truthy(&self) -> bool {
+    pub fn is_truthy(&self) -> bool {
         match self {
             ContextValue::Bool(value) => *value,
             ContextValue::Text(text) => !text.is_empty(),
@@ -129,6 +131,14 @@ pub enum Clause {
         /// The value it is compared with.
         value: String,
     },
+    /// One context key matched by a regular expression:
+    /// `resourceFilename =~ /\.md$/`.
+    Matches {
+        /// The key that is matched.
+        key: String,
+        /// The pattern it is matched by.
+        pattern: Pattern,
+    },
     /// Negation: `!editorReadonly`.
     Not(Box<Clause>),
     /// And: `a && b`.
@@ -136,6 +146,61 @@ pub enum Clause {
     /// Or: `a || b`.
     Or(Box<Clause>, Box<Clause>),
 }
+
+/// A regular expression, read once and kept.
+///
+/// The pattern is written the way VS Code writes it: `/pattern/flags`. The
+/// text is kept as well, because the regex itself cannot be compared: two
+/// patterns are the same when the text of them is the same.
+#[derive(Clone, Debug)]
+pub struct Pattern {
+    /// The pattern as it was written.
+    text: String,
+    /// The regex that was read out of it.
+    regex: Regex,
+}
+
+impl Pattern {
+    /// Reads a pattern.
+    ///
+    /// The flags are the ones VS Code knows: `i` (the case does not matter),
+    /// `m` (the line ends are the ends of lines) and `s` (the dot is also
+    /// the end of a line). A pattern that cannot be read is **said to be
+    /// wrong**, so that the person can fix it.
+    pub fn new(pattern: &str, flags: &str) -> Result<Self, String> {
+        let regex = RegexBuilder::new(pattern)
+            .case_insensitive(flags.contains('i'))
+            .multi_line(flags.contains('m'))
+            .dot_matches_new_line(flags.contains('s'))
+            .build()
+            .map_err(|error| format!("正则 /{pattern}/ 读不出来：{error}"))?;
+        Ok(Pattern {
+            text: format!("/{pattern}/{flags}"),
+            regex,
+        })
+    }
+
+    /// Whether the text matches the pattern.
+    ///
+    /// It is a **part** of the text that has to match: `/\.md$/` matches
+    /// "readme.md", the way VS Code's `RegExp.test` does.
+    pub fn matches(&self, text: &str) -> bool {
+        self.regex.is_match(text)
+    }
+
+    /// The pattern as it was written.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for Pattern {}
 
 impl Clause {
     /// Whether the condition holds with the keys as they are now.
@@ -153,6 +218,10 @@ impl Clause {
             Clause::NotEqual { key, value } => match keys.get(key) {
                 Some(found) => found.as_text() != value,
                 None => true,
+            },
+            Clause::Matches { key, pattern } => match keys.get(key) {
+                Some(found) => pattern.matches(found.as_text()),
+                None => false,
             },
             Clause::Not(inner) => !inner.allows(keys),
             Clause::And(left, right) => left.allows(keys) && right.allows(keys),
@@ -175,6 +244,7 @@ impl Clause {
             Clause::Key(key) => key.clone(),
             Clause::Equal { key, value } => format!("{key} == {value}"),
             Clause::NotEqual { key, value } => format!("{key} != {value}"),
+            Clause::Matches { key, pattern } => format!("{key} =~ {}", pattern.text()),
             Clause::Not(inner) => {
                 let text = format!("!{}", inner.text_with(3));
                 if self.tightness() < tightness {
@@ -209,6 +279,7 @@ impl Clause {
     fn tightness(&self) -> u8 {
         match self {
             Clause::Always | Clause::Key(_) | Clause::Equal { .. } | Clause::NotEqual { .. } => 4,
+            Clause::Matches { .. } => 4,
             Clause::Not(_) => 3,
             Clause::And(_, _) => 2,
             Clause::Or(_, _) => 1,
@@ -253,6 +324,10 @@ enum Token {
     Equal,
     /// `!=`
     NotEqual,
+    /// `=~`
+    RegexOp,
+    /// A regular expression: `/pattern/flags`.
+    Regex { pattern: String, flags: String },
     /// `(`
     Open,
     /// `)`
@@ -269,6 +344,8 @@ fn describe(token: &Token) -> String {
         Token::Or => "||".to_owned(),
         Token::Equal => "==".to_owned(),
         Token::NotEqual => "!=".to_owned(),
+        Token::RegexOp => "=~".to_owned(),
+        Token::Regex { pattern, flags } => format!("/{pattern}/{flags}"),
         Token::Open => "(".to_owned(),
         Token::Close => ")".to_owned(),
     }
@@ -307,6 +384,9 @@ fn lex(text: &str) -> Result<Vec<Token>, String> {
             '=' => {
                 if chars.get(at + 1) == Some(&'=') {
                     tokens.push(Token::Equal);
+                    at += 2;
+                } else if chars.get(at + 1) == Some(&'~') {
+                    tokens.push(Token::RegexOp);
                     at += 2;
                 } else {
                     return Err("when 子句里的 = 读不出来：比较要写成 ==".to_owned());
@@ -348,6 +428,13 @@ fn lex(text: &str) -> Result<Vec<Token>, String> {
                 }
                 tokens.push(Token::Quoted(word));
             }
+            '/' => {
+                // A regular expression, the way VS Code writes it:
+                // `/pattern/flags`. The slash that is in the pattern is
+                // escaped, or it is inside a character class.
+                let (pattern, flags) = read_the_regex(&chars, &mut at)?;
+                tokens.push(Token::Regex { pattern, flags });
+            }
             _ if is_word_char(ch) => {
                 let mut word = String::new();
                 while at < chars.len() && is_word_char(chars[at]) {
@@ -360,6 +447,61 @@ fn lex(text: &str) -> Result<Vec<Token>, String> {
         }
     }
     Ok(tokens)
+}
+
+/// Reads the regular expression that starts at the slash.
+///
+/// The pattern is the way VS Code writes it: `/pattern/flags`. The slash
+/// that ends the pattern is the first one that is neither escaped nor
+/// inside a character class. The letters after it are the flags.
+///
+/// A pattern that is not closed is **said to be wrong**: a condition that
+/// cannot be read is named, not guessed.
+fn read_the_regex(chars: &[char], at: &mut usize) -> Result<(String, String), String> {
+    *at += 1;
+    let mut pattern = String::new();
+    let mut escaped = false;
+    let mut in_class = false;
+    let mut closed = false;
+    while *at < chars.len() {
+        let ch = chars[*at];
+        if escaped {
+            pattern.push(ch);
+            escaped = false;
+            *at += 1;
+            continue;
+        }
+        match ch {
+            '\\' => {
+                pattern.push(ch);
+                escaped = true;
+            }
+            '[' => {
+                in_class = true;
+                pattern.push(ch);
+            }
+            ']' => {
+                in_class = false;
+                pattern.push(ch);
+            }
+            '/' if !in_class => {
+                *at += 1;
+                closed = true;
+                break;
+            }
+            _ => pattern.push(ch),
+        }
+        *at += 1;
+    }
+    if !closed {
+        return Err("when 子句里的正则没有关上".to_owned());
+    }
+    let mut flags = String::new();
+    while *at < chars.len() && chars[*at].is_ascii_alphabetic() {
+        flags.push(chars[*at]);
+        *at += 1;
+    }
+    Ok((pattern, flags))
 }
 
 /// The one that reads the tree.
@@ -439,6 +581,15 @@ impl Parser {
                         self.at += 1;
                         let value = self.comparison_value("!=")?;
                         Ok(Clause::NotEqual { key: word, value })
+                    }
+                    Some(Token::RegexOp) => {
+                        self.at += 1;
+                        let Some(Token::Regex { pattern, flags }) = self.peek().cloned() else {
+                            return Err("when 子句里的 =~ 后面没有正则".to_owned());
+                        };
+                        self.at += 1;
+                        let pattern = Pattern::new(&pattern, &flags)?;
+                        Ok(Clause::Matches { key: word, pattern })
                     }
                     _ => Ok(Clause::Key(word)),
                 }
@@ -652,5 +803,56 @@ mod tests {
         assert_eq!(clause.text(), "resourceLangId == rust");
         let clause = parse_clause("!(a && b) || c").expect("the clause is read");
         assert_eq!(clause.text(), "!(a && b) || c");
+    }
+
+    #[test]
+    fn a_key_can_be_matched_by_a_regex() {
+        let clause = parse_clause(r"resourceFilename =~ /\.md$/").expect("the clause is read");
+        let mut keys = ContextKeys::new();
+        keys.set_text("resourceFilename", "readme.md");
+        assert!(clause.allows(&keys), "the file is markdown");
+        keys.set_text("resourceFilename", "main.rs");
+        assert!(!clause.allows(&keys), "the file is not markdown");
+    }
+
+    #[test]
+    fn a_key_that_is_not_there_does_not_match_a_regex() {
+        let clause = parse_clause(r"resourceFilename =~ /md/").expect("the clause is read");
+        let keys = ContextKeys::new();
+        assert!(!clause.allows(&keys), "nobody said the file is there");
+    }
+
+    #[test]
+    fn the_case_can_be_ignored_with_a_flag() {
+        let clause = parse_clause(r"resourceFilename =~ /README.MD/i").expect("the clause is read");
+        let mut keys = ContextKeys::new();
+        keys.set_text("resourceFilename", "readme.md");
+        assert!(clause.allows(&keys), "the case does not matter");
+    }
+
+    #[test]
+    fn a_regex_that_cannot_be_read_is_named() {
+        let said = parse_clause(r"resourceFilename =~ /[/").expect_err("the regex is not read");
+        assert!(said.contains("正则"), "got {said}");
+    }
+
+    #[test]
+    fn a_regex_that_is_not_closed_is_named() {
+        let said = parse_clause("resourceFilename =~ /abc").expect_err("the regex is not closed");
+        assert!(said.contains("没有关上"), "got {said}");
+    }
+
+    #[test]
+    fn a_regex_without_one_behind_the_operator_is_named() {
+        let said = parse_clause("resourceFilename =~ md").expect_err("there is no regex");
+        assert!(said.contains("=~"), "got {said}");
+    }
+
+    #[test]
+    fn the_regex_is_written_back_as_it_was() {
+        let clause = parse_clause(r"resourceFilename =~ /\.md$/").expect("the clause is read");
+        assert_eq!(clause.text(), r"resourceFilename =~ /\.md$/");
+        let clause = parse_clause(r"resourceFilename =~ /\.md$/i").expect("the clause is read");
+        assert_eq!(clause.text(), r"resourceFilename =~ /\.md$/i");
     }
 }

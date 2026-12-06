@@ -674,6 +674,7 @@ dependencies = [
  "pollster",
  "portable-pty",
  "pulldown-cmark",
+ "regex",
  "resvg",
  "serde_json",
  "serde_yaml",

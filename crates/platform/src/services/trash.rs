@@ -35,6 +35,25 @@ pub fn into_the_trash(path: &Path) -> Result<Outcome, String> {
     }
 }
 
+/// Puts a file that is in the trash back where it was.
+///
+/// The trash of Windows keeps a pair of files for everything it holds: the
+/// `$R...` file is the file itself, and the `$I...` file beside it says where
+/// the file came from. The pair whose `$I` names the path is the one that goes
+/// back: the `$R` file returns to the path, and the `$I` file is thrown away,
+/// because the trash has nothing to keep any more.
+pub fn put_back(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::put_back(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("这个平台没有可以还原的回收站".to_owned())
+    }
+}
+
 /// Puts a file or a folder into the trash of the machine.
 #[cfg(windows)]
 mod windows {
@@ -87,6 +106,91 @@ mod windows {
         })
     }
 
+    /// Puts a file that is in the trash of the machine back where it was.
+    pub(super) fn put_back(path: &Path) -> Result<(), String> {
+        let Some(root) = the_root_of(path) else {
+            return Err("这个路径没有所在的盘".to_owned());
+        };
+        let bin = Path::new(&root).join("$Recycle.Bin");
+        let wanted = path.to_string_lossy().to_lowercase();
+        let folders = std::fs::read_dir(&bin)
+            .map_err(|error| format!("回收站读不了：{error}"))?;
+        for folder in folders.flatten() {
+            let Ok(items) = std::fs::read_dir(folder.path()) else {
+                continue;
+            };
+            for item in items.flatten() {
+                let name = item.file_name();
+                let Some(name) = name.to_str() else {
+                    continue;
+                };
+                if !name.starts_with("$I") {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(item.path()) else {
+                    continue;
+                };
+                let Some(original) = the_original_path(&bytes) else {
+                    continue;
+                };
+                if original.to_lowercase() != wanted {
+                    continue;
+                }
+                let carried = item.path().with_file_name(format!("$R{}", &name[2..]));
+                if !carried.exists() {
+                    return Err("回收站里的文件不见了".to_owned());
+                }
+                if path.exists() {
+                    return Err(format!("{} 又在那儿了", path.display()));
+                }
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                std::fs::rename(&carried, path)
+                    .map_err(|error| format!("放不回去：{error}"))?;
+                let _ = std::fs::remove_file(item.path());
+                return Ok(());
+            }
+        }
+        Err("回收站里没有这个文件".to_owned())
+    }
+
+    /// The path a `$I` file of the trash says its file came from.
+    ///
+    /// The file starts with the shape of the record, the size of the file that
+    /// was deleted and the time it was deleted - three numbers of eight bytes.
+    /// The first shape writes the path after them, ended by a zero; the second
+    /// one writes its length first, counted in characters.
+    fn the_original_path(bytes: &[u8]) -> Option<String> {
+        if bytes.len() < 28 {
+            return None;
+        }
+        let version = i64::from_le_bytes(bytes[0..8].try_into().ok()?);
+        let text: &[u8] = if version == 2 {
+            let length = i32::from_le_bytes(bytes[24..28].try_into().ok()?);
+            if length <= 0 {
+                return None;
+            }
+            let end = 28 + length as usize * 2;
+            bytes.get(28..end)?
+        } else {
+            let rest = bytes.get(24..)?;
+            // The path is written two bytes to a character: a zero that is the
+            // second byte of a character is not the end of it.
+            let end = (0..rest.len().saturating_sub(1))
+                .step_by(2)
+                .find(|&index| rest[index] == 0 && rest[index + 1] == 0)?;
+            &rest[..end]
+        };
+        let units: Vec<u16> = text
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        String::from_utf16(&units)
+            .ok()
+            .map(|path| path.trim_end_matches('\0').to_owned())
+    }
+
     /// How many files are in the trash of the machine for the place the file
     /// is in.
     ///
@@ -118,6 +222,39 @@ mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn the_record_of_the_trash_says_where_the_file_came_from() {
+            let path = "C:\\work\\notes.txt";
+            let units: Vec<u16> = path.encode_utf16().collect();
+
+            // The second shape of the record writes the length of the path
+            // first, counted in characters.
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(&2i64.to_le_bytes());
+            bytes.extend_from_slice(&12i64.to_le_bytes());
+            bytes.extend_from_slice(&0i64.to_le_bytes());
+            bytes.extend_from_slice(&(units.len() as i32).to_le_bytes());
+            for unit in &units {
+                bytes.extend_from_slice(&unit.to_le_bytes());
+            }
+            assert_eq!(the_original_path(&bytes).as_deref(), Some(path));
+
+            // The first shape writes the path after the numbers, ended by a
+            // zero.
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(&1i64.to_le_bytes());
+            bytes.extend_from_slice(&12i64.to_le_bytes());
+            bytes.extend_from_slice(&0i64.to_le_bytes());
+            for unit in &units {
+                bytes.extend_from_slice(&unit.to_le_bytes());
+            }
+            bytes.extend_from_slice(&[0, 0]);
+            assert_eq!(the_original_path(&bytes).as_deref(), Some(path));
+
+            // A record that is cut short says nothing.
+            assert_eq!(the_original_path(&bytes[..16]), None);
+        }
 
         #[test]
         fn the_root_of_a_place_is_the_drive_it_is_on() {
@@ -154,6 +291,26 @@ mod tests {
             }
             None => assert_eq!(outcome, Outcome::Gone),
         }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_file_that_is_in_the_trash_can_be_put_back() {
+        let path = crate::testing::scratch("trash-put-back.txt");
+        std::fs::write(&path, "hello\n").expect("the file can be written");
+        let outcome = into_the_trash(&path);
+        assert!(!path.exists());
+        if outcome != Ok(Outcome::IntoTheTrash) {
+            eprintln!("skipping the put back: this machine has no trash for the file");
+            return;
+        }
+        put_back(&path).expect("the file comes back from the trash");
+        assert!(path.exists(), "the file is back where it was");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("the file is readable"),
+            "hello\n"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

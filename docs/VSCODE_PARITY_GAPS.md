@@ -8,7 +8,8 @@
 - 判定原则：**只报能证实的**。没有在源码里找到实现，就写「零命中 + 搜过什么」。
 - 时间：2026-12-06，对应仓库 HEAD `e3fa15f`。
 - **状态**：P0 与 P1 里的大部分条目已经补上；补法、边界与已知取舍见文末
-  「这次是怎么做的」。P2 里补了两条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）。
+  「这次是怎么做的」。P2 里补了三条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、
+  P2-2（context key 与 when 表达式）。
 
 ## 怎么读这份清单
 
@@ -55,7 +56,8 @@
 | 第 4 批 | P2-3 fuzzy 搜索 + 最近使用（命令面板 / 快速打开） | ✅ 已补 |
 | 第 5 批 | P1-11 片段同编号占位符联动 | ✅ 已补 |
 | 第 6 批 | P2-1 改键落盘（改键写进用户的 keybindings.json） | ✅ 已补 |
-| 未动 | P2-2、P2-4 ～ P2-23 | ⬜ 未做 |
+| 第 7 批 | P2-2 context key 补齐（42 个键 + `when` 的 `=~` 正则比较） | ✅ 已补 |
+| 未动 | P2-4 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -92,16 +94,16 @@
 
 ## P2：工作台与生态
 
-做了两条：P2-3（fuzzy 与最近使用）与 P2-1（改键落盘）。其余一条未动。
+做了三条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）与 P2-2（context key 与 when 表达式）。其余一条未动。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
 | P2-1 | **改键不落盘** | 原来：`lib.rs:5661` 只调 `commands.rebind(...)`（内存）；`crates/platform/src/config/keybindings.rs` 全文只有 `parse/read/load/apply`，**没有写盘函数** | ✅ 改键写进**用户的** `keybindings.json`（`config/keybindings.rs` 的 `write_a_change`）：该命令的旧条目删掉、新条目追加到最后；文件坏了不覆盖，写不进去如实说 | `vs/workbench/contrib/preferences/browser/keybindingsEditor.ts:264` |
-| P2-2 | **context key 只有 6 个** | `lib.rs:14345-14368` 只设 `hasFile/editorTextFocus/editorReadonly/editorHasSelection/hasWorkspace/resourceLangId`；`when` 表达式解析器（`crates/platform/src/config/when.rs`）其实早写好了，等于半空转 | — | `vs/editor/common/editorContextKeys.ts`（61 处） |
+| P2-2 | **context key 只有 6 个** | 原来：`lib.rs:14345-14368` 只设 `hasFile/editorTextFocus/editorReadonly/editorHasSelection/hasWorkspace/resourceLangId`；`when` 表达式解析器（`crates/platform/src/config/when.rs`）其实早写好了，等于半空转 | ✅ 42 个 context key（焦点 / 编辑器状态 / 文件 / 工作区 / 仓库 / 机器），名字跟 VS Code 一样；`when` 表达式补上 `=~` 正则比较 | `vs/editor/common/editorContextKeys.ts`（61 处） |
 | P2-3 | **命令面板与快速打开是子串匹配，没有 fuzzy、没有最近使用** | 原来：`crates/platform/src/ui/command_palette.rs:211` 与 `crates/platform/src/ui/quick_open.rs:135` 都用 `contains`；命令顺序是 id 字典序 | ✅ 三个面板共用一个 fuzzy 评分器（`crates/platform/src/fuzzy.rs`，照 VS Code 的逐字加分）；命令面板与快速打开按分数排序，最近用过的命令与文件存进 `recent.json`，空查询时置顶 | `vs/base/common/fuzzyScorer.ts` |
 | P2-4 | **快速打开没有 `>`/`:` 前缀** | `Ctrl+P` 与命令面板是两个独立面板（`lib.rs:15272` vs `14430`），没有「`>` 切命令」「`:` 跳行」 | — | `vs/workbench/browser/parts/editor/editorQuickAccess.ts:16` |
-| P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | — | `vs/workbench/contrib/files/common/explorerModel.ts` |
-| P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | — | `vs/workbench/contrib/files/browser/fileActions.ts` |
+| P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | 多选 ✅（Ctrl/Shift+单击）、树键盘导航 ✅；**还缺**：筛选框、Git 角标、展开态持久化、拖拽的复制/落点高亮 | `vs/workbench/contrib/files/common/explorerModel.ts` |
+| P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | ✅ 树有键盘时 Ctrl+Z 从系统回收站拿回来（只记本次会话） | `vs/workbench/contrib/files/browser/fileActions.ts` |
 | P2-7 | **工作区设置只有字号生效** | `crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | — | `vs/workbench/services/configuration/common/configurationModels.ts` |
 | P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | `crates/platform/src/ui/settings.rs:83` `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | — | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
 | P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | — | `vs/workbench/contrib/scm/common/scmService.ts` |
@@ -129,9 +131,9 @@ P0 与 P1 已经全部补完：P1-11（片段同编号占位符联动）也做�
 P2 按原来的分组推进：
 
 **第 2 批（工作台「可配置」名实一致）**
-P2-2 context key 补齐 · P2-7/P2-8 设置作用域 ·
-P2-5 文件树多选与角标。（P2-3 fuzzy 搜索与 P2-1 改键落盘已补，
-见上面「fuzzy 搜索与最近使用」与「改键落盘」。）
+P2-7/P2-8 设置作用域 · P2-5 文件树多选与角标。
+（P2-3 fuzzy 搜索、P2-1 改键落盘、P2-2 context key 补齐已补，见上面
+「fuzzy 搜索与最近使用」「改键落盘」与「context key 与 when 表达式」。）
 
 **第 3 批（生态与工程化）**
 P2-9 Git hunk 级 · P2-11 任务系统 · P2-12 终端 profile ·
@@ -251,6 +253,58 @@ VS Code 的光标重做是 Ctrl+Shift+U，本编辑器那个键给了「运行�
 - **没有「恢复默认键」按钮**：把条目从用户文件里删掉就是恢复默认，
   但目前编辑器里没有这个按钮（P2 里也没单列这一条）。
 
+### context key 与 when 表达式
+
+`keybindings.json` 里的 `when` 条件现在问得到真东西了。
+
+**补了 42 个 context key**：
+
+- **焦点**：`editorTextFocus`（文字有键盘）、`editorFocus`（编辑器区域有键盘，
+  查找框开着也算）、`textInputFocus`、`inputFocus`、`terminalFocus`、`panelFocus`、
+  `explorerFocus`、`explorerViewletFocus`、`sidebarFocus`、`viewFocus`、
+  `explorerHasSelection`；
+- **编辑器的状态**：`hasFile`、`editorReadonly`、`editorHasSelection`、
+  `editorHasMultipleSelections`、`editorUndo` 与 `canUndo`、`editorRedo` 与 `canRedo`、
+  `editorIsOpen`、`editorIsDirty`、`editorSuggestWidgetVisible`、`inSnippetMode`、
+  `editorTabMovesFocus`、`editorMultiCursorModifier`、`editorColumnSelection`；
+- **文件**：`resourceScheme`、`resourcePath`、`resourceFilename`、`resourceBasename`、
+  `resourceExtname`、`resourceDirname`、`resourceLangId`、`editorLangId`；
+- **工作区**：`hasWorkspace`、`workspaceFolderCount`；
+- **仓库**：`gitRepository`、`scmProvider`；
+- **机器**：`isWindows`、`isLinux`、`isMac`、`terminalHasBeenCreated`。
+
+**大部分名字跟 VS Code 一样**（逐个在 vendored 的 `vscode-main/src` 里核过），
+所以为 VS Code 写的键位文件在这边也认得。**这几个是我们自己的名字**，
+VS Code 里没有同名的键：`editorUndo` / `editorRedo`（VS Code 叫 `canUndo` /
+`canRedo`，两个都给了）、`editorIsDirty`、`editorSuggestWidgetVisible`、
+`editorMultiCursorModifier`、`explorerFocus`（VS Code 叫 `explorerViewletFocus`，
+两个都给了）、`sidebarFocus`、`viewFocus`、`explorerHasSelection`、
+`resourceBasename`、`hasWorkspace`。
+
+**只有编辑器能如实回答的键才在这里**：键没有答案时它就是假，
+所以一条命令不会因为一个没人告诉它的键就用不了。
+
+**`when` 表达式补了 `=~`（正则比较）**，写法跟 VS Code 一样：
+
+```json
+{ "key": "ctrl+alt+j", "command": "editor.find", "when": "resourceFilename =~ /^notes\\.rs$/" }
+```
+
+正则写成 `/pattern/flags`：`i` 不分大小写、`m` 行尾就是行尾、`s` 点也匹配换行。
+正则读不出来时**那条条件被点名**，不是猜。
+
+跟 VS Code 不一样的地方：
+
+- **`resourcePath` 没有开头那个斜杠**：VS Code 在 Windows 上给的是 `/c:/Users/…`，
+  本编辑器给的是 `D:/Users/…`（分隔符统一是斜杠）。按目录名匹配的条件两边都成立，
+  按盘符开头匹配的条件只在这边成立。
+- **没有 `config.xxx` 条件**：VS Code 允许 `config.editor.tabSize == 4`。
+  这里的键位文件写它，那一条**永远不成立**（键不在表里就是假）。
+- **只有 `==`、`!=`、`=~` 和 `!`**：VS Code 的 `when` 还有 `<`、`<=`、`>`、`>=`
+  和 `in`；这里写了别的，那一条会被点名拒绝。
+- **没有 `config.xxx` 条件**：VS Code 允许 `config.editor.tabSize == 4`。
+  这里的键位文件写它，那一条**永远不成立**（键不在表里就是假）。
+
 ### 冲突比较
 
 - 「比较」做成**浮层双栏 diff**（左=磁盘、右=编辑器），不是新开一个底部面板
@@ -359,9 +413,10 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
 ## 已实现、不要再重复排查的（对照时容易误报）
 
 - **context key 表达式解析器**：`crates/platform/src/config/when.rs` 已经完整实现
-  `editorTextFocus && !editorReadonly` 这类表达式与 `resourceLangId == rust` 比较，
-  `keybindings.json` 也能解析并加载（`config/keybindings.rs`）——缺的只是**键太少**
-  （改键不落盘已经补上了，见上面「改键落盘」）。
+  `editorTextFocus && !editorReadonly` 这类表达式、`resourceLangId == rust` 比较与
+  `resourceFilename =~ /\.md$/` 正则比较，`keybindings.json` 也能解析并加载
+  （`config/keybindings.rs`）。**键太少**与**改键不落盘**都已经补上了，见上面
+  「context key 与 when 表达式」与「改键落盘」。
 - **命令注册表与命令面板显示键位**：`crates/platform/src/workbench/commands.rs` 有完整命令表，
   面板会显示键位（`ui/command_palette.rs:393`）。
 - **多光标**：Alt+Click 加光标（`lib.rs:7852`）、Ctrl+D 选下一处（`lib.rs:2899`）、
@@ -388,3 +443,28 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
   `crates/platform/src/workbench/recent.rs` 的 `recent.json`）。命令面板、快速打开、
   补全三处都按 fuzzy 分数排；空查询时最近用过的置顶。见上面「fuzzy 搜索与最近使用」。
   快速打开**没有** `>`/`:` 前缀，那是 P2-4，还没做。
+
+### 资源管理器：键盘、多选、菜单、撤销删除
+
+照着 VS Code 的 Explorer 补了这几样，做法记在这里，后来的人别当成 bug：
+
+- **谁有键盘**：点中一行，树就拿走键盘（`explorer_focus`）。`When::ExplorerFocus`
+  的键只在树有键盘时成立，`command_of_the_key` 会先找这类命令、不成立就让给
+  「一直都在」的那条——所以 **F2** 在树里是重命名文件、在正文里是重命名光标处的名字，
+  **Ctrl+C/X/V/Z** 同理。命令表的「同一键冲突」检查因此放行「树的一条 + 正文的一条」
+  这种组合（`CommandRegistry::conflicts`）。
+- **树里的键**：↑↓ 走行（自动滚动）、Home/End、←→ 折叠/展开（展开的目录 → 右走子项，
+  子项 → 左回父目录）、Enter 打开、Backspace 回上层目录、Esc 把键盘还给正文。
+  正文里按的字母在树有键盘时**不会打进文档**，但树也还没有「打字过滤」。
+- **多选**：`explorer_selection: Vec<PathBuf>` + `explorer_anchor`。单击选一个，
+  Ctrl+单击加/减，Shift+单击按可见行取区段。选中的行按
+  `list_active_selection_background`（树有键盘）/ `list_inactive_selection_background`
+  （树没有）画底色，不再是名字前面加个「●」。
+- **删除**：删的是整个选择，只问一次；删完把每条记进 `explorer_deleted`。
+- **撤销删除（Ctrl+Z，树有键盘时）**：去**系统回收站**里把文件拿回来，不是编辑器自己
+  另存一份。Windows 上按 `$Recycle.Bin\<SID>\$I…` 记录里的原始路径配对 `$R…` 文件，
+  再搬回原位（`services/trash.rs` 的 `put_back`）。**只对本次会话记着**，重启后
+  不再有这条撤销；回收站里读不到/没有这个文件时如实说，让人自己去回收站还原。
+- **右键菜单**多了三项：复制相对路径（相对项目根）、在文件管理器中显示
+  （Windows 用 `explorer /select,`）、在终端中打开（终端从这个路径的目录起，
+  已经在跑的终端会先关掉再起）。

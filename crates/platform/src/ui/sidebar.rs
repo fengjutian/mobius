@@ -416,6 +416,7 @@ pub fn draw(
     draw_rows(scene, viewport, panel, rows, name_caret, focus, measurer, theme);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw_rows(
     scene: &mut FrameScene,
     viewport: Rect,
@@ -715,6 +716,7 @@ mod tests {
             &[],
             &rows,
             None,
+            true,
             &mut measurer,
             &theme(),
         );
@@ -743,6 +745,7 @@ mod tests {
             &[],
             &rows,
             None,
+            true,
             &mut measurer,
             &theme(),
         );
