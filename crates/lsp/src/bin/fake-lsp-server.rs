@@ -28,7 +28,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 
-use codeweaver_lsp::framing::{FrameReader, serialize};
+use codeweaver_lsp::framing::{FrameReader, Framing, serialize};
 use serde_json::{Value, json};
 
 /// The document the tests ask about when a request names none.
@@ -38,7 +38,7 @@ fn main() {
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let mut output = std::io::stdout();
-    let mut frames = FrameReader::new();
+    let mut frames = FrameReader::content_length();
     let mut chunk = [0u8; 8192];
     // The documents the server knows about, by URI.
     let mut documents: HashMap<String, String> = HashMap::new();
@@ -660,6 +660,6 @@ fn write(output: &mut impl Write, message: &Value) {
     let Ok(text) = serde_json::to_string(message) else {
         return;
     };
-    let _ = output.write_all(&serialize(&text));
+    let _ = output.write_all(&serialize(&text, Framing::ContentLength));
     let _ = output.flush();
 }

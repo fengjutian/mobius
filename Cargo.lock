@@ -405,6 +405,7 @@ dependencies = [
 name = "codeweaver-agent-acp"
 version = "0.12.0"
 dependencies = [
+ "codeweaver-rpc-framing",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -432,6 +433,7 @@ dependencies = [
 name = "codeweaver-dap"
 version = "0.12.0"
 dependencies = [
+ "codeweaver-rpc-framing",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -490,6 +492,7 @@ dependencies = [
 name = "codeweaver-lsp"
 version = "0.12.0"
 dependencies = [
+ "codeweaver-rpc-framing",
  "codeweaver-text",
  "serde",
  "serde_json",
@@ -550,6 +553,10 @@ dependencies = [
  "wgpu",
  "winit",
 ]
+
+[[package]]
+name = "codeweaver-rpc-framing"
+version = "0.12.0"
 
 [[package]]
 name = "codeweaver-syntax"

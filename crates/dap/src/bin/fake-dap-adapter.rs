@@ -24,14 +24,14 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
 
-use codeweaver_dap::framing::{FrameReader, serialize};
+use codeweaver_dap::framing::{FrameReader, Framing, serialize};
 use serde_json::{Value, json};
 
 fn main() {
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let mut output = std::io::stdout();
-    let mut frames = FrameReader::new();
+    let mut frames = FrameReader::content_length();
     let mut chunk = [0u8; 8192];
     let mut adapter = Adapter::default();
 
@@ -633,6 +633,6 @@ fn write(output: &mut impl Write, message: &Value) {
     let Ok(text) = serde_json::to_string(message) else {
         return;
     };
-    let _ = output.write_all(&serialize(&text));
+    let _ = output.write_all(&serialize(&text, Framing::ContentLength));
     let _ = output.flush();
 }
