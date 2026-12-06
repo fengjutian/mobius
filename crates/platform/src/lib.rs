@@ -6405,7 +6405,7 @@ impl NativeApplication {
                 SettingScope::Folder => folder.as_ref().and_then(|folder| {
                     folder
                         .get(id)
-                        .map(|value| workspace_settings::the_value_with_its_kind(value))
+                        .map(workspace_settings::the_value_with_its_kind)
                 }),
                 SettingScope::Workspace => self
                     .open_workspace
@@ -27771,7 +27771,7 @@ mod tests {
     fn the_settings_of_the_folder_are_shown_on_the_page_with_their_kind() {
         let (_, file) = a_workspace_with_a_folder_that_has_settings(
             "folder-scope-kind",
-            "{ \"editor.tabSize\": 8 }",
+            "{ \"editor.formatOnSave\": true }",
             "{}",
         );
         let mut app = NativeApplication::new(None).expect("the application starts");
@@ -27784,16 +27784,16 @@ mod tests {
 
         let page = app.settings_page.as_ref().expect("the page is open");
         assert_eq!(
-            page.value_of(settings::TAB_SIZE),
-            Some(SettingValue::Number(8.0)),
-            "the number of the folder is shown as a number"
+            page.value_of(settings::FORMAT_ON_SAVE),
+            Some(SettingValue::Flag(true)),
+            "the switch of the folder is shown as a switch"
         );
     }
 
     #[test]
     fn the_settings_of_the_workspace_are_shown_on_the_page_with_their_kind() {
         let (_, file) =
-            a_workspace_file_with_settings("workspace-scope-kind", "{ \"editor.tabSize\": 8 }");
+            a_workspace_file_with_settings("workspace-scope-kind", "{ \"editor.fontSize\": 20 }");
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.open_file(&file);
         app.open_settings();
@@ -27804,8 +27804,8 @@ mod tests {
 
         let page = app.settings_page.as_ref().expect("the page is open");
         assert_eq!(
-            page.value_of(settings::TAB_SIZE),
-            Some(SettingValue::Number(8.0)),
+            page.value_of(settings::FONT_SIZE),
+            Some(SettingValue::Number(20.0)),
             "the number of the workspace is shown as a number"
         );
     }

@@ -346,6 +346,10 @@ VS Code 里没有同名的键：`editorUndo` / `editorRedo`（VS Code 叫 `canUn
   `workbench.colorTheme`、`editor.tabSize`、`editor.insertSpaces`、
   `editor.detectIndentation`。别的键会**被点名**（「这个设置编辑器还不认」），
   但不会被丢掉。
+- **设置页上只有目录里有的那些设置**：`editor.tabSize` / `editor.insertSpaces` /
+  `editor.detectIndentation` 这三个是 P1-9 补进缩进里的（工作区层认它们），
+  但**设置页的目录里还没有它们**，页面上改不了。要改就用
+  「打开文件夹设置(JSON)」那个命令——这正是 P2-8 另一半的用处。
 - **字号是谁定的会说清楚**：状态栏写「文件夹定的」还是「工作区定的」，
   而不是一律写「工作区定的」。
 - **三个作用域一直都在**：没有打开工程时，「文件夹」这一层写不进去，

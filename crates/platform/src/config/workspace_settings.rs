@@ -558,7 +558,7 @@ fn the_value_of<T>(
     read: impl Fn(&Settings) -> Result<Option<T>, String>,
 ) -> Option<(T, Source)> {
     for (layer, source) in layers {
-        match read(*layer) {
+        match read(layer) {
             Ok(Some(value)) => return Some((value, *source)),
             Ok(None) => {}
             Err(error) => errors.push(error),
