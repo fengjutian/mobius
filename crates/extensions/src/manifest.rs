@@ -12,6 +12,7 @@
 //!   "description": "A few commands for Rust projects",
 //!   "engines": { "codeweaver": ">=0.10.0" },
 //!   "main": "./main.js",
+//!   "runtime": "process",
 //!   "icon": "beaker",
 //!   "activationEvents": ["onCommand:rust-tools.format"],
 //!   "contributes": {
@@ -113,6 +114,51 @@ impl Icon {
     }
 }
 
+/// Where the code of an extension runs.
+///
+/// The extension says it in its manifest:
+///
+/// ```json
+/// { "name": "one", "runtime": "wasm", "main": "./one.wasm" }
+/// ```
+///
+/// The field is **optional**, and the default is [`Runtime::Process`]: an
+/// extension that does not say it is a program of its own, the way every
+/// extension was before. A name that is neither `process` nor `wasm` is a
+/// mistake in the manifest, and it is said out loud.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Runtime {
+    /// A program of its own, in a process of its own.
+    #[default]
+    Process,
+    /// A Wasm module, inside the editor's own process.
+    Wasm,
+}
+
+impl Runtime {
+    /// The name the manifest writes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Runtime::Process => "process",
+            Runtime::Wasm => "wasm",
+        }
+    }
+
+    /// Reads the name of the runtime out of the manifest.
+    ///
+    /// A name that is not a runtime of this editor is **refused with the
+    /// reason**: a runtime nobody knows is a runtime nobody can run.
+    pub fn parse(text: &str) -> Result<Runtime, String> {
+        match text.trim() {
+            "process" => Ok(Runtime::Process),
+            "wasm" => Ok(Runtime::Wasm),
+            other => Err(format!(
+                "runtime 不是 process 也不是 wasm：{other}（现在只有 process 和 wasm）"
+            )),
+        }
+    }
+}
+
 /// A theme an extension adds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThemeContribution {
@@ -181,6 +227,11 @@ pub struct Manifest {
     /// An extension without a program only contributes commands on paper; it
     /// is read, listed, and says that it cannot be started yet.
     pub main: Option<String>,
+    /// Where the code of the extension runs.
+    ///
+    /// The default is [`Runtime::Process`]: an extension that does not say it
+    /// is a program of its own, the way every extension was before.
+    pub runtime: Runtime,
     /// The icon of the extension, when it has one.
     ///
     /// It is either the **name of a glyph of the editor's icon font** —
@@ -403,6 +454,25 @@ pub fn parse(text: &str) -> Loaded {
         Some(_) => {
             errors.push(format!("扩展 {name} 的 main 不是一个路径"));
             None
+        }
+    };
+
+    // Where the code of the extension runs. The field is **optional**: an
+    // extension that does not say it is a program of its own, the way it
+    // always was. A name that is not a runtime of this editor is a mistake
+    // in the manifest, and it is said out loud.
+    let runtime = match object.get("runtime") {
+        None | Some(Value::Null) => Runtime::Process,
+        Some(Value::String(runtime)) => match Runtime::parse(runtime) {
+            Ok(runtime) => runtime,
+            Err(reason) => {
+                errors.push(format!("扩展 {name} 的 runtime 不对：{reason}"));
+                Runtime::Process
+            }
+        },
+        Some(_) => {
+            errors.push(format!("扩展 {name} 的 runtime 不是一个名字"));
+            Runtime::Process
         }
     };
 
@@ -764,6 +834,7 @@ pub fn parse(text: &str) -> Loaded {
             publisher,
             description,
             main,
+            runtime,
             icon,
             engines,
             activation,

@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 /// A place in a document: a line and a column.
 ///
@@ -277,6 +278,30 @@ pub struct Diagnostic {
     pub message: String,
     #[serde(default)]
     pub source: Option<String>,
+    /// The number the server gives the problem, so that a person can look it
+    /// up.
+    #[serde(default)]
+    pub code: Option<serde_json::Value>,
+    /// What the server says about the problem itself.
+    ///
+    /// `1` means that the thing is deprecated and `2` that it is not needed.
+    /// The numbers are the ones the protocol uses.
+    #[serde(default)]
+    pub tags: Option<Vec<u32>>,
+    /// The places that belong to the problem: the other place of the same
+    /// mistake, for instance.
+    #[serde(default, rename = "relatedInformation")]
+    pub related_information: Option<Vec<DiagnosticRelatedInformation>>,
+}
+
+/// One of the places that belong to a problem.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DiagnosticRelatedInformation {
+    /// The place in the document.
+    pub location: Location,
+    /// What the server says about that place.
+    #[serde(default)]
+    pub message: String,
 }
 
 /// A place in a document returned by definition and references requests.
@@ -560,6 +585,35 @@ pub enum TextDocumentSyncKind {
     Incremental,
 }
 
+/// Why the server is asked for its completions.
+///
+/// The server wants to know: a list that the person asked for and a list
+/// that a character brought up are not the same list, and a server that
+/// filters differently for the two answers differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompletionTrigger {
+    /// The person asked for the list.
+    Invoked,
+    /// A character that the server named was typed.
+    TriggerCharacter(char),
+    /// The list is asked again because it was not complete.
+    TriggerForIncompleteCompletions,
+}
+
+impl CompletionTrigger {
+    /// The context the server is told about.
+    pub fn context(&self) -> serde_json::Value {
+        match self {
+            CompletionTrigger::Invoked => json!({ "triggerKind": 1 }),
+            CompletionTrigger::TriggerCharacter(character) => json!({
+                "triggerKind": 2,
+                "triggerCharacter": character.to_string(),
+            }),
+            CompletionTrigger::TriggerForIncompleteCompletions => json!({ "triggerKind": 3 }),
+        }
+    }
+}
+
 /// One entry of a completion list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CompletionItem {
@@ -580,9 +634,33 @@ pub struct CompletionItem {
     pub sort_text: Option<String>,
     #[serde(default, rename = "filterText", alias = "filter_text")]
     pub filter_text: Option<String>,
+    /// The characters that end the item when they are typed.
+    ///
+    /// A server that offers `.` as a commit character says that typing a dot
+    /// after the item takes it into the document.
+    #[serde(default, rename = "commitCharacters", alias = "commit_characters")]
+    pub commit_characters: Option<Vec<String>>,
+    /// Whether the item is the one that is picked when the list opens.
+    #[serde(default)]
+    pub preselect: Option<bool>,
+    /// The other places of the document that the item changes.
+    ///
+    /// This is how a completion brings an import along with it.
+    #[serde(default, rename = "additionalTextEdits", alias = "additional_text_edits")]
+    pub additional_text_edits: Option<Vec<CompletionTextEdit>>,
 }
 
 impl CompletionItem {
+    /// The characters that end the item when they are typed.
+    pub fn commit_characters(&self) -> &[String] {
+        self.commit_characters.as_deref().unwrap_or(&[])
+    }
+
+    /// Whether the item is the one that is picked when the list opens.
+    pub fn is_preselected(&self) -> bool {
+        self.preselect.unwrap_or(false)
+    }
+
     /// The text that goes into the document when the item is picked.
     pub fn insert_text(&self) -> &str {
         self.insert_text.as_deref().unwrap_or(&self.label)
@@ -1364,6 +1442,25 @@ impl ServerCapabilities {
             .and_then(|resolve| resolve.as_bool())
             .unwrap_or(false)
     }
+
+    /// The characters that make the server offer its completions.
+    ///
+    /// The server says which characters it wants to hear about: a server of
+    /// Rust wants to hear about `.` and `:` and about the letters. The editor
+    /// asks the server as soon as one of those characters is typed.
+    pub fn completion_trigger_characters(&self) -> Vec<String> {
+        self.completion_provider
+            .as_ref()
+            .and_then(|provider| provider.get("triggerCharacters"))
+            .and_then(|characters| characters.as_array())
+            .map(|characters| {
+                characters
+                    .iter()
+                    .filter_map(|character| character.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
 
 /// Whether the server says that it can do a thing.
@@ -1937,5 +2034,86 @@ mod tests {
         assert!(read_code_lenses(serde_json::json!({ "lens": true })).is_err());
         // A lens without a range is a lens that cannot be shown.
         assert!(read_code_lenses(serde_json::json!([{ "command": { "title": "x" } }])).is_err());
+    }
+
+    #[test]
+    fn the_server_says_which_characters_make_it_offer_its_completions() {
+        let answer: InitializeResult = serde_json::from_str(
+            r#"{"capabilities":{"completionProvider":{"triggerCharacters":[".",":"]}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            answer.capabilities.completion_trigger_characters(),
+            vec![".".to_owned(), ":".to_owned()]
+        );
+
+        // A server that says nothing about it is not asked about it.
+        let quiet: InitializeResult =
+            serde_json::from_str(r#"{"capabilities":{"completionProvider":true}}"#).unwrap();
+        assert!(quiet.capabilities.completion_trigger_characters().is_empty());
+    }
+
+    #[test]
+    fn the_context_of_a_completion_says_why_the_server_is_asked() {
+        assert_eq!(CompletionTrigger::Invoked.context()["triggerKind"], 1);
+        let character = CompletionTrigger::TriggerCharacter('.').context();
+        assert_eq!(character["triggerKind"], 2);
+        assert_eq!(character["triggerCharacter"], ".");
+        assert_eq!(
+            CompletionTrigger::TriggerForIncompleteCompletions.context()["triggerKind"],
+            3
+        );
+    }
+
+    #[test]
+    fn a_problem_keeps_its_tags_and_the_places_that_belong_to_it() {
+        let diagnostic: Diagnostic = serde_json::from_str(
+            r#"{
+                "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } },
+                "message": "old name",
+                "tags": [1],
+                "relatedInformation": [
+                    {
+                        "location": {
+                            "uri": "file:///tmp/main.rs",
+                            "range": { "start": { "line": 2, "character": 0 }, "end": { "line": 2, "character": 1 } }
+                        },
+                        "message": "here too"
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(diagnostic.tags, Some(vec![1]));
+        let related = diagnostic
+            .related_information
+            .expect("the places that belong to the problem");
+        assert_eq!(related.len(), 1);
+        assert_eq!(related[0].message, "here too");
+    }
+
+    #[test]
+    fn an_item_of_a_completion_keeps_its_commit_characters_and_its_own_edits() {
+        let item: CompletionItem = serde_json::from_str(
+            r#"{
+                "label": "alpha",
+                "commitCharacters": [".", "("],
+                "preselect": true,
+                "additionalTextEdits": [
+                    {
+                        "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } },
+                        "newText": "use alpha::Beta;\n"
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(item.commit_characters(), [".", "("]);
+        assert!(item.is_preselected());
+        let edits = item
+            .additional_text_edits
+            .expect("the other places of the document");
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].new_text, "use alpha::Beta;\n");
     }
 }

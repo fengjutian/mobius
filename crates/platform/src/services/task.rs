@@ -107,12 +107,33 @@ impl Task {
     /// The program is started in `directory`. The standard output and the
     /// standard error of the task are read together, so that the order of
     /// the lines is the order the task said them in.
+    ///
+    /// This is the plain one: the task gets the environment it inherits.
+    /// The editor starts its own tasks with
+    /// [`Task::start_with_environment`], which adds the secrets of the person.
+    #[allow(dead_code)]
     pub fn start(
         program: &str,
         args: &[String],
         directory: &Path,
     ) -> Result<Self, std::io::Error> {
-        Self::start_with(program, args, directory, false)
+        Self::start_with(program, args, directory, false, &[])
+    }
+
+    /// Starts a program with environment variables of its own, and watches
+    /// what it says.
+    ///
+    /// The variables are the **extra** ones: the ones the process already has
+    /// are still there. This is how the secrets of the person are given to a
+    /// build: the value of `github.token` is the variable `GITHUB_TOKEN`, and
+    /// the build reads it instead of finding it in a file that git can see.
+    pub fn start_with_environment(
+        program: &str,
+        args: &[String],
+        directory: &Path,
+        environment: &[(String, String)],
+    ) -> Result<Self, std::io::Error> {
+        Self::start_with(program, args, directory, false, environment)
     }
 
     /// Starts a program that takes input, and watches what it says.
@@ -126,7 +147,7 @@ impl Task {
         args: &[String],
         directory: &Path,
     ) -> Result<Self, std::io::Error> {
-        Self::start_with(program, args, directory, true)
+        Self::start_with(program, args, directory, true, &[])
     }
 
     /// Starts a program, and says whether it takes input.
@@ -135,6 +156,7 @@ impl Task {
         args: &[String],
         directory: &Path,
         takes_input: bool,
+        environment: &[(String, String)],
     ) -> Result<Self, std::io::Error> {
         let mut command = Command::new(program);
         command
@@ -147,6 +169,9 @@ impl Task {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        for (name, value) in environment {
+            command.env(name, value);
+        }
         let mut child = command.spawn()?;
         let stdout = child.stdout.take().expect("stdout was piped");
         let stderr = child.stderr.take().expect("stderr was piped");

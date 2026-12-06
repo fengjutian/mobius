@@ -18,6 +18,13 @@ use codeweaver_text::{Buffer, BufferChange, TextOffset};
 
 use crate::editor_view::{DiagnosticAnnotation, Mark, MarkSeverity};
 
+/// The reason the server is asked for completions.
+///
+/// The editor says it so that the server knows why it is asked: a person who
+/// asked for the list is not the same as a person who typed a character the
+/// server named.
+pub use codeweaver_lsp::protocol::CompletionTrigger;
+
 #[derive(Clone, PartialEq, Eq)]
 struct HintRequest {
     uri: String,
@@ -475,6 +482,9 @@ mod tests {
             severity: Some(DiagnosticSeverity::Error),
             message: "cannot find value `x`".to_owned(),
             source: Some("rustc".to_owned()),
+            code: None,
+            tags: None,
+            related_information: None,
         };
         let marks = marks_for(&buffer, &[diagnostic]);
         assert_eq!(marks.len(), 1);
@@ -490,6 +500,9 @@ mod tests {
             severity: Some(DiagnosticSeverity::Error),
             message: "cannot find value".to_owned(),
             source: Some("test".to_owned()),
+            code: None,
+            tags: None,
+            related_information: None,
         };
         let annotations = annotations_for(&buffer, &[diagnostic]);
         assert_eq!(annotations.len(), 1);

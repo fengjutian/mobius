@@ -1,0 +1,73 @@
+# The license check of the third party packages.
+#
+# The editor is given away, so the licenses of the packages it is built from
+# have to be known. The check reads `third_party/manifest.toml` and
+# `third_party/license-policy.toml` and fails when something does not add up:
+# a package that is used but not written down, a version that does not match
+# the lock file, a license that the policy does not allow.
+#
+# The run happens on every push and on every pull request. The report is kept
+# as an artifact of the run, so the lines a person has to read (a copyleft, a
+# package that does not come from crates.io) are easy to find.
+#
+# The check reads the license of a package from the source of the package in
+# the registry of cargo. The sources are fetched first, because a package
+# that is not on the disk cannot be judged, and the check says so instead of
+# passing quietly.
+
+name: license
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: The licenses of the third party packages
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # The sources of the dependencies have to be on the disk, because the
+      # license of a package is read from them. `--locked` keeps the lock
+      # file of the repository as it is: a run of this workflow must not
+      # write a lock file of its own.
+      - name: Fetch the sources of the dependencies
+        shell: pwsh
+        run: cargo fetch --locked
+
+      # The check has three answers and all three of them stop the run:
+      # 0 means the check passed, 1 means it found a problem, and 2 means
+      # this machine cannot tell. A machine that cannot tell has not passed.
+      - name: Check the licenses
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:RUNNER_TEMP 'license-report.txt'
+          pwsh -NoProfile -File tools/license-check.ps1 -ReportPath $report
+          $code = $LASTEXITCODE
+          if (Test-Path $report) {
+            Get-Content $report -Encoding UTF8 |
+              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          }
+          if ($code -ne 0) {
+            throw "The license check did not pass, the exit code was $code."
+          }
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: license-report
+          path: ${{ runner.temp }}/license-report.txt
+          if-no-files-found: warn

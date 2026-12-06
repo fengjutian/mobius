@@ -206,6 +206,9 @@ impl Contributions {
                     text_edit: None,
                     sort_text: None,
                     filter_text: Some(prefix.clone()),
+                    commit_characters: None,
+                    preselect: None,
+                    additional_text_edits: None,
                 });
             }
         }

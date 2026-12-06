@@ -39,7 +39,7 @@ pub use download::install_from_url;
 pub use install::{install, is_in, uninstall};
 pub use manifest::{
     Contribution, GrammarContribution, Icon, LanguageContribution, Loaded as LoadedManifest,
-    Manifest, MenuContribution, SIDEBAR_CONTAINER, SnippetContribution, ThemeContribution,
+    Manifest, MenuContribution, Runtime, SIDEBAR_CONTAINER, SnippetContribution, ThemeContribution,
     VIEW_TITLE_MENU, ViewContribution, parse, read,
 };
 pub use package::{install_from_zip, unpack_into};

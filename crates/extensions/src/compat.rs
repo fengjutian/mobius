@@ -23,7 +23,11 @@ use std::fmt::Display;
 /// changes its own version every few weeks, and an extension that says
 /// `>=0.10.0` keeps working. The contract version only moves when a rule of
 /// the contract moves, and that is a breaking change (see `docs/EXTENSION_API.md`).
-pub const API_VERSION: &str = "0.2.0";
+///
+/// It is `0.3.0` since the manifest learned to say **where** the code of an
+/// extension runs (`runtime`): a field that is **optional**, so every
+/// extension of `0.2.0` still runs the way it did.
+pub const API_VERSION: &str = "0.3.0";
 
 /// The version of the editor itself.
 ///

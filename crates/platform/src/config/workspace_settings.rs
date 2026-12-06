@@ -56,6 +56,18 @@ pub const AUTO_SAVE_DELAY: &str = "files.autoSaveDelay";
 /// The name of the setting that says which theme the editor is drawn with.
 pub const COLOR_THEME: &str = "workbench.colorTheme";
 
+/// The name of the setting that says how many columns one step of the
+/// indentation takes.
+pub const TAB_SIZE: &str = "editor.tabSize";
+
+/// The name of the setting that says whether the indentation is written with
+/// spaces.
+pub const INSERT_SPACES: &str = "editor.insertSpaces";
+
+/// The name of the setting that says whether the indentation is read from the
+/// file itself.
+pub const DETECT_INDENTATION: &str = "editor.detectIndentation";
+
 /// Every setting the editor understands in a workspace file.
 ///
 /// A setting that is not in this list is not wrong: it may be a setting of
@@ -69,6 +81,9 @@ const KNOWN: &[&str] = &[
     AUTO_SAVE,
     AUTO_SAVE_DELAY,
     COLOR_THEME,
+    TAB_SIZE,
+    INSERT_SPACES,
+    DETECT_INDENTATION,
 ];
 
 /// The settings of one layer.
@@ -188,6 +203,15 @@ pub struct Resolved {
     pub auto_save_delay: Option<u64>,
     /// Which theme the workspace says the editor is drawn with.
     pub color_theme: Option<String>,
+    /// How many columns one step of the indentation takes, if the workspace
+    /// says so.
+    pub tab_size: Option<u32>,
+    /// Whether the indentation is written with spaces, if the workspace says
+    /// so.
+    pub insert_spaces: Option<bool>,
+    /// Whether the indentation is read from the file itself, if the workspace
+    /// says so.
+    pub detect_indentation: Option<bool>,
 }
 
 impl Resolved {
@@ -218,6 +242,15 @@ impl Resolved {
         }
         if self.color_theme.is_some() {
             fixed.push(COLOR_THEME);
+        }
+        if self.tab_size.is_some() {
+            fixed.push(TAB_SIZE);
+        }
+        if self.insert_spaces.is_some() {
+            fixed.push(INSERT_SPACES);
+        }
+        if self.detect_indentation.is_some() {
+            fixed.push(DETECT_INDENTATION);
         }
         fixed
     }
@@ -270,6 +303,20 @@ pub fn resolve(user: Zoom, workspace: Option<&Settings>) -> Resolved {
         Err(error) => resolved.errors.push(error),
     }
     resolved.color_theme = workspace.text(COLOR_THEME).map(str::to_owned);
+    match workspace.number(TAB_SIZE) {
+        Ok(Some(size)) if size >= 1.0 => resolved.tab_size = Some(size as u32),
+        Ok(Some(size)) => resolved.errors.push(format!(
+            "{TAB_SIZE}（{size}）不是一个可以用的步长，没有用上"
+        )),
+        Ok(None) => {}
+        Err(error) => resolved.errors.push(error),
+    }
+    resolved.insert_spaces = flag_of(workspace, INSERT_SPACES, &mut resolved.errors);
+    resolved.detect_indentation = flag_of(
+        workspace,
+        DETECT_INDENTATION,
+        &mut resolved.errors,
+    );
     resolved
 }
 
@@ -329,9 +376,9 @@ mod tests {
 
     #[test]
     fn the_settings_the_editor_does_not_know_are_named() {
-        let layer = settings(&[(FONT_SIZE, "16"), ("editor.tabSize", "4")]);
+        let layer = settings(&[(FONT_SIZE, "16"), ("editor.wordWrap", "on")]);
         let unknown = layer.unknown();
-        assert_eq!(unknown, vec!["editor.tabSize"]);
+        assert_eq!(unknown, vec!["editor.wordWrap"]);
     }
 
     #[test]
@@ -344,6 +391,9 @@ mod tests {
             (AUTO_SAVE, "afterDelay"),
             (AUTO_SAVE_DELAY, "500"),
             (COLOR_THEME, "Dark 2026"),
+            (TAB_SIZE, "4"),
+            (INSERT_SPACES, "true"),
+            (DETECT_INDENTATION, "true"),
         ]);
         assert!(
             layer.unknown().is_empty(),
@@ -406,11 +456,11 @@ mod tests {
     #[test]
     fn a_workspace_that_says_nothing_about_the_size_leaves_the_users_size() {
         let user = Zoom::of(120.0);
-        let workspace = settings(&[("editor.tabSize", "4")]);
+        let workspace = settings(&[("editor.wordWrap", "on")]);
         let resolved = resolve(user, Some(&workspace));
         assert_eq!(resolved.zoom.percent, 120.0);
         assert!(!resolved.from_the_workspace);
-        assert_eq!(resolved.unknown, vec!["editor.tabSize".to_owned()]);
+        assert_eq!(resolved.unknown, vec!["editor.wordWrap".to_owned()]);
     }
 
     #[test]

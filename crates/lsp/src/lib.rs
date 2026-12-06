@@ -36,8 +36,8 @@ use serde_json::{Value, json};
 use crate::{
     framing::{FrameReader, serialize},
     protocol::{
-        CodeAction, CodeLens, CompletionItem, CompletionList, Diagnostic, DocumentHighlight,
-    DocumentSymbol, Location, Position, Range, SymbolInformation,
+        CodeAction, CodeLens, CompletionItem, CompletionList, CompletionTrigger, Diagnostic,
+        DocumentHighlight, DocumentSymbol, Location, Position, Range, SymbolInformation,
         SemanticTokens, SemanticTokensLegend, ServerCommand, SignatureHelp, TextChange,
         TextDocumentIdentifier, TextDocumentItem, TextDocumentSyncKind, TextEdit,
         VersionedTextDocumentIdentifier, WorkspaceEdit,
@@ -178,6 +178,13 @@ pub struct Abilities {
     pub sync_kind: TextDocumentSyncKind,
     /// The characters the server wants to hear about when a character is typed.
     pub on_type_triggers: Vec<String>,
+    /// The characters that make the server offer its completions.
+    ///
+    /// The server names them in its answer to the handshake: a server of
+    /// Rust names `.` and `:` and the letters. The editor asks the server as
+    /// soon as one of them is typed, so that the list is there without the
+    /// person having to ask for it.
+    pub completion_triggers: Vec<String>,
     /// Whether the server can say whether a place can be renamed.
     pub prepare_rename: bool,
     /// The legend of the semantic tokens the server paints with.
@@ -276,6 +283,16 @@ impl Abilities {
     pub fn semantic_tokens_legend(&self) -> Option<&SemanticTokensLegend> {
         self.semantic_tokens.as_ref()
     }
+
+    /// Whether the server wants to hear about a character that was typed.
+    ///
+    /// The server names the characters in its answer to the handshake, and
+    /// the editor asks about those and about nothing else.
+    pub fn wants_the_character(&self, character: &str) -> bool {
+        self.completion_triggers
+            .iter()
+            .any(|trigger| trigger == character)
+    }
 }
 
 impl Default for Abilities {
@@ -284,6 +301,7 @@ impl Default for Abilities {
             inlay_hints: false,
             sync_kind: TextDocumentSyncKind::Full,
             on_type_triggers: Vec::new(),
+            completion_triggers: Vec::new(),
             prepare_rename: false,
             semantic_tokens: None,
             signature_help: false,
@@ -646,7 +664,17 @@ impl Client {
     /// Asks the server what could come next at a place in the document.
     ///
     /// The answer arrives later: it is in [`Client::drain_completions`].
-    pub fn request_completion(&self, uri: &str, position: Position) -> Result<i64, LspError> {
+    ///
+    /// The `trigger` says why the server is asked: `Invoked` when the person
+    /// asked for the list, `TriggerCharacter` when a character the server
+    /// named was typed, and `TriggerForIncompleteCompletions` when the list
+    /// is asked again because it was not complete.
+    pub fn request_completion(
+        &self,
+        uri: &str,
+        position: Position,
+        trigger: CompletionTrigger,
+    ) -> Result<i64, LspError> {
         let id = self.next_id();
         self.pending
             .lock()
@@ -660,6 +688,7 @@ impl Client {
             "params": {
                 "textDocument": TextDocumentIdentifier { uri: uri.to_owned() },
                 "position": position,
+                "context": trigger.context(),
             },
         });
         self.write(&message)?;
@@ -1389,6 +1418,19 @@ impl Client {
         self.abilities().on_type_triggers
     }
 
+    /// The characters that make the server offer its completions.
+    ///
+    /// The list is empty when the server does not name any: the editor then
+    /// asks for the completions only when the person asks for them.
+    pub fn completion_trigger_characters(&self) -> Vec<String> {
+        self.abilities().completion_triggers
+    }
+
+    /// Whether the server wants to hear about a character that was typed.
+    pub fn wants_the_character(&self, character: &str) -> bool {
+        self.abilities().wants_the_character(character)
+    }
+
     /// Whether the server can say whether a place can be renamed.
     pub fn supports_prepare_rename(&self) -> bool {
         self.abilities().prepare_rename
@@ -1650,6 +1692,7 @@ fn handshake(
                 .as_ref()
                 .map(|options| options.triggers())
                 .unwrap_or_default(),
+            completion_triggers: capabilities.completion_trigger_characters(),
             prepare_rename: capabilities
                 .rename_provider
                 .as_ref()

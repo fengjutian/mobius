@@ -526,3 +526,46 @@ CODEWEAVER_FRAME_STATS=<path>
   **仍然没有实测**（本机没有模型服务，只有词法后端）；**增量的语义索引还在进程内的
   后台线程**（只读变了的文件，通常不到一秒，没有出进程的必要）；**遥测的等级
   默认是 off**，上面这些维度只有把 `telemetry.telemetryLevel` 调成 `all` 才会落盘。
+
+**2026-12-06（机密服务、Wasm 扩展、许可证 CI）**
+
+这一轮补的是**计划 §5.1 / §6 / §13 与 §8.3 里点名但没有做的三件事**。
+
+### 机密服务
+
+- **机密是本机的**（新 ADR-0015）：值用 **Windows 的账号加密**（DPAPI）存进
+  `%APPDATA%\CodeWeaver\secrets.json`，文件里没有明文，换账号或换机器都打不开；
+- **出本机之前换成名字**：`token is ghp_abc…` → `token is {github.token}`。
+  替换发生在**两处**：上下文快照的每一块（`context::build_snapshot` 的 `mask`）
+  与五条 AI 功能的材料。**面板里显示的就是模型会收到的**；
+- **只换编辑器知道的值**：不在机密库里的值不动，编辑器不知道那是什么，猜比不动更糟；
+  短于四个字符的值也不换（一个字母的 token 会把整篇文章变成 `{name}`）；
+- **进程拿得到**：编辑器起的终端与任务拿到环境变量，`github.token` 是 `GITHUB_TOKEN`；
+  两个名字变成同一个变量时**是错误，要说出来**；
+- **设置页有「机密」分类**：每条机密一行，**值永远不显示**（圆点），名字显示；
+  空值表示把这个机密拿掉；
+- 落点：`editor/crates/workspace/src/secrets.rs`、
+  `editor/crates/platform/src/services/secrets.rs`、
+  `editor/crates/platform/src/ui/settings.rs`（`Control::Secret`）。
+
+### Wasm 扩展
+
+- **清单多了一个 `runtime` 字段**（可选，默认 `process`）：写 `"wasm"` 的扩展跑成
+  编辑器里的 wasmtime 模块，**说同一套 JSON-RPC、过同一道权限门**；
+- **隔离更紧**：只看得到**自己的文件夹**（唯一的 WASI preopen）、**没有网络**
+  （WASI preview1 没有 socket）、**不能起进程**、**拿不到编辑器进程的环境**
+  （那里面有人的密钥）；
+- **API 版本 0.2.0 → 0.3.0**：加字段是向后兼容的，老清单不用改；
+- 落点：`editor/crates/extension-host/src/wasm.rs`、`editor/crates/extension-host/src/hosts.rs`
+  （`Host` 枚举，平台按 runtime 分派）、`editor/crates/extensions/src/manifest.rs`。
+
+### 第三方依赖清单与许可证 CI
+
+- `third_party/manifest.toml` 列出 76 条直接依赖与 11 条仓库内的第三方代码；
+  `third_party/license-policy.toml` 是策略（放行 / 要人看一眼 / 禁用）；
+- `tools/license-check.ps1` 检查三件事：清单与 `Cargo.lock` 是否对得上、许可证是否合规、
+  来源是否可信；三种结论 **通过 / 失败 / 本机无法验证**（0 / 1 / 2）；
+- CI：`.github/workflows/license.yml`，失败即失败；
+- **未完成**：`streaming_diff` 的 **GPL-3.0-or-later** 现在只是「要看一眼」——
+  产品是 Proprietary，混用 GPL 是实质性问题，发布前要定；4 个 git 来源只被标记，
+  没有硬失败。

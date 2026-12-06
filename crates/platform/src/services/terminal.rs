@@ -20,7 +20,29 @@ pub struct Terminal {
 }
 
 impl Terminal {
+    /// Starts the shell with the environment it inherits.
+    ///
+    /// The editor starts its own terminal with
+    /// [`Terminal::start_with_environment`], which adds the secrets of the
+    /// person.
+    #[allow(dead_code)]
     pub fn start(program: &str, args: &[String], directory: &Path, size: PtySize) -> anyhow::Result<Self> {
+        Self::start_with_environment(program, args, directory, size, &[])
+    }
+
+    /// Starts the shell with environment variables of its own.
+    ///
+    /// The variables are the **extra** ones: the ones the shell already has
+    /// are still there. This is how the secrets of the person are given to a
+    /// build that runs in the terminal: the value of `github.token` is the
+    /// variable `GITHUB_TOKEN`.
+    pub fn start_with_environment(
+        program: &str,
+        args: &[String],
+        directory: &Path,
+        size: PtySize,
+        environment: &[(String, String)],
+    ) -> anyhow::Result<Self> {
         let pair = native_pty_system().openpty(size)?;
         let mut reader = pair.master.try_clone_reader()?;
         let mut writer = pair.master.take_writer()?;
@@ -28,6 +50,9 @@ impl Terminal {
         command.args(args);
         command.cwd(directory);
         command.env("TERM", "xterm");
+        for (name, value) in environment {
+            command.env(name, value);
+        }
         let child = pair.slave.spawn_command(command)?;
         drop(pair.slave);
 

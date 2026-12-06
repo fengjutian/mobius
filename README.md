@@ -145,6 +145,21 @@ cargo run
 环境变量 `CODEWEAVER_COMPLETION_URL` / `CODEWEAVER_EMBEDDING_URL` 仍然认，
 排在设置后面：脚本里设变量照旧能用，设置里写了就以设置为准。
 
+## 机密
+
+有些东西不能写进仓库，也不能发给模型。编辑器把它们放在**机密库**里：
+
+- 设置页（`Ctrl+,`）的「机密」分类，每条机密一行。**值永远不显示**——框里是圆点，
+  写的时候也是圆点；名字显示，因为人需要知道自己在看哪一条。
+- 值用 **Windows 的账号加密**（DPAPI）存进 `%APPDATA%\CodeWeaver\secrets.json`，
+  文件里没有明文。换一个账号或换一台机器都打不开。
+- **出本机之前换成名字**：值不出本机，出本机的是名字。
+  `token is ghp_abc…` → `token is {github.token}`。面板里显示的就是模型会收到的。
+- **终端和任务拿得到**：编辑器起的进程会拿到环境变量，`github.token` 是
+  `GITHUB_TOKEN`。构建脚本读环境，不用把密钥写进一个 git 能看见的文件。
+
+只换编辑器知道的值——不在机密库里的值不动，编辑器不知道那是什么，猜比不动更糟。
+
 ## 崩溃恢复
 
 改了却没保存的文件，每 5 秒会在 `%APPDATA%\CodeWeaver\hot-exit\` 里留一份备份。
@@ -277,6 +292,41 @@ cargo run -p codeweaver-platform --example file_agent_check
 所以停用的做法是**先请宿主把加载过的扩展停掉**，**等它回答**之后才重启宿主——
 扩展要放下的东西（自己起的后台进程、自己开的文件）由它自己放。
 扩展没写 `deactivate` 也行，宿主会说它没有可停的东西；停不下来的会写进日志。
+
+## 扩展的两种跑法
+
+扩展可以是**一个进程**（默认），也可以是**编辑器里的一个 Wasm 模块**。清单里写
+`"runtime": "wasm"` 就是后者，`main` 指向 `.wasm` 文件；不写就是进程，老扩展不用改。
+
+两种跑法说**同一套** JSON-RPC、过**同一道**权限门，所以扩展作者不用重新学协议。
+但隔离不一样，而且 Wasm 更紧：
+
+| | 进程扩展 | Wasm 扩展 |
+|---|---|---|
+| 能看见的文件 | 一个也没有，读文件要问编辑器 | **只有它自己的文件夹** |
+| 环境变量 | 继承编辑器进程的（包括人的密钥） | **只有一个** `CODEWEAVER_EXTENSION_ID` |
+| 网络 | 走 `network/http`，编辑器代发 | **没有** |
+| 起进程 | 走 `process/spawn`，编辑器代起 | **不能** |
+
+细节见 [扩展 API](docs/EXTENSION_API.md)。
+
+## 第三方依赖与许可证
+
+`third_party/manifest.toml` 列出仓库用到的每一个第三方依赖（名字、版本、许可证、
+来源），`third_party/license-policy.toml` 是许可证的策略（哪些放行、哪些要人看一眼、
+哪些禁用）。
+
+检查脚本：
+
+```powershell
+powershell -File tools\license-check.ps1             # 检查
+powershell -File tools\license-check.ps1 -Update     # 依赖变了，刷新清单
+```
+
+三种结论：**通过 / 失败 / 本机无法验证**（退出码 0 / 1 / 2）。CI 里
+`.github/workflows/license.yml` 跑同一份脚本，失败即失败。
+
+**依赖一变清单就过期**，所以改了依赖要跑一次 `-Update`。
 
 ## 窗口级回归
 

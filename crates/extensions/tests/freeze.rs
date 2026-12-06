@@ -37,7 +37,7 @@ fn a_manifest() -> &'static str {
 fn the_version_of_the_api_is_the_one_that_is_written_down() {
     // The contract version only moves when the contract moves, and that is a
     // breaking change: this check is the thing that has to be changed with it.
-    assert_eq!(API_VERSION, "0.2.0");
+    assert_eq!(API_VERSION, "0.3.0");
 }
 
 #[test]
@@ -252,6 +252,82 @@ fn an_icon_that_is_not_a_name_says_exactly_what_is_wrong() {
     assert_eq!(
         loaded.errors,
         vec!["扩展 one 的 icon 不是图标的名字，也不是图片的路径".to_owned()]
+    );
+}
+
+#[test]
+fn an_extension_that_does_not_say_where_it_runs_is_a_program_of_its_own() {
+    // The field is **optional**: an extension that says nothing about it is
+    // a program of its own, the way every extension was before.
+    let loaded = codeweaver_extensions::parse(
+        r#"{
+            "name": "one",
+            "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "main": "./main.js"
+        }"#,
+    );
+    assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+    let manifest = loaded.manifest.expect("the manifest is whole");
+    assert_eq!(manifest.runtime, codeweaver_extensions::Runtime::Process);
+    assert_eq!(manifest.runtime.name(), "process");
+}
+
+#[test]
+fn an_extension_may_say_that_it_is_a_wasm_module() {
+    let loaded = codeweaver_extensions::parse(
+        r#"{
+            "name": "one",
+            "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "runtime": "wasm",
+            "main": "./one.wasm"
+        }"#,
+    );
+    assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+    let manifest = loaded.manifest.expect("the manifest is whole");
+    assert_eq!(manifest.runtime, codeweaver_extensions::Runtime::Wasm);
+    assert_eq!(manifest.runtime.name(), "wasm");
+}
+
+#[test]
+fn a_runtime_that_is_not_known_says_exactly_what_is_wrong() {
+    let loaded = codeweaver_extensions::parse(
+        r#"{
+            "name": "one",
+            "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "runtime": "electron"
+        }"#,
+    );
+    assert_eq!(loaded.manifest, None);
+    assert_eq!(loaded.errors.len(), 1, "got {:?}", loaded.errors);
+    assert!(
+        loaded.errors[0].contains("electron"),
+        "got {:?}",
+        loaded.errors
+    );
+    assert!(
+        loaded.errors[0].contains("process") && loaded.errors[0].contains("wasm"),
+        "got {:?}",
+        loaded.errors
+    );
+}
+
+#[test]
+fn a_runtime_that_is_not_a_name_says_exactly_what_is_wrong() {
+    let loaded = codeweaver_extensions::parse(
+        r#"{
+            "name": "one",
+            "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "runtime": 42
+        }"#,
+    );
+    assert_eq!(loaded.manifest, None);
+    assert_eq!(
+        loaded.errors,
+        vec!["扩展 one 的 runtime 不是一个名字".to_owned()]
     );
 }
 

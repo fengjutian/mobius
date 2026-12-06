@@ -27,6 +27,7 @@
 | [ADR-0012](0012-gpu-resource-model.md) | GPU 是共享资源：单设备、三层队列、显存配额、设备丢失恢复 | 已接受 |
 | [ADR-0013](0013-inference-backend.md) | 推理后端是一个接口，本地/远程按任务路由，重负载出进程 | 已接受 |
 | [ADR-0014](0014-context-builder.md) | 上下文由快照构建，前缀稳定以便复用 KV cache | 已接受 |
+| [ADR-0015](0015-secrets.md) | 机密是本机的，用账号加密存，出本机前换成名字 | 已接受 |
 
 GPU 与 AI 的执行顺序、验收数字与红线见 [路线图](../GPU_AI_ROADMAP.md)。
 
@@ -34,6 +35,10 @@ GPU 与 AI 的执行顺序、验收数字与红线见 [路线图](../GPU_AI_ROAD
 
 计划 `doc/EDITOR_DEVELOPMENT_PLAN.md` §13 列出的以下项目尚无 ADR：
 
-- 第三方依赖清单与许可证 CI（`third_party/manifest.toml`）——阶段 0 未开始；
-- Agent 补丁与编辑器事务的冲突检测（`agent-ui` 尚未依赖 `editor-core`，
-  Diff 审批与冲突重算属于阶段 2）。
+- 第三方依赖清单与许可证 CI（`third_party/manifest.toml`）——见 `tools/license-check.ps1`
+  与 `.github/workflows/license.yml`；这一项还没有单独的 ADR。
+
+已经做过、但当时没有单独写 ADR 的：
+
+- Agent 补丁与编辑器事务的冲突检测——已在 `platform/src/ui/diff_review.rs` 里实现
+  （三方合并 + 按 `base_version` 判定），当时被记成「阶段 2」，不需要再补 ADR。

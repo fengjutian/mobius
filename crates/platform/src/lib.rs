@@ -64,6 +64,7 @@ pub mod index_process;
 #[path = "editor/pane.rs"] mod pane;
 #[path = "workbench/panes.rs"] mod panes;
 #[path = "services/paths.rs"] mod paths;
+#[path = "services/secrets.rs"] mod secrets;
 #[path = "editor/rename.rs"] mod rename;
 #[path = "ui/search.rs"] mod search;
 #[path = "workbench/session.rs"] mod session;
@@ -108,6 +109,7 @@ use codeweaver_agent_ui::{ContextItem, HunkDecision};
 use codeweaver_dap::protocol::CompletionItem;
 use codeweaver_dap::{AdapterConfig, DapError};
 use codeweaver_editor_core::Editor;
+use codeweaver_editor_core::indent::{self, Indent};
 use codeweaver_lsp::{
     Client as LspClient, LspEvent, ServerConfig,
     protocol::{TextEdit, WorkspaceEdit},
@@ -714,6 +716,17 @@ pub struct NativeApplication {
     tab_drag: Option<(TabId, Point)>,
     closed_tabs: Vec<PathBuf>,
     closing_all_tabs: bool,
+    /// Whether the window is waiting for an answer before it goes.
+    ///
+    /// The window asks about the files that have changes in them before it
+    /// closes, and the answer is given with the keyboard.
+    closing_the_window: bool,
+    /// Whether the window has to go once the answer is given.
+    ///
+    /// The window itself is closed by the event loop, and the event loop is
+    /// only at hand there: the answer says "yes, the window may go", and the
+    /// window goes in the next turn of the loop.
+    close_the_window_is_wanted: bool,
     pinned_tabs: std::collections::HashSet<TabId>,
     preview_tabs: std::collections::HashSet<TabId>,
     /// The box that asks for the message of a commit, when it is open.
@@ -821,7 +834,7 @@ pub struct NativeApplication {
     /// nothing else with it, and the editor knows which extension every
     /// question comes from — which is what makes the permission of the
     /// extension mean something.
-    extension_hosts: std::collections::BTreeMap<String, extension_host::HostSession>,
+    extension_hosts: std::collections::BTreeMap<String, extension_host::Host>,
     /// What the extensions add to the editor: the themes, the languages, the
     /// snippets and the grammars.
     extension_contrib: extension_contrib::Contributions,
@@ -922,6 +935,11 @@ pub struct NativeApplication {
     shortcuts_page: Option<ShortcutsPage>,
     /// The settings of the user, as the file of the user writes them.
     user_settings: UserSettings,
+    /// The secrets of the person: the values that must not leave the machine.
+    ///
+    /// The values are sealed with the account of the person, and they are
+    /// never sent to a model: what is sent is the name of the secret.
+    secrets: secrets::SecretStore,
     /// The sizes at which the highlighter gives up.
     ///
     /// The sizes belong to the window and not to a file: every file is
@@ -930,6 +948,13 @@ pub struct NativeApplication {
     /// Whether the spaces at the end of a line are taken away when a file
     /// is saved.
     trim_trailing_whitespace: bool,
+    /// How the files are indented, when the person has said so.
+    ///
+    /// `None` means that the person has not said: the indentation is then
+    /// read from the file itself.
+    indent: Option<Indent>,
+    /// Whether the indentation is read from the file itself.
+    detect_indentation: bool,
     /// Whether the file is formatted by the language server when it is saved.
     format_on_save: bool,
     /// Whether the line is formatted by the language server while it is
@@ -1501,6 +1526,9 @@ impl NativeApplication {
         // differently from the others.
         let settings_path = zoom::user_path();
         let user_settings = UserSettings::read(settings_path.clone());
+        // The secrets of the person are read next to the settings: both
+        // belong to the account, and neither belongs to a project.
+        let secrets = secrets::SecretStore::read(settings_path.as_deref());
         // How the editor treats the files that are too big to be treated like
         // the others.
         let large_file_policy = large_file::LargeFilePolicy::from_json(&{
@@ -1606,6 +1634,9 @@ impl NativeApplication {
         // user, next to the file of the keys.
         let zoom = zoom::from_settings(&user_settings);
         let mut settings_errors = user_settings.errors().to_vec();
+        // What could not be read of the secrets of the person is said in the
+        // state line, the way a broken file of settings is.
+        settings_errors.extend(secrets.errors().iter().cloned());
         // The index of the symbols of the project, if it was there the last
         // time the editor was closed.
         //
@@ -1636,6 +1667,27 @@ impl NativeApplication {
         let trim_trailing_whitespace = user_settings
             .flag(settings::TRIM_TRAILING_WHITESPACE)
             .unwrap_or(false);
+        // How the files are indented. When the person has not said, the
+        // indentation is read from the file itself.
+        let tab_size = user_settings
+            .number(settings::TAB_SIZE)
+            .filter(|size| *size >= 1.0)
+            .map(|size| size as usize);
+        let insert_spaces = user_settings.flag(settings::INSERT_SPACES);
+        let detect_indentation = user_settings
+            .flag(settings::DETECT_INDENTATION)
+            .unwrap_or(true);
+        let indent = match (tab_size, insert_spaces) {
+            (Some(tab_size), insert_spaces) => Some(Indent {
+                tab_size,
+                insert_spaces: insert_spaces.unwrap_or(true),
+            }),
+            (None, Some(insert_spaces)) => Some(Indent {
+                tab_size: 4,
+                insert_spaces,
+            }),
+            (None, None) => None,
+        };
         // Whether the file is formatted by the server when it is saved.
         let format_on_save = user_settings
             .flag(settings::FORMAT_ON_SAVE)
@@ -1797,6 +1849,8 @@ impl NativeApplication {
             tab_drag: None,
             closed_tabs: Vec::new(),
             closing_all_tabs: false,
+            closing_the_window: false,
+            close_the_window_is_wanted: false,
             pinned_tabs: Default::default(),
             preview_tabs: Default::default(),
             commit_box: None,
@@ -1850,8 +1904,11 @@ impl NativeApplication {
             settings_page: None,
             shortcuts_page: None,
             user_settings,
+            secrets,
             policy: HighlightPolicy::default(),
             trim_trailing_whitespace,
+            indent,
+            detect_indentation,
             format_on_save,
             format_on_type,
             formatted_at: None,
@@ -2072,14 +2129,25 @@ impl NativeApplication {
             return;
         }
         let mut started = 0;
+        let mut wasm_started = 0;
         for spec in specs {
-            match extension_host::HostSession::start(
+            // The extension says which kind of host it wants: a program in a
+            // process of its own, or a module that runs inside the editor.
+            let is_wasm = self.extensions.iter().any(|installed| {
+                installed.manifest.id() == spec.id
+                    && installed.manifest.runtime == extensions::Runtime::Wasm
+            });
+            match extension_host::Host::start(
                 &program.program,
                 &program.args,
                 &spec,
                 env!("CARGO_PKG_VERSION"),
+                is_wasm,
             ) {
                 Ok(session) => {
+                    if is_wasm {
+                        wasm_started += 1;
+                    }
                     self.extension_hosts.insert(spec.id.clone(), session);
                     started += 1;
                 }
@@ -2092,10 +2160,14 @@ impl NativeApplication {
             }
         }
         if started > 0 {
-            self.note(&format!(
-                "扩展宿主起来了：{}（{started} 个扩展，各一个进程）",
+            let mut said = format!(
+                "扩展宿主起来了：{}（{started} 个扩展，各一个宿主）",
                 program.program
-            ));
+            );
+            if wasm_started > 0 {
+                said.push_str(&format!("，其中 {wasm_started} 个是编辑器里的 Wasm 模块"));
+            }
+            self.note(&said);
         }
     }
 
@@ -3043,6 +3115,35 @@ impl NativeApplication {
         }
     }
 
+    /// The first tab whose changes are not on disk.
+    fn the_first_dirty_tab(&self) -> Option<TabId> {
+        self.tabs
+            .tabs()
+            .iter()
+            .enumerate()
+            .find(|(index, _)| {
+                self.panes
+                    .get(*index)
+                    .is_some_and(|pane| pane.is_dirty())
+            })
+            .map(|(_, tab)| tab.id)
+    }
+
+    /// Asks about the next file that has changes in it.
+    ///
+    /// It is asked while the window is closing: the window goes when every
+    /// file has been dealt with, and it stays when there is nothing left to
+    /// deal with.
+    fn ask_about_the_next_dirty_file(&mut self) {
+        self.sync_dirty_flags();
+        if let Some(tab) = self.the_first_dirty_tab() {
+            self.prompt = Some(Prompt::CloseDirty { tab });
+            return;
+        }
+        // Every file has been dealt with: the window may go.
+        self.close_the_window_is_wanted = true;
+    }
+
     /// Asks the user whether a tab with unsaved changes may be closed.
     ///
     /// A tab without unsaved changes is closed right away; one with them is
@@ -3119,6 +3220,19 @@ impl NativeApplication {
         let Some(index) = self.tabs.index_of(tab) else {
             return;
         };
+        if self.panes[index].document.is_none() {
+            self.status = Some("这个标签还没有文件".to_owned());
+            return;
+        }
+        // The spaces at the end of the lines are taken away before the file is
+        // written, and the buffer is changed as well: the screen says what
+        // the file says, and one Ctrl+Z takes the change back.
+        if self.trim_trailing_whitespace {
+            if let Err(error) = self.panes[index].editor.trim_trailing_whitespace() {
+                self.status = Some(format!("保存失败：{error}"));
+                return;
+            }
+        }
         let Some(mut document) = self.panes[index].document.take() else {
             self.status = Some("这个标签还没有文件".to_owned());
             return;
@@ -5211,10 +5325,37 @@ impl NativeApplication {
             .color_theme
             .clone()
             .or_else(|| user.text(settings::COLOR_THEME).map(str::to_owned));
+        // How the files are indented. The workspace says it when it says
+        // something about it, and the person says it otherwise.
+        let tab_size = resolved.tab_size.map(|size| size as usize).or_else(|| {
+            user.number(settings::TAB_SIZE)
+                .filter(|size| *size >= 1.0)
+                .map(|size| size as usize)
+        });
+        let insert_spaces = resolved
+            .insert_spaces
+            .or(user.flag(settings::INSERT_SPACES));
+        let detect_indentation = resolved
+            .detect_indentation
+            .or(user.flag(settings::DETECT_INDENTATION))
+            .unwrap_or(true);
+        let indent = match (tab_size, insert_spaces) {
+            (Some(tab_size), insert_spaces) => Some(Indent {
+                tab_size,
+                insert_spaces: insert_spaces.unwrap_or(true),
+            }),
+            (None, Some(insert_spaces)) => Some(Indent {
+                tab_size: 4,
+                insert_spaces,
+            }),
+            (None, None) => None,
+        };
 
         self.format_on_save = format_on_save;
         self.format_on_type = format_on_type;
         self.trim_trailing_whitespace = trim_trailing_whitespace;
+        self.indent = indent;
+        self.detect_indentation = detect_indentation;
         self.auto_save_mode = auto_save::Mode::parse(auto_save.as_deref());
         self.auto_save_delay = Duration::from_millis(auto_save_delay);
         if let Some(id) = color_theme {
@@ -5292,17 +5433,25 @@ impl NativeApplication {
                 self.save_tab(tab);
                 if self.tabs.index_of(tab).is_some_and(|index| !self.panes[index].is_dirty()) {
                     self.close_tab_by_id(tab);
-                    if self.closing_all_tabs {
+                    if self.closing_the_window {
+                        // The window is waiting for the rest of the files.
+                        self.ask_about_the_next_dirty_file();
+                    } else if self.closing_all_tabs {
                         self.close_tabs_in_bulk(false);
                     }
                 } else {
                     self.closing_all_tabs = false;
+                    // The file could not be saved: the window stays, and the
+                    // work of the person stays with it.
+                    self.closing_the_window = false;
                 }
             }
             (Prompt::CloseDirty { tab }, Some('d')) => {
                 self.prompt = None;
                 self.close_tab_by_id(tab);
-                if self.closing_all_tabs {
+                if self.closing_the_window {
+                    self.ask_about_the_next_dirty_file();
+                } else if self.closing_all_tabs {
                     self.close_tabs_in_bulk(false);
                 }
             }
@@ -5323,6 +5472,8 @@ impl NativeApplication {
             _ => {
                 self.prompt = None;
                 self.closing_all_tabs = false;
+                // The window stays: the question was not answered.
+                self.closing_the_window = false;
             }
         }
         true
@@ -5371,9 +5522,18 @@ impl NativeApplication {
         let values = self.settings_values();
         match kind {
             TabKind::Settings => {
-                self.settings_page = Some(SettingsPage::new(settings::catalog(
+                // The secrets of the person are on the page too: their names
+                // are shown, their values are not.
+                let secrets: Vec<(String, bool)> = self
+                    .secrets
+                    .names()
+                    .into_iter()
+                    .map(|name| (name.to_owned(), true))
+                    .collect();
+                self.settings_page = Some(SettingsPage::new(settings::catalog_with_secrets(
                     &values,
                     &self.theme_registry,
+                    &secrets,
                 )));
             }
             TabKind::Shortcuts => {
@@ -5522,7 +5682,11 @@ impl NativeApplication {
                 Key::Named(NamedKey::Escape) => page.cancel_the_writing(),
                 Key::Named(NamedKey::Backspace) => page.backspace_in_the_box(),
                 Key::Named(NamedKey::Enter) => {
-                    if let Some((id, value)) = page.keep_what_is_written() {
+                    // The value of a secret goes into the store of the
+                    // secrets, not into the file of the settings.
+                    if let Some((name, value)) = page.keep_what_is_written_in_a_secret() {
+                        self.put_a_secret(&name, &value);
+                    } else if let Some((id, value)) = page.keep_what_is_written() {
                         self.put_the_setting(id, &value);
                     }
                 }
@@ -5681,6 +5845,41 @@ impl NativeApplication {
             None => format!("{} 的键位改成 {written}", row.title),
         });
         true
+    }
+
+    /// Puts a secret in the store of the secrets of the person.
+    ///
+    /// The value goes into the store and is written down at once: a secret
+    /// that is only in the memory of the editor is gone when the editor
+    /// closes, and the person believes it is kept.
+    ///
+    /// An empty value **takes the secret out**: that is how a secret is
+    /// removed without a button of its own.
+    fn put_a_secret(&mut self, name: &str, value: &str) {
+        if value.is_empty() {
+            // An empty value takes the secret out.
+            match self.secrets.remove(name) {
+                Ok(taken) => {
+                    self.status = Some(if taken {
+                        format!("机密 {name} 拿掉了")
+                    } else {
+                        format!("本来就没有机密 {name}")
+                    });
+                }
+                Err(reason) => {
+                    self.status = Some(format!("机密 {name} 拿不掉：{reason}"));
+                }
+            }
+            return;
+        }
+        match self.secrets.put(name, value) {
+            Ok(()) => {
+                self.status = Some(format!("机密 {name} 记下了"));
+            }
+            Err(reason) => {
+                self.status = Some(format!("机密 {name} 记不下：{reason}"));
+            }
+        }
     }
 
     /// Puts a setting in force, and writes it down.
@@ -6741,6 +6940,7 @@ impl NativeApplication {
             &diagnostics,
             &codeweaver_context::BudgetPolicy::default(),
             &mut self.context_cache,
+            &|text| self.secrets.mask(text),
         );
         // The mark of the snapshot is kept: the routing table reads it when
         // the context is about to be sent ([ADR-0014] §5).
@@ -8599,7 +8799,7 @@ impl NativeApplication {
 
         // Ctrl+Space asks the server what could come next.
         if self.modifiers.control_key() && is_space(key) {
-            self.request_completion();
+            self.request_completion(codeweaver_lsp::protocol::CompletionTrigger::Invoked);
             return true;
         }
         false
@@ -8730,7 +8930,7 @@ impl NativeApplication {
         })
     }
 
-    fn request_completion(&mut self) {
+    fn request_completion(&mut self, trigger: codeweaver_lsp::protocol::CompletionTrigger) {
         self.completion = None;
         self.completion_origin = None;
         self.completion_request = None;
@@ -8741,7 +8941,7 @@ impl NativeApplication {
         let outcome = self
             .server
             .as_ref()
-            .map(|server| server.request_completion(&origin.uri, position));
+            .map(|server| server.request_completion(&origin.uri, position, trigger));
         match outcome {
             Some(Ok(id)) => self.completion_request = Some((id, origin)),
             Some(Err(error)) => {
@@ -9684,7 +9884,9 @@ impl NativeApplication {
             return;
         };
         let title = format!("{program} {}", args.join(" "));
-        match Task::start(&program, &args, &root) {
+        // The secrets of the person are given to the task.
+        let environment = self.secrets.environment();
+        match Task::start_with_environment(&program, &args, &root, &environment) {
             Ok(task) => {
                 self.task = Some(task);
                 self.task_output = TaskOutput::default();
@@ -10240,7 +10442,8 @@ impl NativeApplication {
         let mut handled = true;
         // Whether the bar stays open.
         let mut keep = true;
-        // Alt+C turns the case sensitivity on and off.
+        // Alt+C turns the case sensitivity on and off, Alt+W the whole word
+        // rule and Alt+R the regular expression.
         //
         // The key may have no name on a layout with a Chinese input method,
         // so the letter is taken from the virtual key code. Nothing else is
@@ -10248,11 +10451,16 @@ impl NativeApplication {
         if self.modifiers.alt_key()
             && let Some(letter) = key_letter(key)
         {
+            let editor = &self.panes[front_tab(&self.groups)].editor;
             if letter.eq_ignore_ascii_case(&'c') {
-                find.toggle_case_sensitive(&self.panes[front_tab(&self.groups)].editor);
-                let count = find.match_count();
-                self.status = Some(format!("{count} 处匹配"));
+                find.toggle_case_sensitive(editor);
+            } else if letter.eq_ignore_ascii_case(&'w') {
+                find.toggle_whole_word(editor);
+            } else if letter.eq_ignore_ascii_case(&'r') {
+                find.toggle_regex(editor);
             }
+            let count = find.match_count();
+            self.status = Some(format!("{count} 处匹配"));
             if keep {
                 self.find = Some(find);
             }
@@ -10352,12 +10560,35 @@ impl NativeApplication {
         }
     }
 
+    /// Asks the server for its completions when a character that the server
+    /// named was typed.
+    ///
+    /// The server says which characters it wants to hear about — a dot, a
+    /// colon — and the editor asks as soon as one of them is typed. Without
+    /// this the list is only there when the person presses Ctrl+Space, and
+    /// the hand that is typing has to learn another key.
+    fn completion_on_type(&mut self, typed: &str) {
+        let Some(character) = typed.chars().last() else {
+            return;
+        };
+        let wanted = self
+            .server
+            .as_ref()
+            .is_some_and(|server| server.wants_the_character(&character.to_string()));
+        if !wanted {
+            return;
+        }
+        self.request_completion(codeweaver_lsp::protocol::CompletionTrigger::TriggerCharacter(
+            character,
+        ));
+    }
+
     /// Asks the language server what could come next at the caret.
     ///
     /// This is what the editor does when it is started with `--complete`, so
     /// that the list of completions can be looked at without a keyboard.
     pub fn open_completion(&mut self) {
-        self.request_completion();
+        self.request_completion(codeweaver_lsp::protocol::CompletionTrigger::Invoked);
     }
 
     /// The status line: the open file, whether it changed, and the last
@@ -11321,6 +11552,12 @@ impl NativeApplication {
                     *piece = piece.clone().local();
                 }
             }
+        }
+        // The values of the secrets of the person are hidden here, before the
+        // material is shown in the panel: what the person reads in the panel
+        // is what the model will get.
+        for piece in &mut self.pending_material {
+            piece.text = self.secrets.mask(&piece.text);
         }
         let asked = self.start_agent_turn_with_prompt(question.question.clone());
         if !asked {
@@ -14359,6 +14596,17 @@ impl NativeApplication {
                 .any(|selection| !selection.is_empty(pane.editor.buffer())),
         );
         keys.set_bool("hasWorkspace", self.open_workspace.is_some());
+        // Whether there is something to take back and something to make again.
+        // The menu of Edit and the panel of the commands read these two keys,
+        // so that an entry that cannot be used is said to be unusable.
+        let front = front_tab(&self.groups);
+        let can_undo = self.panes[front].editor.can_undo()
+            || (self.the_workspace_change_is_the_newest() && self.workspace_undo.can_undo());
+        keys.set_bool("editorUndo", can_undo);
+        keys.set_bool(
+            "editorRedo",
+            self.panes[front].editor.can_redo() || self.workspace_undo.can_redo(),
+        );
         if let Some(document) = pane.document.as_ref()
             && let Some(language) = self.the_language_of(document.path())
         {
@@ -14497,6 +14745,35 @@ impl NativeApplication {
             "editor.copy" => self.copy_the_selection(),
             "editor.cut" => self.cut_the_selection(),
             "editor.paste" => self.paste_the_clipboard(),
+            "editor.undo" => {
+                // Undo is a command like any other: the menu of Edit, the
+                // panel of the commands and the key all come to here.
+                if let Err(error) = self.undo_the_last_change() {
+                    self.status = Some(format!("撤销失败：{error}"));
+                } else {
+                    self.sync_dirty_flags();
+                }
+            }
+            "editor.redo" => {
+                if let Err(error) = self.redo_the_last_change() {
+                    self.status = Some(format!("重做失败：{error}"));
+                } else {
+                    self.sync_dirty_flags();
+                }
+            }
+            "editor.indent" => self.indent_the_lines(),
+            "editor.outdent" => self.outdent_the_lines(),
+            "editor.toggleComment" => self.toggle_the_comment(),
+            "editor.toggleBlockComment" => self.toggle_the_block_comment(),
+            "editor.moveLineUp" => self.move_the_lines(true),
+            "editor.moveLineDown" => self.move_the_lines(false),
+            "editor.copyLineUp" => self.copy_the_lines(true),
+            "editor.copyLineDown" => self.copy_the_lines(false),
+            "editor.joinLines" => self.join_the_lines(),
+            "editor.sortLines" => self.sort_the_lines(),
+            "editor.deleteLines" => self.delete_the_lines(),
+            "editor.insertCursorAbove" => self.add_a_cursor_vertically(-1),
+            "editor.insertCursorBelow" => self.add_a_cursor_vertically(1),
             "editor.documentPreview" => {
                 if self.document_preview.take().is_some() {
                     return true;
@@ -14752,7 +15029,11 @@ impl NativeApplication {
 
         let root = lsp::workspace_root(&path);
         let title = format!("{program} {}", args.join(" "));
-        match Task::start(&program, &args, &root) {
+        // The secrets of the person are given to the task: a build that needs
+        // a token reads it from the environment instead of from a file that
+        // git can see.
+        let environment = self.secrets.environment();
+        match Task::start_with_environment(&program, &args, &root, &environment) {
             Ok(task) => {
                 self.task = Some(task);
                 self.task_output = TaskOutput::default();
@@ -14789,7 +15070,17 @@ impl NativeApplication {
             return;
         };
         let (program, args) = task::shell_command();
-        match terminal::Terminal::start(program, &args, &root, portable_pty::PtySize::default()) {
+        // The secrets of the person are given to the shell: a build that needs
+        // a token reads it from the environment instead of from a file that
+        // git can see.
+        let environment = self.secrets.environment();
+        match terminal::Terminal::start_with_environment(
+            program,
+            &args,
+            &root,
+            portable_pty::PtySize::default(),
+            &environment,
+        ) {
             Ok(task) => {
                 self.terminal_task = Some(task);
                 self.terminal_output = TaskOutput::default();
@@ -15739,6 +16030,164 @@ impl NativeApplication {
         }
     }
 
+    /// The indentation of the file in front.
+    ///
+    /// The person may have said how the files are indented, and then that is
+    /// what the editor uses. When they have not said, the indentation is read
+    /// from the file itself: a file that is indented with tabs is indented
+    /// with tabs, and a file that is indented with two spaces is indented
+    /// with two spaces.
+    fn the_indentation_of_the_front_pane(&self) -> Indent {
+        if let Some(indent) = self.indent {
+            return indent;
+        }
+        if self.detect_indentation {
+            return indent::detect(self.panes[front_tab(&self.groups)].editor.buffer());
+        }
+        Indent::default()
+    }
+
+    /// Adds one step of the indentation to the lines in front.
+    ///
+    /// The Tab key does this: with nothing selected it puts one step at the
+    /// caret, and with lines selected it adds one step to every line the
+    /// selection touches.
+    fn indent_the_lines(&mut self) {
+        let indent = self.the_indentation_of_the_front_pane();
+        let tab = front_tab(&self.groups);
+        let editor = &mut self.panes[tab].editor;
+        let nothing_is_selected = editor
+            .selections()
+            .iter()
+            .all(|selection| selection.is_empty(editor.buffer()));
+        let result = if nothing_is_selected {
+            editor.insert_indent(&indent)
+        } else {
+            editor.indent_lines(&indent)
+        };
+        if let Err(error) = result {
+            self.status = Some(format!("缩进没有成功：{error}"));
+        }
+    }
+
+    /// Takes one step of the indentation away from the lines in front.
+    ///
+    /// This is what the Shift+Tab key does.
+    fn outdent_the_lines(&mut self) {
+        let indent = self.the_indentation_of_the_front_pane();
+        let tab = front_tab(&self.groups);
+        if let Err(error) = self.panes[tab].editor.outdent_lines(&indent) {
+            self.status = Some(format!("缩进没有成功：{error}"));
+        }
+    }
+
+    /// Turns the comments of the lines in front on or off.
+    fn toggle_the_comment(&mut self) {
+        let Some(token) = self.the_comment_token_of_the_front_file() else {
+            return;
+        };
+        let tab = front_tab(&self.groups);
+        if let Err(error) = self.panes[tab].editor.toggle_line_comment(token) {
+            self.status = Some(format!("注释没有成功：{error}"));
+        }
+    }
+
+    /// Wraps the text that is selected in a block of comments, or takes it
+    /// out.
+    fn toggle_the_block_comment(&mut self) {
+        let pane = &self.panes[front_tab(&self.groups)];
+        let Some(path) = pane.document.as_ref().map(|document| document.path()) else {
+            self.status = Some("这个标签还没有文件".to_owned());
+            return;
+        };
+        let Some(language) = self.the_language_of(path) else {
+            self.status = Some("这个文件没有语言，编辑器不知道它的注释怎么写".to_owned());
+            return;
+        };
+        let Some((start, end)) = language.block_comment() else {
+            self.status = Some(format!("{} 没有块注释", language.name()));
+            return;
+        };
+        let tab = front_tab(&self.groups);
+        if let Err(error) = self.panes[tab].editor.toggle_block_comment(start, end) {
+            self.status = Some(format!("注释没有成功：{error}"));
+        }
+    }
+
+    /// The token that starts a comment of a line in the file in front.
+    ///
+    /// `None` when the editor does not know how the comments of that
+    /// language are written: it says so instead of guessing.
+    fn the_comment_token_of_the_front_file(&self) -> Option<&'static str> {
+        let pane = &self.panes[front_tab(&self.groups)];
+        let path = pane.document.as_ref()?.path();
+        let language = self.the_language_of(path)?;
+        let token = language.line_comment()?;
+        if token.is_empty() {
+            return None;
+        }
+        Some(token)
+    }
+
+    /// Moves the lines in front one line up or down.
+    fn move_the_lines(&mut self, up: bool) {
+        let tab = front_tab(&self.groups);
+        let editor = &mut self.panes[tab].editor;
+        let result = if up {
+            editor.move_lines_up()
+        } else {
+            editor.move_lines_down()
+        };
+        if let Err(error) = result {
+            self.status = Some(format!("行没有动：{error}"));
+        }
+    }
+
+    /// Copies the lines in front one line up or down.
+    fn copy_the_lines(&mut self, up: bool) {
+        let tab = front_tab(&self.groups);
+        let editor = &mut self.panes[tab].editor;
+        let result = if up {
+            editor.copy_lines_up()
+        } else {
+            editor.copy_lines_down()
+        };
+        if let Err(error) = result {
+            self.status = Some(format!("行没有复制：{error}"));
+        }
+    }
+
+    /// Joins the lines in front into one line.
+    fn join_the_lines(&mut self) {
+        let tab = front_tab(&self.groups);
+        if let Err(error) = self.panes[tab].editor.join_lines() {
+            self.status = Some(format!("行没有合并：{error}"));
+        }
+    }
+
+    /// Sorts the lines in front.
+    fn sort_the_lines(&mut self) {
+        let tab = front_tab(&self.groups);
+        if let Err(error) = self.panes[tab].editor.sort_lines() {
+            self.status = Some(format!("行没有排序：{error}"));
+        }
+    }
+
+    /// Deletes the lines in front.
+    fn delete_the_lines(&mut self) {
+        let tab = front_tab(&self.groups);
+        if let Err(error) = self.panes[tab].editor.delete_lines() {
+            self.status = Some(format!("行没有删掉：{error}"));
+        }
+    }
+
+    /// Adds a caret above or below the one in front.
+    fn add_a_cursor_vertically(&mut self, direction: isize) {
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        pane.view.add_cursor_vertically(&mut pane.editor, direction);
+    }
+
     /// Takes back the last change.
     ///
     /// The change may be one the person made in this document, or one that
@@ -16489,6 +16938,17 @@ impl ApplicationHandler for NativeApplication {
                 self.status = Some("第二个窗口没有打开".to_owned());
             }
         }
+        // A window that may go goes now: the event loop is the only place
+        // where a window can be closed. The window asked about the files that
+        // had changes in them, and the person has answered.
+        if self.close_the_window_is_wanted {
+            self.close_the_window_is_wanted = false;
+            self.closing_the_window = false;
+            self.save_session();
+            if let Some(index) = self.front_window {
+                self.close_the_window(index, event_loop);
+            }
+        }
         // A window that has just been made is drawn again and again for a
         // moment. The system throws away the frames of a window that is
         // covered by other windows, and it throws away the first frames of a
@@ -16650,6 +17110,16 @@ impl ApplicationHandler for NativeApplication {
 
         match event {
             WindowEvent::CloseRequested => {
+                // A window that has files with changes in it asks first:
+                // closing the window must not throw the work of the person
+                // away without giving them a chance to keep it.
+                self.sync_dirty_flags();
+                if let Some(tab) = self.the_first_dirty_tab() {
+                    self.closing_the_window = true;
+                    self.prompt = Some(Prompt::CloseDirty { tab });
+                    window.request_redraw();
+                    return;
+                }
                 // The shape of the window, and the place the person was
                 // reading, are written one last time: the caret moves without
                 // a change of the layout, so this is the moment it is known.
@@ -17219,6 +17689,21 @@ impl ApplicationHandler for NativeApplication {
                 let before = pane.editor.buffer().len().0;
                 let previous_caret = pane.editor.caret().0;
                 let previous_version = pane.editor.buffer().version();
+                // The keys of the history are read before the match, because
+                // the match below is about the keys of the text. Ctrl+Z takes
+                // the change back, Ctrl+Y makes it again, and Ctrl+Shift+Z is
+                // the second key of redo: a key that means redo must never
+                // take the change back.
+                let history = match event.logical_key.as_ref() {
+                    Key::Character(character) => character.chars().next().and_then(|letter| {
+                        commands::the_history_of_the_key(
+                            self.modifiers.control_key(),
+                            self.modifiers.shift_key(),
+                            letter,
+                        )
+                    }),
+                    _ => None,
+                };
                 let result = match event.logical_key.as_ref() {
                     Key::Named(NamedKey::Backspace) => self.panes[front_tab(&self.groups)].editor.backspace(),
                     Key::Named(NamedKey::Delete) => self.panes[front_tab(&self.groups)].editor.delete_forward(),
@@ -17233,6 +17718,20 @@ impl ApplicationHandler for NativeApplication {
                     Key::Named(NamedKey::ArrowUp) if self.modifiers.shift_key() => {
                         let pane = &mut self.panes[front_tab(&self.groups)];
                         pane.view.extend_vertical(&mut pane.editor, -1);
+                        Ok(())
+                    }
+                    Key::Named(NamedKey::Tab) if self.modifiers.shift_key() => {
+                        // Shift+Tab takes one step of the indentation away
+                        // from the lines in front.
+                        self.outdent_the_lines();
+                        Ok(())
+                    }
+                    Key::Named(NamedKey::Tab) => {
+                        // Tab puts one step of the indentation in. The list
+                        // of completions and the places of a snippet take the
+                        // tab key before this: they are of the person who is
+                        // typing.
+                        self.indent_the_lines();
                         Ok(())
                     }
                     Key::Named(NamedKey::ArrowDown) if self.modifiers.shift_key() => {
@@ -17256,16 +17755,6 @@ impl ApplicationHandler for NativeApplication {
                     }
                     Key::Named(NamedKey::ArrowRight) => {
                         self.panes[front_tab(&self.groups)].editor.move_right();
-                        Ok(())
-                    }
-                    Key::Named(NamedKey::ArrowUp) if self.modifiers.alt_key() => {
-                        let pane = &mut self.panes[front_tab(&self.groups)];
-                        pane.view.add_cursor_vertically(&mut pane.editor, -1);
-                        Ok(())
-                    }
-                    Key::Named(NamedKey::ArrowDown) if self.modifiers.alt_key() => {
-                        let pane = &mut self.panes[front_tab(&self.groups)];
-                        pane.view.add_cursor_vertically(&mut pane.editor, 1);
                         Ok(())
                     }
                     Key::Named(NamedKey::ArrowUp) => {
@@ -17297,16 +17786,15 @@ impl ApplicationHandler for NativeApplication {
                         if let Ok(text) = &inserted { typed = Some(text.clone()); }
                         inserted.map(|_| ())
                     }
-                    Key::Character(character)
-                        if self.modifiers.control_key() && character.eq_ignore_ascii_case("z") =>
-                    {
+                    _ if history == Some(commands::History::Undo) => {
+                        // Ctrl+Z is the key of the command `editor.undo`, so
+                        // the command route has already run it by now. The
+                        // branch is here for the case where the command was
+                        // not run: the key that was pressed is still the one
+                        // that takes the change back.
                         self.undo_the_last_change()
                     }
-                    Key::Character(character)
-                        if self.modifiers.control_key() && character.eq_ignore_ascii_case("y") =>
-                    {
-                        self.redo_the_last_change()
-                    }
+                    _ if history == Some(commands::History::Redo) => self.redo_the_last_change(),
                     _ if self.input.preedit().is_empty()
                         && !self.modifiers.control_key()
                         && let Some(text) = event.text
@@ -17347,6 +17835,10 @@ impl ApplicationHandler for NativeApplication {
                 if let Some(text) = typed.as_deref() {
                     self.format_on_type(text);
                     self.signature_help_on_type(text);
+                    // The server names the characters that bring its list of
+                    // completions up. When one of them is typed, the list is
+                    // asked for right away.
+                    self.completion_on_type(text);
                 }
                 // The model is asked what could come next at the caret. The
                 // question goes to a thread of its own, so the window keeps
@@ -22364,6 +22856,132 @@ mod tests {
     }
 
     #[test]
+    fn the_undo_command_takes_the_change_back_and_the_redo_command_makes_it_again() {
+        let mut app = app_with_body("one");
+        app.editor_mut().insert(" two").expect("the text is written");
+        assert_eq!(app.editor().text(), " twoone");
+
+        // Ctrl+Z is the key of the command `editor.undo`.
+        app.modifiers = ModifiersState::CONTROL;
+        assert!(app.run_the_command_of_the_key(&character("z")));
+        app.modifiers = ModifiersState::default();
+        assert_eq!(app.editor().text(), "one");
+
+        // Ctrl+Y is the key of the command `editor.redo`.
+        app.modifiers = ModifiersState::CONTROL;
+        assert!(app.run_the_command_of_the_key(&character("y")));
+        app.modifiers = ModifiersState::default();
+        assert_eq!(app.editor().text(), " twoone");
+    }
+
+    #[test]
+    fn the_history_keys_are_not_taken_by_another_command() {
+        // Ctrl+Shift+Z has to reach the redo: the command table may not
+        // swallow it as the undo.
+        let registry = commands::default_registry();
+        let pressed = commands::PressedKey {
+            letter: Some('z'),
+            name: None,
+            ctrl: true,
+            alt: false,
+            shift: true,
+            cmd: false,
+        };
+        assert!(registry.by_key(&pressed).is_none());
+    }
+
+    #[test]
+    fn the_tab_key_puts_one_step_of_the_indentation_in() {
+        let mut app = app_with_body("one");
+        app.indent_the_lines();
+        assert_eq!(app.editor().text(), "    one");
+    }
+
+    #[test]
+    fn the_indentation_of_a_file_is_read_from_the_file_itself() {
+        let directory = scratch_dir("indent-detection");
+        let file = directory.join("main.rs");
+        fs::write(&file, "fn main() {\n  let x = 1;\n}\n").unwrap();
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+
+        // The file is indented with two spaces, so one step is two spaces.
+        app.indent_the_lines();
+        assert_eq!(app.editor().text(), "  fn main() {\n  let x = 1;\n}\n");
+    }
+
+    #[test]
+    fn the_shift_tab_key_takes_one_step_of_the_indentation_away() {
+        let mut app = app_with_body("    one\n");
+        app.editor_mut()
+            .select_range(TextOffset(0), TextOffset(4));
+        app.outdent_the_lines();
+        assert_eq!(app.editor().text(), "one\n");
+    }
+
+    #[test]
+    fn the_comment_of_a_line_is_turned_on_and_off() {
+        let directory = scratch_dir("comment-toggle");
+        let file = directory.join("main.rs");
+        fs::write(&file, "let x = 1;\n").unwrap();
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+
+        app.editor_mut()
+            .select_range(TextOffset(0), TextOffset(10));
+        app.toggle_the_comment();
+        assert_eq!(app.editor().text(), "// let x = 1;\n");
+        app.toggle_the_comment();
+        assert_eq!(app.editor().text(), "let x = 1;\n");
+    }
+
+    #[test]
+    fn a_line_is_moved_by_the_command_of_the_editor() {
+        let mut app = app_with_body("one\ntwo\n");
+        app.editor_mut().select_range(TextOffset(0), TextOffset(0));
+        assert!(app.run_named_command("editor.moveLineDown"));
+        assert_eq!(app.editor().text(), "two\none\n");
+    }
+
+    #[test]
+    fn the_window_asks_about_the_files_that_have_changes_in_them() {
+        let directory = scratch_dir("close-window");
+        let file = directory.join("main.rs");
+        fs::write(&file, "one\n").unwrap();
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        app.editor_mut().insert("two").expect("the text is written");
+        app.sync_dirty_flags();
+
+        // The window asks, and it does not go while the question stands.
+        app.closing_the_window = true;
+        app.ask_about_the_next_dirty_file();
+        assert!(app.prompt.is_some(), "the window asks before it goes");
+        assert!(!app.close_the_window_is_wanted);
+
+        // An answer that is not one of the two keeps the window open.
+        app.handle_prompt_key(&character("x"));
+        assert!(!app.closing_the_window, "the window stays");
+        assert!(!app.close_the_window_is_wanted);
+
+        // Answering "not now" about the changes lets the window go.
+        app.closing_the_window = true;
+        app.ask_about_the_next_dirty_file();
+        app.handle_prompt_key(&character("d"));
+        assert!(app.close_the_window_is_wanted, "the window may go");
+    }
+
+    #[test]
+    fn the_spaces_at_the_end_of_a_line_are_taken_away_when_the_file_is_saved() {
+        let directory = scratch_dir("trim-whitespace");
+        let file = directory.join("main.rs");
+        fs::write(&file, "one   \ntwo\n").unwrap();
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        app.trim_trailing_whitespace = true;
+
+        let tab = app.tabs.active().map(|tab| tab.id).expect("a tab is open");
+        app.save_tab(tab);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "one\ntwo\n");
+    }
+
+    #[test]
     fn the_copy_key_without_a_selection_says_so() {
         let mut app = app_with_body("one two");
         app.modifiers = ModifiersState::CONTROL;
@@ -22551,6 +23169,9 @@ mod tests {
             severity: Some(codeweaver_lsp::protocol::DiagnosticSeverity::Error),
             message: "expected semicolon".to_owned(),
             source: Some("rust-analyzer".to_owned()),
+            code: None,
+            tags: None,
+            related_information: None,
         }]);
         app.sidebar.section = Section::Builtin(Activity::Problems);
 
@@ -24964,14 +25585,14 @@ mod tests {
     fn a_setting_the_editor_does_not_know_is_named() {
         let (_, file) = a_workspace_file_with_settings(
             "workspace-unknown-setting",
-            "{ \"editor.fontSize\": 20, \"editor.tabSize\": 4 }",
+            "{ \"editor.fontSize\": 20, \"editor.wordWrap\": \"on\" }",
         );
         let mut app = NativeApplication::new(None).expect("the application starts");
 
         app.open_file(&file);
 
         let said = app.status.clone().expect("the editor says what happened");
-        assert!(said.contains("editor.tabSize"), "got {said}");
+        assert!(said.contains("editor.wordWrap"), "got {said}");
         assert!(said.contains("还不认"), "got {said}");
     }
 
@@ -27746,8 +28367,12 @@ mod tests {
         let mut app = app_with_body("abcd\nefgh\n");
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(!app.run_the_command_of_the_key(&named(NamedKey::ArrowDown)));
+        assert!(app.pane_mut().column.is_none(), "the box is not open");
+        // The control key with the alt key and the arrow adds a caret below:
+        // it is not the box of the column selection.
         app.modifiers = ModifiersState::CONTROL | ModifiersState::ALT;
-        assert!(!app.run_the_command_of_the_key(&named(NamedKey::ArrowDown)));
+        let _ = app.run_the_command_of_the_key(&named(NamedKey::ArrowDown));
+        assert!(app.pane_mut().column.is_none(), "the box is not open");
     }
 
     #[test]
@@ -29498,7 +30123,10 @@ mod tests {
     fn an_editor_with_settings_in(path: PathBuf) -> NativeApplication {
         let mut app = NativeApplication::new(None).expect("the application starts");
         app.settings_path = Some(path.clone());
-        app.user_settings = UserSettings::read(Some(path));
+        app.user_settings = UserSettings::read(Some(path.clone()));
+        // The secrets live next to the settings: a check must not read or
+        // write the secrets of the person who runs it.
+        app.secrets = secrets::SecretStore::read(Some(&path));
         app
     }
 
@@ -29529,6 +30157,163 @@ mod tests {
         assert!(app.extension_box.is_none(), "the box is closed");
         let said = app.status.clone().expect("the editor says what it did");
         assert!(said.contains("装好了"), "got {said}");
+    }
+
+    // ---- The secrets of the person.
+
+    #[test]
+    fn a_secret_is_kept_and_the_value_is_never_in_the_clear() {
+        let (mut app, settings) = an_editor_with_its_own_settings("secrets-keep");
+
+        app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
+
+        assert_eq!(
+            app.secrets.get("github.token"),
+            Some("ghp_abcdefghijklmnop"),
+            "the secret is in the store"
+        );
+        assert!(app.secrets.has("github.token"), "the secret is in the store");
+        // The store is next to the settings of the person.
+        let file = settings
+            .parent()
+            .expect("the settings are in a folder")
+            .join(codeweaver_workspace::secrets::THE_FILE);
+        assert!(file.exists(), "the store is written down");
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("ghp_abcdefghijklmnop"), "the value is in the clear");
+        let said = app.status.clone().expect("the editor says what it did");
+        assert!(said.contains("记下了"), "got {said}");
+    }
+
+    #[test]
+    fn the_value_of_a_secret_is_hidden_on_the_way_out() {
+        let (mut app, _directory) = an_editor_with_its_own_settings("secrets-mask");
+        app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
+
+        let masked = app.secrets.mask("the token is ghp_abcdefghijklmnop");
+
+        assert!(!masked.contains("ghp_abcdefghijklmnop"), "got {masked}");
+        assert!(masked.contains("{github.token}"), "got {masked}");
+    }
+
+    #[test]
+    fn an_empty_value_takes_the_secret_out() {
+        let (mut app, _directory) = an_editor_with_its_own_settings("secrets-remove");
+        app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
+
+        app.put_a_secret("github.token", "");
+
+        assert!(!app.secrets.has("github.token"), "the secret is gone");
+        let said = app.status.clone().expect("the editor says what it did");
+        assert!(said.contains("拿掉了"), "got {said}");
+    }
+
+    #[test]
+    fn the_secrets_are_on_the_page_of_the_settings_and_their_values_are_not() {
+        let (mut app, _directory) = an_editor_with_its_own_settings("secrets-page");
+        app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
+
+        app.open_settings();
+
+        let page = app.settings_page.as_ref().expect("the page is open");
+        let secret = page
+            .settings()
+            .iter()
+            .find(|setting| setting.category == "secrets")
+            .expect("the secrets have a kind of their own");
+        let settings::Control::Secret { name, is_set } = &secret.control else {
+            panic!("the secret is a box of its own");
+        };
+        assert_eq!(name, "github.token");
+        assert!(is_set, "the secret has a value");
+        // The value is not in the page: the box knows only that there is one.
+        let value = secret.control.value();
+        assert_eq!(value, settings::Value::Flag(true));
+    }
+
+    #[test]
+    fn the_secrets_are_given_to_the_terminal_as_environment_variables() {
+        let (mut app, _directory) = an_editor_with_its_own_settings("secrets-terminal");
+        app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
+
+        let variables = app.secrets.environment();
+
+        assert!(
+            variables.contains(&("GITHUB_TOKEN".to_owned(), "ghp_abcdefghijklmnop".to_owned())),
+            "got {variables:?}"
+        );
+    }
+
+    #[test]
+    fn the_material_of_a_question_does_not_carry_the_value_of_a_secret() {
+        let (mut app, _directory) = an_editor_with_its_own_settings("secrets-material");
+        app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
+
+        let question = ai_ask::Question {
+            title: "解释".to_owned(),
+            question: "这是什么".to_owned(),
+            material: vec![ai_ask::Material {
+                reason: "选中的部分".to_owned(),
+                path: "src/app.rs".to_owned(),
+                text: "the token is ghp_abcdefghijklmnop".to_owned(),
+            }],
+        };
+
+        app.ask_the_agent_about(question);
+
+        let material = &app.pending_material;
+        assert_eq!(material.len(), 1);
+        assert!(
+            !material[0].text.contains("ghp_abcdefghijklmnop"),
+            "the value is in the material: {}",
+            material[0].text
+        );
+        assert!(
+            material[0].text.contains("{github.token}"),
+            "got {}",
+            material[0].text
+        );
+    }
+
+    #[test]
+    fn the_context_of_a_request_does_not_carry_the_value_of_a_secret() {
+        let (mut app, _directory) = an_editor_with_its_own_settings("secrets-context");
+        app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
+
+        // A file that holds the value of the secret is opened, so that the
+        // buffer really holds it.
+        let directory = scratch_dir("secrets-context-file");
+        let path = directory.join("notes.txt");
+        fs::write(&path, "the token is ghp_abcdefghijklmnop\n").unwrap();
+        app.open_file(&path);
+
+        // The snapshot is built the way the editor builds it: the pieces are
+        // cut out of the buffer, and then the values of the secrets are
+        // hidden.
+        let front = front_tab(&app.groups);
+        let file = context::OpenFile {
+            path: "notes.txt",
+            editor: &app.panes[front].editor,
+            kept_out: false,
+        };
+        let mut cache = context::Cache::new();
+        let snapshot = context::build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &codeweaver_context::BudgetPolicy::default(),
+            &mut cache,
+            &|text| app.secrets.mask(text),
+        );
+
+        let text: String = snapshot
+            .pieces
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect::<Vec<&str>>()
+            .join("\n");
+        assert!(!text.contains("ghp_abcdefghijklmnop"), "got {text}");
+        assert!(text.contains("{github.token}"), "got {text}");
     }
 
     // ---- DF-1008: an extension that comes in a package is installed.

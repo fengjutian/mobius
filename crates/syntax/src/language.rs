@@ -171,6 +171,47 @@ impl Language {
         }
     }
 
+    /// The token that starts a comment of a line, if the language has one.
+    ///
+    /// The token is what the language writes in front of a line of comment:
+    /// `//` for Rust, `#` for Python. A language that has no comment of a
+    /// line says so, and the editor does not put anything in front of a line
+    /// of it.
+    pub fn line_comment(self) -> Option<&'static str> {
+        Some(match self {
+            Language::Rust
+            | Language::JavaScript
+            | Language::TypeScript
+            | Language::Tsx
+            | Language::C
+            | Language::Cpp
+            | Language::Go => "//",
+            Language::Python | Language::Yaml => "#",
+            Language::Json | Language::Html | Language::Markdown => return None,
+        })
+    }
+
+    /// The tokens that start and end a block of comments, if the language has
+    /// them.
+    ///
+    /// A block of comment is one that goes around the text: `/* ... */`.
+    pub fn block_comment(self) -> Option<(&'static str, &'static str)> {
+        Some(match self {
+            Language::Rust
+            | Language::JavaScript
+            | Language::TypeScript
+            | Language::Tsx
+            | Language::C
+            | Language::Cpp
+            | Language::Go => ("/*", "*/"),
+            Language::Python
+            | Language::Yaml
+            | Language::Json
+            | Language::Html
+            | Language::Markdown => return None,
+        })
+    }
+
     /// The queries that say what is defined in the language.
     ///
     /// A language can need more than one file, the same way the queries of

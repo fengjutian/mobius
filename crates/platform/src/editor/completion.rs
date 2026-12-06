@@ -187,9 +187,15 @@ impl CompletionPopup {
         if items.is_empty() {
             return None;
         }
+        // The server says which item is the one that is wanted: that one is
+        // picked when the list opens.
+        let selected = items
+            .iter()
+            .position(|item| item.is_preselected())
+            .unwrap_or(0);
         Some(CompletionPopup {
             items,
-            selected: 0,
+            selected,
             start,
         })
     }
@@ -325,19 +331,34 @@ pub fn word_before(buffer: &Buffer, caret: usize) -> String {
     buffer.slice(TextOffset(start)..TextOffset(caret))
 }
 
-/// Keeps the items that start with what has been typed.
+/// Keeps the items that start with what has been typed, in the order the
+/// server wants them.
 ///
 /// The list of a server can hold thousands of items, and the ones that do
 /// not match the word in front of the caret are of no use.
+///
+/// The order of the list is the order of the server: it says which item is
+/// the one that is wanted with `sortText`, and that order is kept. The items
+/// that have no `sortText` keep the place they came in with.
 pub fn matching(items: Vec<CompletionItem>, prefix: &str) -> Vec<CompletionItem> {
-    if prefix.is_empty() {
-        return items;
-    }
-    let prefix = prefix.to_lowercase();
+    let mut items = if prefix.is_empty() {
+        items
+    } else {
+        let prefix = prefix.to_lowercase();
+        items
+            .into_iter()
+            .filter(|item| item.filter_text().to_lowercase().starts_with(&prefix))
+            .collect()
+    };
+    items.sort_by(|left, right| {
+        match (left.sort_text.as_deref(), right.sort_text.as_deref()) {
+            (Some(left), Some(right)) => left.cmp(right),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+    });
     items
-        .into_iter()
-        .filter(|item| item.filter_text().to_lowercase().starts_with(&prefix))
-        .collect()
 }
 
 /// Draws the list under the caret.
@@ -466,6 +487,9 @@ mod tests {
             text_edit: None,
             sort_text: None,
             filter_text: None,
+            commit_characters: None,
+            preselect: None,
+            additional_text_edits: None,
         }
     }
 

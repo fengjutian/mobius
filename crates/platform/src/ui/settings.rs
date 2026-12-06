@@ -33,6 +33,7 @@ const CATEGORY_TITLES: &[(&str, &str)] = &[
     ("debug", "调试"),
     ("telemetry", "遥测"),
     ("ai", "AI"),
+    ("secrets", "机密"),
 ];
 
 /// The name of the setting that says how big the text is.
@@ -47,6 +48,15 @@ pub const TRIM_TRAILING_WHITESPACE: &str = "files.trimTrailingWhitespace";
 /// The name of the setting that says whether the language server formats the
 /// file when it is saved.
 pub const FORMAT_ON_SAVE: &str = "editor.formatOnSave";
+/// The name of the setting that says how many columns one step of the
+/// indentation takes.
+pub const TAB_SIZE: &str = "editor.tabSize";
+/// The name of the setting that says whether the indentation is written with
+/// spaces.
+pub const INSERT_SPACES: &str = "editor.insertSpaces";
+/// The name of the setting that says whether the indentation is read from the
+/// file itself.
+pub const DETECT_INDENTATION: &str = "editor.detectIndentation";
 
 /// Whether the server formats the line that is being typed.
 ///
@@ -77,6 +87,12 @@ pub const LARGE_FILE_LINES: &str = crate::large_file::MAX_MEMORY_FOR_LARGE_FILES
 pub const LARGE_FILE_OPTIMIZATIONS: &str = crate::large_file::LARGE_FILE_OPTIMIZATIONS;
 /// The name of the setting that says which language the interface is in.
 pub const UI_LANGUAGE: &str = "uiLanguage";
+/// The name of the setting that holds the secrets of the person.
+///
+/// The secrets are not really settings: they are not written in the file of
+/// the settings, and their value is never shown. They are on the same page
+/// because that is where a person looks for them.
+pub const SECRETS: &str = "secrets";
 
 /// Where the changes of the settings go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +193,21 @@ pub enum Control {
         /// The text that is in the box now.
         value: String,
     },
+    /// A secret that is written in a box.
+    ///
+    /// The value of a secret is **not shown**: the box holds dots, and the
+    /// value itself only lives in the store of the secrets, sealed with the
+    /// account of the person. A secret that has a value is shown as a row of
+    /// dots, and one that has not is shown as the words «未设置».
+    ///
+    /// The name of the secret is the name of the setting: it is written in
+    /// the box of the name, and the value is written in the box of the value.
+    Secret {
+        /// The name of the secret.
+        name: String,
+        /// Whether the secret has a value.
+        is_set: bool,
+    },
 }
 
 impl Control {
@@ -187,6 +218,9 @@ impl Control {
             Control::Number { value, .. } => Value::Number(*value),
             Control::Choice { value, .. } => Value::Text(value.clone()),
             Control::Text { value } => Value::Text(value.clone()),
+            // The value of a secret is never a value that can be written
+            // down: the box only knows whether there is one.
+            Control::Secret { is_set, .. } => Value::Flag(*is_set),
         }
     }
 
@@ -224,6 +258,10 @@ impl Control {
             }
             (Control::Text { value }, Value::Text(text)) => {
                 *value = text.clone();
+                true
+            }
+            (Control::Secret { is_set, .. }, Value::Flag(flag)) => {
+                *is_set = *flag;
                 true
             }
             _ => false,
@@ -324,8 +362,27 @@ pub struct Values {
 ///
 /// The themes are **given**, not looked up: the ones of the extensions are in
 /// there too, and the person can pick one of them.
+///
+/// This is the list **without** the secrets of the person: the editor builds
+/// its own with [`catalog_with_secrets`]. The checks use this one, because a
+/// check that wants a secret asks for it by name.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn catalog(values: &Values, themes: &crate::theme::Registry) -> Vec<Setting> {
-    vec![
+    catalog_with_secrets(values, themes, &[])
+}
+
+/// The settings the editor has, together with the secrets of the person.
+///
+/// The secrets are **not** settings: they are not in the file of the
+/// settings, and their value is never shown. They are on the same page
+/// because that is where a person looks for them, and the box of a secret
+/// shows dots instead of the value.
+pub fn catalog_with_secrets(
+    values: &Values,
+    themes: &crate::theme::Registry,
+    secrets: &[(String, bool)],
+) -> Vec<Setting> {
+    let mut settings = vec![
         Setting {
             id: COLOR_THEME,
             title: "颜色主题",
@@ -580,7 +637,26 @@ pub fn catalog(values: &Values, themes: &crate::theme::Registry) -> Vec<Setting>
             },
             default: Value::Text("en-US".to_owned()),
         },
-    ]
+    ];
+    // The secrets of the person are on the same page, in their own kind.
+    //
+    // There is one row for every secret that is in the store, and one row
+    // for writing a new one. The value of a secret is never in the row: the
+    // box shows dots, and the name of the secret is what is written.
+    for (name, is_set) in secrets {
+        settings.push(Setting {
+            id: SECRETS,
+            title: "机密",
+            description: "编辑器的机密：值不显示，也不写进设置文件。它用 Windows 的账号加密。",
+            category: "secrets",
+            control: Control::Secret {
+                name: name.clone(),
+                is_set: *is_set,
+            },
+            default: Value::Flag(false),
+        });
+    }
+    settings
 }
 
 /// The list of choices that is open, and the one that is picked in it.
@@ -903,11 +979,20 @@ impl Page {
         let Some(setting) = self.settings.get(index) else {
             return false;
         };
-        let Control::Text { value } = &setting.control else {
-            return false;
-        };
-        self.box_ = RenameBox::message("设置");
-        self.box_.set_text(value);
+        // A secret is written in a box too, but the box starts **empty**:
+        // the value that is already there is never shown, not even to the
+        // editor itself while the person is looking at the page.
+        match &setting.control {
+            Control::Text { value } => {
+                self.box_ = RenameBox::message("设置");
+                self.box_.set_text(value);
+            }
+            Control::Secret { .. } => {
+                self.box_ = RenameBox::message("机密");
+                self.box_.set_text("");
+            }
+            _ => return false,
+        }
         self.editing = Some(index);
         true
     }
@@ -956,6 +1041,32 @@ impl Page {
             return None;
         }
         Some((setting.id, Value::Text(text)))
+    }
+
+    /// Keeps what is written in the box of a **secret**.
+    ///
+    /// The value of a secret is not a value the page can hold: it goes into
+    /// the store of the secrets, and the page only learns whether there is
+    /// one. So the text is given back as it is, and the page is told that
+    /// the secret now has a value.
+    pub fn keep_what_is_written_in_a_secret(&mut self) -> Option<(String, String)> {
+        let index = self.editing?;
+        let text = self.box_.text().to_owned();
+        // The setting has to **be** a secret: a box that is not one is left
+        // alone, and the writing is not finished yet. The flag is only put
+        // down when the setting really is a secret.
+        let setting = self.settings.get(index)?;
+        if !matches!(setting.control, Control::Secret { .. }) {
+            return None;
+        }
+        self.editing = None;
+        let setting = self.settings.get_mut(index)?;
+        let Control::Secret { name, is_set } = &mut setting.control else {
+            return None;
+        };
+        let name = name.clone();
+        *is_set = !text.is_empty();
+        Some((name, text))
     }
 
     /// Throws away what is written in the box of the setting.
@@ -1612,6 +1723,77 @@ fn draw_control(
             // next letter goes.
             if being_written {
                 let width = measurer.measure(text, 13.0).width;
+                scene.push_quad(
+                    Rect::new(
+                        rect.origin.x + 10.0 + width,
+                        rect.origin.y + 6.0,
+                        1.0,
+                        CONTROL_HEIGHT - 12.0,
+                    ),
+                    colors.foreground,
+                    viewport,
+                );
+            }
+        }
+        Control::Secret { name, is_set } => {
+            // The value of a secret is **not shown**: the box holds dots, or
+            // the words «未设置» when there is no value.
+            let being_written = written.is_some();
+            scene.push_quad(rect, colors.input, viewport);
+            stroke(scene, viewport, rect, colors.border);
+            let dots = "•".repeat(written.unwrap_or("").chars().count());
+            let shown = if being_written {
+                // While the value is being written, it is shown as dots: the
+                // value must not be on the screen while it is typed.
+                dots.clone()
+            } else if *is_set {
+                "••••••••".to_owned()
+            } else {
+                "未设置".to_owned()
+            };
+            let color = if !being_written && !*is_set {
+                colors.placeholder
+            } else {
+                colors.foreground
+            };
+            scene.push_text(
+                shown,
+                Rect::new(
+                    rect.origin.x + 10.0,
+                    rect.origin.y + 4.0,
+                    (rect.size.width - 20.0).max(20.0),
+                    CONTROL_HEIGHT,
+                ),
+                TextStyle {
+                    clip: rect,
+                    color,
+                    font_size: 13.0,
+                    line_height: 18.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+            // The name of the secret is written next to the box, so that the
+            // person knows which secret they are looking at.
+            scene.push_text(
+                name.clone(),
+                Rect::new(
+                    rect.origin.x + 10.0,
+                    rect.origin.y + 4.0,
+                    (rect.size.width - 20.0).max(20.0),
+                    CONTROL_HEIGHT,
+                ),
+                TextStyle {
+                    clip: rect,
+                    color: colors.description,
+                    font_size: 13.0,
+                    line_height: 18.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+            // The caret of the box that is being written in: the place the
+            // next letter goes.
+            if being_written {
+                let width = measurer.measure(&dots, 13.0).width;
                 scene.push_quad(
                     Rect::new(
                         rect.origin.x + 10.0 + width,

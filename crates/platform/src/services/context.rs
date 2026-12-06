@@ -220,12 +220,19 @@ pub fn is_kept_out(path: &Path) -> bool {
 /// The `cache` is what makes the second snapshot cheap: the text of a piece
 /// that did not change is taken from there instead of being read again
 /// ([ADR-0014] §4).
+///
+/// The `mask` is what hides the values of the secrets of the person: a value
+/// that is in the store of the secrets is replaced by the name of the secret
+/// it belongs to. **Nothing else is touched**—a value the editor does not
+/// know is left alone, because guessing what it is would be worse than
+/// leaving it be.
 pub fn build_snapshot(
     current: Option<&OpenFile<'_>>,
     others: &[OpenFile<'_>],
     diagnostics: &[String],
     policy: &BudgetPolicy,
     cache: &mut Cache,
+    mask: &dyn Fn(&str) -> String,
 ) -> ContextSnapshot {
     let mut pieces: Vec<Piece> = Vec::new();
     if let Some(file) = current {
@@ -240,6 +247,12 @@ pub fn build_snapshot(
     // A piece with nothing in it says nothing: an empty file has no lines
     // around the caret and no top to send.
     pieces.retain(|piece| !piece.text.is_empty());
+    // The values of the secrets are hidden **after** the pieces are cut, so
+    // that every piece is covered: the file that is being worked on, the
+    // files next to it, and what the language server said.
+    for piece in &mut pieces {
+        piece.text = mask(&piece.text);
+    }
     ContextSnapshot::new(codeweaver_context::trim(pieces, policy))
 }
 
@@ -433,6 +446,7 @@ mod tests {
                 &[],
                 &BudgetPolicy::default(),
                 &mut Cache::new(),
+                &|text| text.to_owned(),
             );
             assert!(snapshot.is_empty(), "{path} was offered");
         }
@@ -448,6 +462,7 @@ mod tests {
             &[],
             &BudgetPolicy::default(),
             &mut Cache::new(),
+            &|text| text.to_owned(),
         );
         assert!(!snapshot.is_empty());
     }
@@ -466,6 +481,7 @@ mod tests {
             &[],
             &BudgetPolicy::default(),
             &mut Cache::new(),
+            &|text| text.to_owned(),
         );
         let window = snapshot
             .pieces
@@ -491,6 +507,7 @@ mod tests {
             &[],
             &BudgetPolicy::default(),
             &mut Cache::new(),
+            &|text| text.to_owned(),
         );
         assert_eq!(snapshot.pieces[0].kind, PieceKind::FileBody);
         assert!(snapshot.pieces[0].stable);
@@ -514,7 +531,7 @@ mod tests {
                 &[],
                 &BudgetPolicy::default(),
                 &mut Cache::new(),
-            )
+                &|text| text.to_owned(),            )
         };
         editor.set_carets(&[codeweaver_text::TextOffset(4_100)]);
         let file = a_file("src/app.rs", &editor);
@@ -524,6 +541,7 @@ mod tests {
             &[],
             &BudgetPolicy::default(),
             &mut Cache::new(),
+            &|text| text.to_owned(),
         );
         assert_eq!(one.prefix_id, another.prefix_id);
     }
@@ -542,6 +560,7 @@ mod tests {
             &[],
             &BudgetPolicy::default(),
             &mut Cache::new(),
+            &|text| text.to_owned(),
         );
         assert!(snapshot.local_only);
     }
@@ -560,6 +579,7 @@ mod tests {
             &[],
             &BudgetPolicy::default(),
             &mut Cache::new(),
+            &|text| text.to_owned(),
         );
         assert_eq!(snapshot.pieces.len(), 1);
     }
@@ -574,6 +594,7 @@ mod tests {
             &["第 3 行：缺少一个分号".to_owned()],
             &BudgetPolicy::default(),
             &mut Cache::new(),
+            &|text| text.to_owned(),
         );
         let piece = snapshot
             .pieces
@@ -599,6 +620,7 @@ mod tests {
             &[],
             &BudgetPolicy::default(),
             &mut Cache::new(),
+            &|text| text.to_owned(),
         );
         let piece = snapshot
             .pieces
@@ -709,8 +731,22 @@ mod tests {
         editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
         let file = a_file("src/app.rs", &editor);
         let mut cache = Cache::new();
-        let one = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut cache);
-        let another = build_snapshot(Some(&file), &[], &[], &BudgetPolicy::default(), &mut cache);
+        let one = build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &BudgetPolicy::default(),
+            &mut cache,
+            &|text| text.to_owned(),
+        );
+        let another = build_snapshot(
+            Some(&file),
+            &[],
+            &[],
+            &BudgetPolicy::default(),
+            &mut cache,
+            &|text| text.to_owned(),
+        );
         assert_eq!(one.prefix_id, another.prefix_id);
         assert_eq!(one.total_tokens(), another.total_tokens());
         assert_eq!(one.pieces.len(), another.pieces.len());

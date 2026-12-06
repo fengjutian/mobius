@@ -83,9 +83,10 @@ fn the_reason_a_name_is_not_allowed(name: &str) -> Option<&'static str> {
     if name.len() > MAX_NAME_LENGTH {
         return Some("the name is longer than 160 characters");
     }
-    if name.chars().any(|character| {
-        character.is_control() || character == '=' || character == '\0'
-    }) {
+    if name
+        .chars()
+        .any(|character| character.is_control() || character == '=' || character == '\0')
+    {
         return Some("the name holds a character that cannot be in the name of a secret");
     }
     None
@@ -223,7 +224,7 @@ impl Secrets {
         // The longest values are hidden first: a short value that is part of a
         // longer one is inside the longer one already.
         let mut ordered: Vec<(&String, &String)> = self.values.iter().collect();
-        ordered.sort_by(|one, other| other.1.len().cmp(&one.1.len()));
+        ordered.sort_by_key(|(_, value)| std::cmp::Reverse(value.len()));
         for (name, value) in ordered {
             if value.len() < MINIMUM_LENGTH_TO_HIDE {
                 continue;
@@ -303,9 +304,9 @@ impl Secrets {
         })?;
         let mut values = BTreeMap::new();
         for (name, stored) in on_disk.secrets {
-            let sealed = decode(&stored.value).ok_or_else(|| SecretError::NotOpened(
-                "the sealed value is not valid base64".to_owned(),
-            ))?;
+            let sealed = decode(&stored.value).ok_or_else(|| {
+                SecretError::NotOpened("the sealed value is not valid base64".to_owned())
+            })?;
             let value = open(&sealed).map_err(SecretError::NotOpened)?;
             values.insert(name, value);
         }
@@ -568,7 +569,14 @@ mod tests {
         assert!(empty.to_string().contains("empty"));
 
         let with_equals = secrets.put("A=B", "value").unwrap_err();
-        assert!(with_equals.to_string().contains("environment variable"));
+        assert!(
+            with_equals.to_string().contains("secret"),
+            "got {with_equals}"
+        );
+        assert!(
+            with_equals.to_string().contains("cannot be in the name"),
+            "got {with_equals}"
+        );
     }
 
     #[test]
@@ -624,7 +632,9 @@ mod tests {
 
         let variables = secrets.environment().unwrap();
 
-        assert!(variables.contains(&("GITHUB_TOKEN".to_owned(), "ghp_abcdefghijklmnop".to_owned())));
+        assert!(
+            variables.contains(&("GITHUB_TOKEN".to_owned(), "ghp_abcdefghijklmnop".to_owned()))
+        );
         assert!(variables.contains(&("OPENAI_KEY".to_owned(), "sk-1234567890".to_owned())));
     }
 
@@ -636,20 +646,21 @@ mod tests {
 
         let variables = secrets.environment().unwrap_err();
 
-        assert!(variables.to_string().contains("same name"), "got {variables}");
+        assert!(
+            variables.to_string().contains("same name"),
+            "got {variables}"
+        );
     }
 
     #[test]
     fn a_store_is_written_down_and_read_back() {
-        let directory = std::env::temp_dir().join(format!(
-            "codeweaver-secrets-{}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("codeweaver-secrets-{}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir_all(&directory).unwrap();
         let path = directory.join(THE_FILE);
 
-        let mut secrets = a_store();
+        let secrets = a_store();
         secrets.save_to(&path).unwrap();
 
         let read = Secrets::load_from(&path).unwrap();
@@ -662,19 +673,20 @@ mod tests {
 
     #[test]
     fn the_value_is_not_written_down_in_the_clear() {
-        let directory = std::env::temp_dir().join(format!(
-            "codeweaver-secrets-clear-{}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("codeweaver-secrets-clear-{}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir_all(&directory).unwrap();
         let path = directory.join(THE_FILE);
 
-        let mut secrets = a_store();
+        let secrets = a_store();
         secrets.save_to(&path).unwrap();
 
         let text = fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("ghp_abcdefghijklmnop"), "the value is in the clear");
+        assert!(
+            !text.contains("ghp_abcdefghijklmnop"),
+            "the value is in the clear"
+        );
         assert!(text.starts_with(HEADER), "got {text}");
         assert!(text.contains("github.token"), "the name is written down");
 
@@ -683,10 +695,8 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_there_is_an_empty_store_and_not_a_mistake() {
-        let directory = std::env::temp_dir().join(format!(
-            "codeweaver-secrets-missing-{}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("codeweaver-secrets-missing-{}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir_all(&directory).unwrap();
 
@@ -698,10 +708,8 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_a_file_of_secrets_is_said_to_be_one() {
-        let directory = std::env::temp_dir().join(format!(
-            "codeweaver-secrets-other-{}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("codeweaver-secrets-other-{}", std::process::id()));
         let _ = fs::remove_dir_all(&directory);
         fs::create_dir_all(&directory).unwrap();
         let path = directory.join(THE_FILE);
@@ -710,7 +718,10 @@ mod tests {
         let read = Secrets::load_from(&path).unwrap_err();
 
         assert!(matches!(read, SecretError::NotASecretFile { .. }));
-        assert!(read.to_string().contains("not a file of secrets"), "got {read}");
+        assert!(
+            read.to_string().contains("not a file of secrets"),
+            "got {read}"
+        );
         let _ = fs::remove_dir_all(&directory);
     }
 

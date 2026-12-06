@@ -9,8 +9,24 @@ rust-version.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# The Wasm runtime: only the parts that are needed to run a Wasm module and
+# to give it WASI preview1. The default features are off on purpose: they
+# bring the component model, the debug information, the caches and the
+# pooling allocator, none of which this host uses.
+#
+# `wasmtime-wasi` with the feature `p1` is the WASI preview1 implementation.
+# It brings `component-model` and `async` into `wasmtime` with it, whatever
+# this crate asks for.
 wasmtime = { version = "49.0.7", default-features = false, features = ["cranelift", "runtime", "std"] }
 wasmtime-wasi = { version = "49.0.7", default-features = false, features = ["p1"] }
+# The pipes of WASI are written in terms of tokio's own traits. Tokio is in the
+# tree already (wasmtime needs it), so this costs nothing to build.
+tokio = { version = "1.54", default-features = false, features = ["io-util", "sync"] }
+
+[dev-dependencies]
+# The checks do not need a compiled `.wasm` file of their own: they write a
+# tiny module in WAT and let `wat` turn it into bytes.
+wat = "1"
 
 [[bin]]
 name = "fake-extension-host"

@@ -1,0 +1,102 @@
+# The license policy of the third party packages of the editor.
+#
+# The manifest under `third_party/manifest.toml` says which packages the
+# editor depends on. This file says what may be done with the licenses of
+# those packages. The check in `tools/license-check.ps1` reads both files.
+#
+# The licenses are the ones of the SPDX list. A package may write more than
+# one of them, with "OR" or "AND" between them. A package with an "OR" is
+# allowed when one of its licenses is allowed, because the person who uses
+# the package may pick that one. A package with an "AND" needs every one of
+# its licenses to be allowed.
+
+[policy]
+name = "CodeWeaver"
+version = 1
+
+# The licenses that may be used without a person looking at them.
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "MPL-2.0",
+  "Zlib",
+  "BSL-1.0",
+  "0BSD",
+  "Unlicense",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+]
+
+# The exceptions of the licenses above that may be used with them.
+exceptions = [
+  "LLVM-exception",
+]
+
+# The licenses of a copyleft. The package may be used, but a person has to
+# look at it before the editor is given away. This is a line to read, not a
+# failure of the check.
+review = [
+  "GPL-3.0-or-later",
+  "GPL-3.0-only",
+  "GPL-2.0-only",
+  "LGPL-2.1-or-later",
+  "LGPL-3.0-or-later",
+  "AGPL-3.0-only",
+  "AGPL-3.0-or-later",
+]
+
+# The licenses that may never be used.
+deny = [
+  "SSPL-1.0",
+  "BUSL-1.1",
+  "Elastic-2.0",
+  "CC-BY-NC-4.0",
+  "CC-BY-NC-SA-4.0",
+]
+
+[sources]
+# The sources a package may come from.
+allowed = [
+  "crates.io",
+]
+
+# The sources that are written down in the manifest and that a person has to
+# look at, because the code does not come from crates.io.
+review = [
+  "git",
+]
+
+[first_party]
+# The packages of the editor itself. They are not third party packages, so
+# the check leaves them alone.
+name_prefixes = [
+  "codeweaver-",
+]
+
+names = [
+  "mobius-editor",
+]
+
+[transitive]
+# The packages that come in through another package are covered by this
+# rule: the license of every one of them is read from the source of the
+# package in the registry of cargo and has to be in the list of the licenses
+# that are allowed, or in the list of the licenses that a person has to look
+# at. A package that needs a different answer is written down as an
+# `[[exception]]` of this file.
+rule = "license-must-be-allowed-or-in-review"
+
+# An exception is a package that the rule above does not settle. It says
+# what the license of the package is and why the answer is what it is. The
+# package is still printed in the report, as a line a person has to read.
+#
+# [[exception]]
+# name = "some-package"
+# version = "1.0.0"
+# license = "MIT"
+# reason = "the author gave the license in the readme, the manifest does not say it"

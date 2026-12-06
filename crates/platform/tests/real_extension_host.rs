@@ -127,6 +127,7 @@ fn the_extension(folder: &Path) -> Installed {
             publisher: Some("codeweaver".to_owned()),
             description: None,
             main: Some("./main.mjs".to_owned()),
+            runtime: codeweaver_extensions::Runtime::Process,
             icon: None,
             engines: ">=0.10.0".to_owned(),
             activation: vec!["onCommand:one.go".to_owned()],

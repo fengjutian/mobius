@@ -64,6 +64,12 @@ debug = false
 [profile.dev.package.aws-lc-sys]
 debug = false
 
+# The Wasm runtime of the extensions compiles C for the fibers of the async
+# API, and the compiler gives up with `D8050` for the same reason the grammar
+# crates do.
+[profile.dev.package.wasmtime-internal-fiber]
+debug = false
+
 # The grammar crates compile C with a command line that is too long for the
 # MSVC debug record, so the compiler gives up with `D8050`. Without the debug
 # information the command line fits again. Cargo has no wildcards here, so

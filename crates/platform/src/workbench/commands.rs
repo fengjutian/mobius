@@ -470,6 +470,37 @@ impl CommandRegistry {
 /// This is the one place where they are written down: the key each of them
 /// has, the name it is shown with, and when it can be used. The panel of the
 /// commands, the state line and the keys all read it from here.
+/// What a key means for the history of the document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum History {
+    /// The last change is taken back.
+    Undo,
+    /// The last change is made again.
+    Redo,
+}
+
+/// The history that a key means, if it means one.
+///
+/// Ctrl+Z takes the change back and Ctrl+Y makes it again. **Ctrl+Shift+Z is
+/// the second key of redo**: the hands of some people know it better than the
+/// first one, and a key that means redo must never take the change back.
+pub fn the_history_of_the_key(ctrl: bool, shift: bool, letter: char) -> Option<History> {
+    if !ctrl {
+        return None;
+    }
+    match (letter.to_ascii_lowercase(), shift) {
+        ('z', false) => Some(History::Undo),
+        ('z', true) => Some(History::Redo),
+        ('y', false) => Some(History::Redo),
+        _ => None,
+    }
+}
+
+/// The commands the editor has.
+///
+/// This is the one place where they are written down: the key each of them
+/// has, the name it is shown with, and when it can be used. The panel of the
+/// commands, the state line and the keys all read it from here.
 pub fn default_registry() -> CommandRegistry {
     let mut registry = CommandRegistry::new();
     let commands: Vec<Command> = vec![
@@ -518,6 +549,13 @@ pub fn default_registry() -> CommandRegistry {
         command("editor.copy", "复制", "编辑", "ctrl+c", When::Always),
         command("editor.cut", "剪切", "编辑", "ctrl+x", When::Always),
         command("editor.paste", "粘贴", "编辑", "ctrl+v", When::Always),
+        // Undo and redo are commands of their own, so that the panel of the
+        // commands, the menu of Edit and the page of the keys all show them
+        // like every other command. Ctrl+Shift+Z is the second key of redo:
+        // a command has one key here, so that key is read where the keys are
+        // read.
+        command("editor.undo", "撤销", "编辑", "ctrl+z", When::Always),
+        command("editor.redo", "重做", "编辑", "ctrl+y", When::Always),
         command("editor.documentPreview", "打开文档预览", "视图", "ctrl+shift+v", When::HasFile),
         command("window.exportPicture", "把窗口存成图片", "文件", "ctrl+alt+shift+s", When::Always),
         command("editor.rename", "重命名", "编辑", "f2", When::HasNameAtCaret),
@@ -537,6 +575,29 @@ pub fn default_registry() -> CommandRegistry {
         command("editor.columnSelectRight", "列选择向右", "编辑", "ctrl+shift+alt+arrowright", When::Always),
         command("editor.columnSelectLeft", "列选择向左", "编辑", "ctrl+shift+alt+arrowleft", When::Always),
         command("editor.addWordCursor", "在下一个同样的词上加光标", "编辑", "ctrl+d", When::Always),
+        // The keys of the indentation and of the comments. The tab key puts
+        // one step of the indentation in, and the shift+tab key takes it
+        // away again — those two are read where the keys of the text are
+        // read, because the list of completions and the places of a snippet
+        // take the tab key first. The control key with the bracket moves the
+        // indentation of the lines, and the control key with the slash key
+        // turns the comments of the lines on and off.
+        command("editor.indent", "增加缩进", "编辑", "ctrl+]", When::Always),
+        command("editor.outdent", "减少缩进", "编辑", "ctrl+[", When::Always),
+        command("editor.toggleComment", "切换行注释", "编辑", "ctrl+/", When::HasFile),
+        command("editor.toggleBlockComment", "切换块注释", "编辑", "ctrl+shift+/", When::HasFile),
+        // The keys of the lines. Alt+the arrow moves the line, which is what
+        // the hand of everybody expects; the control key with it adds a caret
+        // above or below.
+        command("editor.moveLineUp", "把行往上移", "编辑", "alt+arrowup", When::Always),
+        command("editor.moveLineDown", "把行往下移", "编辑", "alt+arrowdown", When::Always),
+        command("editor.copyLineUp", "把行往上复制", "编辑", "shift+alt+arrowup", When::Always),
+        command("editor.copyLineDown", "把行往下复制", "编辑", "shift+alt+arrowdown", When::Always),
+        command("editor.joinLines", "把行合并成一行", "编辑", "ctrl+shift+j", When::Always),
+        command("editor.sortLines", "把行排序", "编辑", "ctrl+shift+l", When::Always),
+        command("editor.deleteLines", "把行删掉", "编辑", "ctrl+shift+k", When::Always),
+        command("editor.insertCursorAbove", "在上面加一个光标", "编辑", "ctrl+alt+arrowup", When::Always),
+        command("editor.insertCursorBelow", "在下面加一个光标", "编辑", "ctrl+alt+arrowdown", When::Always),
         // The three commands of the folds. The first two have the keys that
         // sit next to each other on the keyboard, so that the pair is found
         // by the hand and not by the head. The third one is the key of the
@@ -899,5 +960,25 @@ mod tests {
                 .all(|command| command.keybinding.is_some()),
             "a command without a key cannot be pressed"
         );
+    }
+
+    #[test]
+    fn ctrl_shift_z_is_the_second_key_of_redo_and_not_of_undo() {
+        assert_eq!(the_history_of_the_key(true, false, 'z'), Some(History::Undo));
+        assert_eq!(the_history_of_the_key(true, true, 'z'), Some(History::Redo));
+        assert_eq!(the_history_of_the_key(true, false, 'y'), Some(History::Redo));
+        // Without the control key the letter is just a letter.
+        assert_eq!(the_history_of_the_key(false, false, 'z'), None);
+        // And a letter that is neither of the two is not the history.
+        assert_eq!(the_history_of_the_key(true, false, 'x'), None);
+    }
+
+    #[test]
+    fn the_commands_of_the_history_are_in_the_table() {
+        let registry = default_registry();
+        let undo = registry.get("editor.undo").expect("the undo is a command");
+        assert_eq!(undo.key_text().as_deref(), Some("Ctrl+Z"));
+        let redo = registry.get("editor.redo").expect("the redo is a command");
+        assert_eq!(redo.key_text().as_deref(), Some("Ctrl+Y"));
     }
 }

@@ -8,11 +8,15 @@
 //! The bar is built on the editor's multi-cursor model: replacing every match
 //! is one transaction, and "select every match" turns the matches into
 //! selections, so an edit then reaches all of them at once.
+//!
+//! The rules of the search are the same rules the search panel of the
+//! sidebar has — case, whole word, regular expression — so that the two ways
+//! of finding text in a project do not disagree about what a match is.
 
 use std::ops::Range;
 
 use codeweaver_editor_core::Editor;
-use codeweaver_text::TextOffset;
+use codeweaver_text::{Buffer, FindOptions, TextOffset};
 
 /// Which field the user is typing into.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,12 +39,20 @@ pub struct FindBar {
     field: FindField,
     /// Whether the search looks for the exact case.
     case_sensitive: bool,
-    /// Whether the bar replaces as well as finds.
+    /// Whether the text has to be a whole word.
+    ///
+    /// It does not have to be by default: `cat` is found in `catalog` too.
+    whole_word: bool,
+    /// Whether the text that is searched for is a regular expression.
+    regex: bool,
+    /// The bar replaces as well as finds.
     replacing: bool,
     /// The matches, in the order of the text.
     matches: Vec<Range<TextOffset>>,
     /// Which match is the current one.
     current: usize,
+    /// The error of the last search, if the regular expression is not one.
+    error: Option<String>,
 }
 
 impl FindBar {
@@ -71,6 +83,25 @@ impl FindBar {
     /// Whether the search looks for the exact case.
     pub fn case_sensitive(&self) -> bool {
         self.case_sensitive
+    }
+
+    /// Whether the text has to be a whole word.
+    pub fn whole_word(&self) -> bool {
+        self.whole_word
+    }
+
+    /// Whether the text that is searched for is a regular expression.
+    pub fn regex(&self) -> bool {
+        self.regex
+    }
+
+    /// The error of the last search, if it had one.
+    ///
+    /// A regular expression that does not compile is said out loud: a search
+    /// that finds nothing because the expression is broken looks the same as a
+    /// search that found nothing.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
     }
 
     /// The matches, in the order of the text.
@@ -150,12 +181,41 @@ impl FindBar {
         self.search(editor);
     }
 
+    /// Turns the whole word rule on or off and searches again.
+    pub fn toggle_whole_word(&mut self, editor: &Editor) {
+        self.whole_word = !self.whole_word;
+        self.search(editor);
+    }
+
+    /// Turns the regular expression rule on or off and searches again.
+    pub fn toggle_regex(&mut self, editor: &Editor) {
+        self.regex = !self.regex;
+        self.search(editor);
+    }
+
     /// Searches the text again.
     ///
     /// The current match becomes the first one at or after the caret, so
     /// opening the bar where the user is working starts there.
     pub fn search(&mut self, editor: &Editor) {
-        self.matches = editor.buffer().find_all(&self.query, self.case_sensitive);
+        let options = FindOptions {
+            case_sensitive: self.case_sensitive,
+            whole_word: self.whole_word,
+            regex: self.regex,
+        };
+        match editor.buffer().find_all_with(&self.query, options) {
+            Ok(matches) => {
+                self.matches = matches;
+                self.error = None;
+            }
+            Err(error) => {
+                // A pattern that does not compile finds nothing, and says why:
+                // a search that finds nothing because the pattern is broken
+                // looks the same as a search that found nothing.
+                self.matches.clear();
+                self.error = Some(error.to_string());
+            }
+        }
         let caret = editor.caret().0;
         self.current = self
             .matches
@@ -241,10 +301,23 @@ impl FindBar {
         if self.query.is_empty() {
             return String::new();
         }
-        let rule = if self.case_sensitive {
-            "（区分大小写）"
+        if let Some(error) = self.error.as_deref() {
+            return error.to_owned();
+        }
+        let mut rules = Vec::new();
+        if self.case_sensitive {
+            rules.push("区分大小写");
+        }
+        if self.whole_word {
+            rules.push("全字");
+        }
+        if self.regex {
+            rules.push("正则");
+        }
+        let rule = if rules.is_empty() {
+            String::new()
         } else {
-            ""
+            format!("（{}）", rules.join(" · "))
         };
         if self.matches.is_empty() {
             return format!("无结果{rule}");
@@ -396,5 +469,77 @@ mod tests {
             "the status says: {}",
             find.status()
         );
+    }
+
+    #[test]
+    fn the_text_has_to_be_a_whole_word_when_it_is_asked_for() {
+        let mut editor = editor_with("cat catalog cat", 0);
+        let mut find = FindBar::new();
+        find.open(&mut editor, false);
+        find.type_text(&editor, "cat");
+        assert_eq!(find.match_count(), 3);
+        find.toggle_whole_word(&editor);
+        assert_eq!(find.match_count(), 2);
+        assert!(find.whole_word());
+    }
+
+    #[test]
+    fn the_query_can_be_a_regular_expression() {
+        let mut editor = editor_with("a1 b2 c3", 0);
+        let mut find = FindBar::new();
+        find.open(&mut editor, false);
+        find.type_text(&editor, "[a-c]\\d");
+        assert_eq!(find.match_count(), 0);
+        find.toggle_regex(&editor);
+        assert_eq!(find.match_count(), 3);
+        assert!(find.regex());
+    }
+
+    #[test]
+    fn a_regular_expression_that_does_not_compile_says_what_is_wrong() {
+        let mut editor = editor_with("one two", 0);
+        let mut find = FindBar::new();
+        find.open(&mut editor, false);
+        find.type_text(&editor, "[unclosed");
+        find.toggle_regex(&editor);
+
+        assert_eq!(find.match_count(), 0);
+        let error = find.error().expect("the error is said out loud");
+        assert!(error.contains("正则"), "the error says: {error}");
+        assert!(
+            find.status().contains("正则"),
+            "the status says: {}",
+            find.status()
+        );
+    }
+
+    #[test]
+    fn the_status_says_which_rules_are_in_force() {
+        let mut editor = editor_with("cat catalog cat", 0);
+        let mut find = FindBar::new();
+        find.open(&mut editor, false);
+        find.type_text(&editor, "cat");
+        find.toggle_whole_word(&editor);
+        find.toggle_case_sensitive(&editor);
+
+        let status = find.status();
+        assert!(status.contains("全字"), "the status says: {status}");
+        assert!(status.contains("区分大小写"), "the status says: {status}");
+    }
+
+    #[test]
+    fn replacing_every_match_of_a_regular_expression_is_one_step() {
+        let mut editor = editor_with("a1 b2 c3", 0);
+        let mut find = FindBar::new();
+        find.open(&mut editor, false);
+        find.type_text(&editor, "[a-c]\\d");
+        find.toggle_regex(&editor);
+        find.toggle_field();
+        find.type_text(&editor, "X");
+        assert_eq!(find.replace_all(&mut editor), 3);
+        assert_eq!(editor.text(), "X X X");
+        // One undo puts the whole text back.
+        editor.undo().unwrap();
+        assert_eq!(editor.text(), "a1 b2 c3");
     }
 }

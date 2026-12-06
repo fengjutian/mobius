@@ -8,8 +8,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use codeweaver_lsp::protocol::{
-    CompletionItem, DocumentHighlight, DocumentHighlightKind, DocumentSymbol, Location, Position,
-    Range, SymbolInformation, SymbolKind, TextChange,
+    CompletionItem, CompletionTrigger, DocumentHighlight, DocumentHighlightKind, DocumentSymbol,
+    Location, Position, Range, SymbolInformation, SymbolKind, TextChange,
 };
 use codeweaver_lsp::{Client, LspEvent, PlaceQuery, ServerConfig};
 
@@ -151,7 +151,11 @@ fn the_completions_of_the_server_arrive() {
         .expect("the document opens");
 
     let request_id = client
-        .request_completion("file:///tmp/main.rs", Position::new(0, 3))
+        .request_completion(
+            "file:///tmp/main.rs",
+            Position::new(0, 3),
+            CompletionTrigger::Invoked,
+        )
         .expect("the request goes through");
 
     let (response_id, list) = wait_for(|| {
@@ -182,6 +186,9 @@ fn the_whole_text_about_an_item_arrives() {
         text_edit: None,
         sort_text: None,
         filter_text: None,
+        commit_characters: None,
+        preselect: None,
+        additional_text_edits: None,
     };
     client
         .request_completion_resolve("file:///tmp/main.rs", &item)

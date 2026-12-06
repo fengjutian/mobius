@@ -38,7 +38,9 @@ use serde_json::Value;
 
 use crate::extension_box::ExtensionItem;
 
-pub use codeweaver_extension_host::{Deactivation, HostEvent, HostSession, LoadedExtension, Subject};
+pub use codeweaver_extension_host::{
+    Deactivation, Host, HostEvent, HostSession, LoadedExtension, Subject,
+};
 
 /// The methods that make the editor **do** something, rather than answer.
 ///
@@ -691,6 +693,7 @@ mod tests {
                 publisher: Some("codeweaver".to_owned()),
                 description: None,
                 main: with_main.then(|| "./main.js".to_owned()),
+                runtime: codeweaver_extensions::Runtime::Process,
                 icon: icon.map(|icon| codeweaver_extensions::Icon::Glyph(icon.to_owned())),
                 engines: ">=0.10.0".to_owned(),
                 activation: vec![format!("onCommand:{name}.go")],
