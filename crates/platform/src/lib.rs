@@ -124,7 +124,7 @@ use codeweaver_render::{
 };
 use codeweaver_extensions as extensions;
 use codeweaver_syntax::{Foldable, Language, Syntax};
-use codeweaver_text::{Bias, TextOffset};
+use codeweaver_text::{Bias, BufferVersion, TextOffset};
 use codeweaver_ui::TextMeasurer;
 use codeweaver_workspace::{
     ChangeDetector, Document, ExternalChange, FileForest, SearchHit, SymbolEntry, Workspace,
@@ -8975,6 +8975,10 @@ impl NativeApplication {
     /// The tab key goes to the next place and the shift+tab key to the one
     /// before it. The place the caret goes to is picked, so that what is
     /// typed stands in it instead of in front of it.
+    ///
+    /// The places that share a number are picked **together**: what is typed
+    /// stands in all of them, the way VS Code fills in a `$1` that is written
+    /// twice.
     fn handle_snippet_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if !matches!(key, Key::Named(NamedKey::Tab)) || self.snippet.is_none() {
             return false;
@@ -8988,11 +8992,15 @@ impl NativeApplication {
         };
         self.snippet = Some(session);
         self.note_the_place_in_the_snippet();
-        let Some((start, end)) = place else {
+        let Some(places) = place else {
             return true;
         };
         let editor = &mut self.panes[front_tab(&self.groups)].editor;
-        editor.select_range(TextOffset(start), TextOffset(end));
+        let ranges: Vec<(TextOffset, TextOffset)> = places
+            .iter()
+            .map(|(start, end)| (TextOffset(*start), TextOffset(*end)))
+            .collect();
+        editor.select_ranges(&ranges);
         true
     }
 
@@ -9005,7 +9013,7 @@ impl NativeApplication {
         let Some(session) = self.snippet.as_ref() else {
             return;
         };
-        let total = session.placeholders().len();
+        let total = session.the_number_of_steps();
         let here = session.current() + 1;
         self.status = Some(format!(
             "片段 {here}/{total} · Tab 去下一个，Shift+Tab 回上一个"
@@ -9014,20 +9022,22 @@ impl NativeApplication {
 
     /// Keeps the places of the snippet where the text moved them to.
     ///
-    /// The length of the document before the change says how much the text
-    /// moved, and the caret says where it moved.
-    fn keep_the_snippet_in_place(&mut self, before: usize) {
+    /// The edits of the change say what the text did: every place moves by
+    /// the edits that stand before it, and the place that an edit went into
+    /// grows with the text that was put there.
+    fn keep_the_snippet_in_place(&mut self, before: BufferVersion) {
         let Some(session) = self.snippet.as_mut() else {
             return;
         };
-        let editor = &self.panes[front_tab(&self.groups)].editor;
-        let after = editor.buffer().len().0;
-        if after == before {
+        let editor = &mut self.panes[front_tab(&self.groups)].editor;
+        if editor.buffer().version() == before {
+            // The text did not change: the places stay where they are.
             return;
         }
-        let delta = after as isize - before as isize;
-        let caret = editor.caret().0;
-        session.shift(caret, delta);
+        let Some(change) = editor.last_change() else {
+            return;
+        };
+        session.shift_through(&change.edits);
     }
 
     /// Handles the keys that the language server takes.
@@ -17682,9 +17692,9 @@ impl ApplicationHandler for NativeApplication {
                         // While the find bar is open, the composed text goes
                         // into the bar instead of the document.
                         let mut into_the_document = false;
-                        // The length of the document before the text goes in:
+                        // The version of the document before the text goes in:
                         // the places of a snippet move along with the text.
-                        let before = self.panes[front_tab(&self.groups)].editor.buffer().len().0;
+                        let before = self.panes[front_tab(&self.groups)].editor.buffer().version();
                         if let Some(find) = self.find.as_mut() {
                             find.type_text(&self.panes[front_tab(&self.groups)].editor, &text);
                         } else if self.agent_panel_open && self.agent_input_focused {
@@ -18231,10 +18241,9 @@ impl ApplicationHandler for NativeApplication {
                 // only be asked about that after it has heard about the new
                 // text.
                 let mut typed: Option<String> = None;
-                // The length of the document before the key: the places of a
+                // The version of the document before the key: the places of a
                 // snippet move along with the text.
                 let pane = &self.panes[front_tab(&self.groups)];
-                let before = pane.editor.buffer().len().0;
                 let previous_caret = pane.editor.caret().0;
                 let previous_version = pane.editor.buffer().version();
                 // The keys of the history are read before the match, because
@@ -18368,7 +18377,7 @@ impl ApplicationHandler for NativeApplication {
                     tracing::error!("editor input transaction failed: {error}");
                 }
                 // The places of the snippet move along with the text.
-                self.keep_the_snippet_in_place(before);
+                self.keep_the_snippet_in_place(previous_version);
                 // The text may have changed, so the layout is measured again
                 // and the caret is brought back on screen.
                 self.rebuild_layout(scale_factor);
@@ -21869,8 +21878,9 @@ fn push_agent_panel(
     );
     // The caret of the box stands where the next character would go: a box
     // that has the keyboard and shows nothing looks like a box that is not
-    // there at all.
-    if input_focused && !empty {
+    // there at all. It is drawn before the text that is asked for as well, so
+    // that a click in an empty box answers at once.
+    if input_focused {
         let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
         let before = measurer.measure(&question[..caret], 13.0).width;
         scene.push_quad(
@@ -28814,6 +28824,40 @@ mod tests {
     }
 
     #[test]
+    fn the_places_of_a_snippet_that_share_a_number_are_filled_in_together() {
+        let directory = scratch_dir("snippet-places");
+        let file = directory.join("main.rs");
+        fs::write(&file, "let a = 1;\nlet b = 2;\n").unwrap();
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        // A `$1` that is written twice: the two places are one step of the
+        // walk, and what is typed stands in both of them.
+        app.snippet = completion::SnippetSession::new(vec![
+            completion::SnippetPlaceholder {
+                index: 1,
+                start: 4,
+                end: 7,
+            },
+            completion::SnippetPlaceholder {
+                index: 1,
+                start: 15,
+                end: 18,
+            },
+        ]);
+
+        assert!(app.handle_snippet_key(&named(NamedKey::Tab)));
+        let editor = &app.panes[front_tab(&app.groups)].editor;
+        assert_eq!(
+            editor.selection_ranges(),
+            [TextOffset(4)..TextOffset(7), TextOffset(15)..TextOffset(18)],
+            "the two places are picked together"
+        );
+        // The status bar says how many steps there are: the two places that
+        // share the number are one step.
+        let status = app.status.clone().unwrap_or_default();
+        assert!(status.contains("1/1"), "got {status}");
+    }
+
+    #[test]
     fn a_command_that_needs_something_it_does_not_have_says_why() {
         let mut app = NativeApplication::new(None).expect("the application starts");
         // No file is open: the commands that need one cannot be used.
@@ -30928,6 +30972,26 @@ mod tests {
         assert_eq!(app.agent_input.text(), "hell");
         assert!(app.handle_agent_input_key(&named(NamedKey::Escape), None));
         assert!(!app.agent_input_focused);
+    }
+
+    #[test]
+    fn the_composer_puts_the_composition_where_the_caret_is() {
+        // The composition of an input method stands at the caret: the text
+        // after it follows it, and the caret stands after the composition.
+        let mut input = RenameBox::message("询问 AI");
+        input.set_text("abcd");
+        input.left();
+        input.left();
+        let (question, caret) = the_question_of_the_composer(&input, "zhong");
+        assert_eq!(question, "abzhongcd");
+        assert_eq!(caret, 7, "the caret stands after the composition");
+
+        // A box with nothing in it and nothing composed is the box that shows
+        // the question it asks.
+        let empty = RenameBox::message("询问 AI");
+        let (question, caret) = the_question_of_the_composer(&empty, "");
+        assert_eq!(question, "");
+        assert_eq!(caret, 0);
     }
 
     #[test]

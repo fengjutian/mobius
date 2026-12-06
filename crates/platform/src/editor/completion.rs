@@ -6,7 +6,7 @@
 use codeweaver_editor_core::Editor;
 use codeweaver_lsp::protocol::CompletionItem;
 use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
-use codeweaver_text::{Buffer, TextOffset};
+use codeweaver_text::{Buffer, TextEdit, TextOffset};
 use codeweaver_ui::TextMeasurer;
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -20,18 +20,17 @@ fn expand_vscode_snippet(source: &str) -> anyhow::Result<(String, Vec<SnippetPla
 const snippet = new exports.SnippetParser().parse(source);
 const text = snippet.toString();
 const bytes = end => Buffer.byteLength(text.slice(0, end), 'utf8');
-// Every placeholder, by its number: the first one with that number is the
-// one the person fills in, and the others are copies of it. The numbers are
-// the order they are filled in: 1 is the first, and 0 is the place where the
-// caret ends up when there is nothing left.
-const seen = new Map();
+// Every placeholder, with its number. The places that share a number are
+// filled in together: the caret stands in all of them, and what is typed
+// stands in all of them too. The numbers are the order they are filled in:
+// 1 is the first, and 0 is the place where the caret ends up when there is
+// nothing left.
+const placeholders = [];
 for (const placeholder of snippet.placeholders) {
-    if (seen.has(placeholder.index)) continue;
     const start = snippet.offset(placeholder);
     const value = placeholder.toString();
-    seen.set(placeholder.index, [placeholder.index, bytes(start), bytes(start + value.length)]);
+    placeholders.push([placeholder.index, bytes(start), bytes(start + value.length)]);
 }
-const placeholders = [...seen.values()].sort((a, b) => a[0] - b[0]);
 console.log(JSON.stringify([text, placeholders]));
 "#;
     let mut command = Command::new("node");
@@ -63,7 +62,8 @@ console.log(JSON.stringify([text, placeholders]));
 /// One placeholder of a snippet.
 ///
 /// A placeholder is a place in the text that the person fills in: the caret
-/// stands in it, and what is typed stands in it instead.
+/// stands in it, and what is typed stands in it instead. The places that
+/// share a number are filled in together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SnippetPlaceholder {
     /// The number of the placeholder.
@@ -82,10 +82,15 @@ pub struct SnippetPlaceholder {
 /// The tab key walks through them: the caret goes to the next one, the text
 /// that is typed stands in it instead, and the placeholders after it move
 /// along with the text.
+///
+/// The places that share a number are **one** step of the walk: they are all
+/// selected at once, so what is typed in one of them stands in all of them.
+/// That is what VS Code does with a `$1` that is written twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnippetSession {
-    placeholders: Vec<SnippetPlaceholder>,
-    /// Which placeholder the caret is in, counted from the first one.
+    /// The steps of the walk: the places that share a number are one step.
+    groups: Vec<Vec<SnippetPlaceholder>>,
+    /// Which step the caret is in, counted from the first one.
     current: usize,
 }
 
@@ -98,70 +103,131 @@ impl SnippetSession {
         if placeholders.is_empty() {
             return None;
         }
+        // The places that share a number are one step of the walk.
+        let mut groups: Vec<Vec<SnippetPlaceholder>> = Vec::new();
+        let mut numbers: Vec<i64> = Vec::new();
+        for placeholder in placeholders {
+            match numbers.iter().position(|number| *number == placeholder.index) {
+                Some(step) => groups[step].push(placeholder),
+                None => {
+                    numbers.push(placeholder.index);
+                    groups.push(vec![placeholder]);
+                }
+            }
+        }
+        // The steps are in the order they are filled in: the number says when.
+        // The place where the caret ends up when there is nothing left comes
+        // last, whatever its number is.
+        let mut steps: Vec<(i64, Vec<SnippetPlaceholder>)> =
+            numbers.into_iter().zip(groups).collect();
+        steps.sort_by_key(|(number, _)| if *number == 0 { i64::MAX } else { *number });
+        let groups: Vec<Vec<SnippetPlaceholder>> =
+            steps.into_iter().map(|(_, places)| places).collect();
         // The caret stands in the first place that is to be filled in: the
         // one with the smallest number above zero, or the last one when
         // there is none.
-        let current = placeholders
+        let current = groups
             .iter()
-            .position(|placeholder| placeholder.index > 0)
-            .unwrap_or(placeholders.len() - 1);
-        Some(SnippetSession {
-            placeholders,
-            current,
-        })
+            .position(|places| places[0].index > 0)
+            .unwrap_or(groups.len() - 1);
+        Some(SnippetSession { groups, current })
     }
 
-    /// The placeholders, in the order they are filled in.
-    pub fn placeholders(&self) -> &[SnippetPlaceholder] {
-        &self.placeholders
+    /// How many steps the walk has.
+    ///
+    /// The places that share a number are one step, so there are fewer steps
+    /// than there are places.
+    pub fn the_number_of_steps(&self) -> usize {
+        self.groups.len()
     }
 
-    /// Which placeholder the caret is in, counted from the first one.
+    /// Which step the caret is in, counted from the first one.
     pub fn current(&self) -> usize {
         self.current
     }
 
-    /// The next placeholder: the caret goes there.
+    /// The places of the step the caret is in, as the ranges they cover.
+    pub fn the_places_now(&self) -> Option<Vec<(usize, usize)>> {
+        self.groups
+            .get(self.current)
+            .map(|places| places.iter().map(|place| (place.start, place.end)).collect())
+    }
+
+    /// The next step: the caret goes there.
     ///
-    /// The last one stays the last one: the tab key does not go past the end
+    /// The last step stays the last one: the tab key does not go past the end
     /// of the snippet.
-    pub fn next(&mut self) -> Option<(usize, usize)> {
-        if self.current + 1 < self.placeholders.len() {
+    pub fn next(&mut self) -> Option<Vec<(usize, usize)>> {
+        if self.current + 1 < self.groups.len() {
             self.current += 1;
         }
-        self.placeholders.get(self.current).map(|p| (p.start, p.end))
+        self.the_places_now()
     }
 
-    /// The placeholder before this one: the caret goes there.
-    pub fn previous(&mut self) -> Option<(usize, usize)> {
+    /// The step before this one: the caret goes there.
+    pub fn previous(&mut self) -> Option<Vec<(usize, usize)>> {
         self.current = self.current.saturating_sub(1);
-        self.placeholders.get(self.current).map(|p| (p.start, p.end))
+        self.the_places_now()
     }
 
-    /// Moves the placeholders along with the text that changed.
+    /// Moves the places along with the text that changed.
     ///
-    /// The text of the document moves the placeholders: what is typed in one
-    /// of them makes the ones after it stand further along.
-    ///
-    /// The caret says where the text changed, and the delta says how much
-    /// longer or shorter the document became.
-    pub fn shift(&mut self, caret: usize, delta: isize) {
-        for placeholder in &mut self.placeholders {
-            if placeholder.start >= caret {
-                placeholder.start = moved(placeholder.start, delta);
-                placeholder.end = moved(placeholder.end, delta);
-            } else if placeholder.end > caret {
-                // The caret is inside this placeholder: the text was typed in
-                // it, and it ends where the caret is.
-                placeholder.end = caret;
+    /// The edits are the ones that were made to the text, in the coordinates
+    /// of the text before they were made. Every place moves by the edits
+    /// that stand before it, and the place that an edit went into grows with
+    /// the text that was put there.
+    pub fn shift_through(&mut self, edits: &[TextEdit]) {
+        for group in &mut self.groups {
+            for place in group {
+                place.start = moved_through(place.start, edits, true);
+                place.end = moved_through(place.end, edits, false);
             }
         }
     }
 }
 
-/// A place in the text after the text has moved.
-fn moved(place: usize, delta: isize) -> usize {
-    (place as isize + delta).max(0) as usize
+/// Where a place of the text stands after the edits.
+///
+/// The edits are in the coordinates of the text before they were made. The
+/// start of a place stays before the text that was put in at its place, and
+/// the end of a place goes after it: that is how a place grows when the
+/// text is typed at its edge.
+fn moved_through(position: usize, edits: &[TextEdit], is_the_start: bool) -> usize {
+    let mut shift = 0isize;
+    for edit in edits {
+        let start = edit.range.start.0;
+        let end = edit.range.end.0;
+        let removed = end - start;
+        let added = edit.replacement.len();
+        let delta = added as isize - removed as isize;
+        if position < start {
+            // The edit stands after the place: it does not move it.
+            break;
+        }
+        if position > end {
+            // The edit stands before the place: the place moves by it.
+            shift += delta;
+            continue;
+        }
+        if removed == 0 {
+            // Text was put in at the place: the start of a place stays before
+            // it, and the end of a place goes after it.
+            return if is_the_start {
+                (position as isize + shift) as usize
+            } else {
+                (position as isize + shift + added as isize) as usize
+            };
+        }
+        if position == end {
+            // The place stands right after the text that was replaced: it
+            // follows the text that is there now.
+            return (start as isize + shift + added as isize) as usize;
+        }
+        // The text the place stood in was taken away: the place stands where
+        // that text stood.
+        return (start as isize + shift) as usize;
+    }
+    (position as isize + shift).max(0) as usize
 }
 
 /// The width of the list.
@@ -355,20 +421,20 @@ impl CompletionPopup {
                 end: start + placeholder.end,
             })
             .collect::<Vec<_>>();
-        // The caret stands in the first place that is to be filled in: the
-        // one with the smallest number above zero, or the last one when
-        // there is none.
-        let first = placeholders
-            .iter()
-            .position(|placeholder| placeholder.index > 0)
-            .or_else(|| placeholders.len().checked_sub(1));
-        if let Some(first) = first {
-            editor.select_range(
-                TextOffset(placeholders[first].start),
-                TextOffset(placeholders[first].end),
-            );
+        let Some(session) = SnippetSession::new(placeholders) else {
+            return Ok(None);
+        };
+        // The caret stands in the first place that is to be filled in. The
+        // places that share a number are all selected: what is typed stands
+        // in all of them.
+        if let Some(places) = session.the_places_now() {
+            let ranges: Vec<(TextOffset, TextOffset)> = places
+                .iter()
+                .map(|(start, end)| (TextOffset(*start), TextOffset(*end)))
+                .collect();
+            editor.select_ranges(&ranges);
         }
-        Ok(SnippetSession::new(placeholders))
+        Ok(Some(session))
     }
 
     /// The other places of the document that the item changes.
@@ -772,11 +838,66 @@ mod tests {
         let mut session = a_session();
         // The caret stands in the first place that is to be filled in.
         assert_eq!(session.current(), 0);
-        assert_eq!(session.next(), Some((10, 13)));
+        assert_eq!(session.the_number_of_steps(), 2);
+        assert_eq!(session.next(), Some(vec![(10, 13)]));
         // The last place stays the last place.
-        assert_eq!(session.next(), Some((10, 13)));
-        assert_eq!(session.previous(), Some((4, 7)));
-        assert_eq!(session.previous(), Some((4, 7)));
+        assert_eq!(session.next(), Some(vec![(10, 13)]));
+        assert_eq!(session.previous(), Some(vec![(4, 7)]));
+        assert_eq!(session.previous(), Some(vec![(4, 7)]));
+    }
+
+    #[test]
+    fn the_places_that_share_a_number_are_one_step() {
+        // A `$1` that is written twice: the two places are filled in
+        // together, so what is typed stands in both of them.
+        let mut session = SnippetSession::new(vec![
+            SnippetPlaceholder {
+                index: 1,
+                start: 4,
+                end: 7,
+            },
+            SnippetPlaceholder {
+                index: 2,
+                start: 10,
+                end: 13,
+            },
+            SnippetPlaceholder {
+                index: 1,
+                start: 20,
+                end: 23,
+            },
+        ])
+        .expect("a snippet with places in it has a session");
+
+        assert_eq!(session.the_number_of_steps(), 2, "the two `$1` are one step");
+        assert_eq!(session.the_places_now(), Some(vec![(4, 7), (20, 23)]));
+        // The tab key goes to the next step: the `$2`.
+        assert_eq!(session.next(), Some(vec![(10, 13)]));
+        // And back to the two places that share the number.
+        assert_eq!(session.previous(), Some(vec![(4, 7), (20, 23)]));
+    }
+
+    #[test]
+    fn the_place_where_the_caret_ends_up_comes_last() {
+        // The `$0` is where the caret ends up when there is nothing left to
+        // fill in: it comes last, whatever its number is.
+        let mut session = SnippetSession::new(vec![
+            SnippetPlaceholder {
+                index: 0,
+                start: 0,
+                end: 0,
+            },
+            SnippetPlaceholder {
+                index: 1,
+                start: 4,
+                end: 7,
+            },
+        ])
+        .expect("a snippet with places in it has a session");
+
+        assert_eq!(session.the_number_of_steps(), 2);
+        assert_eq!(session.the_places_now(), Some(vec![(4, 7)]));
+        assert_eq!(session.next(), Some(vec![(0, 0)]));
     }
 
     #[test]
@@ -788,20 +909,47 @@ mod tests {
     fn the_places_of_the_snippet_move_with_the_text() {
         let mut session = a_session();
         // The text in front of the places grows by two bytes.
-        session.shift(0, 2);
-        assert_eq!(session.placeholders()[1].start, 12);
-        assert_eq!(session.placeholders()[1].end, 15);
-        // The text in front of them grows by one more byte.
-        session.shift(0, 1);
-        assert_eq!(session.placeholders()[1].start, 13);
-        assert_eq!(session.placeholders()[1].end, 16);
-        // The caret is inside the first place: what was typed in it ends
-        // where the caret is.
-        session.shift(8, -2);
-        assert_eq!(session.placeholders()[0].start, 7);
-        assert_eq!(session.placeholders()[0].end, 8);
+        session.shift_through(&[TextEdit::new(TextOffset(0)..TextOffset(0), "ab")]);
+        assert_eq!(session.the_places_now(), Some(vec![(6, 9)]));
         // The place after it moves along with the text.
-        assert_eq!(session.placeholders()[1].start, 11);
+        assert_eq!(session.next(), Some(vec![(12, 15)]));
+    }
+
+    #[test]
+    fn the_place_that_is_filled_in_grows_with_the_text() {
+        let mut session = a_session();
+        // What is typed in a place takes the place of the text that stood
+        // there.
+        session.shift_through(&[TextEdit::new(TextOffset(4)..TextOffset(7), "xy")]);
+        assert_eq!(session.the_places_now(), Some(vec![(4, 6)]));
+    }
+
+    #[test]
+    fn the_places_that_share_a_number_grow_at_the_same_time() {
+        // Two `$1`: what is typed stands in both of them at once.
+        let mut session = SnippetSession::new(vec![
+            SnippetPlaceholder {
+                index: 1,
+                start: 4,
+                end: 7,
+            },
+            SnippetPlaceholder {
+                index: 1,
+                start: 12,
+                end: 15,
+            },
+        ])
+        .expect("a snippet with places in it has a session");
+
+        session.shift_through(&[
+            TextEdit::new(TextOffset(4)..TextOffset(7), "ab"),
+            TextEdit::new(TextOffset(12)..TextOffset(15), "ab"),
+        ]);
+        assert_eq!(
+            session.the_places_now(),
+            Some(vec![(4, 6), (11, 13)]),
+            "the first place grew shorter, and the second one moved along with it"
+        );
     }
 
     #[test]
@@ -820,7 +968,12 @@ mod tests {
         let popup = CompletionPopup::new(vec![item], 3).unwrap();
         popup.apply(&mut editor).unwrap();
         assert_eq!(editor.text(), "界前中 中!");
-        assert_eq!(editor.selection_ranges(), [TextOffset(6)..TextOffset(9)]);
+        // The two `$1` are picked together: the "中" and the empty place
+        // after it.
+        assert_eq!(
+            editor.selection_ranges(),
+            [TextOffset(6)..TextOffset(9), TextOffset(10)..TextOffset(10)]
+        );
         editor.undo().unwrap();
         assert_eq!(editor.text(), "界sn!");
     }

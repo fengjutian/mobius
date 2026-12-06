@@ -53,7 +53,7 @@
 | 第 3 批 | P1-10 auto surround（选中后打引号包住） | ✅ 已补 |
 | 第 3 批 | P1-13 cursorUndo（Ctrl+U 回到上次的光标位置） | ✅ 已补 |
 | 第 4 批 | P2-3 fuzzy 搜索 + 最近使用（命令面板 / 快速打开） | ✅ 已补 |
-| 未动 | P1-11 片段联动 | ⬜ 未做 |
+| 第 5 批 | P1-11 片段同编号占位符联动 | ✅ 已补 |
 | 未动 | P2-1、P2-2、P2-4 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
@@ -82,7 +82,7 @@
 | P1-8 | **智能选区全缺** | 双击选词、三击选行、Ctrl+Alt+↑ 扩到括号都没有 | ✅ 双击选词、三击选行、扩展/缩小选区都有 | `vs/editor/contrib/smartSelect/browser/smartSelect.ts` |
 | P1-9 | **缩进单位写死 4 空格** | `editor_view.rs:30` `const INDENT_STEP: usize = 4`；`editor.tabSize` 被归进 unknown 设置丢掉 | ✅ `editor.tabSize` / `insertSpaces` / `detectIndentation` 都生效 | `vs/editor/common/model.ts:1236` |
 | P1-10 | **auto surround 对选区无效** | `crates/platform/src/editor/smart_edit.rs:30` 选区非空直接 `return None` | ✅ 选中一段后打引号或括号会包住它；规则照 VS Code 的四条硬条件 | `vs/editor/common/cursor/cursorTypeEditOperations.ts` |
-| P1-11 | **片段同编号占位符不联动** | `crates/platform/src/editor/completion.rs:27` 解析时 `seen` 去重，同 index 只留第一处 | ⬜ 未做 | `vs/editor/contrib/snippet/browser/snippetSession.ts:259` |
+| P1-11 | **片段同编号占位符不联动** | 原来：`crates/platform/src/editor/completion.rs:27` 解析时 `seen` 去重，同 index 只留第一处 | ✅ 同编号的占位符是一步：一起被选中，打字同时写进所有同编号的位置 | `vs/editor/contrib/snippet/browser/snippetSession.ts:259` |
 | P1-12 | **撤销/重做进不了命令体系** | 键硬编码在事件分支里，命令表没有 `editor.undo/redo` | ✅ `editor.undo` / `editor.redo` 进命令表与 Edit 菜单 | `vs/editor/browser/editorExtensions.ts:646` |
 | P1-13 | **无 cursorUndo（Ctrl+U 回上次光标位置）** | `crates/editor-core/src/lib.rs` 的 undo/redo 只回放文本 | ✅ `Ctrl+U` 把光标放回上次的位置；文字没动 | `vs/editor/contrib/cursorUndo/browser/cursorUndo.ts:136` |
 | P1-14 | **诊断丢了 relatedInformation / tags / code** | `crates/lsp/src/protocol.rs:272` 只有 range/severity/message/source，但 initialize 对外宣称支持 relatedInformation | ✅ 三个字段都读进来；tags 在问题行上标出来，relatedInformation 变成可跳转的子行 | `vs/workbench/contrib/markers/browser/markersView.ts` |
@@ -123,10 +123,7 @@
 
 ## 剩下的事（建议顺序）
 
-P0 与 P1 里没做的只剩一条：
-
-1. **P1-11 片段同编号占位符不联动** —— 要给片段会话留状态，牵扯到
-   `crates/platform/src/editor/completion.rs` 的占位符模型。
+P0 与 P1 已经全部补完：P1-11（片段同编号占位符联动）也做完了，见下面「片段」。
 
 P2 按原来的分组推进：
 
@@ -257,6 +254,54 @@ VS Code 的光标重做是 Ctrl+Shift+U，本编辑器那个键给了「运行�
 
 **窗口恢复不算「打开过文件」**：把窗口放回来时打开的那些文件**不记进最近使用**，
 否则每次启动都会把上次关窗时的文件顶到最前面。
+
+### 跟 VS Code 不一样的地方（取舍）
+
+- **VS Code 的命令面板其实不是 fuzzy 排序**。
+  `vs/platform/quickinput/browser/commandsQuickAccess.ts` 用的是**词过滤**
+  （query 的每个词都要出现在名字里）+ 精确 id 匹配 + tf-idf 相似度，
+  **排序按最近使用（MRU）**。差距清单这一条引的是 `fuzzyScorer.ts`，
+  所以这里给命令面板也上了 fuzzy 分数排序——与 VS Code 的内部做法不同，
+  但正是这一条要的东西。
+- **写字时最近使用还占不占头**：VS Code 的命令面板**写字时仍然按 MRU 排**；
+  本编辑器**写字时按 fuzzy 分数排**，最近使用只在空查询时占头。
+  快速打开与 VS Code 一致（空查询才按最近使用）。
+- **什么算「用过」**：VS Code 只有**从面板里选中**的命令才进历史
+  （`accept` 里 `commandsHistory.push`），键位和菜单跑的命令不进。
+  本编辑器**所有跑过的命令都记**（在 `run_named_command` 里记）——
+  键盘党常用的命令（Ctrl+S、Ctrl+P）才会出现在面板顶上。
+  从面板里选中命令当然也算。
+- **历史条数**：VS Code 默认 50 条（`workbench.commandPalette.history`），
+  本编辑器命令与文件各 20 条。
+- **什么时候落盘**：VS Code 的命令历史**只在关机时**存一次（怕存储太频繁）；
+  本编辑器每跑一条命令、开一个文件就写一次 `recent.json`——
+  跟 `session.json` 一个做法，文件很小，崩了也不丢。写不进去只在开发日志里说一句，
+  不打断人。
+- **命令面板的空查询**：VS Code 会分组画「最近使用 / 常用命令 / 其他命令」；
+  本编辑器只有一列，最近使用的排在最上面。
+
+### 片段：同编号的占位符一起填
+
+VS Code 的 `OneSnippet` 把占位符**按编号分组**
+（`snippetSession.ts` 的 `groupBy(_snippet.placeholders, Placeholder.compareByIndex)`），
+一组就是一个「停靠点」：Tab 走到这一组时，**组里所有位置一起被选中**，
+所以打一个字会同时写进所有同编号的位置。我们照这个做：
+
+- 解析时**不再按编号去重**（原来 `seen` 只留第一处），同编号的每一个位置都留着；
+- `SnippetSession` 按编号分组，`$0`（最后那个落点）排在最后；
+- Tab / Shift+Tab 在**组**之间走，走到哪一组，那一组的**所有位置**一起选中；
+- 状态栏里的「片段 1/3」数的是**组数**，不是位置数。
+
+### 位置怎么跟着文字走
+
+原来靠「光标位置 + 长度差」推算，多光标一打字就错。现在改成**照着实际的编辑走**：
+
+- 编辑器每次改文字都会记下这次改了哪些区间（`Editor::last_change()`），
+  占位符按这些区间重算位置：一个位置在某个编辑之前就跟着它挪，
+  被编辑盖住的那些位置就长成新文字那么大；
+- 多光标打字时那几个编辑在**同一个事务**里，所以一次就把所有位置算对；
+- 判断「文字有没有变」用的是**缓冲区版本号**，不是长度——长度没变但字换了
+  （把 `a` 改成 `b`）也算变了。
 
 ### 语义 token 与诊断
 

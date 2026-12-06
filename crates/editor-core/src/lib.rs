@@ -457,6 +457,34 @@ impl Editor {
         self.selections = vec![Selection { anchor, head }];
     }
 
+    /// Selects every one of the ranges, dropping the other selections.
+    ///
+    /// The ranges are the places of a snippet that share one number: they are
+    /// filled in together, so the caret stands in all of them at once and
+    /// what is typed stands in all of them too. The selections are kept in
+    /// the order of the text, so the first one is always the topmost caret.
+    pub fn select_ranges(&mut self, ranges: &[(TextOffset, TextOffset)]) {
+        self.remember_the_cursor();
+        self.put_the_ranges(ranges);
+    }
+
+    /// Selects every one of the ranges without remembering where the caret
+    /// was.
+    fn put_the_ranges(&mut self, ranges: &[(TextOffset, TextOffset)]) {
+        self.release_selections();
+        let mut selections: Vec<Selection> = ranges
+            .iter()
+            .map(|(start, end)| {
+                let anchor = self.buffer.anchor(*start, Bias::Left);
+                let head = self.buffer.anchor(*end, Bias::Right);
+                Selection { anchor, head }
+            })
+            .collect();
+        // The selections are kept in the order of the text.
+        selections.sort_by_key(|selection| selection.head(&self.buffer));
+        self.selections = selections;
+    }
+
     /// Selects the range `start..end` in the selection at `index`.
     ///
     /// The other selections are left alone, which is what a drag does: it
@@ -1280,6 +1308,31 @@ mod tests {
         assert_eq!(
             editor.carets(),
             vec![TextOffset(0), TextOffset(2), TextOffset(4)]
+        );
+    }
+
+    #[test]
+    fn the_ranges_that_are_picked_together_are_filled_in_at_the_same_time() {
+        let mut editor = Editor::new("let a = 1;\nlet b = 2;\n");
+        editor.select_ranges(&[(TextOffset(4), TextOffset(5)), (TextOffset(15), TextOffset(16))]);
+        assert_eq!(editor.cursor_count(), 2);
+        assert_eq!(
+            editor.selection_ranges(),
+            vec![TextOffset(4)..TextOffset(5), TextOffset(15)..TextOffset(16)]
+        );
+
+        // What is typed stands in both of them.
+        editor.insert("xy").unwrap();
+        assert_eq!(editor.text(), "let xy = 1;\nlet xy = 2;\n");
+    }
+
+    #[test]
+    fn the_ranges_that_are_picked_together_are_kept_in_the_order_of_the_text() {
+        let mut editor = Editor::new("one two");
+        editor.select_ranges(&[(TextOffset(4), TextOffset(7)), (TextOffset(0), TextOffset(3))]);
+        assert_eq!(
+            editor.selection_ranges(),
+            vec![TextOffset(0)..TextOffset(3), TextOffset(4)..TextOffset(7)]
         );
     }
 
