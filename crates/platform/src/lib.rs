@@ -2473,6 +2473,19 @@ impl NativeApplication {
     fn refuse(&mut self, message: &str) {
         self.status = Some(message.to_owned());
         self.note(message);
+        // The message is a toast as well: the status bar is one line, and the
+        // next thing the editor says takes its place. A mistake that is only
+        // written in the status bar is a mistake that is gone.
+        self.toasts.say(message, toast::Severity::Error);
+    }
+
+    /// Says something in the corner of the window.
+    ///
+    /// It is the way the editor says something that is not a mistake: a thing
+    /// that worked, a thing that is going to take a while, a thing the person
+    /// should know about.
+    fn announce(&mut self, message: &str, severity: toast::Severity) {
+        self.toasts.say(message, severity);
     }
 
     /// Writes the status into the log, when the status has changed.
@@ -12691,6 +12704,13 @@ impl NativeApplication {
             left,
             middle,
             right,
+            // The bell of the messages stands at the far right of the bar:
+            // it has a dot on it while there is something that has not been
+            // read, and a line through it while the messages are quiet.
+            bell: Some(status_bar::Bell {
+                unread: self.toasts.the_unread(),
+                do_not_disturb: self.toasts.do_not_disturb,
+            }),
         }
     }
 

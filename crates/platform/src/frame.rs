@@ -31,6 +31,8 @@ pub(crate) struct Chrome<'a> {
     pub(crate) explorer_focus: bool,
     /// The status bar at the bottom of the window.
     pub(crate) status: StatusBar,
+    /// The messages that float over the window.
+    pub(crate) toasts: &'a toast::Toasts,
     /// The section of the side bar that is on screen.
     pub(crate) sidebar: SideBar,
     /// The title of that section.
