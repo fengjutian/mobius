@@ -43,6 +43,20 @@ pub struct TaskOutput {
     pub state: TaskState,
 }
 
+/// One terminal of the row of the terminals.
+///
+/// The row is drawn above the screen of the terminal: it says how many
+/// terminals there are, and which one is the one that is shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalTab {
+    /// The name of the profile the terminal was started with.
+    pub label: String,
+    /// The number the terminal has.
+    pub number: usize,
+    /// Whether its shell is still running.
+    pub running: bool,
+}
+
 /// The output panel of a task, as the window draws it.
 pub struct TaskPanel<'a> {
     pub terminal_cursor: Option<(u16, u16)>,
@@ -60,6 +74,16 @@ pub struct TaskPanel<'a> {
     /// A line that is not being typed into is drawn dimmer, and without a
     /// caret: the person has to see that what he types goes somewhere else.
     pub focused: bool,
+    /// The terminals of the panel, when the panel is a terminal.
+    pub terminals: &'a [TerminalTab],
+    /// Which of the terminals is the one that is shown.
+    pub active_terminal: usize,
+    /// What the shell said about the last command: the code it finished
+    /// with, and the folder it is in.
+    ///
+    /// It is empty when the shell says nothing: a shell that does not
+    /// talk has nothing to say.
+    pub shell_note: &'a str,
 }
 
 impl TaskPanel<'_> {

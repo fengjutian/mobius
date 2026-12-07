@@ -86,26 +86,12 @@ impl TaskPicker {
         self.selected
     }
 
-    /// The task that is picked.
-    pub fn selected_task(&self) -> Option<&TaskRow> {
-        self.shown
-            .get(self.selected)
-            .and_then(|index| self.rows.get(*index))
-    }
-
     /// The number of the task that is picked, as a place in every task.
     pub fn the_number_of_the_picked(&self) -> Option<usize> {
         self.shown.get(self.selected).copied()
     }
 
-    /// The task at that place in the list.
-    pub fn task_at_row(&self, row: usize) -> Option<&TaskRow> {
-        self.shown
-            .get(row)
-            .and_then(|index| self.rows.get(*index))
-    }
-
-    /// The task that is at that place on the screen.
+    /// The task at that place on the screen.
     pub fn task_at(&self, point: Point, viewport: Rect) -> Option<usize> {
         let panel = panel_rect(viewport, self.shown.len());
         if !panel.contains(point) {
@@ -121,11 +107,6 @@ impl TaskPicker {
         }
         let number = self.shown.get(row)?;
         self.rows.get(*number).filter(|task| task.runnable).map(|_| *number)
-    }
-
-    /// Whether the picker has any task to show.
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
     }
 
     /// The text that is written in the box.
@@ -350,6 +331,11 @@ pub fn draw(
 mod tests {
     use super::*;
 
+    /// A key that the window names.
+    fn named(key: NamedKey) -> Key<&'static str> {
+        Key::Named(key)
+    }
+
     /// A picker with two tasks.
     fn picker() -> TaskPicker {
         TaskPicker::open(vec![
@@ -379,11 +365,11 @@ mod tests {
     #[test]
     fn the_up_and_down_keys_walk_through_the_tasks() {
         let mut picker = picker();
-        picker.handle_key(&Key::Named(NamedKey::ArrowDown), None, false);
+        picker.handle_key(&named(NamedKey::ArrowDown), None, false);
         assert_eq!(picker.selected(), 1);
-        picker.handle_key(&Key::Named(NamedKey::ArrowDown), None, false);
+        picker.handle_key(&named(NamedKey::ArrowDown), None, false);
         assert_eq!(picker.selected(), 0, "the list goes round");
-        picker.handle_key(&Key::Named(NamedKey::ArrowUp), None, false);
+        picker.handle_key(&named(NamedKey::ArrowUp), None, false);
         assert_eq!(picker.selected(), 1);
     }
 
@@ -398,8 +384,8 @@ mod tests {
     #[test]
     fn the_task_that_is_picked_is_the_one_that_is_run() {
         let mut picker = picker();
-        picker.handle_key(&Key::Named(NamedKey::ArrowDown), None, false);
-        let command = picker.handle_key(&Key::Named(NamedKey::Enter), None, false);
+        picker.handle_key(&named(NamedKey::ArrowDown), None, false);
+        let command = picker.handle_key(&named(NamedKey::Enter), None, false);
         assert_eq!(command, PickerCommand::Run(1));
     }
 
@@ -410,14 +396,14 @@ mod tests {
             detail: "只有扩展知道这种任务".to_owned(),
             runnable: false,
         }]);
-        let command = picker.handle_key(&Key::Named(NamedKey::Enter), None, false);
+        let command = picker.handle_key(&named(NamedKey::Enter), None, false);
         assert_eq!(command, PickerCommand::None);
     }
 
     #[test]
     fn the_escape_key_closes_the_picker() {
         let mut picker = picker();
-        let command = picker.handle_key(&Key::Named(NamedKey::Escape), None, false);
+        let command = picker.handle_key(&named(NamedKey::Escape), None, false);
         assert_eq!(command, PickerCommand::Close);
     }
 }

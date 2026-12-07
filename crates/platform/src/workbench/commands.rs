@@ -724,6 +724,12 @@ pub fn default_registry() -> CommandRegistry {
         command("view.outputPanel", "底部面板：输出", "视图", "alt+shift+u", When::Always),
         command("terminal.runCommand", "运行命令…", "终端", "ctrl+shift+u", When::Always),
         command("task.build", "运行构建任务", "终端", "ctrl+shift+b", When::HasFile),
+        plain_command("task.run", "运行任务…", "终端", When::HasFile),
+        plain_command("task.test", "运行测试任务", "终端", When::HasFile),
+        // The two commands of the terminal that have no key of their own,
+        // the way they have none in VS Code either.
+        plain_command("terminal.new", "新建终端", "终端", When::Always),
+        plain_command("terminal.selectProfile", "选择默认终端…", "终端", When::Always),
         command("git.showChanges", "显示源代码管理更改", "源代码管理", "ctrl+shift+g", When::HasRepository),
         command("git.refreshSidebar", "刷新源代码管理侧栏", "源代码管理", "ctrl+alt+g", When::HasRepository),
         command("git.stageAllSidebar", "全部暂存", "源代码管理", "ctrl+alt+s", When::HasRepository),
@@ -1071,11 +1077,19 @@ mod tests {
         // are run from the panel of the commands: VS Code gives them no key
         // either, and a key of their own would be a key two editors do not
         // agree about.
+        //
+        // The two commands of the tasks are the same: "run the task" and
+        // "run the test task" open a list of what there is, and VS Code gives
+        // them no key either.
         let without_a_key = [
             "workbench.openSettingsJson",
             "workbench.openWorkspaceSettingsJson",
             "workbench.openFolderSettingsJson",
             "explorer.toggleFilter",
+            "task.run",
+            "task.test",
+            "terminal.new",
+            "terminal.selectProfile",
         ];
         assert!(
             registry.all().iter().all(|command| {

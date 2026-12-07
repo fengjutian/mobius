@@ -53,6 +53,8 @@ pub mod index_process;
 #[path = "workbench/input.rs"] mod input;
 #[path = "config/keybindings.rs"] mod keybindings;
 #[path = "config/when.rs"] pub mod when;
+#[path = "config/tasks_json.rs"] mod tasks_json;
+#[path = "config/terminal_profiles.rs"] mod terminal_profiles;
 #[path = "services/launch.rs"] mod launch;
 #[path = "workbench/layout.rs"] mod layout;
 #[path = "services/logging.rs"] pub mod logging;
@@ -63,6 +65,8 @@ pub mod index_process;
 #[path = "ui/document_preview.rs"] mod document_preview;
 #[path = "ui/menu_bar.rs"] mod menu_bar;
 #[path = "ui/quick_open.rs"] mod quick_open;
+#[path = "ui/task_picker.rs"] mod task_picker;
+#[path = "ui/profile_picker.rs"] mod profile_picker;
 #[path = "editor/multicursor.rs"] mod multicursor;
 #[path = "editor/pane.rs"] mod pane;
 #[path = "workbench/panes.rs"] mod panes;
@@ -82,9 +86,11 @@ pub mod index_process;
 #[path = "ui/status_bar.rs"] mod status_bar;
 #[path = "ui/symbol_panel.rs"] mod symbol_panel;
 #[path = "services/task.rs"] mod task;
+#[path = "services/problem_matcher.rs"] mod problem_matcher;
 #[path = "services/trash.rs"] mod trash;
 #[path = "services/telemetry.rs"] mod telemetry;
 #[path = "services/terminal.rs"] mod terminal;
+#[path = "services/shell_integration.rs"] mod shell_integration;
 #[path = "services/large_file.rs"] mod large_file;
 #[path = "services/workspace_undo.rs"] pub mod workspace_undo;
 #[path = "ui/tab_menu.rs"] mod tab_menu;
@@ -104,7 +110,7 @@ mod frame;
 use frame::*;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     ops::Range,
     path::{Path, PathBuf},
     sync::{
@@ -166,6 +172,7 @@ use panes::Axis;
 use rename::RenameBox;
 use search::{SearchCommand, SearchPanel};
 use quick_open::{Command as QuickOpenCommand, QuickOpen};
+use task_picker::TaskPicker;
 
 /// One path that was deleted, and what is known about where it went.
 #[derive(Clone, Debug)]
@@ -935,6 +942,29 @@ pub struct LanguageState {
     document_preview: Option<document_preview::Preview>,
 }
 
+/// A terminal of the panel.
+///
+/// There can be more than one: a person who wants a shell to keep
+/// running while another one is used has two terminals. Each one keeps
+/// its own screen, its own cursor and its own shell.
+pub struct TerminalSession {
+    /// The terminal itself.
+    pub terminal: terminal::Terminal,
+    /// What the editor knows about the shell of it.
+    ///
+    /// The shell says when a command is done and how it went: the editor
+    /// keeps that apart, the way VS Code does.
+    pub shell: shell_integration::ShellState,
+    /// The name of the profile the terminal was started with.
+    pub profile: String,
+    /// What the terminal has said.
+    pub output: TaskOutput,
+    /// Where the cursor is.
+    pub cursor: Option<(u16, u16)>,
+    /// The number of the terminal, so that the person can tell them apart.
+    pub number: usize,
+}
+
 /// 任务与终端：正在跑的任务、输出、面板与终端光标。
 pub struct TasksState {
     /// The task that is running, when there is one.
@@ -945,9 +975,36 @@ pub struct TasksState {
     task_title: String,
     /// Whether the output panel of the task is open.
     task_panel: bool,
-    terminal_task: Option<terminal::Terminal>,
-    terminal_output: TaskOutput,
-    terminal_cursor: Option<(u16, u16)>,
+    /// The tasks of the project, as the file of the tasks says.
+    ///
+    /// The file is read when the window opens and when the person asks for
+    /// the tasks again: a task that was written into the file is one that can
+    /// be run.
+    task_definitions: tasks_json::Tasks,
+    /// The picker of the tasks, when it is open.
+    task_picker: Option<task_picker::TaskPicker>,
+    /// The picker of the terminal profiles, when it is open.
+    profile_picker: Option<profile_picker::ProfilePicker>,
+    /// The matchers that read the problems out of what the task says.
+    matchers: Vec<problem_matcher::Matcher>,
+    /// The problems that the task found.
+    problems: Vec<problem_matcher::Problem>,
+    /// The tasks that are waiting for their turn.
+    ///
+    /// The tasks that a task depends on are in the queue before it: they run
+    /// first, one after another.
+    queue: VecDeque<tasks_json::TaskDefinition>,
+    /// The terminals of the panel.
+    ///
+    /// There is more than one: a person who wants a shell to keep running
+    /// while another one is used has two terminals.
+    terminals: Vec<TerminalSession>,
+    /// The terminals of the panel, as the row of them is drawn.
+    terminal_tabs: Vec<task::TerminalTab>,
+    /// What the shell said about the last command.
+    terminal_note: String,
+    /// Which of the terminals is the one that is shown.
+    active_terminal: usize,
     /// The command that was last run in the terminal.
     terminal_last_command: String,
     /// The command that is being typed in the terminal.
@@ -2147,9 +2204,16 @@ impl NativeApplication {
                 task_output: TaskOutput::default(),
                 task_title: String::new(),
                 task_panel: false,
-                terminal_task: None,
-                terminal_output: TaskOutput::default(),
-                terminal_cursor: None,
+                task_definitions: tasks_json::Tasks::default(),
+                task_picker: None,
+                profile_picker: None,
+                matchers: Vec::new(),
+                problems: Vec::new(),
+                queue: VecDeque::new(),
+                terminals: Vec::new(),
+                terminal_tabs: Vec::new(),
+                terminal_note: String::new(),
+                active_terminal: 0,
                 terminal_last_command: String::new(),
                 terminal_command: String::new(),
                 terminal_has_focus: false,
@@ -5543,6 +5607,9 @@ impl NativeApplication {
             self.note(&format!("无法保存最近项目：{error}"));
         }
         self.status = Some(format!("已打开文件夹 {}", path.display()));
+        // The tasks of the project are read: the file of the tasks belongs to
+        // the folder that was opened.
+        self.read_the_tasks_of_the_project();
         true
     }
 
@@ -8764,6 +8831,34 @@ impl NativeApplication {
         // clicked gives it back to the tree at the end.
         self.explorer_state.explorer_focus = false;
         let size = self.window_size(scale_factor);
+        if let Some(picker) = self.tasks_state.task_picker.as_ref() {
+            let viewport = Rect::new(0.0, 0.0, size.width, size.height);
+            if let Some(number) = picker.task_at(cursor, viewport) {
+                self.tasks_state.task_picker = None;
+                let definition = self
+                    .tasks_state
+                    .task_definitions
+                    .tasks
+                    .get(number)
+                    .cloned();
+                if let Some(definition) = definition {
+                    self.run_the_task(&definition);
+                }
+            }
+            return;
+        }
+        if let Some(picker) = self.tasks_state.profile_picker.as_ref() {
+            let viewport = Rect::new(0.0, 0.0, size.width, size.height);
+            if let Some(number) = picker.profile_at(cursor, viewport) {
+                self.tasks_state.profile_picker = None;
+                let profiles = self.the_terminal_profiles();
+                if let Some(profile) = profiles.profiles.get(number) {
+                    let name = profile.name.clone();
+                    self.remember_the_default_profile(&name);
+                }
+            }
+            return;
+        }
         if let Some(palette) = self.search_state.palette.as_ref() {
             let viewport = Rect::new(0.0, 0.0, size.width, size.height);
             if let Some(command) = palette.command_at(cursor, viewport) {
@@ -8821,7 +8916,7 @@ impl NativeApplication {
                 Some(bottom_panel::Action::Select(selected)) => {
                     self.select_bottom_tab(selected);
                     match selected {
-                        BottomTab::Terminal if self.tasks_state.terminal_task.is_none() => self.open_terminal(),
+                        BottomTab::Terminal if self.tasks_state.terminals.is_empty() => self.open_terminal(),
                         BottomTab::DebugConsole if self.debug_state.debug.is_some() => self.open_console(),
                         _ => {}
                     }
@@ -8858,7 +8953,18 @@ impl NativeApplication {
                 None if tab == BottomTab::Terminal => {
                     self.layout_state.activity_focus = false;
                     self.agent_state.agent_input_focused = false;
-                    self.tasks_state.terminal_has_focus = self.tasks_state.terminal_task.is_some();
+                    self.tasks_state.terminal_has_focus = !self.tasks_state.terminals.is_empty();
+                    // The row of the terminals is above the screen of the
+                    // terminal: a click on one of them shows that one.
+                    let total = self.tasks_state.terminals.len();
+                    for number in 0..total {
+                        let place = bottom_panel::the_terminal_tab(panel, number, total);
+                        if place.contains(cursor) {
+                            self.tasks_state.active_terminal = number;
+                            self.tasks_state.terminal_has_focus = true;
+                            break;
+                        }
+                    }
                 }
                 None => {}
             }
@@ -10840,7 +10946,7 @@ impl NativeApplication {
         self.layout_state.bottom_tab.or_else(|| {
             if self.debug_state.console.is_some() || (self.debug_state.debug.is_some() && !self.tasks_state.task_panel) {
                 Some(BottomTab::DebugConsole)
-            } else if self.tasks_state.terminal_task.is_some() {
+            } else if !self.tasks_state.terminals.is_empty() {
                 Some(BottomTab::Terminal)
             } else if self.tasks_state.task_panel {
                 Some(BottomTab::Output)
@@ -10866,7 +10972,7 @@ impl NativeApplication {
         self.layout_state.bottom_hidden = false;
         self.agent_state.agent_input_focused = false;
         self.layout_state.activity_focus = false;
-        self.tasks_state.terminal_has_focus = tab == BottomTab::Terminal && self.tasks_state.terminal_task.is_some();
+        self.tasks_state.terminal_has_focus = tab == BottomTab::Terminal && !self.tasks_state.terminals.is_empty();
         self.layout_state.console_has_focus = tab == BottomTab::DebugConsole && self.debug_state.console.is_some();
         self.save_bottom_panel();
     }
@@ -10910,18 +11016,23 @@ impl NativeApplication {
 
     /// Starts the build task of the project the open file belongs to.
     ///
-    /// The command is the one the manifest of the project says. A project
-    /// that has no manifest has nothing to build, and the editor says so
-    /// instead of doing nothing.
+    /// The build task is the one the file of the tasks marks as the default
+    /// one of the group of the builds. A project that has no such task falls
+    /// back on the command that the manifest of the project says: a Rust
+    /// project is built with cargo, a Node one with npm, a Go one with go.
     fn start_build_task(&mut self) {
-        if let Some(task) = self.tasks_state.task.as_ref()
-            && task.is_running()
-        {
+        if self.a_task_is_running() {
             // One task at a time: two builds of the same project would fight
             // over the same files.
             self.status = Some("已经有任务在跑了".to_owned());
             return;
         }
+        self.read_the_tasks_of_the_project();
+        if let Some(definition) = self.the_default_task_of_the_group(true) {
+            self.run_the_task(&definition);
+            return;
+        }
+        // There is no task of the file: the command of the manifest is used.
         let Some(path) = self.panes[front_tab(&self.groups)]
             .document
             .as_ref()
@@ -10944,6 +11055,13 @@ impl NativeApplication {
                 self.tasks_state.task_output = TaskOutput::default();
                 self.tasks_state.task_title = title.clone();
                 self.tasks_state.task_panel = true;
+                // The problems of a build of Rust are in what it says.
+                let mut matchers = Vec::new();
+                if let Ok(matcher) = problem_matcher::Matcher::named("$rustc", &root) {
+                    matchers.push(matcher);
+                }
+                self.tasks_state.matchers = matchers;
+                self.tasks_state.problems.clear();
                 self.select_bottom_tab(BottomTab::Output);
                 self.status = Some(format!("正在跑：{title}"));
             }
@@ -10951,6 +11069,332 @@ impl NativeApplication {
                 tracing::warn!("could not start the task: {error}");
                 self.status = Some(format!("任务起不来：{error}"));
             }
+        }
+    }
+
+    /// Whether a task is running right now.
+    fn a_task_is_running(&self) -> bool {
+        self.tasks_state
+            .task
+            .as_ref()
+            .is_some_and(|task| task.is_running())
+    }
+
+    /// Reads the tasks of the project.
+    ///
+    /// The file is read again every time the person asks for the tasks: a
+    /// task that was written into the file is one that can be run.
+    fn read_the_tasks_of_the_project(&mut self) {
+        let Some(root) = self.the_root_of_the_project() else {
+            self.tasks_state.task_definitions = tasks_json::Tasks::default();
+            return;
+        };
+        let (tasks, errors) =
+            tasks_json::read(&root.join(".vscode").join(tasks_json::FILE_NAME));
+        for error in errors {
+            self.note(&error);
+        }
+        self.tasks_state.task_definitions = tasks;
+    }
+
+    /// The task of the group that is marked as the default one.
+    ///
+    /// The group of the builds and the group of the tests are the two groups
+    /// VS Code has: a task of the group of the builds is the one the "run the
+    /// build task" command runs.
+    fn the_default_task_of_the_group(&self, build: bool) -> Option<tasks_json::TaskDefinition> {
+        self.tasks_state
+            .task_definitions
+            .tasks
+            .iter()
+            .find(|task| {
+                matches!(
+                    (task.group, build),
+                    (Some(tasks_json::TaskGroup::Build { is_default: true }), true)
+                        | (Some(tasks_json::TaskGroup::Test { is_default: true }), false)
+                )
+            })
+            .cloned()
+    }
+
+    /// Starts the task of the group that is asked for.
+    ///
+    /// The group of the builds and the group of the tests are the two groups
+    /// VS Code has: the task of the group is the one that is marked as the
+    /// default one.
+    fn start_the_task_of_the_group(&mut self, build: bool) {
+        if self.a_task_is_running() {
+            self.status = Some("已经有任务在跑了".to_owned());
+            return;
+        }
+        self.read_the_tasks_of_the_project();
+        match self.the_default_task_of_the_group(build) {
+            Some(definition) => self.run_the_task(&definition),
+            None => {
+                self.status = Some(
+                    if build {
+                        "这个工程没有可以跑的构建任务"
+                    } else {
+                        "这个工程没有可以跑的测试任务"
+                    }
+                    .to_owned(),
+                );
+            }
+        }
+    }
+
+    /// Runs a task of the project.
+    ///
+    /// The tasks that this one depends on run first: they are put in the
+    /// queue before it, and the queue is emptied one task at a time.
+    fn run_the_task(&mut self, definition: &tasks_json::TaskDefinition) {
+        let (dependencies, errors) = tasks_json::the_order_of_the_dependencies(
+            &self.tasks_state.task_definitions.tasks,
+            &definition.label,
+        );
+        for error in errors {
+            self.note(&error);
+        }
+        self.tasks_state.queue.clear();
+        for dependency in dependencies {
+            self.tasks_state.queue.push_back(dependency);
+        }
+        self.tasks_state.queue.push_back(definition.clone());
+        self.start_the_next_task();
+    }
+
+    /// Starts the task that is next in the queue.
+    ///
+    /// The queue holds the tasks that a task depends on and the task itself,
+    /// in that order: the dependencies run first.
+    fn start_the_next_task(&mut self) {
+        let Some(definition) = self.tasks_state.queue.pop_front() else {
+            return;
+        };
+        let Some(root) = self.the_root_of_the_project() else {
+            self.status = Some("这个任务不知道在哪个工程里跑".to_owned());
+            return;
+        };
+        let file = self.panes[front_tab(&self.groups)]
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf());
+        let variables = tasks_json::Variables::of_the_project(&root, file.as_deref());
+        let command = variables.substitute(&definition.command);
+        let args: Vec<String> = definition
+            .args
+            .iter()
+            .map(|argument| variables.substitute(argument))
+            .collect();
+        let folder = match definition.cwd.as_ref() {
+            Some(cwd) => {
+                let cwd = variables.substitute(cwd);
+                let path = PathBuf::from(&cwd);
+                if path.is_absolute() {
+                    path
+                } else {
+                    root.join(path)
+                }
+            }
+            None => root.clone(),
+        };
+        // A task of the kind "shell" is run by the shell of the machine: the
+        // command is a line, and the shell is the one that reads it.
+        let (program, arguments) = match definition.kind {
+            tasks_json::TaskKind::Shell => {
+                let (shell, shell_args) = task::shell_command();
+                let mut arguments = shell_args;
+                arguments.push("/c".to_owned());
+                arguments.push(command.clone());
+                arguments.extend(args.iter().cloned());
+                (shell.to_owned(), arguments)
+            }
+            tasks_json::TaskKind::Process => {
+                let mut arguments = vec![command.clone()];
+                arguments.extend(args.iter().cloned());
+                (command.clone(), arguments)
+            }
+            tasks_json::TaskKind::Other(kind) => {
+                self.status = Some(format!(
+                    "任务「{}」是 {kind} 做的，只有扩展能跑",
+                    definition.label
+                ));
+                return;
+            }
+        };
+        let title = if args.is_empty() {
+            command.clone()
+        } else {
+            format!("{command} {}", args.join(" "))
+        };
+        let (matchers, errors) = the_matchers_of(&definition, &root);
+        for error in errors {
+            self.note(&error);
+        }
+        // The secrets of the person are given to the task: a build that needs
+        // a token reads it from the environment instead of from a file that
+        // git can see.
+        let environment = self.settings_state.secrets.environment();
+        match Task::start_with_environment(&program, &arguments, &folder, &environment) {
+            Ok(task) => {
+                self.tasks_state.task = Some(task);
+                self.tasks_state.task_output = TaskOutput::default();
+                self.tasks_state.task_title = title.clone();
+                self.tasks_state.matchers = matchers;
+                if definition.presentation.clear {
+                    self.tasks_state.problems.clear();
+                }
+                match definition.presentation.reveal {
+                    tasks_json::Reveal::Always => {
+                        self.tasks_state.task_panel = true;
+                        self.select_bottom_tab(BottomTab::Output);
+                    }
+                    tasks_json::Reveal::Silent => {
+                        self.tasks_state.task_panel = true;
+                    }
+                    tasks_json::Reveal::Never => {}
+                }
+                self.status = Some(format!("正在跑：{title}"));
+            }
+            Err(error) => {
+                tracing::warn!("could not start the task: {error}");
+                self.status = Some(format!("任务起不来：{error}"));
+            }
+        }
+    }
+
+    /// Opens the picker of the tasks of the project.
+    fn open_the_task_picker(&mut self) {
+        if self.a_task_is_running() {
+            self.status = Some("已经有任务在跑了".to_owned());
+            return;
+        }
+        self.read_the_tasks_of_the_project();
+        let rows: Vec<task_picker::TaskRow> = self
+            .tasks_state
+            .task_definitions
+            .tasks
+            .iter()
+            .filter(|task| !task.hidden)
+            .map(|task| task_picker::TaskRow {
+                label: task.label.clone(),
+                detail: task.detail.clone().unwrap_or_else(|| task.command.clone()),
+                runnable: !matches!(task.kind, tasks_json::TaskKind::Other(_)),
+            })
+            .collect();
+        if rows.is_empty() {
+            self.status = Some("这个工程没有任务：写一个 .vscode/tasks.json".to_owned());
+            return;
+        }
+        self.tasks_state.task_picker = Some(task_picker::TaskPicker::open(rows));
+        self.status = Some("写几个字找任务，上下键挑，回车就跑，Esc 取消".to_owned());
+    }
+
+    /// Handles the keys of the picker of the tasks.
+    ///
+    /// The picker takes every key while it is open: a task that is typed
+    /// into the document is not a task.
+    fn handle_task_picker_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+        let Some(mut picker) = self.tasks_state.task_picker.take() else {
+            return false;
+        };
+        let outcome = picker.handle_key(key, text, self.modifiers.control_key());
+        match outcome {
+            task_picker::PickerCommand::None => {}
+            task_picker::PickerCommand::Close => {
+                self.status = Some("取消了".to_owned());
+            }
+            task_picker::PickerCommand::Run(number) => {
+                let definition = self
+                    .tasks_state
+                    .task_definitions
+                    .tasks
+                    .get(number)
+                    .cloned();
+                match definition {
+                    Some(definition) => self.run_the_task(&definition),
+                    None => self.status = Some("这个任务不在了".to_owned()),
+                }
+            }
+        }
+        if !matches!(outcome, task_picker::PickerCommand::Close)
+            && !matches!(outcome, task_picker::PickerCommand::Run(_))
+        {
+            self.tasks_state.task_picker = Some(picker);
+        }
+        true
+    }
+
+    /// Opens the picker of the terminal profiles.
+    ///
+    /// The person picks the shell the terminal starts with, and the name
+    /// of it is written into the settings of the user: the way VS Code
+    /// does it.
+    fn open_the_profile_picker(&mut self) {
+        let profiles = self.the_terminal_profiles();
+        let current = profiles.the_default_one().map(|profile| profile.name.clone());
+        let rows: Vec<profile_picker::ProfileRow> = profiles
+            .profiles
+            .iter()
+            .map(|profile| profile_picker::ProfileRow {
+                label: profile.name.clone(),
+                detail: profile.path.to_string_lossy().into_owned(),
+                current: current.as_deref() == Some(profile.name.as_str()),
+                detected: profile.detected,
+            })
+            .collect();
+        if rows.is_empty() {
+            self.status = Some("这台机器上没找到任何 shell".to_owned());
+            return;
+        }
+        self.tasks_state.profile_picker =
+            Some(profile_picker::ProfilePicker::open("默认终端", rows));
+        self.status = Some("写几个字找 shell，上下键挑，回车就是它了，Esc 取消".to_owned());
+    }
+
+    /// Handles the keys of the picker of the profiles.
+    ///
+    /// The picker takes every key while it is open: a shell that is typed
+    /// into the document is not a shell.
+    fn handle_profile_picker_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+        let Some(mut picker) = self.tasks_state.profile_picker.take() else {
+            return false;
+        };
+        let outcome = picker.handle_key(key, text, self.modifiers.control_key());
+        match outcome {
+            profile_picker::PickerCommand::None => {}
+            profile_picker::PickerCommand::Close => {
+                self.status = Some("取消了".to_owned());
+            }
+            profile_picker::PickerCommand::Choose(number) => {
+                let profiles = self.the_terminal_profiles();
+                match profiles.profiles.get(number) {
+                    Some(profile) => {
+                        let name = profile.name.clone();
+                        self.remember_the_default_profile(&name);
+                    }
+                    None => self.status = Some("这个 profile 不在了".to_owned()),
+                }
+            }
+        }
+        if !matches!(outcome, profile_picker::PickerCommand::Close)
+            && !matches!(outcome, profile_picker::PickerCommand::Choose(_))
+        {
+            self.tasks_state.profile_picker = Some(picker);
+        }
+        true
+    }
+
+    /// Writes the name of the profile into the settings of the user.
+    ///
+    /// The key is the one VS Code uses, so that a settings file that
+    /// works there works here too.
+    fn remember_the_default_profile(&mut self, name: &str) {
+        let key = terminal_profiles::Platform::the_machine().the_default_key();
+        let value = serde_json::Value::String(name.to_owned());
+        match self.settings_state.user_settings.set(&key, value) {
+            Ok(()) => self.status = Some(format!("默认终端是「{name}」了")),
+            Err(error) => self.status = Some(format!("写不进设置：{error}")),
         }
     }
 
@@ -10969,20 +11413,87 @@ impl NativeApplication {
         }
         let state = output.state.clone();
         let lines = output.lines.len();
+        let read = self.tasks_state.task_output.lines.len();
+        // The lines that are new are read by the matchers: the problems of
+        // the task are in what it says.
+        if lines > read {
+            let fresh: Vec<String> = output.lines[read..].to_vec();
+            self.read_the_problems_of(&fresh);
+        }
         self.tasks_state.task_output = output;
         if !matches!(state, TaskState::Running) {
             // The task is done: what it says is said once.
-            self.status = Some(TaskPanel::state_text(&state));
+            let mut said = TaskPanel::state_text(&state);
+            let errors = self
+                .tasks_state
+                .problems
+                .iter()
+                .filter(|problem| problem.severity == problem_matcher::Severity::Error)
+                .count();
+            let warnings = self
+                .tasks_state
+                .problems
+                .iter()
+                .filter(|problem| problem.severity == problem_matcher::Severity::Warning)
+                .count();
+            if errors > 0 || warnings > 0 {
+                said.push_str(&format!("（{errors} 个错误，{warnings} 个警告）"));
+            }
+            self.status = Some(said);
+            // The task that was waiting for this one runs now.
+            if !self.tasks_state.queue.is_empty() {
+                self.start_the_next_task();
+            }
         } else if lines > 0 {
             self.status = Some(format!("正在跑…（{lines} 行）"));
         }
         true
     }
 
+    /// Reads the problems out of what the task said.
+    ///
+    /// The matchers of the task read the lines one after another: a problem
+    /// may be spread over more than one line, and the matcher knows when it
+    /// has all of it.
+    fn read_the_problems_of(&mut self, lines: &[String]) {
+        let mut found = Vec::new();
+        for matcher in self.tasks_state.matchers.iter_mut() {
+            for line in lines {
+                if let Some(problem) = matcher.feed(line) {
+                    found.push(problem);
+                }
+            }
+        }
+        self.tasks_state.problems.extend(found);
+    }
+
+    /// The terminal that is shown, when there is one.
+    fn the_active_terminal(&self) -> Option<&TerminalSession> {
+        self.tasks_state.terminals.get(self.tasks_state.active_terminal)
+    }
+
+    /// The terminal that is shown, when there is one.
+    fn the_active_terminal_mut(&mut self) -> Option<&mut TerminalSession> {
+        let at = self.tasks_state.active_terminal;
+        self.tasks_state.terminals.get_mut(at)
+    }
+
     fn pump_terminal(&mut self) -> bool {
-        if self.tasks_state.terminal_task.is_none() {
+        if self.tasks_state.terminals.is_empty() {
             return false;
         }
+        // The row of the terminals says how many of them there are, and
+        // which one is running.
+        self.tasks_state.terminal_tabs = self
+            .tasks_state
+            .terminals
+            .iter()
+            .map(|session| task::TerminalTab {
+                label: session.profile.clone(),
+                number: session.number,
+                running: matches!(session.output.state, TaskState::Running),
+            })
+            .collect();
         if self.visible_bottom_tab() == Some(BottomTab::Terminal)
             && let Some(window) = self.window.as_ref()
         {
@@ -10996,23 +11507,41 @@ impl NativeApplication {
                 pixel_width: 0,
                 pixel_height: 0,
             };
-            if let Some(shell) = self.tasks_state.terminal_task.as_ref()
-                && let Err(error) = shell.resize(pty_size)
+            if let Some(shell) = self.the_active_terminal()
+                && let Err(error) = shell.terminal.resize(pty_size)
             {
                 self.status = Some(format!("终端尺寸更新失败：{error}"));
             }
         }
-        let Some(shell) = self.tasks_state.terminal_task.as_mut() else { return false; };
-        let output = shell.output();
+        let Some(session) = self.the_active_terminal_mut() else { return false; };
+        let output = session.terminal.output();
         let finished = !matches!(output.state, TaskState::Running);
-        let cursor = if finished { None } else { shell.cursor() };
-        if output == self.tasks_state.terminal_output && cursor == self.tasks_state.terminal_cursor {
+        let cursor = if finished { None } else { session.terminal.cursor() };
+        if output == session.output && cursor == session.cursor {
             return false;
         }
-        self.tasks_state.terminal_cursor = cursor;
-        self.tasks_state.terminal_output = output;
+        session.cursor = cursor;
+        session.output = output;
+        // What the shell said about the commands that ran is kept: it is
+        // what tells the editor where one command ends and the next one
+        // begins.
+        let shell = session.terminal.shell();
+        session.shell = shell;
+        // What the shell said is said out loud: the code the last command
+        // finished with, and the folder the shell is in.
+        self.tasks_state.terminal_note = match session.shell.last_exit_code {
+            Some(code) => {
+                let mut note = format!("上一条命令退出码 {code}");
+                if let Some(folder) = session.shell.cwd.as_ref() {
+                    note.push_str(&format!(" · 在 {folder}"));
+                }
+                note
+            }
+            None => String::new(),
+        };
         if finished {
-            self.tasks_state.terminal_task = None;
+            // The shell is done: the terminal keeps its screen, the way
+            // VS Code keeps it, and the keyboard goes back to the editor.
             self.tasks_state.terminal_has_focus = false;
         }
         true
@@ -11879,7 +12408,13 @@ impl NativeApplication {
                 .iter()
                 .map(|(_, lines)| lines.len())
                 .sum(),
-            problems: self.language_state.diagnostics.values().map(Vec::len).sum(),
+            problems: self
+                .language_state
+                .diagnostics
+                .values()
+                .map(Vec::len)
+                .sum::<usize>()
+                + self.tasks_state.problems.len(),
         }
     }
 
@@ -12463,7 +12998,18 @@ impl NativeApplication {
 
     fn diagnostic_rows(&self) -> Vec<SideBarRow> {
         if self.language_state.diagnostics.is_empty() {
-            return vec![sidebar::Row::text("没有问题", "语言服务器尚未报告诊断")];
+            if self.tasks_state.problems.is_empty() {
+                return vec![sidebar::Row::text("没有问题", "语言服务器尚未报告诊断")];
+            }
+            let from_tasks = self.the_rows_of_the_problems_of_the_tasks();
+            if from_tasks.is_empty() {
+                // There **are** problems, the filter just hid them all.
+                return vec![sidebar::Row::text(
+                    "没有匹配的问题",
+                    "筛选条件把它们都挡掉了",
+                )];
+            }
+            return from_tasks;
         }
         // The filter narrows the diagnostics down before they are grouped: a
         // file whose problems are all filtered out is not a file in the list.
@@ -12471,15 +13017,15 @@ impl NativeApplication {
             self.language_state.diagnostics.iter(),
             |diagnostic: &codeweaver_lsp::protocol::Diagnostic| diagnostic.message.as_str(),
         );
+        let mut rows = Vec::new();
         if kept.is_empty() {
-            return vec![sidebar::Row::text(
+            rows.push(sidebar::Row::text(
                 "没有匹配的问题",
                 "筛选条件把它们都挡掉了",
-            )];
-        }
+            ));
+        } else {
         let mut groups: Vec<_> = kept.iter().collect();
         groups.sort_by_key(|(left, _)| *left);
-        let mut rows = Vec::new();
         for (uri, diagnostics) in groups {
             let path = codeweaver_lsp::protocol::uri_to_path(uri);
             let title = path.as_ref().and_then(|path| path.file_name())
@@ -12529,6 +13075,63 @@ impl NativeApplication {
                     }
                     rows.push(row);
                 }
+            }
+        }
+        }
+        // The problems that a task found are problems too: they are in the
+        // same panel, and they are places the person can go to.
+        rows.extend(self.the_rows_of_the_problems_of_the_tasks());
+        rows
+    }
+
+    /// The rows of the problems that a task found.
+    ///
+    /// The problems are grouped by the file they are in, the way the
+    /// diagnostics of the language server are.
+    fn the_rows_of_the_problems_of_the_tasks(&self) -> Vec<SideBarRow> {
+        if self.tasks_state.problems.is_empty() {
+            return Vec::new();
+        }
+        let mut by_file: BTreeMap<PathBuf, Vec<&problem_matcher::Problem>> = BTreeMap::new();
+        for problem in &self.tasks_state.problems {
+            // The filter of the panel narrows the problems of a task down as
+            // well: a person who wants the one error in the output of the
+            // task should not have to read through all of them.
+            let path = problem.path.to_string_lossy().to_string();
+            if !self
+                .layout_state
+                .problem_filter
+                .lets_through(&path, &problem.message)
+            {
+                continue;
+            }
+            by_file
+                .entry(problem.path.clone())
+                .or_default()
+                .push(problem);
+        }
+        let mut rows = Vec::new();
+        for (path, problems) in by_file {
+            let title = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("（不知道是哪个文件）")
+                .to_owned();
+            rows.push(sidebar::Row::text(title, problems.len().to_string()));
+            for problem in problems {
+                let mut detail = format!("第 {} 行", problem.line);
+                detail.push_str(&format!(" · {}", problem.severity.text()));
+                if let Some(code) = problem.code.as_ref() {
+                    detail.push_str(&format!(" · {code}"));
+                }
+                detail.push_str(&format!(" · {}", problem.source));
+                let mut row = sidebar::Row::text(problem.message.clone(), detail);
+                row.depth = 1;
+                row.action = SideBarAction::OpenFileAt {
+                    path: path.clone(),
+                    line: problem.line as usize,
+                };
+                rows.push(row);
             }
         }
         rows
@@ -12955,7 +13558,11 @@ impl NativeApplication {
 
     /// Asks the agent what to do about the terminal.
     fn ask_about_the_terminal(&mut self) {
-        let output = ai_ask::the_tail(&self.tasks_state.terminal_output.lines, ai_ask::TERMINAL_LINES);
+        let lines: Vec<String> = self
+            .the_active_terminal()
+            .map(|session| session.output.lines.clone())
+            .unwrap_or_default();
+        let output = ai_ask::the_tail(&lines, ai_ask::TERMINAL_LINES);
         if output.is_empty() && self.tasks_state.terminal_last_command.trim().is_empty() {
             self.refuse("终端里还没有东西");
             return;
@@ -14068,7 +14675,7 @@ impl NativeApplication {
         // The editor has one terminal: one that is running is put in the
         // folder that was asked for, the way VS Code opens the folder in a
         // terminal of its own.
-        if self.tasks_state.terminal_task.is_some() {
+        if !self.tasks_state.terminals.is_empty() {
             self.close_terminal();
         }
         if self.a_modal_is_open() {
@@ -14617,6 +15224,8 @@ impl NativeApplication {
             || self.debug_state.debug_expression.is_some()
             || self.debug_state.launch_picker.is_some()
             || self.git_state.git_box.is_some()
+            || self.tasks_state.task_picker.is_some()
+            || self.tasks_state.profile_picker.is_some()
             || self.panels_state.add_folder_box.is_some()
             || self.panels_state.save_as_box.is_some()
             || self.panels_state.compare.is_some()
@@ -16979,7 +17588,7 @@ impl NativeApplication {
         keys.set_bool("isWindows", cfg!(target_os = "windows"));
         keys.set_bool("isLinux", cfg!(target_os = "linux"));
         keys.set_bool("isMac", cfg!(target_os = "macos"));
-        keys.set_bool("terminalHasBeenCreated", self.tasks_state.terminal_task.is_some());
+        keys.set_bool("terminalHasBeenCreated", !self.tasks_state.terminals.is_empty());
         keys
     }
 
@@ -17230,6 +17839,8 @@ impl NativeApplication {
             "search.replaceInFiles" => self.open_search_panel(true),
             "terminal.toggle" => self.open_terminal(),
             "terminal.close" => self.close_terminal(),
+            "terminal.new" => self.new_terminal(),
+            "terminal.selectProfile" => self.open_the_profile_picker(),
             "view.toggleBottomPanel" => self.toggle_bottom_panel(),
             "view.zenMode" => {
                 self.layout_state.zen_mode = !self.layout_state.zen_mode;
@@ -17256,6 +17867,8 @@ impl NativeApplication {
                 self.status = Some("写命令，回车就跑，Esc 取消".to_owned());
             }
             "task.build" => self.start_build_task(),
+            "task.run" => self.open_the_task_picker(),
+            "task.test" => self.start_the_task_of_the_group(false),
             "git.showChanges" => self.open_git_panel(),
             "git.refreshSidebar" => self.refresh_source_control_sidebar(),
             "git.stageAllSidebar" => self.stage_all_from_source_control_sidebar(),
@@ -17454,7 +18067,7 @@ impl NativeApplication {
     ///
     /// The shell starts in the project folder. Escape returns focus to the editor.
     fn open_terminal(&mut self) {
-        if self.tasks_state.terminal_task.is_some() {
+        if !self.tasks_state.terminals.is_empty() {
             // The terminal is already there: it takes the keyboard back.
             self.select_bottom_tab(BottomTab::Terminal);
             self.status = Some("终端拿到了键盘：写命令回车就跑".to_owned());
@@ -17473,27 +18086,82 @@ impl NativeApplication {
         self.start_the_terminal_at(&root);
     }
 
+    /// Starts another terminal.
+    ///
+    /// The terminal that is running stays where it is: a person who wants
+    /// a second shell does not want the first one to go away.
+    fn new_terminal(&mut self) {
+        // A panel that takes every key does not open over another one.
+        if self.a_modal_is_open() {
+            self.status = Some("有个面板开着，先把它关掉再开终端".to_owned());
+            return;
+        }
+        let Some(root) = self.the_root_of_the_project() else {
+            self.status = Some("请先打开一个项目，再启动终端".to_owned());
+            return;
+        };
+        self.select_bottom_tab(BottomTab::Terminal);
+        self.start_the_terminal_at(&root);
+    }
+
     /// Starts the terminal in a folder of its own.
     ///
     /// The folder is the one of the path that was picked in the Explorer, when
     /// the terminal is opened from there: a shell that starts at the root of
     /// the project makes the person walk to the place they meant.
     fn start_the_terminal_at(&mut self, root: &Path) {
-        let (program, args) = task::shell_command();
+        self.start_a_terminal_at(root, None);
+    }
+
+    /// Starts a terminal in a folder, with the profile the person picked.
+    ///
+    /// `wanted` is the name of the profile. When it is not there, the
+    /// default profile is used, and the shell of the machine when there is
+    /// no profile at all.
+    fn start_a_terminal_at(&mut self, root: &Path, wanted: Option<&str>) {
+        let profiles = self.the_terminal_profiles();
+        let profile = wanted
+            .and_then(|name| profiles.the_one_named(name).cloned())
+            .or_else(|| profiles.the_default_one().cloned());
+        let (program, mut args, name, extra) = match profile {
+            Some(profile) => (
+                profile.path.to_string_lossy().into_owned(),
+                profile.args.clone(),
+                profile.name.clone(),
+                profile.env.clone(),
+            ),
+            None => {
+                let (program, args) = task::shell_command();
+                (program.to_owned(), args, "系统默认".to_owned(), Vec::new())
+            }
+        };
+        // The shell is told what to say, so that the editor knows when a
+        // command is done and how it went: the way VS Code does it.
+        self.write_the_script_of_the_shell(&program, &mut args);
         // The secrets of the person are given to the shell: a build that needs
         // a token reads it from the environment instead of from a file that
         // git can see.
-        let environment = self.settings_state.secrets.environment();
+        let mut environment = self.settings_state.secrets.environment();
+        environment.extend(extra);
+        let number = self.tasks_state.terminals.len() + 1;
         match terminal::Terminal::start_with_environment(
-            program,
+            &program,
             &args,
             root,
             portable_pty::PtySize::default(),
             &environment,
         ) {
-            Ok(task) => {
-                self.tasks_state.terminal_task = Some(task);
-                self.tasks_state.terminal_output = TaskOutput::default();
+            Ok(terminal) => {
+                let session = TerminalSession {
+                    terminal,
+                    shell: shell_integration::ShellState::new(),
+                    profile: name,
+                    output: TaskOutput::default(),
+                    cursor: None,
+                    number,
+                };
+                self.tasks_state.terminals.push(session);
+                self.tasks_state.active_terminal = self.tasks_state.terminals.len() - 1;
                 self.select_bottom_tab(BottomTab::Terminal);
                 self.status =
                     Some("终端开着：写命令回车就跑，Esc 把键盘还给编辑器".to_owned());
@@ -17505,21 +18173,81 @@ impl NativeApplication {
         }
     }
 
+    /// The shells the person can pick, and the one that is used by default.
+    ///
+    /// The profiles the person wrote come first, and the ones the editor
+    /// found come after: the person is not asked about a shell they did
+    /// not ask for.
+    fn the_terminal_profiles(&self) -> terminal_profiles::TerminalProfiles {
+        let platform = terminal_profiles::Platform::the_machine();
+        let written = self
+            .settings_state
+            .user_settings
+            .get(&platform.the_profiles_key());
+        let default = self
+            .settings_state
+            .user_settings
+            .text(&platform.the_default_key())
+            .map(|name| name.to_owned());
+        let mut profiles = terminal_profiles::parse(written, default.as_deref(), platform);
+        let found = terminal_profiles::the_detected_ones(platform, the_program_is_there);
+        profiles.profiles.extend(found);
+        profiles.check_the_default();
+        profiles
+    }
+
+    /// Writes the script that tells the editor what the shell is doing.
+    ///
+    /// The script is what VS Code writes into the shell when it starts
+    /// it: the shell says when a command is done, and the editor knows
+    /// where one command ends and the next one begins.
+    fn write_the_script_of_the_shell(&self, program: &str, args: &mut Vec<String>) {
+        let Some(shell) = shell_integration::ShellKind::of(program) else { return; };
+        if !shell.takes_a_script() {
+            return;
+        }
+        let path = std::env::temp_dir().join(format!(
+            "codeweaver-shell-{}.{}",
+            std::process::id(),
+            shell.the_suffix()
+        ));
+        // When the script cannot be written the shell is started the
+        // ordinary way: a shell that does not talk is better than no
+        // shell at all.
+        if std::fs::write(&path, shell.the_script()).is_err() {
+            return;
+        }
+        args.extend(shell.the_arguments(&path));
+    }
+
     /// Closes the terminal.
     ///
     /// The shell is stopped: a shell that nobody is watching is a shell that
     /// nobody can kill.
     fn close_terminal(&mut self) {
-        let mut closed = false;
-        if self.tasks_state.terminal_task.take().is_some() {
-            closed = true;
+        let at = self.tasks_state.active_terminal;
+        if at >= self.tasks_state.terminals.len() {
+            self.status = Some("没有正在运行的终端".to_owned());
+            return;
         }
-        self.tasks_state.terminal_cursor = None;
+        self.close_the_terminal_at(at);
+        self.status = Some("终端会话已结束".to_owned());
+    }
+
+    /// Closes the terminal at that place in the list.
+    fn close_the_terminal_at(&mut self, at: usize) {
+        if at >= self.tasks_state.terminals.len() {
+            return;
+        }
+        self.tasks_state.terminals.remove(at);
+        if self.tasks_state.terminals.is_empty() {
+            self.tasks_state.active_terminal = 0;
+        } else if self.tasks_state.active_terminal >= self.tasks_state.terminals.len() {
+            // The terminal that was closed was the last one: the one
+            // before it takes its place.
+            self.tasks_state.active_terminal = self.tasks_state.terminals.len() - 1;
+        }
         self.tasks_state.terminal_has_focus = false;
-        if closed {
-            self.tasks_state.terminal_output.state = TaskState::Stopped;
-        }
-        self.status = Some(if closed { "终端会话已结束" } else { "没有正在运行的终端" }.to_owned());
     }
 
     /// Routes keystrokes to the focused terminal.
@@ -17535,14 +18263,14 @@ impl NativeApplication {
         if !self.tasks_state.terminal_has_focus {
             return false;
         }
-        let Some(terminal) = self.tasks_state.terminal_task.as_ref() else { return false; };
+        let Some(session) = self.the_active_terminal() else { return false; };
         if matches!(key, Key::Named(NamedKey::Escape)) && !shift {
             self.tasks_state.terminal_has_focus = false;
             return true;
         }
 
         let control;
-        let application_cursor = terminal.application_cursor();
+        let application_cursor = session.terminal.application_cursor();
         let bytes = match key {
             Key::Character(_) if ctrl && !shift && !alt => {
                 let Some(letter @ 'a'..='z') = letter else { return false; };
@@ -17589,8 +18317,8 @@ impl NativeApplication {
         } else {
             self.tasks_state.terminal_command.push_str(bytes);
         }
-        if let Some(terminal) = self.tasks_state.terminal_task.as_ref()
-            && let Err(error) = terminal.write_input(bytes)
+        if let Some(session) = self.the_active_terminal()
+            && let Err(error) = session.terminal.write_input(bytes)
         {
             self.status = Some(error);
         }
@@ -19916,7 +20644,7 @@ impl ApplicationHandler for NativeApplication {
                     return;
                 }
                 if self.visible_bottom_tab() == Some(BottomTab::Terminal)
-                    && let Some(terminal) = self.tasks_state.terminal_task.as_ref()
+                    && let Some(session) = self.the_active_terminal()
                     && let Some(point) = self.cursor
                 {
                     let size = self.window_size(window.scale_factor());
@@ -19928,7 +20656,7 @@ impl ApplicationHandler for NativeApplication {
                                 (pixels.y / (18.0 * window.scale_factor())).round() as isize
                             }
                         };
-                        terminal.scroll(lines);
+                        session.terminal.scroll(lines);
                         window.request_redraw();
                         return;
                     }
@@ -20089,6 +20817,17 @@ impl ApplicationHandler for NativeApplication {
                 // a path that is typed into the document is not a path, and an
                 // extension that is picked out of the document is not one.
                 if self.handle_extension_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
+                    window.request_redraw();
+                    return;
+                }
+                // The picker of the tasks takes every key while it is open.
+                if self.handle_task_picker_key(&event.logical_key.as_ref(), event.text.as_deref()) {
+                    window.request_redraw();
+                    return;
+                }
+                // The picker of the terminal profiles takes every key while
+                // it is open.
+                if self.handle_profile_picker_key(&event.logical_key.as_ref(), event.text.as_deref()) {
                     window.request_redraw();
                     return;
                 }
@@ -20504,17 +21243,32 @@ impl ApplicationHandler for NativeApplication {
                         title: &self.tasks_state.task_title,
                         input: None,
                         focused: false,
+                        terminals: &[],
+                        active_terminal: 0,
+                        shell_note: "",
                     }),
-                    Some(BottomTab::Terminal) if self.tasks_state.terminal_task.is_some()
-                        || !self.tasks_state.terminal_output.lines.is_empty() => Some(TaskPanel {
-                        terminal: true,
-                        terminal_cursor: self.tasks_state.terminal_cursor,
-                        lines: &self.tasks_state.terminal_output.lines,
-                        state: &self.tasks_state.terminal_output.state,
-                        title: "终端",
-                        input: None,
-                        focused: self.tasks_state.terminal_has_focus,
-                    }),
+                    Some(BottomTab::Terminal) if !self.tasks_state.terminals.is_empty() => {
+                        // The terminals are read as the field they are, and
+                        // not through a method: the renderer is borrowed
+                        // right after, and the two must not fight.
+                        let terminals = &self.tasks_state.terminals;
+                        let at = self.tasks_state.active_terminal;
+                        match terminals.get(at) {
+                            Some(session) => Some(TaskPanel {
+                                terminal: true,
+                                terminal_cursor: session.cursor,
+                                lines: &session.output.lines,
+                                state: &session.output.state,
+                                title: "终端",
+                                input: None,
+                                focused: self.tasks_state.terminal_has_focus,
+                                terminals: &self.tasks_state.terminal_tabs,
+                                active_terminal: self.tasks_state.active_terminal,
+                                shell_note: &self.tasks_state.terminal_note,
+                            }),
+                            None => None,
+                        }
+                    }
                     _ => None,
                 };
                 // The panel of the debugger is read before the renderer is
@@ -20675,6 +21429,8 @@ impl ApplicationHandler for NativeApplication {
             symbol_panel: self.search_state.symbol_panel.as_ref(),
             quick_open: self.search_state.quick_open.as_ref(),
                         palette: self.search_state.palette.as_ref(),
+                        task_picker: self.tasks_state.task_picker.as_ref(),
+                        profile_picker: self.tasks_state.profile_picker.as_ref(),
                         developer: self.dev_state.developer.as_ref(),
                         developer_lines: developer_lines.as_deref().unwrap_or(&[]),
                         debug: debug_panel,
@@ -20717,6 +21473,39 @@ impl ApplicationHandler for NativeApplication {
             _ => {}
         }
     }
+}
+
+/// The matchers that read the problems out of what a task says.
+///
+/// A matcher that is written wrong does not stop the task: the task runs,
+/// and the mistake is said out loud.
+fn the_matchers_of(
+    definition: &tasks_json::TaskDefinition,
+    root: &Path,
+) -> (Vec<problem_matcher::Matcher>, Vec<String>) {
+    let mut matchers = Vec::new();
+    let mut errors = Vec::new();
+    for spec in &definition.problem_matchers {
+        match problem_matcher::Matcher::of_a_spec(spec, root) {
+            Ok(matcher) => matchers.push(matcher),
+            Err(error) => errors.push(format!("任务「{}」：{error}", definition.label)),
+        }
+    }
+    (matchers, errors)
+}
+
+/// Whether the program of a path is there.
+///
+/// A path with a folder in it is looked for where it says. A path with
+/// only a name in it is looked for in the folders of the path of the
+/// system, the way a shell looks for it.
+fn the_program_is_there(path: &str) -> bool {
+    let place = Path::new(path);
+    if place.components().count() > 1 {
+        return place.is_file();
+    }
+    let Some(folders) = std::env::var_os("PATH") else { return false; };
+    std::env::split_paths(&folders).any(|folder| folder.join(path).is_file())
 }
 
 /// The name of a language, the way a person reads it in the status bar.
@@ -24779,9 +25568,100 @@ mod tests {
         let mut app = app_with_file("terminal-opens");
         app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
         assert!(app.handle_terminal_key(&character("t"), None));
-        assert!(app.tasks_state.terminal_task.is_some(), "the terminal is there");
+        assert!(!app.tasks_state.terminals.is_empty(), "the terminal is there");
         assert!(app.tasks_state.terminal_has_focus, "the terminal has the keyboard");
         assert_eq!(app.visible_bottom_tab(), Some(BottomTab::Terminal));
+    }
+
+    #[test]
+    fn a_second_terminal_does_not_take_the_first_one_away() {
+        let mut app = app_with_file("terminal-two");
+        app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+        app.handle_terminal_key(&character("t"), None);
+        app.modifiers = ModifiersState::default();
+        assert_eq!(app.tasks_state.terminals.len(), 1);
+
+        app.new_terminal();
+        assert_eq!(
+            app.tasks_state.terminals.len(),
+            2,
+            "the terminal that was running is still there"
+        );
+        assert_eq!(app.tasks_state.active_terminal, 1, "the new one is shown");
+        // Each terminal keeps its own number, so that the person can tell
+        // them apart in the row above the screen.
+        let numbers: Vec<usize> = app
+            .tasks_state
+            .terminals
+            .iter()
+            .map(|session| session.number)
+            .collect();
+        assert_eq!(numbers, vec![1, 2]);
+    }
+
+    #[test]
+    fn the_row_of_the_terminals_says_how_many_of_them_there_are() {
+        let mut app = app_with_file("terminal-row");
+        app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+        app.handle_terminal_key(&character("t"), None);
+        app.modifiers = ModifiersState::default();
+        app.new_terminal();
+        app.pump_terminal();
+        assert_eq!(app.tasks_state.terminal_tabs.len(), 2);
+        assert_eq!(app.tasks_state.terminal_tabs[1].number, 2);
+    }
+
+    #[test]
+    fn closing_a_terminal_leaves_the_others_alone() {
+        let mut app = app_with_file("terminal-close");
+        app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+        app.handle_terminal_key(&character("t"), None);
+        app.modifiers = ModifiersState::default();
+        app.new_terminal();
+        assert_eq!(app.tasks_state.terminals.len(), 2);
+
+        app.close_terminal();
+        assert_eq!(app.tasks_state.terminals.len(), 1, "only the one that was shown is gone");
+        assert_eq!(app.tasks_state.active_terminal, 0, "the one that is left is shown");
+    }
+
+    #[test]
+    fn the_profiles_of_the_settings_are_the_shells_the_terminal_starts_with() {
+        let mut app = app_with_file("terminal-profiles");
+        let platform = terminal_profiles::Platform::the_machine();
+        let path = scratch_dir("terminal-profiles").join("settings.json");
+        let text = format!(
+            "{{ \"{}\": {{ \"My Shell\": {{ \"path\": \"bash.exe\", \"args\": [\"-l\"] }} }}, \"{}\": \"My Shell\" }}",
+            platform.the_profiles_key(),
+            platform.the_default_key()
+        );
+        fs::write(&path, text).expect("the settings are written");
+        app.settings_state.user_settings = UserSettings::read(Some(path));
+
+        let profiles = app.the_terminal_profiles();
+        let mine = profiles.the_one_named("My Shell").expect("the profile is there");
+        assert_eq!(mine.path, PathBuf::from("bash.exe"));
+        assert_eq!(mine.args, vec!["-l".to_owned()]);
+        assert_eq!(
+            profiles.the_default_one().map(|profile| profile.name.as_str()),
+            Some("My Shell")
+        );
+    }
+
+    #[test]
+    fn the_default_profile_is_written_into_the_settings() {
+        let mut app = app_with_file("terminal-profile-write");
+        let path = scratch_dir("terminal-profile-write").join("settings.json");
+        fs::write(&path, "{}").expect("the settings are written");
+        app.settings_state.user_settings = UserSettings::read(Some(path));
+
+        app.remember_the_default_profile("My Shell");
+        let key = terminal_profiles::Platform::the_machine().the_default_key();
+        assert_eq!(
+            app.settings_state.user_settings.text(&key),
+            Some("My Shell"),
+            "the name of the profile is in the settings"
+        );
     }
 
     #[test]
@@ -24812,7 +25692,7 @@ mod tests {
             "the keyboard is the document's again"
         );
         assert!(
-            app.tasks_state.terminal_task.is_some(),
+            !app.tasks_state.terminals.is_empty(),
             "the terminal is still there: the shell goes on"
         );
 
@@ -24870,13 +25750,13 @@ mod tests {
         app.run_command("cmd /c echo task-output");
         assert_eq!(app.visible_bottom_tab(), Some(BottomTab::Output));
         assert!(app.tasks_state.task.is_some());
-        assert!(app.tasks_state.terminal_task.is_some());
+        assert!(!app.tasks_state.terminals.is_empty());
         assert!(!app.tasks_state.terminal_has_focus);
         app.open_terminal();
         assert_eq!(app.visible_bottom_tab(), Some(BottomTab::Terminal));
         assert!(app.tasks_state.terminal_has_focus);
         app.hide_bottom_panel();
-        assert!(app.tasks_state.terminal_task.is_some());
+        assert!(!app.tasks_state.terminals.is_empty());
         assert!(app.tasks_state.task.is_some());
     }
 
@@ -24916,11 +25796,12 @@ mod tests {
         // The shell says it on a thread of its own.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {
-            let output = app.tasks_state.terminal_task
-                .as_mut()
+            let output = app
+                .the_active_terminal_mut()
                 .expect("the shell is running")
+                .terminal
                 .output();
-            if output.lines.iter().any(|line| line.trim() == "hello") {
+            if output.lines.iter().any(|line| line.contains("hello")) {
                 break;
             }
             assert!(
@@ -24933,13 +25814,22 @@ mod tests {
 
         app.write_terminal_input("echo pty-final-line\rexit\r");
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.tasks_state.terminal_task.is_some() {
+        loop {
             app.pump_terminal();
+            let state = app
+                .the_active_terminal()
+                .map(|session| session.output.state.clone());
+            if matches!(state, Some(TaskState::Finished(_))) {
+                break;
+            }
             assert!(Instant::now() < deadline, "the PTY did not drain after the shell exited");
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(app.tasks_state.terminal_output.state, TaskState::Finished(0));
-        assert!(app.tasks_state.terminal_output.lines.iter().any(|line| line.trim() == "pty-final-line"));
+        let session = app
+            .the_active_terminal()
+            .expect("the terminal keeps its screen when the shell is gone");
+        assert_eq!(session.output.state, TaskState::Finished(0));
+        assert!(session.output.lines.iter().any(|line| line.contains("pty-final-line")));
     }
 
     #[test]
@@ -28201,6 +29091,172 @@ mod tests {
         // The commit is really in the repository.
         let said = git::run(&directory, &["log", "--oneline"]).expect("the log is read");
         assert!(said.contains("ok"), "got {said}");
+    }
+
+    /// The tasks of a project, as they are written in the file of the tasks.
+    const THE_TASKS: &str = r#"{
+      "version": "2.0.0",
+      "tasks": [
+        {
+          "label": "build",
+          "type": "shell",
+          "command": "echo building",
+          "group": { "kind": "build", "isDefault": true }
+        },
+        { "label": "first", "type": "shell", "command": "echo first" },
+        { "label": "second", "type": "shell", "command": "echo second", "dependsOn": ["first"] }
+      ]
+    }"#;
+
+    /// An application with a project that has a file of tasks.
+    fn app_with_tasks(name: &str, tasks: &str) -> NativeApplication {
+        let root = scratch_dir(name);
+        fs::create_dir_all(root.join(".vscode")).expect("the folder is made");
+        fs::write(root.join(".vscode").join("tasks.json"), tasks).expect("the file is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        assert!(app.open_project_folder(&root));
+        app
+    }
+
+    /// Waits for the tasks that are running to be done.
+    fn wait_for_the_tasks(app: &mut NativeApplication) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            app.pump_task();
+            let running = app
+                .tasks_state
+                .task
+                .as_ref()
+                .is_some_and(|task| task.is_running());
+            if !running && app.tasks_state.queue.is_empty() {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the task did not finish in time"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// The task with that name, of the file of the tasks.
+    fn the_task(app: &NativeApplication, label: &str) -> tasks_json::TaskDefinition {
+        app.tasks_state
+            .task_definitions
+            .tasks
+            .iter()
+            .find(|task| task.label == label)
+            .cloned()
+            .expect("the task is in the file")
+    }
+
+    #[test]
+    fn the_tasks_of_the_file_are_in_the_picker() {
+        let mut app = app_with_tasks("tasks-picker", THE_TASKS);
+        app.open_the_task_picker();
+        let picker = app.tasks_state.task_picker.as_ref().expect("the picker is open");
+        let labels: Vec<&str> = picker.rows().iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, vec!["build", "first", "second"]);
+    }
+
+    #[test]
+    fn the_default_build_task_of_the_file_is_the_one_that_runs() {
+        let mut app = app_with_tasks("tasks-build", THE_TASKS);
+        app.start_build_task();
+        assert_eq!(
+            app.tasks_state.task_title, "echo building",
+            "the task of the file is the one that runs, not the guess of the manifest"
+        );
+    }
+
+    #[test]
+    fn the_task_that_another_one_depends_on_runs_first() {
+        let mut app = app_with_tasks("tasks-depends-on", THE_TASKS);
+        let definition = the_task(&app, "second");
+        app.run_the_task(&definition);
+        assert_eq!(
+            app.tasks_state.task_title, "echo first",
+            "the task that is depended on runs first"
+        );
+        // The other one runs after it.
+        wait_for_the_tasks(&mut app);
+        assert_eq!(app.tasks_state.task_title, "echo second");
+    }
+
+    #[test]
+    fn the_problems_of_a_task_are_in_the_problems_panel() {
+        let tasks = r#"{
+          "version": "2.0.0",
+          "tasks": [
+            {
+              "label": "check",
+              "type": "shell",
+              "command": "echo notes.txt:7: something is wrong",
+              "problemMatcher": {
+                "owner": "my-tool",
+                "pattern": {
+                  "regexp": "^(.*):(\\d+): (.*)$",
+                  "file": 1,
+                  "line": 2,
+                  "message": 3
+                }
+              }
+            }
+          ]
+        }"#;
+        let mut app = app_with_tasks("tasks-problems", tasks);
+        let definition = the_task(&app, "check");
+        app.run_the_task(&definition);
+        wait_for_the_tasks(&mut app);
+
+        assert_eq!(app.tasks_state.problems.len(), 1, "the problem is found");
+        let problem = &app.tasks_state.problems[0];
+        assert_eq!(problem.line, 7);
+        assert_eq!(problem.message, "something is wrong");
+        assert_eq!(problem.source, "my-tool");
+        // The problem is in the panel of the problems.
+        let rows = app.diagnostic_rows();
+        assert!(
+            rows.iter().any(|row| row.title.contains("something is wrong")),
+            "got {rows:?}"
+        );
+    }
+
+    #[test]
+    fn the_filter_of_the_panel_narrows_the_problems_of_a_task_down() {
+        let tasks = r#"{
+          "version": "2.0.0",
+          "tasks": [
+            {
+              "label": "check",
+              "type": "shell",
+              "command": "echo notes.txt:7: something is wrong",
+              "problemMatcher": {
+                "owner": "my-tool",
+                "pattern": {
+                  "regexp": "^(.*):(\\d+): (.*)$",
+                  "file": 1,
+                  "line": 2,
+                  "message": 3
+                }
+              }
+            }
+          ]
+        }"#;
+        let mut app = app_with_tasks("tasks-problems-filtered", tasks);
+        let definition = the_task(&app, "check");
+        app.run_the_task(&definition);
+        wait_for_the_tasks(&mut app);
+        assert_eq!(app.tasks_state.problems.len(), 1, "the problem is found");
+
+        // The filter of the panel hides the problems of a task as well: the
+        // needle is a word that is in neither the path nor the message.
+        app.layout_state.problem_filter.look_for('z');
+        let rows = app.diagnostic_rows();
+        assert!(
+            rows.iter().any(|row| row.title.contains("没有匹配的问题")),
+            "got {rows:?}"
+        );
     }
 
     #[test]

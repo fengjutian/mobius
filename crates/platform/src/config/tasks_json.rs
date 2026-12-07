@@ -125,18 +125,6 @@ pub struct TaskDefinition {
     pub hidden: bool,
 }
 
-impl TaskDefinition {
-    /// Whether the task belongs to the group of the builds.
-    pub fn is_a_build(&self) -> bool {
-        matches!(self.group, Some(TaskGroup::Build { .. }))
-    }
-
-    /// Whether the task belongs to the group of the tests.
-    pub fn is_a_test(&self) -> bool {
-        matches!(self.group, Some(TaskGroup::Test { .. }))
-    }
-}
-
 /// The tasks of the project.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tasks {
@@ -579,8 +567,6 @@ mod tests {
             parse(r#"{ "tasks": [{ "label": "x", "command": "x", "group": "test" }] }"#);
         assert!(errors.is_empty(), "got {errors:?}");
         assert_eq!(tasks.tasks[0].group, Some(TaskGroup::Test { is_default: false }));
-        assert!(tasks.tasks[0].is_a_test());
-        assert!(!tasks.tasks[0].is_a_build());
     }
 
     #[test]

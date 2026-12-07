@@ -65,7 +65,9 @@
 | 第 12 批 | P2-9 Git：hunk 级 stage/unstage | ✅ 已补 |
 | 第 13 批 | P2-9 Git：三方 diff · amend · merge · rebase · stash | ✅ 已补 |
 | 第 14 批 | P2-10 提交信息框：生成 + 历史复用 | ✅ 已补 |
-| 未动 | P2-11 ～ P2-23 | ⬜ 未做 |
+| 第 15 批 | P2-11 任务系统：tasks.json + dependsOn + problemMatcher | ✅ 已补 |
+| 第 16 批 | P2-12 终端：profile · 多实例 · shell integration | ✅ 已补 |
+| 未动 | P2-13 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -104,7 +106,7 @@
 
 做了六条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、P2-2（context key 与 when 表达式）、
 P2-8（设置作用域：Folder 层 + settings.json 原文入口）、P2-5（文件树）与 P2-4（快速打开的前缀）。
-P2-6、P2-7 本来就是 ✅，剩下的 P2-9 ～ P2-23 一条未动。
+P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-12 也已补上，剩下的 P2-13 ～ P2-23 一条未动。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
@@ -118,8 +120,8 @@ P2-6、P2-7 本来就是 ✅，剩下的 P2-9 ～ P2-23 一条未动。
 | P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
 | P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | ✅ **hunk 级**：改动面板按 Enter 进到「一处一处的改动」，S 只把**挑的那一处**放进暂存区、U 只把它拿出来（文件本身一个字不动）；**三方 diff**：分支页按 D 看出「共同点 / 我们这边 / 他们那边」；**amend**（A 改上一次的提交说明）、**merge**（M）、**rebase**（R）、**stash**（Z 放起来 / X 取回来），合并不了或变基不了时 K 能放弃 | `vs/workbench/contrib/scm/common/scmService.ts` |
 | P2-10 | **提交信息框是空的** | 原来：`lib.rs` 的 `open_source_control_commit_input` 只弹一个空输入框，无生成、无历史复用 | ✅ 提交框能**生成**（`git.generateCommitMessage` 的答案落进框里，可以改完再提交），也能**复用**：↑/↓ 在这个仓库写过的提交说明之间走（像 shell 走命令历史），说明存在会话旁的 `commit-messages.json`，**按仓库分开** | `vs/workbench/contrib/scm/common/scmService.ts`（`SCMInput` 的 `HistoryNavigator2`） |
-| P2-11 | **任务系统只有一个「构建」按钮** | `crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | — | `vs/workbench/contrib/tasks/browser/taskService.ts` |
-| P2-12 | **终端单实例、无 profile、无 shell integration** | `lib.rs:679` `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:268` 硬编码 `cmd.exe`/`sh` | — | `vs/platform/terminal/common/terminalProfiles.ts` |
+| P2-11 | **任务系统只有一个「构建」按钮** | 原来：`crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | ✅ 读 `<工程>/.vscode/tasks.json`（VS Code 的字段：`label`/`type`/`command`/`args`/`options.cwd`/`group`/`dependsOn`/`dependsOrder`/`problemMatcher`/`presentation`）；命令「**运行任务…**」列出它们，**`dependsOn` 的任务先跑**（递归），**`problemMatcher` 把任务输出里的问题读出来**放进「问题」面板（内置 `$rustc`/`$gcc`/`$tsc`/`$eslint-compact`/`$eslint-stylish`/`$go`/`$msCompile`，也能在文件里自己写正则）；`group.isDefault` 的那个是 Ctrl+Shift+B 跑的，没有文件时仍按 manifest 猜 cargo/npm/go | `vs/workbench/contrib/tasks/browser/taskService.ts` |
+| P2-12 | **终端单实例、无 profile、无 shell integration** | 原来：`lib.rs` 的 `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:288` 硬编码 `cmd.exe`/`sh` | ✅ **profile**：读 `terminal.integrated.profiles.<平台>` 与 `terminal.integrated.defaultProfile.<平台>`（键名与 VS Code 一样），命令「**选择默认终端…**」把选中的名字写进用户的 `settings.json`；编辑器自己也会**找到机器上的 shell**（Windows 上是 PowerShell / 命令提示符 / Git Bash / WSL）并标成「自动找到的」；**多实例**：终端可以开好几个，面板上方一行标签写着各自是哪一个，点一下就换过去，命令「**新建终端**」再开一个；**shell integration**：按 VS Code 的 `OSC 633` 序列与 shell 对话，认得出**一条命令什么时候结束、退出码是几、当前在哪个目录**（bash 与 PowerShell 注入脚本，脚本被 Windows 的执行策略拒绝时照样能开终端，只是没有集成） | `vs/platform/terminal/common/terminalProfiles.ts` |
 | P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | — | `vs/workbench/contrib/debug/browser/debugAdapterManager.ts` |
 | P2-14 | **扩展贡献点窄** | `crates/extensions/src/compat.rs:371` 只有 commands/views/menus/themes/languages/snippets/grammars；没有 keybindings/configuration/debuggers/taskDefinitions | — | `vs/workbench/api/common/extHostLanguageFeatures.ts` |
 | P2-15 | **无 Toast / 通知中心** | 所有反馈都走状态栏单行 `self.status`（`lib.rs:2002` `refuse`）；`toast`/`notification` 在 `crates/platform/src` 零命中 | — | `vs/workbench/browser/parts/notifications/notificationsToasts.ts` |
@@ -146,10 +148,12 @@ P2-5 文件树多选与角标：**已全部补完**——多选与键盘导航�
 「fuzzy 搜索与最近使用」「改键落盘」「context key 与 when 表达式」与「设置作用域」。）
 
 **第 3 批（生态与工程化）**
-P2-9 Git hunk 级 · P2-10 提交信息框：**这两条已补**——hunk 级暂存、三方 diff、
-amend/merge/rebase/stash 见上面「Git：一处一处地暂存」与「Git：分支之间的事」，
-提交说明的生成与复用见下面「提交说明：生成与复用」。
-剩下：P2-11 任务系统 · P2-12 终端 profile · P2-13 DAP 异常断点 · P2-14 扩展贡献点。
+P2-9 Git hunk 级 · P2-10 提交信息框 · P2-11 任务系统 · P2-12 终端：**这四条已补**——hunk 级暂存、
+三方 diff、amend/merge/rebase/stash 见上面「Git：一处一处地暂存」与「Git：分支之间的事」，
+提交说明的生成与复用见上面「提交说明：生成与复用」，任务文件、依赖与问题匹配器
+见下面「任务：文件里写的任务」，终端的 profile、多实例与 shell integration
+见下面「终端：选哪个 shell、开几个、命令到哪儿了」。
+剩下：P2-13 DAP 异常断点 · P2-14 扩展贡献点。
 
 ---
 
@@ -542,6 +546,130 @@ VS Code 的提交框（`scmService.ts` 的 `SCMInput`）有两件我们原来一
 
 **这不是 `git log`**：`git log` 给的是已经提交上去的说明；这里给的是这个人
 在这个仓库里写过的说明——改过一次提交说明之后，旧的那句也还在。
+
+### 任务：文件里写的任务
+
+原来只有一个「构建」按钮：它按 `Cargo.toml` / `package.json` / `go.mod` 猜一条命令，
+跑完就完。现在任务系统是 VS Code 那套。
+
+**读哪个文件**：`<工程>/.vscode/tasks.json`，字段跟 VS Code 一样
+（`vs/workbench/contrib/tasks/common/jsonSchema_v2.ts`）：`label`（**必须有**）、
+`type`（`shell` / `process`，不写就是 `process`）、`command`、`args`、
+`options.cwd`、`group`、`dependsOn`、`dependsOrder`、`problemMatcher`、
+`presentation`、`isBackground`、`detail`、`hide`。
+
+**变量**：`${workspaceFolder}`、`${workspaceFolderBasename}`、`${file}`、
+`${fileBasename}`、`${fileExtname}`、`${fileDirname}`、`${cwd}`、`${userHome}`、
+`${env:NAME}`、`${pathSeparator}`、`${/}`。不认的变量**原样留着**——
+填不上要看得见。
+
+**怎么跑**：
+- 命令「**运行任务…**」列出文件里的任务（fuzzy 过滤，↑↓ 挑，回车跑，Esc 取消）；
+- **Ctrl+Shift+B** 跑 `group` 里 `isDefault` 的那个；文件里没有这样的任务时，
+  仍旧按 manifest 猜 cargo/npm/go（老行为不丢）；
+- 命令「**运行测试任务**」跑 `group: test` 里 `isDefault` 的那个。
+
+**dependsOn**：被依赖的任务**先跑**，而且是**递归**的（`a` 依赖 `b`、`b` 依赖 `c`，
+那么 `c` → `b` → `a`）。依赖的任务不在文件里，或者任务依赖它自己，都**说出来**。
+
+**problemMatcher**：任务说的话里藏着问题。匹配器知道哪一段是文件、哪一段是行、
+哪一段是消息，把问题读出来放进「**问题**」面板，点一下就跳到那一行。
+
+- 内置的有 `$rustc`（**我们的**：`rustc` 的输出是两行的——先
+  `error[E0308]: mismatched types`，再 `  --> src/main.rs:4:18`，
+  所以 `$rustc` 是两个模式的匹配器）、`$gcc`、`$tsc`、`$eslint-compact`、
+  `$eslint-stylish`、`$go`、`$msCompile`；
+- 也能在文件里**自己写**：
+
+  ```json
+  "problemMatcher": {
+    "owner": "my-tool",
+    "pattern": {
+      "regexp": "^(.*):(\\d+): (.*)$",
+      "file": 1, "line": 2, "message": 3
+    }
+  }
+  ```
+
+  组号从 1 起；`location` 那个组可以写 `12`、`12,5` 或 `12,5,13,7`。
+  模式写成数组就是多行的匹配器，最后一个可以写 `"loop": true`——
+  文件名说一次，后面每一个错误各是一个问题（eslint 的长格式就是这样）。
+
+**和 VS Code 不一样的地方**：
+- 我们一次只跑一个任务（老设计如此），所以 `dependsOrder: parallel` 也是顺序跑的；
+- `$rustc` 是我们自己的匹配器：VS Code core 的内置表里没有它（那儿是
+  `msCompile`/`gulp-tsc`/`cpp`/`csc`/`vb`/`lessCompile`/`jshint`/
+  `jshint-stylish`/`eslint-compact`/`eslint-stylish`/`go`），Rust 扩展才有；
+- `fileMatch`（匹配器只对哪些文件生效）我们还没读；
+- `type` 认 `shell` 和 `process`，别的那种（`npm`、`typescript`……）
+  **说清楚**「只有扩展能跑」，不假装跑过了。
+
+### 终端：选哪个 shell、开几个、命令到哪儿了
+
+原来终端只有一个，还是**硬编码**的：Windows 上是 `cmd.exe`，别的机器上是 `sh`。
+现在这三件事都做了。
+
+**profile（选哪个 shell）**
+
+键名跟 VS Code 一样：`terminal.integrated.profiles.<平台>` 与
+`terminal.integrated.defaultProfile.<平台>`，平台是 `windows` / `linux` / `osx`
+（macOS 在键里叫 `osx`，不是 `macos`——这是 VS Code 的写法，settings 文件得通用）。
+
+```json
+{
+  "terminal.integrated.profiles.windows": {
+    "PowerShell": { "path": "powershell.exe", "args": ["-NoLogo"] },
+    "My Bash": { "path": "C:\\Program Files\\Git\\bin\\bash.exe", "env": { "LANG": "C" } }
+  },
+  "terminal.integrated.defaultProfile.windows": "PowerShell"
+}
+```
+
+- 认的字段是 `path`、`args`（一个字符串或一串都行）、`env`；
+- **写坏的一个 profile 不带走其余的**，错的**说出来**；
+- 编辑器自己也会**找到机器上的 shell**（Windows 上是 PowerShell、命令提示符、
+  Git Bash、WSL；别的机器上是 bash、zsh、sh），在列表里标成「**自动找到的**」，
+  排在人写的**后面**——人没主动要的 shell 不该抢在前面；
+- 命令「**选择默认终端…**」列出所有 profile（fuzzy 过滤、↑↓ 挑、回车定、
+  Esc 取消），选中的名字写进**用户的** `settings.json`；
+- 默认的 profile 指向一个**不存在的名字**时，说出来，并退回第一个能用的。
+
+**多实例（开几个）**
+
+- 终端可以开好几个，各自有各的屏幕、光标和 shell；
+- 底部面板上方**一行标签**写着「几号 + 是哪个 profile」，**点一下就换过去**；
+- 命令「**新建终端**」再开一个（没有键位，VS Code 的这两个命令也没有）；
+- 命令「**结束终端会话**」只关掉**当前这一个**，其余的不受影响；
+- shell 自己退出时**屏幕留着**（VS Code 也是这样），标签上写明「结束了」。
+
+**shell integration（命令到哪儿了）**
+
+编辑器跟 shell 用 VS Code 那套 `OSC 633` 序列对话：
+
+| 序列 | 意思 |
+|---|---|
+| `A` | 提示符出来了 |
+| `B` | 命令开始了 |
+| `C` | 命令在跑了 |
+| `D;<退出码>` | 命令结束了，退出码是几 |
+| `E;<命令行>` | 命令行长什么样 |
+| `P;<键>=<值>` | 属性（比如当前在哪个目录） |
+
+- 序列**从屏幕上拿掉**——人看不见它，其余部分照样看得懂；
+- 一条序列被一次读取**切成两半**也认得出（解析器把后半截留着）；
+- 认得出来的 shell：**bash**（`--init-file`）与 **PowerShell**
+  （`-NoExit -Command "try { . \"脚本\" } catch {}"`——**包在 try 里**：
+  Windows 的执行策略可能拒绝这个脚本，VS Code 也是这么绕过去的；
+  被拒绝时终端**照样能开**，只是没有集成）；
+- **zsh 暂时没有集成**（它要 `ZDOTDIR` 那一套文件，VS Code 另有一整套）；
+- **cmd.exe 没有集成**（VS Code 对它另有一套 doskey 的做法）。
+
+**和 VS Code 不一样的地方**
+
+- profile 只从**用户的** `settings.json` 读：工作区设置那边存的是扁平的
+  字符串，放不下对象；
+- 终端标签是**底部面板里的一行**，不是独立的标签页；
+- 退出码与当前目录**画在面板的标题旁边**：「上一条命令退出码 1 · 在 C:\work」。
 
 ### 片段：同编号的占位符一起填
 

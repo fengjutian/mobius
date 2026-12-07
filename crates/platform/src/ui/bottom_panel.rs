@@ -4,6 +4,24 @@ use crate::theme::Palette;
 
 pub const HEADER: f32 = 30.0;
 
+/// The height of the row of the terminals, when there is more than one.
+pub const TERMINAL_ROW: f32 = 22.0;
+
+/// The width of one terminal of the row of the terminals.
+///
+/// The width is the same for every one of them: the row is a row of
+/// buttons, and the person has to be able to aim at them.
+pub const TERMINAL_TAB: f32 = 118.0;
+
+/// Where the terminal with that number is, in the row of the terminals.
+///
+/// The row sits on the right of the panel: the title of the panel is on
+/// the left, and it is the first thing that is read.
+pub fn the_terminal_tab(panel: Rect, number: usize, total: usize) -> Rect {
+    let x = panel.max_x() - 12.0 - (total.saturating_sub(number) as f32) * TERMINAL_TAB;
+    Rect::new(x, panel.origin.y + 6.0, TERMINAL_TAB, 20.0)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Problems,

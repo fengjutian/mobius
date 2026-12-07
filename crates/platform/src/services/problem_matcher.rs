@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 use serde_json::Value;
 
-use crate::config::tasks_json::MatcherSpec;
+use crate::tasks_json::MatcherSpec;
 
 /// How bad a problem is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +82,7 @@ pub struct Problem {
 }
 
 /// One pattern of a matcher.
+#[derive(Debug)]
 struct Pattern {
     regex: Regex,
     /// Which group of the match is the file.
@@ -117,6 +118,7 @@ struct Parts {
 }
 
 /// A matcher: the patterns that read the problems out of the output.
+#[derive(Debug)]
 pub struct Matcher {
     patterns: Vec<Pattern>,
     /// Which tool the problems are from.
@@ -187,11 +189,6 @@ impl Matcher {
             parts: Parts::default(),
             default_severity,
         })
-    }
-
-    /// Which tool the problems are from.
-    pub fn source(&self) -> &str {
-        &self.source
     }
 
     /// Reads one line of the output of the task.
@@ -422,7 +419,7 @@ fn the_pattern_of_the_kind(spec: PatternSpec, label: &str) -> Result<Pattern, St
             false,
         ),
         PatternSpec::RustcPlace => (
-            r"^\s*-->\s*(.+):(\d+)(?::(\d+))?\s*$",
+            r"^\s*-->\s*(.+?):(\d+)(?::(\d+))?\s*$",
             Some(1),
             Some(2),
             Some(3),
@@ -433,7 +430,7 @@ fn the_pattern_of_the_kind(spec: PatternSpec, label: &str) -> Result<Pattern, St
             false,
         ),
         PatternSpec::Gcc => (
-            r"^(.+):(\d+)(?::(\d+))?:\s+(fatal error|error|warning|note):\s+(.*)$",
+            r"^(.+?):(\d+)(?::(\d+))?:\s+(fatal error|error|warning|note):\s+(.*)$",
             Some(1),
             Some(2),
             Some(3),
@@ -444,7 +441,7 @@ fn the_pattern_of_the_kind(spec: PatternSpec, label: &str) -> Result<Pattern, St
             false,
         ),
         PatternSpec::Tsc => (
-            r"^(.+)\((\d+),(\d+)\):\s+(error|warning|info)\s+(.*)$",
+            r"^(.+?)\((\d+),(\d+)\):\s+(error|warning|info)\s+(.*)$",
             Some(1),
             Some(2),
             Some(3),
@@ -488,13 +485,13 @@ fn the_pattern_of_the_kind(spec: PatternSpec, label: &str) -> Result<Pattern, St
             true,
         ),
         PatternSpec::Go => (
-            r"^([^:]*: )?((.:)?[^:]*):(\d+)(:(\d+))?: (.*)$",
+            r"^([^:]*: )?(.+?):(\d+)(:(\d+))?: (.*)$",
             Some(2),
-            Some(4),
+            Some(3),
+            Some(5),
+            None,
+            None,
             Some(6),
-            None,
-            None,
-            Some(7),
             None,
             false,
         ),
@@ -628,7 +625,7 @@ mod tests {
     fn the_long_form_of_eslint_gives_one_problem_for_every_error() {
         let mut matcher =
             Matcher::named("$eslint-stylish", Path::new(".")).expect("the matcher is known");
-        assert_eq!(matcher.feed("src/a.js"), None);
+        assert_eq!(matcher.feed("./src/a.js"), None);
         let first = matcher
             .feed("  3:10  error  'x' is not defined  no-undef")
             .expect("the first problem is found");

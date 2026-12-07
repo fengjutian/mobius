@@ -9,6 +9,7 @@ use std::{
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use crate::task::{TaskOutput, TaskState};
+use crate::shell_integration::{Osc633Parser, ShellState};
 
 pub struct Terminal {
     master: Option<Box<dyn MasterPty + Send>>,
@@ -17,6 +18,8 @@ pub struct Terminal {
     screen: Arc<Mutex<vt100::Parser>>,
     drained: Arc<AtomicBool>,
     exit: Option<TaskState>,
+    /// What the shell has said about the commands that ran.
+    shell: Arc<Mutex<ShellState>>,
 }
 
 impl Terminal {
@@ -60,12 +63,17 @@ impl Terminal {
         let parsed = Arc::clone(&screen);
         let drained = Arc::new(AtomicBool::new(false));
         let read_finished = Arc::clone(&drained);
+        let shell = Arc::new(Mutex::new(ShellState::new()));
+        let told = Arc::clone(&shell);
         let (input, pending) = mpsc::sync_channel::<Vec<u8>>(128);
         let input = Arc::new(input);
         #[cfg(windows)]
         let startup_input = Arc::downgrade(&input);
         std::thread::spawn(move || {
             let mut bytes = [0; 8192];
+            // The shell says when a command is done and how it went: the
+            // sequences are taken out of the screen and are kept apart.
+            let mut sequences = Osc633Parser::new();
             #[cfg(windows)]
             let mut cursor_query = Some(0);
             while let Ok(count) = reader.read(&mut bytes) {
@@ -92,7 +100,16 @@ impl Terminal {
                         }
                     }
                 }
-                parsed.lock().unwrap().process(&bytes[..count]);
+                let (text, events) = sequences.feed_raw(&bytes[..count]);
+                if !events.is_empty() {
+                    let mut state = told.lock().expect("the shell lock is not poisoned");
+                    for event in &events {
+                        state.take(event);
+                    }
+                }
+                if !text.is_empty() {
+                    parsed.lock().unwrap().process(&text);
+                }
             }
             read_finished.store(true, Ordering::Release);
         });
@@ -105,7 +122,15 @@ impl Terminal {
             }
         });
         Ok(Self { master: Some(pair.master), child: Some(child), input: Some(input),
-            screen, drained, exit: None })
+            screen, drained, exit: None, shell })
+    }
+
+    /// What the shell has said about the commands that ran.
+    ///
+    /// A shell that says nothing leaves the state empty: the editor does
+    /// not know where one command ends and the next one begins.
+    pub fn shell(&self) -> ShellState {
+        self.shell.lock().expect("the shell lock is not poisoned").clone()
     }
 
     pub fn resize(&self, size: PtySize) -> anyhow::Result<()> {

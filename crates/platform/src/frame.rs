@@ -143,6 +143,10 @@ pub(crate) struct Chrome<'a> {
     pub(crate) quick_open: Option<&'a QuickOpen>,
     /// The panel that lists the commands, when it is open.
     pub(crate) palette: Option<&'a CommandPalette>,
+    /// The picker of the tasks, when it is open.
+    pub(crate) task_picker: Option<&'a TaskPicker>,
+    /// The picker of the terminal profiles, when it is open.
+    pub(crate) profile_picker: Option<&'a profile_picker::ProfilePicker>,
     /// The panel that shows what the editor is doing inside, when it is open.
     pub(crate) developer: Option<&'a DeveloperPanel>,
     /// The lines of that panel, as they are drawn.
@@ -523,6 +527,22 @@ pub(crate) fn build_scene(
     if let Some(palette) = chrome.palette {
         let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
         command_palette::draw(&mut scene, viewport, palette, &mut ui_measurer, theme);
+        return scene;
+    }
+
+    // The picker of the tasks covers the window too: the person is picking
+    // one of a handful, and the text behind the list is not what they read.
+    if let Some(picker) = chrome.task_picker {
+        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        task_picker::draw(&mut scene, viewport, picker, &mut ui_measurer, theme);
+        return scene;
+    }
+
+    // The list of the terminal profiles covers the window too: the person
+    // is picking one of a handful of shells.
+    if let Some(picker) = chrome.profile_picker {
+        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        profile_picker::draw(&mut scene, viewport, picker, &mut ui_measurer, theme);
         return scene;
     }
 
@@ -2489,6 +2509,7 @@ pub(crate) fn push_task_panel(
         panel.title,
         TaskPanel::state_text(panel.state)
     );
+    let title_width = measurer.measure(&title, 13.0).width;
     scene.push_text(
         title,
         Rect::new(
@@ -2510,16 +2531,81 @@ pub(crate) fn push_task_panel(
         },
     );
 
+    // What the shell said about the last command is said out loud, right
+    // after the title: the code it finished with, and where the shell is.
+    if !panel.shell_note.is_empty() {
+        scene.push_text(
+            panel.shell_note.to_owned(),
+            Rect::new(
+                rect.origin.x + 12.0 + title_width + 14.0,
+                rect.origin.y + 9.0,
+                (rect.size.width - title_width - 40.0).max(1.0),
+                18.0,
+            ),
+            TextStyle {
+                clip: viewport,
+                color: theme.window.text_dim,
+                font_size: 12.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+    }
+
+    // The row of the terminals, when there is more than one: it says how
+    // many shells there are, and which one is the one that is shown.
+    let tabs_height = if panel.terminals.len() > 1 {
+        bottom_panel::TERMINAL_ROW
+    } else {
+        0.0
+    };
+    for (index, tab) in panel.terminals.iter().enumerate() {
+        let place = bottom_panel::the_terminal_tab(rect, index, panel.terminals.len());
+        let picked = index == panel.active_terminal;
+        if picked {
+            scene.push_quad(
+                Rect::new(place.origin.x, place.max_y() - 2.0, place.size.width, 2.0),
+                theme.window.focus_border,
+                viewport,
+            );
+        }
+        let label = if tab.running {
+            format!("{} {}", tab.number, tab.label)
+        } else {
+            format!("{} {}（结束了）", tab.number, tab.label)
+        };
+        scene.push_text(
+            label,
+            Rect::new(
+                place.origin.x + 4.0,
+                place.origin.y + 1.0,
+                (place.size.width - 8.0).max(1.0),
+                18.0,
+            ),
+            TextStyle {
+                clip: viewport,
+                color: if picked {
+                    theme.window.text_strong
+                } else {
+                    theme.window.text_muted
+                },
+                font_size: 12.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+    }
+
     // The lines the task has said, the newest at the bottom.
     let height = 18.0;
     // The room the lines have is smaller when there is a line being typed
     // under them.
     let taken = if panel.input.is_some() { 28.0 } else { 0.0 };
-    let room = ((rect.size.height - 44.0 - taken) / height).floor().max(1.0) as usize;
+    let room = ((rect.size.height - 44.0 - taken - tabs_height) / height).floor().max(1.0) as usize;
     let shown = panel.lines.len().min(room);
     let first = panel.lines.len() - shown;
     for (index, line) in panel.lines.iter().skip(first).enumerate() {
-        let y = rect.origin.y + 32.0 + index as f32 * height;
+        let y = rect.origin.y + 32.0 + tabs_height + index as f32 * height;
         scene.push_text(
             line.clone(),
             Rect::new(
@@ -2547,7 +2633,7 @@ pub(crate) fn push_task_panel(
         let cell_width = measurer.monospace_cell_width(13.0);
         scene.push_quad(
             Rect::new(rect.origin.x + 12.0 + f32::from(column) * cell_width,
-                rect.origin.y + 32.0 + row as f32 * height, 2.0, height),
+                rect.origin.y + 32.0 + tabs_height + row as f32 * height, 2.0, height),
             theme.window.text_quiet,
             rect,
         );
