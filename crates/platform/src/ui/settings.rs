@@ -909,24 +909,24 @@ impl Page {
     /// The settings that are shown, as places in the list of the settings.
     pub fn visible(&self) -> Vec<usize> {
         let needle = self.search.text().trim().to_lowercase();
+        let categories = self.categories();
+        let category = self.category.and_then(|index| categories.get(index))
+            .map(|(id, _)| id.as_str());
         self.settings
             .iter()
             .enumerate()
-            .filter(|(_, setting)| self.belongs(setting, &needle))
+            .filter(|(_, setting)| self.belongs(setting, &needle, category))
             .map(|(index, _)| index)
             .collect()
     }
 
     /// Whether a setting is one of the ones that are shown.
-    fn belongs(&self, setting: &Setting, needle: &str) -> bool {
+    fn belongs(&self, setting: &Setting, needle: &str, category: Option<&str>) -> bool {
         if self.scope != Scope::User && crate::agent::is_endpoint_setting(&setting.id) {
             return false;
         }
-        if let Some(category) = self.category
-            && setting.category != CATEGORY_TITLES
-                .get(category)
-                .map(|(id, _)| *id)
-                .unwrap_or("")
+        if let Some(category) = category
+            && setting.category != category
         {
             return false;
         }
@@ -2128,6 +2128,22 @@ mod tests {
                 "the endpoint is written in a box"
             );
         }
+    }
+
+    #[test]
+    fn clicking_ai_shows_acp_fields_in_user_settings() {
+        let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+        let ai = page.categories().iter().position(|(id, _)| id == "ai").unwrap();
+        page.pick_category(Some(ai));
+        let shown = |page: &Page, id: &str| {
+            page.visible().iter().any(|&index| page.settings()[index].id == id)
+        };
+        for id in [crate::agent::COMMAND, crate::agent::ARGS, crate::agent::CWD] {
+            assert!(shown(&page, id));
+        }
+        page.set_scope(Scope::Workspace);
+        assert!(!shown(&page, crate::agent::COMMAND));
+        assert!(shown(&page, crate::ai_endpoints::COMPLETION_URL));
     }
 
     #[test]
