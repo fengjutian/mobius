@@ -78,7 +78,9 @@ cargo run -- path/to/file.rs
 ## 与 Agent 运行时联调
 
 编辑器通过 ACP（JSON-RPC 2.0 over stdio）接入 CodeWeaver 的 agent endpoint。
-端点由环境变量指定，编辑器不猜路径：
+打开「设置 → 用户 → AI」，填写 ACP 启动命令（例如 `node`）、启动参数（JSON 字符串数组，例如 `["D:/github/DocuFlowAI/codeweaver-hermes-lab/dist/runners/acp-server.js"]`）和可选的工作目录。保存后，下次启动 AI 对话会话时读取设置。
+
+从终端启动时也可以通过环境变量提供默认配置：
 
 ```powershell
 $env:CODEWEAVER_ACP_COMMAND = "node"

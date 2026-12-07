@@ -2161,7 +2161,7 @@ mod tests {
     #[test]
     fn writing_in_the_search_box_narrows_the_list_down() {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-        assert_eq!(page.visible().len(), 19);
+        assert_eq!(page.visible().len(), 22);
         page.type_text("字号");
         let visible = page.visible();
         assert_eq!(visible.len(), 1);
@@ -2268,7 +2268,7 @@ mod tests {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.type_text("字号");
         page.clear_search();
-        assert_eq!(page.visible().len(), 19);
+        assert_eq!(page.visible().len(), 22);
     }
 
     #[test]

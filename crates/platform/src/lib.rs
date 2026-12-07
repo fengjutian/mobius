@@ -13654,11 +13654,6 @@ impl NativeApplication {
         sidebar::list_rows(panel, rows)
     }
 
-    /// Shows or hides the panel of the agent.
-    ///
-    /// The panel is a third of the window: it starts closed, and the person
-    /// opens it when there is something to say to the agent or to read from
-    /// it. A turn of the agent opens it on its own.
     fn agent_endpoint(&self) -> Result<EndpointSettings, String> {
         if let Some(endpoint) = &self.agent_state.endpoint {
             return Ok(endpoint.clone());
@@ -13668,6 +13663,7 @@ impl NativeApplication {
             .ok_or_else(|| "请在设置 → 用户 → AI 中填写 ACP 启动命令和启动参数。".to_owned())
     }
 
+    /// Shows or hides the panel of the agent.
     fn toggle_agent_panel(&mut self) {
         self.agent_state.agent_panel_open = !self.agent_state.agent_panel_open;
         self.agent_state.agent_input_focused = self.agent_state.agent_panel_open;
@@ -13677,7 +13673,12 @@ impl NativeApplication {
             self.refresh_agent_context();
         }
         self.status = Some(if self.agent_state.agent_panel_open {
-            match self.agent_state.agent.as_ref().map(|_| ()).map_or_else(|| self.agent_endpoint().map(|_| ()), Ok) {
+            let ready = if self.agent_state.agent.is_some() {
+                Ok(())
+            } else {
+                self.agent_endpoint().map(|_| ())
+            };
+            match ready {
                 Ok(()) => "AI 对话已打开，输入问题后按 Enter 发送".to_owned(),
                 Err(error) => error,
             }
@@ -33507,6 +33508,21 @@ mod tests {
         let path = directory.join("settings.json");
         let app = an_editor_with_settings_in(path.clone());
         (app, path)
+    }
+
+    #[test]
+    fn acp_endpoint_uses_saved_user_settings() {
+        let (mut app, path) = an_editor_with_its_own_settings("acp-user-settings");
+        app.put_the_setting(agent::COMMAND, &SettingValue::Text("node".into()));
+        let args = r#"["D:/My Agents/acp-server.js", "--stdio"]"#;
+        app.put_the_setting(agent::ARGS, &SettingValue::Text(args.into()));
+        app.put_the_setting(agent::CWD, &SettingValue::Text("D:/My Agents".into()));
+
+        let endpoint = app.agent_endpoint().unwrap();
+        assert_eq!(endpoint.program, "node");
+        assert_eq!(endpoint.args, ["D:/My Agents/acp-server.js", "--stdio"]);
+        assert_eq!(endpoint.cwd, PathBuf::from("D:/My Agents"));
+        assert_eq!(UserSettings::read(Some(path)).text(agent::ARGS), Some(args));
     }
 
     /// An editor whose settings are in the file that is named.
