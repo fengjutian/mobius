@@ -148,26 +148,6 @@ impl NativeApplication {
         saved
     }
 
-    /// Whether the keyboard is in the editor right now.
-    ///
-    /// The automatic save that waits for the focus to leave needs to know
-    /// that the keyboard walked away: the terminal, the input of the agent,
-    /// the bar of the find, a panel that takes every key — everything that
-    /// takes the keys away from the text.
-    pub(crate) fn the_editor_has_the_keyboard(&self) -> bool {
-        !self.agent_state.agent_input_focused
-            && !self.layout_state.activity_focus
-            && !self.tasks_state.terminal_has_focus
-            && !self.console_receives_input()
-            && !self.a_modal_is_open()
-            && self.find.is_none()
-            && self.panels_state.prompt.is_none()
-            && !matches!(
-                self.page_in_front(),
-                Some(TabKind::Welcome) | Some(TabKind::Settings) | Some(TabKind::Shortcuts)
-            )
-    }
-
     /// Where the work that is not saved is kept.
     ///
     /// The entry point sets this, and a test sets it to a folder of its own:

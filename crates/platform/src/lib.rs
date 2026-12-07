@@ -151,6 +151,8 @@ mod app_commands;
 mod app_chrome;
 #[path = "app/core.rs"]
 mod app_core;
+#[path = "app/modal.rs"]
+mod app_modal;
 #[path = "app/handler.rs"]
 mod app_handler;
 

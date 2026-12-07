@@ -285,8 +285,7 @@ impl NativeApplication {
         }
         // The panels that take every key give up their place: the box needs
         // the keyboard, and a box nobody can see is a box nobody can use.
-        self.git_state.git = None;
-        self.search_state.search = None;
+        self.take_over_the_keyboard();
         self.panels_state.add_folder_box = Some(RenameBox::message("文件夹路径"));
         self.status = Some(
             "写文件夹的路径（相对工作区文件所在目录，或写全路径），回车确认，Esc 取消".to_owned(),

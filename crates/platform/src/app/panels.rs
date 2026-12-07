@@ -251,8 +251,7 @@ impl NativeApplication {
 
     /// Asks for a folder by hand, when the dialog of the system is not there.
     pub(crate) fn ask_for_a_folder_by_hand(&mut self) {
-        self.git_state.git = None;
-        self.search_state.search = None;
+        self.take_over_the_keyboard();
         self.panels_state.add_folder_box = Some(RenameBox::message("打开文件夹"));
         self.status = Some("输入文件夹路径，按 Enter 打开".to_owned());
     }
@@ -279,8 +278,7 @@ impl NativeApplication {
                 path: root.path.clone(),
             })
             .collect();
-        self.git_state.git = None;
-        self.search_state.search = None;
+        self.take_over_the_keyboard();
         self.panels_state.remove_root_box = Some(RootBox::new(roots));
         self.status = Some("挑一个要拿掉的文件夹，回车确认，Esc 取消".to_owned());
     }
@@ -675,41 +673,6 @@ impl NativeApplication {
             self.panels_state.rename_box = Some(rename);
         }
         handled
-    }
-
-    /// Whether a panel that takes every key is open.
-    ///
-    /// A panel opens over the window and the keys go to the one that is on
-    /// top: two panels open at once means the one below is stuck and the
-    /// person does not know which one he is typing into.
-    pub(crate) fn a_modal_is_open(&self) -> bool {
-        self.panels_state.rename_box.is_some()
-            || self.git_state.commit_box.is_some()
-            || self.language_state.rename_preview.is_some()
-            || self.panels_state.command_box.is_some()
-            || self.search_state.palette.is_some()
-            || self.dev_state.developer.is_some()
-            || self.search_state.search.is_some()
-            || self.search_state.replace_review.is_some()
-            || self.search_state.symbol_panel.is_some()
-            || self.search_state.quick_open.is_some()
-            || self.debug_state.breakpoint_box.is_some()
-            || self.debug_state.debug_expression.is_some()
-            || self.debug_state.launch_picker.is_some()
-            || self.git_state.git_box.is_some()
-            || self.tasks_state.task_picker.is_some()
-            || self.tasks_state.profile_picker.is_some()
-            || self.panels_state.add_folder_box.is_some()
-            || self.panels_state.save_as_box.is_some()
-            || self.panels_state.compare.is_some()
-            || self.explorer_state.explorer_edit.is_some()
-            || self.explorer_state.explorer_menu.is_some()
-            || self.tabs_state.tab_menu.is_some()
-            || self.tabs_state.app_menu.is_some()
-            || self.panels_state.remove_root_box.is_some()
-            || self.extensions_state.extension_box.is_some()
-            || self.extensions_state.extension_pick_box.is_some()
-            || self.extensions_state.market_box.is_some()
     }
 
     /// Reads the panel again, with the file and the piece that were picked.

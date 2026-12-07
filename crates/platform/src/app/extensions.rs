@@ -462,8 +462,7 @@ impl NativeApplication {
     /// that is published is a package, and the person who has one should not
     /// have to take it apart by hand.
     pub(crate) fn open_the_install_extension_box(&mut self) {
-        self.git_state.git = None;
-        self.search_state.search = None;
+        self.take_over_the_keyboard();
         self.extensions_state.extension_box = Some(RenameBox::message("扩展的路径（文件夹或 zip 包）"));
         self.status = Some(
             "写扩展的文件夹路径、zip 包的路径，或者市场里的扩展 id，回车确认，Esc 取消"
@@ -778,8 +777,7 @@ impl NativeApplication {
         }
         // The panels that take every key give up their place: a box nobody
         // can see is a box nobody can use.
-        self.git_state.git = None;
-        self.search_state.search = None;
+        self.take_over_the_keyboard();
         self.extensions_state.extension_box = None;
         self.extensions_state.extension_pick_box = None;
         let (sender, result) = std::sync::mpsc::channel();
@@ -896,8 +894,7 @@ impl NativeApplication {
         }
         let folder = self.the_extension_folder();
         let items = extension_host::removable_of(&self.extensions_state.extensions, folder.as_deref());
-        self.git_state.git = None;
-        self.search_state.search = None;
+        self.take_over_the_keyboard();
         self.extensions_state.extension_pick_box = Some(ExtensionBox::new(items));
         self.status = Some("挑一个要卸的扩展，回车确认，Esc 取消".to_owned());
     }

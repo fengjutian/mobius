@@ -3,6 +3,7 @@
 // Part of `NativeApplication`; the parts live in `crates/platform/src/app/`.
 
 use super::*;
+use crate::app_modal::Keyboard;
 
 impl NativeApplication {
     /// The commands of the editor, as the page of the keys shows them.
@@ -53,23 +54,15 @@ impl NativeApplication {
         let front = front_tab(&self.groups);
         let pane = &self.panes[front];
 
-        // Where the keyboard is right now.
-        let a_page_is_in_front = matches!(
-            self.page_in_front(),
-            Some(TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts)
-        );
-        let the_editor_has_it = !self.agent_state.agent_input_focused
-            && !self.layout_state.activity_focus
-            && !self.tasks_state.terminal_has_focus
-            && !self.console_receives_input()
-            && !self.explorer_state.explorer_focus
-            && !self.a_modal_is_open()
-            && !a_page_is_in_front;
+        // Where the keyboard is right now. One place says it, so that the
+        // keys of the editor and the keys of the commands cannot disagree.
+        let the_keyboard = self.the_keyboard();
+        let the_editor_has_it = matches!(the_keyboard, Keyboard::Text | Keyboard::Document);
         // The bar of the find takes the keyboard away from the text, but the
         // editor still has it: that is the difference between `editorFocus`
         // and `editorTextFocus`.
-        let the_text_has_it = the_editor_has_it && self.find.is_none() && self.panels_state.prompt.is_none();
-        let a_box_has_it = self.a_modal_is_open() || self.find.is_some();
+        let the_text_has_it = matches!(the_keyboard, Keyboard::Text);
+        let a_box_has_it = matches!(the_keyboard, Keyboard::Modal(_)) || self.find.is_some();
         keys.set_bool("editorTextFocus", the_text_has_it);
         keys.set_bool("editorFocus", the_editor_has_it);
         keys.set_bool("textInputFocus", the_text_has_it || a_box_has_it);

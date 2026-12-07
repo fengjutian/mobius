@@ -1,8 +1,10 @@
 use super::*;
 use std::fs;
 
+use crate::app_modal::{Keyboard, Modal};
 use crate::panes::Shape;
 use crate::testing::{scratch, scratch_dir, scratch_project, scratch_project_without_build};
+use crate::when::ContextValue;
 use codeweaver_lsp::protocol::CodeAction;
 use codeweaver_text::TextOffset;
 use codeweaver_ui::MonospaceMeasurer;
@@ -13275,4 +13277,129 @@ fn the_list_of_the_messages_is_opened_by_a_command() {
     assert!(app.toasts.center_open);
     assert!(app.run_named_command("notifications.hideList"));
     assert!(!app.toasts.center_open);
+}
+
+#[test]
+fn the_modal_names_the_box_that_is_open() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    assert_eq!(app.the_modal(), Modal::None, "no box is open at the start");
+    // The page of the settings is a page, not a box: it does not take the
+    // keys away from the text.
+    app.open_settings();
+    assert_eq!(app.the_modal(), Modal::None, "the page is not a box");
+    // The palette is a box: it takes every key.
+    app.open_palette();
+    assert_eq!(app.the_modal(), Modal::Palette, "the palette has the keyboard");
+    assert!(app.a_modal_is_open(), "a box is open");
+    assert_eq!(
+        app.the_keyboard(),
+        Keyboard::Modal(Modal::Palette),
+        "the keyboard is in the box"
+    );
+}
+
+#[test]
+fn a_box_takes_the_keyboard_from_the_panels() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    // The panel of the changes and the panel of the search are open.
+    app.git_state.git = Some(GitPanel::new(PathBuf::from("."), Vec::new()));
+    app.search_state.search = Some(SearchPanel::new(Vec::new(), ""));
+    assert!(app.a_modal_is_open(), "the panel of the search is a box");
+    // A box opens: the panels give up their place, because a box nobody
+    // can see is a box nobody can use.
+    app.open_the_install_extension_box();
+    assert!(
+        app.git_state.git.is_none(),
+        "the panel of the changes gave up its place"
+    );
+    assert!(
+        app.search_state.search.is_none(),
+        "the panel of the search gave up its place"
+    );
+    assert_eq!(
+        app.the_modal(),
+        Modal::ExtensionBox,
+        "the box of the extension has the keyboard"
+    );
+}
+
+#[test]
+fn the_editor_loses_the_keyboard_when_a_box_is_open() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.open_palette();
+    assert!(
+        !app.the_editor_has_the_keyboard(),
+        "the box took the keyboard from the text"
+    );
+    assert_eq!(
+        app.the_keyboard(),
+        Keyboard::Modal(Modal::Palette),
+        "the keyboard is in the box"
+    );
+}
+
+#[test]
+fn the_tree_of_the_files_takes_the_focus_but_not_the_text() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.explorer_state.explorer_focus = true;
+    assert_eq!(
+        app.the_keyboard(),
+        Keyboard::Explorer,
+        "the tree of the files has the keyboard"
+    );
+    // The automatic save that waits for the focus to leave does not count
+    // the tree: the person is still in the document, only walking the rows
+    // of the tree.
+    assert!(
+        app.the_editor_has_the_keyboard(),
+        "the text is still the text of the document"
+    );
+    // The keys of the commands do count it: the editor does not have the
+    // focus while the tree has it.
+    let keys = app.command_context_keys(&app.command_context());
+    assert_eq!(
+        keys.get("editorFocus"),
+        Some(&ContextValue::Bool(false)),
+        "the editor does not have the focus"
+    );
+}
+
+#[test]
+fn the_context_keys_say_where_the_keyboard_is() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    let keys = app.command_context_keys(&app.command_context());
+    assert_eq!(
+        keys.get("editorFocus"),
+        Some(&ContextValue::Bool(true)),
+        "the editor has the focus"
+    );
+    assert_eq!(
+        keys.get("editorTextFocus"),
+        Some(&ContextValue::Bool(true)),
+        "the text has the focus"
+    );
+    // A box opens: it takes the keys away from the text, and it is an
+    // input of its own.
+    app.open_palette();
+    let keys = app.command_context_keys(&app.command_context());
+    assert_eq!(
+        keys.get("editorFocus"),
+        Some(&ContextValue::Bool(false)),
+        "the editor does not have the focus"
+    );
+    assert_eq!(
+        keys.get("editorTextFocus"),
+        Some(&ContextValue::Bool(false)),
+        "the text does not have the focus"
+    );
+    assert_eq!(
+        keys.get("textInputFocus"),
+        Some(&ContextValue::Bool(true)),
+        "the box takes the text input"
+    );
+    assert_eq!(
+        keys.get("inputFocus"),
+        Some(&ContextValue::Bool(true)),
+        "the box takes the input"
+    );
 }
