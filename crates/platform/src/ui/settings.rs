@@ -651,6 +651,20 @@ pub fn catalog_with_secrets(
             default: Value::Text("en-US".to_owned()),
         },
     ];
+    for (id, title, description) in [
+        (crate::agent::COMMAND, "ACP 启动命令", "启动 AI 对话使用的本机程序，例如 node 或可执行文件的完整路径。"),
+        (crate::agent::ARGS, "ACP 启动参数", "填写 JSON 字符串数组，例如 [\"D:/agents/acp-server.js\"]。"),
+        (crate::agent::CWD, "ACP 工作目录", "留空时使用当前文件所在目录，未打开文件时使用编辑器的工作目录。"),
+    ] {
+        settings.push(Setting {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            description: description.to_owned(),
+            category: "ai".to_owned(),
+            control: Control::Text { value: String::new() },
+            default: Value::Text(String::new()),
+        });
+    }
     // The secrets of the person are on the same page, in their own kind.
     //
     // There is one row for every secret that is in the store, and one row
@@ -905,6 +919,9 @@ impl Page {
 
     /// Whether a setting is one of the ones that are shown.
     fn belongs(&self, setting: &Setting, needle: &str) -> bool {
+        if self.scope != Scope::User && crate::agent::is_endpoint_setting(&setting.id) {
+            return false;
+        }
         if let Some(category) = self.category
             && setting.category != CATEGORY_TITLES
                 .get(category)

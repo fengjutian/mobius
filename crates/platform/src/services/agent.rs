@@ -17,6 +17,14 @@ use std::{
 use codeweaver_agent_acp::{Client, EndpointConfig, PermissionOutcome, PromptBlock};
 use codeweaver_agent_ui::{AgentPanel, ContextItem};
 
+pub const COMMAND: &str = "ai.acpCommand";
+pub const ARGS: &str = "ai.acpArgs";
+pub const CWD: &str = "ai.acpCwd";
+
+pub fn is_endpoint_setting(id: &str) -> bool {
+    matches!(id, COMMAND | ARGS | CWD)
+}
+
 /// How the editor finds the agent endpoint.
 ///
 /// The endpoint is a separate process, so the editor is told how to start it
@@ -30,6 +38,20 @@ pub struct EndpointSettings {
 }
 
 impl EndpointSettings {
+    pub fn from_user_settings(settings: &crate::user_settings::UserSettings) -> Result<Option<Self>, String> {
+        let Some(program) = settings.text(COMMAND).map(str::trim).filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
+        let args = match settings.text(ARGS).map(str::trim).filter(|s| !s.is_empty()) {
+            Some(args) => serde_json::from_str::<Vec<String>>(args)
+                .map_err(|_| "请在设置 → 用户 → AI 中将 ACP 启动参数填写为 JSON 字符串数组。".to_owned())?,
+            None => Vec::new(),
+        };
+        let cwd = settings.text(CWD).map(str::trim).filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        Ok(Some(Self { program: program.to_owned(), args, cwd }))
+    }
     /// Reads the endpoint settings from the environment.
     ///
     /// `CODEWEAVER_ACP_COMMAND` names the program and `CODEWEAVER_ACP_ARGS`

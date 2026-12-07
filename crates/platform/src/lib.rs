@@ -6974,6 +6974,9 @@ impl NativeApplication {
             .map(|setting| setting.id.clone())
             .collect();
         for id in ids {
+            if scope != SettingScope::User && agent::is_endpoint_setting(&id) {
+                continue;
+            }
             let written = match scope {
                 SettingScope::User => self.settings_state.user_settings.get(&id).cloned(),
                 SettingScope::Folder => folder.as_ref().and_then(|folder| {
@@ -7025,6 +7028,9 @@ impl NativeApplication {
             .as_ref()
             .map(|page| page.scope())
             .unwrap_or(SettingScope::User);
+        if scope != SettingScope::User && agent::is_endpoint_setting(id) {
+            return Err("ACP 启动设置仅可在用户设置中修改。".to_owned());
+        }
         let result = match scope {
             SettingScope::User => {
                 self.write_the_setting_of_the_user(id, value.to_json())
@@ -13653,6 +13659,15 @@ impl NativeApplication {
     /// The panel is a third of the window: it starts closed, and the person
     /// opens it when there is something to say to the agent or to read from
     /// it. A turn of the agent opens it on its own.
+    fn agent_endpoint(&self) -> Result<EndpointSettings, String> {
+        if let Some(endpoint) = &self.agent_state.endpoint {
+            return Ok(endpoint.clone());
+        }
+        EndpointSettings::from_user_settings(&self.settings_state.user_settings)?
+            .or_else(EndpointSettings::from_env)
+            .ok_or_else(|| "请在设置 → 用户 → AI 中填写 ACP 启动命令和启动参数。".to_owned())
+    }
+
     fn toggle_agent_panel(&mut self) {
         self.agent_state.agent_panel_open = !self.agent_state.agent_panel_open;
         self.agent_state.agent_input_focused = self.agent_state.agent_panel_open;
@@ -13662,10 +13677,9 @@ impl NativeApplication {
             self.refresh_agent_context();
         }
         self.status = Some(if self.agent_state.agent_panel_open {
-            if self.agent_state.agent.is_some() || self.agent_state.endpoint.is_some() || EndpointSettings::from_env().is_some() {
-                "AI 对话已打开，输入问题后按 Enter 发送".to_owned()
-            } else {
-                "请设置 CODEWEAVER_ACP_COMMAND 和 CODEWEAVER_ACP_ARGS 后启动编辑器".to_owned()
+            match self.agent_state.agent.as_ref().map(|_| ()).map_or_else(|| self.agent_endpoint().map(|_| ()), Ok) {
+                Ok(()) => "AI 对话已打开，输入问题后按 Enter 发送".to_owned(),
+                Err(error) => error,
             }
         } else {
             "Agent 面板收起了".to_owned()
@@ -13708,17 +13722,17 @@ impl NativeApplication {
                 self.status = Some("agent 正在启动…".to_owned());
                 return false;
             }
-            let Some(mut settings) = self.agent_state.endpoint.clone().or_else(EndpointSettings::from_env)
-            else {
-                self.agent_state.agent_error = Some(
-                    "the agent endpoint is not configured; set CODEWEAVER_ACP_COMMAND and CODEWEAVER_ACP_ARGS"
-                        .to_owned(),
-                );
-                return false;
+            let mut settings = match self.agent_endpoint() {
+                Ok(settings) => settings,
+                Err(error) => {
+                    self.agent_state.agent_error = Some(error);
+                    return false;
+                }
             };
             // The agent works in the directory of the open file, so its
             // context is the file the user is actually looking at.
-            if let Some(document) = self.panes[front_tab(&self.groups)].document.as_ref()
+            if !self.settings_state.user_settings.text(agent::CWD).is_some_and(|cwd| !cwd.trim().is_empty())
+                && let Some(document) = self.panes[front_tab(&self.groups)].document.as_ref()
                 && let Some(directory) = document.path().parent()
             {
                 settings.cwd = directory.to_path_buf();
