@@ -1227,7 +1227,7 @@ pub struct Layout {
 /// The height of the row at the top of the page.
 pub const HEADER_HEIGHT: f32 = 44.0;
 /// The width of the strip with the kinds of settings.
-pub const TREE_WIDTH: f32 = 240.0;
+pub const TREE_WIDTH: f32 = 156.0;
 /// The height of one setting in the list.
 pub const ROW_HEIGHT: f32 = 68.0;
 /// The width of the control of a setting.
@@ -1241,7 +1241,7 @@ pub fn layout(body: Rect) -> Layout {
     let search = Rect::new(
         body.origin.x + 24.0,
         body.origin.y + 9.0,
-        (body.size.width * 0.5).clamp(240.0, 460.0),
+        (body.size.width - 276.0).clamp(1.0, 420.0),
         CONTROL_HEIGHT,
     );
     let scope_width = 72.0;
@@ -1268,7 +1268,7 @@ pub fn layout(body: Rect) -> Layout {
     let tree = Rect::new(
         body.origin.x,
         header.max_y(),
-        TREE_WIDTH.min(body.size.width * 0.4),
+        TREE_WIDTH.min(body.size.width * 0.28),
         (body.max_y() - header.max_y()).max(1.0),
     );
     let list = Rect::new(
@@ -1301,10 +1301,11 @@ pub fn row_rect(list: Rect, index: usize) -> Rect {
 /// The control of one setting in the list.
 pub fn control_rect(list: Rect, index: usize) -> Rect {
     let row = row_rect(list, index);
+    let width = (row.size.width * 0.40).min(CONTROL_WIDTH);
     Rect::new(
-        row.max_x() - 24.0 - CONTROL_WIDTH,
-        row.origin.y + 12.0,
-        CONTROL_WIDTH,
+        row.max_x() - 16.0 - width,
+        row.origin.y + 5.0,
+        width,
         CONTROL_HEIGHT,
     )
 }
@@ -1654,6 +1655,10 @@ fn draw_list(
             continue;
         };
         let rect = row_rect(layout.list, row);
+        let control = control_rect(layout.list, row);
+        let text_left = rect.origin.x + 16.0;
+        let title_width = (control.origin.x - text_left - 12.0).max(1.0);
+        let detail_width = (rect.size.width - 32.0).max(1.0);
         if rect.origin.y > layout.list.max_y() {
             break;
         }
@@ -1674,16 +1679,12 @@ fn draw_list(
                 viewport,
             );
         }
+        let title = Rect::new(text_left, rect.origin.y + 8.0, title_width, 20.0);
         scene.push_text(
             setting.title.to_owned(),
-            Rect::new(
-                rect.origin.x + 24.0,
-                rect.origin.y + 8.0,
-                (rect.size.width * 0.55).max(20.0),
-                20.0,
-            ),
+            title,
             TextStyle {
-                clip: viewport,
+                clip: title,
                 color: colors.foreground,
                 font_size: 13.0,
                 line_height: 18.0,
@@ -1693,10 +1694,10 @@ fn draw_list(
         scene.push_text(
             setting.description.to_owned(),
             Rect::new(
-                rect.origin.x + 24.0,
-                rect.origin.y + 28.0,
-                (rect.size.width * 0.55).max(20.0),
-                18.0,
+                text_left,
+                control.max_y() + 2.0,
+                detail_width,
+                16.0,
             ),
             TextStyle {
                 clip: viewport,
@@ -1709,9 +1710,9 @@ fn draw_list(
         scene.push_text(
             setting.id.to_owned(),
             Rect::new(
-                rect.origin.x + 24.0,
-                rect.origin.y + 46.0,
-                (rect.size.width * 0.55).max(20.0),
+                text_left,
+                rect.origin.y + 50.0,
+                detail_width,
                 16.0,
             ),
             TextStyle {
@@ -1735,7 +1736,7 @@ fn draw_list(
         draw_control(
             scene,
             viewport,
-            control_rect(layout.list, row),
+            control,
             &setting.control,
             written,
             colors,
