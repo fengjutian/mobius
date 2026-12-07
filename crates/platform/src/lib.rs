@@ -13441,6 +13441,7 @@ impl NativeApplication {
                     GitView::Files => format!("改动面板打开了（{count} 个文件）"),
                     GitView::Commits => "提交记录打开了".to_owned(),
                     GitView::Branches => "分支与远端打开了".to_owned(),
+                    GitView::Hunks => "一处一处的改动打开了".to_owned(),
                 });
             }
             Err(error) => {
@@ -13452,14 +13453,33 @@ impl NativeApplication {
 
     /// Reads what git knows and puts it in the panel.
     fn load_git_panel(&mut self, root: &Path, view: GitView) -> Result<GitPanel, String> {
+        self.load_the_git_panel(root, view, 0)
+    }
+
+    /// Reads the panel again, with a file picked and a page shown.
+    ///
+    /// The file is picked before the difference is read: the difference that
+    /// is shown is the one of the file that is picked.
+    fn load_the_git_panel(
+        &mut self,
+        root: &Path,
+        view: GitView,
+        file: usize,
+    ) -> Result<GitPanel, String> {
         let status = git::status(root)?;
         // What git knows is kept, so that the badge on the activity bar can
         // say how many files changed without asking git again.
         self.git_state.source_control = Some(status.clone());
         let mut panel = GitPanel::new(root.to_path_buf(), status.entries);
         panel.view = view;
+        panel.selected = file.min(panel.entries.len().saturating_sub(1));
         if view == GitView::Branches {
             panel.load_branches()?;
+        }
+        if view == GitView::Hunks {
+            // The pieces of the change are worked out here: they belong to
+            // the file that is picked.
+            panel.load_the_hunks();
         }
         self.load_git_diff(&mut panel)?;
         // The marks in the gutter are worked out here: git is asked about
@@ -14540,8 +14560,11 @@ impl NativeApplication {
                     // The commits and the branches are pages of the panel:
                     // the escape key goes back to the files, and does not
                     // close the panel.
+                    let were_the_pieces = panel.view() == GitView::Hunks;
                     panel.view = GitView::Files;
-                    panel.selected = 0;
+                    if !were_the_pieces {
+                        panel.selected = 0;
+                    }
                     self.status = Some("回到改过的文件".to_owned());
                 } else {
                     self.status = Some("关掉了改动面板".to_owned());
@@ -14561,6 +14584,19 @@ impl NativeApplication {
                 if panel.view() == GitView::Branches {
                     self.go_to_the_branch(&mut panel);
                     reread = false;
+                } else if panel.view() == GitView::Files {
+                    // On the page of the files the enter key opens the pieces
+                    // of the change of the file that is picked: they are the
+                    // things that can be staged one by one.
+                    panel.load_the_hunks();
+                    if panel.hunks.is_empty() {
+                        self.status = Some("这个文件没有能分开的一处改动".to_owned());
+                    } else {
+                        let count = panel.hunks.len();
+                        panel.hunk_selected = 0;
+                        panel.view = GitView::Hunks;
+                        self.status = Some(format!("{count} 处改动"));
+                    }
                 }
             }
             Key::Character(character) if !self.modifiers.control_key() => {
@@ -14576,6 +14612,13 @@ impl NativeApplication {
                     Some('s') => {
                         // The file is staged, and the panel says so at once:
                         // staging is something a person has to see.
+                        if view == GitView::Hunks {
+                            // On the page of the pieces it is one piece that
+                            // goes into the staging area, not the whole file.
+                            self.stage_the_picked_piece(&mut panel);
+                            reread = false;
+                            break 'keys;
+                        }
                         if view != GitView::Files {
                             break 'keys;
                         }
@@ -14614,6 +14657,13 @@ impl NativeApplication {
                         // the branch is updated from the remote.
                         if view == GitView::Branches {
                             self.update_the_branch(&mut panel);
+                            reread = false;
+                            break 'keys;
+                        }
+                        if view == GitView::Hunks {
+                            // On the page of the pieces it is one piece that
+                            // goes out of the staging area.
+                            self.unstage_the_picked_piece(&mut panel);
                             reread = false;
                             break 'keys;
                         }
@@ -14730,6 +14780,93 @@ impl NativeApplication {
         }
         self.git_state.git = Some(panel);
         true
+    }
+
+    /// Puts the piece of the change that is picked into the staging area.
+    ///
+    /// The file on the disk is not touched: only the piece goes into the
+    /// staging area. That is the whole point of the pieces.
+    fn stage_the_picked_piece(&mut self, panel: &mut GitPanel) {
+        let Some(item) = panel.selected_hunk().cloned() else {
+            self.status = Some("没有可以暂存的一处".to_owned());
+            return;
+        };
+        if item.staged {
+            self.status = Some("这一处已经在暂存区里了".to_owned());
+            return;
+        }
+        let Some(entry) = panel.selected_entry().cloned() else {
+            self.status = Some("没有文件可以暂存".to_owned());
+            return;
+        };
+        let root = panel.root.clone();
+        let file = panel.selected;
+        let picked = panel.hunk_selected();
+        let result = if item.whole_file {
+            // A file that git does not know yet is one change: the whole
+            // file goes into the staging area.
+            git::stage(&root, &entry.path)
+        } else {
+            git::stage_a_hunk(&root, &entry.path, item.index)
+        };
+        match result {
+            Ok(()) => {
+                self.put_the_panel_back(panel, &root, GitView::Hunks, file, picked);
+                self.status = Some(format!("暂存了 {} 的一处", entry.path));
+            }
+            Err(error) => self.status = Some(format!("这一处暂存不了：{error}")),
+        }
+    }
+
+    /// Takes the piece of the change that is picked out of the staging area.
+    ///
+    /// The file on the disk is not touched: only the staging area changes.
+    fn unstage_the_picked_piece(&mut self, panel: &mut GitPanel) {
+        let Some(item) = panel.selected_hunk().cloned() else {
+            self.status = Some("没有可以取消暂存的一处".to_owned());
+            return;
+        };
+        if !item.staged {
+            self.status = Some("这一处不在暂存区里".to_owned());
+            return;
+        }
+        let Some(entry) = panel.selected_entry().cloned() else {
+            self.status = Some("没有文件可以取消暂存".to_owned());
+            return;
+        };
+        let root = panel.root.clone();
+        let file = panel.selected;
+        let picked = panel.hunk_selected();
+        let result = if item.whole_file {
+            git::unstage(&root, &entry.path)
+        } else {
+            git::unstage_a_hunk(&root, &entry.path, item.index)
+        };
+        match result {
+            Ok(()) => {
+                self.put_the_panel_back(panel, &root, GitView::Hunks, file, picked);
+                self.status = Some(format!("取消暂存了 {} 的一处", entry.path));
+            }
+            Err(error) => self.status = Some(format!("这一处取消暂存不了：{error}")),
+        }
+    }
+
+    /// Reads the panel again, with the file and the piece that were picked.
+    fn put_the_panel_back(
+        &mut self,
+        panel: &mut GitPanel,
+        root: &Path,
+        view: GitView,
+        file: usize,
+        picked: usize,
+    ) {
+        match self.load_the_git_panel(root, view, file) {
+            Ok(mut fresh) => {
+                fresh.hunk_selected = picked.min(fresh.hunks.len().saturating_sub(1));
+                *panel = fresh;
+            }
+            Err(error) => self.status = Some(format!("改动读不了：{error}")),
+        }
     }
 
     /// Goes to the branch that is picked.
@@ -27239,6 +27376,86 @@ mod tests {
 
         let panel = app.git_state.git.as_ref().expect("the panel is still open");
         assert!(panel.entries[0].staged, "the change is staged");
+    }
+
+    /// A repository with a file that has two changes in it.
+    ///
+    /// The changes are in two places of the file, so that git makes two
+    /// pieces of them: two changes that are next to each other are one
+    /// change.
+    fn git_project_with_two_changes(name: &str) -> Option<(PathBuf, PathBuf)> {
+        let (directory, file) = git_project(name)?;
+        fs::write(&file, "one\ntwo\nthree\nfour\n").expect("the file is written");
+        git::run(&directory, &["add", "notes.txt"]).expect("the file is added");
+        git::run(&directory, &["commit", "-m", "the second one"])
+            .expect("the commit is made");
+        fs::write(&file, "ONE\ntwo\nTHREE\nfour\n").expect("the file is changed");
+        Some((directory, file))
+    }
+
+    #[test]
+    fn the_enter_key_opens_the_pieces_of_the_change_of_the_file_that_is_picked() {
+        let Some((_, file)) = git_project_with_two_changes("git-hunks-page") else {
+            return;
+        };
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.open_git_panel();
+        assert!(app.handle_git_key(&named(NamedKey::Enter), None));
+
+        let panel = app.git_state.git.as_ref().expect("the panel is still open");
+        assert_eq!(panel.view(), GitView::Hunks, "the pieces are shown");
+        assert_eq!(panel.hunks.len(), 2, "the change has two pieces");
+    }
+
+    #[test]
+    fn one_piece_of_the_change_can_be_staged_from_the_panel() {
+        let Some((directory, file)) = git_project_with_two_changes("git-hunks-stage") else {
+            return;
+        };
+
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        app.open_git_panel();
+        app.handle_git_key(&named(NamedKey::Enter), None);
+        // The letter s stages the piece that is picked, not the whole file.
+        assert!(app.handle_git_key(&character("s"), None));
+
+        // The staging area has the first change and not the second one.
+        let staged = git::diff(&directory, "notes.txt", true).expect("the diff is read");
+        assert!(staged.contains("ONE"), "got {staged}");
+        assert!(!staged.contains("THREE"), "got {staged}");
+
+        // The file on the disk is not touched.
+        let text = fs::read_to_string(&file).expect("the file is read");
+        assert_eq!(text, "ONE\ntwo\nTHREE\nfour\n");
+    }
+
+    #[test]
+    fn one_piece_of_the_change_can_be_left_out_of_the_staging_area_from_the_panel() {
+        let Some((directory, file)) = git_project_with_two_changes("git-hunks-unstage") else {
+            return;
+        };
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.open_git_panel();
+        // The letter s stages the whole file: the file is picked on the page
+        // of the files.
+        app.handle_git_key(&character("s"), None);
+        app.handle_git_key(&named(NamedKey::Enter), None);
+
+        // Now the piece that is picked is a staged one, and the letter u
+        // takes it out of the staging area.
+        let (view, is_staged) = {
+            let panel = app.git_state.git.as_ref().expect("the panel is still open");
+            (panel.view(), panel.hunks[0].staged)
+        };
+        assert_eq!(view, GitView::Hunks);
+        assert!(is_staged, "the first piece is staged");
+        assert!(app.handle_git_key(&character("u"), None));
+
+        let staged = git::diff(&directory, "notes.txt", true).expect("the diff is read");
+        assert!(!staged.contains("ONE"), "got {staged}");
+        assert!(staged.contains("THREE"), "got {staged}");
     }
 
     #[test]

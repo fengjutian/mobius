@@ -62,7 +62,8 @@
 | 第 9 批 | P2-5 文件树：展开态持久化（session.json）+ Git 角标 | ✅ 已补 |
 | 第 10 批 | P2-5 文件树：筛选框 + 拖拽的复制与落点高亮 | ✅ 已补 |
 | 第 11 批 | P2-4 快速打开的 `>`/`:` 前缀 | ✅ 已补 |
-| 未动 | P2-9 ～ P2-23 | ⬜ 未做 |
+| 第 12 批 | P2-9 Git：hunk 级 stage/unstage（三方 diff 与 amend/merge/rebase/stash 还没做） | 🟡 做了一半 |
+| 未动 | P2-10 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -113,7 +114,7 @@ P2-6、P2-7 本来就是 ✅，剩下的 P2-9 ～ P2-23 一条未动。
 | P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | ✅ 树有键盘时 Ctrl+Z 从系统回收站拿回来（只记本次会话） | `vs/workbench/contrib/files/browser/fileActions.ts` |
 | P2-7 | **工作区设置只有字号生效** | 原来：`crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | ✅ 认 10 个键：`editor.fontSize`/`formatOnSave`/`formatOnType`/`files.trimTrailingWhitespace`/`files.autoSave`/`files.autoSaveDelay`/`workbench.colorTheme`/`editor.tabSize`/`editor.insertSpaces`/`editor.detectIndentation`，全部生效 | `vs/workbench/services/configuration/common/configurationModels.ts` |
 | P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
-| P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | — | `vs/workbench/contrib/scm/common/scmService.ts` |
+| P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | 🟡 **hunk 级做了**：改动面板里按 Enter 进到「一处一处的改动」，S 只把**挑的那一处**放进暂存区、U 只把它拿出来（文件本身一个字不动）；三方 diff、amend/merge/rebase/stash 还没有 | `vs/workbench/contrib/scm/common/scmService.ts` |
 | P2-10 | **提交信息框是空的** | `lib.rs:12449` 只弹一个空输入框，无生成、无历史复用 | — | `vs/workbench/contrib/scm/browser/scmViewPane.ts` |
 | P2-11 | **任务系统只有一个「构建」按钮** | `crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | — | `vs/workbench/contrib/tasks/browser/taskService.ts` |
 | P2-12 | **终端单实例、无 profile、无 shell integration** | `lib.rs:679` `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:268` 硬编码 `cmd.exe`/`sh` | — | `vs/platform/terminal/common/terminalProfiles.ts` |
@@ -453,6 +454,36 @@ VS Code 里没有同名的键：`editorUndo` / `editorRedo`（VS Code 叫 `canUn
 命令面板与快速打开是它的两种模式，打 `>` 只是把那一栏换掉）；我们是**两个面板**——
 `Ctrl+Shift+P` 弹的是整窗的命令面板，`Ctrl+P` 再打 `>` 弹的是浮在编辑器上的小框。
 两处列出来的命令**外观不一样**，这是我们自己的取舍。
+
+### Git：一处一处地暂存
+
+改动面板里按 **Enter** 进到「一处一处的改动」那一页：挑中的文件被拆成**一处一处**
+的改动——git 说几处就是几处。**S** 只把挑的那一处放进暂存区，**U** 只把它拿出来。
+
+**文件本身一个字不动**：放进暂存区的是那几行，不是整个文件。文件里别处的改动
+还站在原地，暂存区里也只有那几行。
+
+**怎么做到的**：git 自己会把这几处写成一块一块的补丁（`git diff --unified=0`），
+把这块补丁原样喂给 `git apply --cached --unidiff-zero`——`--cached` 是
+「只动暂存区」，`--unidiff-zero` 是「这种没有上下文的补丁也认」。取消暂存是
+同一块补丁反着来（`--reverse`）。
+
+**为什么用 git 的补丁，不用自己算行号**：行号是 git 说的，它最清楚；
+自己按行号去改文件，改错了是常事。
+
+**没有暂存的那几处在前，已暂存的那几处在后**：两组分得很清楚，因为它们是
+两件不同的事——一组是还没进暂存区的，一组是已经进去的。
+
+**git 不认识的新文件**（`??`）算一整处：它本来就是一次改动，进到那一页看到的
+是一条「整个文件是新的」，S 就是把整个文件放进去。
+
+**取舍**：VS Code 是在每个文件下面把几处改动直接摊开，每一处旁边有个按钮；
+我们是**多一页**（Enter 进去、Esc 回来）。改动面板是自绘的列表，多一页比在一页
+里塞按钮好做。
+
+**右边还是那个完整的差别**（带上下文），左边是能动手的几处——右边看得清上下文，
+左边点得准。两边的分组可能对不上：右边的差别带三行上下文，相邻的两处改动会并成
+一块；左边是按 git 的零上下文算法分的，一处就是一处（跟 VS Code 一样）。
 
 ### 片段：同编号的占位符一起填
 

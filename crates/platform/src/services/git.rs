@@ -9,6 +9,7 @@
 
 use std::{
     collections::BTreeMap,
+    io::Write,
     ops::Range,
     path::{Path, PathBuf},
     process::Command,
@@ -526,6 +527,182 @@ pub fn changed_lines_of_file(root: &Path, path: &str) -> Result<LineChanges, Str
     Ok(changed_lines(&output))
 }
 
+/// One piece of a change: the lines it is on and the patch that says it.
+///
+/// The patch is what git is given to put this one piece into the staging
+/// area, or to take it out of it. It carries the header of the file it
+/// belongs to, because git has to know which file the piece is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HunkPatch {
+    /// The lines of the file as it is now that the piece is on.
+    pub lines: Range<usize>,
+    /// The patch of the piece.
+    pub patch: String,
+    /// The line that says what the piece is about.
+    pub title: String,
+}
+
+/// Splits a diff into the pieces of it, each one a patch git can be given.
+///
+/// Every piece keeps the header of the file it belongs to: `git apply` has to
+/// know which file a piece is about, and the header is what says it.
+///
+/// The reading is a pure calculation: git is not asked anything, and the
+/// words of git are turned into patches. That way the rules of the reading
+/// can be checked without a repository and without git.
+pub fn the_patches_of(diff: &str) -> Vec<HunkPatch> {
+    let mut header: Vec<&str> = Vec::new();
+    let mut patches: Vec<HunkPatch> = Vec::new();
+    let mut piece: Option<(Range<usize>, Vec<&str>)> = None;
+    for line in diff.lines() {
+        if line.starts_with("diff --git ") {
+            // Another file begins: the piece that was being read belongs to
+            // the file before it, and it is put away with the header of that
+            // file.
+            if let Some((lines, body)) = piece.take() {
+                patches.push(the_patch_of(&header, &body, lines));
+            }
+            header.clear();
+            header.push(line);
+            continue;
+        }
+        if line.starts_with("@@ ") {
+            if let Some((lines, body)) = piece.take() {
+                patches.push(the_patch_of(&header, &body, lines));
+            }
+            let lines = parse_hunk_header(line.strip_prefix("@@ ").unwrap_or(""))
+                .map(|(_, new)| new)
+                .unwrap_or(0..0);
+            piece = Some((lines, vec![line]));
+            continue;
+        }
+        match &mut piece {
+            Some((_, body)) => body.push(line),
+            None => header.push(line),
+        }
+    }
+    if let Some((lines, body)) = piece.take() {
+        patches.push(the_patch_of(&header, &body, lines));
+    }
+    patches
+}
+
+/// Puts one piece of a change together into a patch git can be given.
+fn the_patch_of(header: &[&str], body: &[&str], lines: Range<usize>) -> HunkPatch {
+    let mut patch = String::new();
+    for line in header.iter().chain(body.iter()) {
+        patch.push_str(line);
+        patch.push('\n');
+    }
+    HunkPatch {
+        lines,
+        title: the_title_of(body),
+        patch,
+    }
+}
+
+/// The line that says what a piece of a change is about.
+///
+/// It is the line that was put in: that is how the piece looks now. The line
+/// that was taken away is the fallback, for a piece that only takes lines
+/// away.
+fn the_title_of(body: &[&str]) -> String {
+    let mut removed = None;
+    for line in body.iter().skip(1) {
+        if let Some(text) = line.strip_prefix('+') {
+            let text = text.trim();
+            if !text.is_empty() {
+                return text.to_owned();
+            }
+        } else if let Some(text) = line.strip_prefix('-') {
+            let text = text.trim();
+            if !text.is_empty() && removed.is_none() {
+                removed = Some(text.to_owned());
+            }
+        }
+    }
+    removed.unwrap_or_default()
+}
+
+/// The pieces of the change of a file, as patches git can be given.
+///
+/// The change that is asked for is the one that is not in the staging area,
+/// or the one that is in it: they are two different changes.
+pub fn the_patches_of_a_file(
+    root: &Path,
+    path: &str,
+    staged: bool,
+) -> Result<Vec<HunkPatch>, String> {
+    let mut args = vec!["diff".to_owned(), "--unified=0".to_owned()];
+    if staged {
+        args.push("--cached".to_owned());
+    }
+    args.push("--".to_owned());
+    args.push(path.to_owned());
+    let output = run(root, &args)?;
+    Ok(the_patches_of(&output))
+}
+
+/// Puts one piece of a change into the staging area.
+///
+/// The piece is given to git as a patch of its own: the file on the disk is
+/// not touched, only the piece goes into the staging area.
+pub fn stage_a_hunk(root: &Path, path: &str, hunk: usize) -> Result<(), String> {
+    let patches = the_patches_of_a_file(root, path, false)?;
+    let patch = patches.get(hunk).ok_or("没有这一处改动")?;
+    apply_the_patch(root, &["apply", "--cached", "--unidiff-zero"], &patch.patch)
+}
+
+/// Takes one piece of a change out of the staging area.
+///
+/// The file on the disk is not touched: only the staging area changes.
+pub fn unstage_a_hunk(root: &Path, path: &str, hunk: usize) -> Result<(), String> {
+    let patches = the_patches_of_a_file(root, path, true)?;
+    let patch = patches.get(hunk).ok_or("没有这一处改动")?;
+    apply_the_patch(
+        root,
+        &["apply", "--cached", "--reverse", "--unidiff-zero"],
+        &patch.patch,
+    )
+}
+
+/// Gives a patch to git and waits for what it says.
+///
+/// The patch goes in through the input of git: that is the way git takes a
+/// patch that is not a file.
+fn apply_the_patch(root: &Path, args: &[&str], patch: &str) -> Result<(), String> {
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("git 起不来：{error}"))?;
+    {
+        let Some(stdin) = child.stdin.as_mut() else {
+            return Err("git 没有接上输入".to_owned());
+        };
+        stdin
+            .write_all(patch.as_bytes())
+            .map_err(|error| format!("补丁写不进去：{error}"))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("git 跑不完：{error}"))?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let out = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let said = if said.is_empty() { out } else { said };
+        return Err(if said.is_empty() {
+            format!("git 失败了（退出码 {:?}）", output.status.code())
+        } else {
+            said
+        });
+    }
+    Ok(())
+}
+
 /// One commit of the repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitCommit {
@@ -894,6 +1071,8 @@ pub enum GitView {
     Commits,
     /// The branches and the remotes.
     Branches,
+    /// The pieces of the change of the file that is picked.
+    Hunks,
 }
 
 /// What the box of git is asking for.
@@ -979,6 +1158,32 @@ pub struct GitPanel {
     /// It is what the summary at the top of the diff says: how many lines
     /// were added, how many were changed and how many were taken away.
     pub selected_changes: LineChanges,
+    /// The pieces of the change of the file that is picked.
+    ///
+    /// The pieces that are not in the staging area come first, then the ones
+    /// that are in it: the two are two different changes, and the one that
+    /// is worked on now is the one that is not in the staging area yet.
+    pub hunks: Vec<HunkItem>,
+    /// Which piece is picked, counted from the first.
+    pub hunk_selected: usize,
+}
+
+/// One piece of a change, as the panel shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HunkItem {
+    /// Whether the piece is in the staging area already.
+    pub staged: bool,
+    /// Which piece of its group it is, counted from the first.
+    pub index: usize,
+    /// The lines of the file as it is now that the piece is on.
+    pub lines: Range<usize>,
+    /// What the piece says, in one line.
+    pub title: String,
+    /// Whether the piece is the whole of a file that git does not know yet.
+    ///
+    /// A file that is not in git has no pieces: it is one change, the whole
+    /// file, and it goes into the staging area in one go.
+    pub whole_file: bool,
 }
 
 impl GitPanel {
@@ -995,7 +1200,60 @@ impl GitPanel {
             current_branch: String::new(),
             line_changes: BTreeMap::new(),
             selected_changes: LineChanges { hunks: Vec::new() },
+            hunks: Vec::new(),
+            hunk_selected: 0,
         }
+    }
+
+    /// Works out the pieces of the change of the file that is picked.
+    ///
+    /// Git is asked twice: once for the change that is not in the staging area
+    /// and once for the one that is in it. The two are told apart in the
+    /// list, because they are two different things.
+    pub fn load_the_hunks(&mut self) {
+        let mut hunks = Vec::new();
+        if let Some(entry) = self.entries.get(self.selected) {
+            let path = entry.path.clone();
+            let state = entry.state.clone();
+            if state == "??" {
+                // A file that git does not know yet has no pieces: it is one
+                // change, the whole file.
+                hunks.push(HunkItem {
+                    staged: false,
+                    index: 0,
+                    lines: 0..0,
+                    title: "整个文件是新的".to_owned(),
+                    whole_file: true,
+                });
+            } else {
+                for staged in [false, true] {
+                    let Ok(patches) = the_patches_of_a_file(&self.root, &path, staged) else {
+                        continue;
+                    };
+                    for (index, patch) in patches.iter().enumerate() {
+                        hunks.push(HunkItem {
+                            staged,
+                            index,
+                            lines: patch.lines.clone(),
+                            title: patch.title.clone(),
+                            whole_file: false,
+                        });
+                    }
+                }
+            }
+        }
+        self.hunks = hunks;
+        self.hunk_selected = 0;
+    }
+
+    /// The piece of the change that is picked.
+    pub fn selected_hunk(&self) -> Option<&HunkItem> {
+        self.hunks.get(self.hunk_selected)
+    }
+
+    /// Which piece is picked, counted from the first.
+    pub fn hunk_selected(&self) -> usize {
+        self.hunk_selected
     }
 
     /// Works out which lines changed in every file the panel knows about.
@@ -1092,6 +1350,7 @@ impl GitPanel {
             GitView::Files => HINT,
             GitView::Commits => COMMIT_HINT,
             GitView::Branches => BRANCH_HINT,
+            GitView::Hunks => HUNK_HINT,
         }
     }
 
@@ -1101,6 +1360,7 @@ impl GitPanel {
             GitView::Files => self.entries.len(),
             GitView::Commits => self.commits.len(),
             GitView::Branches => self.branch_items.len(),
+            GitView::Hunks => self.hunks.len(),
         }
     }
 
@@ -1110,7 +1370,13 @@ impl GitPanel {
         if count == 0 {
             return;
         }
-        self.selected = (self.selected + 1) % count;
+        if self.view == GitView::Hunks {
+            // The pieces of the change are picked on their own, so that the
+            // file they belong to stays picked.
+            self.hunk_selected = (self.hunk_selected + 1) % count;
+        } else {
+            self.selected = (self.selected + 1) % count;
+        }
     }
 
     /// Picks the one before this one, going round to the last one.
@@ -1119,11 +1385,19 @@ impl GitPanel {
         if count == 0 {
             return;
         }
-        self.selected = if self.selected == 0 {
-            count - 1
+        if self.view == GitView::Hunks {
+            self.hunk_selected = if self.hunk_selected == 0 {
+                count - 1
+            } else {
+                self.hunk_selected - 1
+            };
         } else {
-            self.selected - 1
-        };
+            self.selected = if self.selected == 0 {
+                count - 1
+            } else {
+                self.selected - 1
+            };
+        }
     }
 }
 
@@ -1133,6 +1407,10 @@ const ROW_HEIGHT: f32 = 22.0;
 const LIST_WIDTH: f32 = 360.0;
 /// The width of the column that says what happened to the file.
 const LABEL_WIDTH: f32 = 92.0;
+/// The width of the column that says whether a piece of a change is staged.
+const HUNK_GROUP_WIDTH: f32 = 56.0;
+/// The width of the column that says which lines a piece of a change is on.
+const HUNK_LINES_WIDTH: f32 = 64.0;
 /// The width of the column that says which commit it is.
 const COMMIT_ID_WIDTH: f32 = 72.0;
 /// The width of the column that says the name of the remote.
@@ -1230,6 +1508,14 @@ pub fn draw_panel(
             "分支与远端",
             if panel.branch_items.is_empty() {
                 Some("没有分支")
+            } else {
+                None
+            },
+        ),
+        GitView::Hunks => (
+            "一处一处的改动",
+            if panel.hunks.is_empty() {
+                Some("这个文件没有改动")
             } else {
                 None
             },
@@ -1355,6 +1641,62 @@ pub fn draw_panel(
                     list.origin.x + COMMIT_ID_WIDTH + 4.0,
                     y + 1.0,
                     (list.size.width - COMMIT_ID_WIDTH - 8.0).max(1.0),
+                    20.0,
+                ),
+                viewport,
+                theme.window.list_foreground,
+            );
+        }
+    } else if panel.view() == GitView::Hunks {
+        // The pieces of the change of the file that is picked.
+        let shown = panel.hunks.len().min(room);
+        let first = panel
+            .hunk_selected()
+            .saturating_sub(shown.saturating_sub(1))
+            .min(panel.hunks.len().saturating_sub(1));
+        for (index, item) in panel.hunks.iter().enumerate().skip(first).take(shown) {
+            let row = index - first;
+            let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
+            if index == panel.hunk_selected() {
+                scene.push_quad(
+                    Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
+                    theme.window.list_active_selection_background,
+                    viewport,
+                );
+            }
+            // Whether the piece is in the staging area is said in a colour of
+            // its own: the two are two different things.
+            let color = if item.staged {
+                theme.window.git_added
+            } else {
+                theme.window.git_modified
+            };
+            push_a_column(
+                scene,
+                if item.staged { "已暂存" } else { "未暂存" },
+                Rect::new(list.origin.x, y + 1.0, HUNK_GROUP_WIDTH, 20.0),
+                viewport,
+                color,
+            );
+            push_a_column(
+                scene,
+                &the_lines_of_the_piece(item),
+                Rect::new(
+                    list.origin.x + HUNK_GROUP_WIDTH + 4.0,
+                    y + 1.0,
+                    HUNK_LINES_WIDTH,
+                    20.0,
+                ),
+                viewport,
+                theme.window.description_foreground,
+            );
+            push_a_column(
+                scene,
+                &item.title,
+                Rect::new(
+                    list.origin.x + HUNK_GROUP_WIDTH + HUNK_LINES_WIDTH + 8.0,
+                    y + 1.0,
+                    (list.size.width - HUNK_GROUP_WIDTH - HUNK_LINES_WIDTH - 12.0).max(1.0),
                     20.0,
                 ),
                 viewport,
@@ -1543,6 +1885,21 @@ pub const COMMIT_HINT: &str = "↑↓ 挑提交 · Esc 回到改过的文件";
 pub const BRANCH_HINT: &str =
     "↑↓ 挑分支 · Enter 切过去 · N 新建分支 · F 取回 · U 更新 · P 推送 · B 回到改过的文件";
 
+/// The keys the panel takes when it is showing the pieces of a change.
+pub const HUNK_HINT: &str = "↑↓ 挑一处 · S 暂存这一处 · U 取消暂存这一处 · Esc 回到文件";
+
+/// The lines of a piece of a change, in words.
+fn the_lines_of_the_piece(item: &HunkItem) -> String {
+    if item.whole_file {
+        return "整个文件".to_owned();
+    }
+    let start = item.lines.start.max(1);
+    if item.lines.len() <= 1 {
+        return format!("第 {start} 行");
+    }
+    format!("第 {start}-{} 行", item.lines.end - 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1616,7 +1973,8 @@ mod tests {
     }
 
     #[test]
-    fn the_root_of_a_repository_is_the_folder_with_the_git_directory() {        let Some(directory) = repository("git-root") else {
+    fn the_root_of_a_repository_is_the_folder_with_the_git_directory() {
+        let Some(directory) = repository("git-root") else {
             return;
         };
         write(&directory, "main.rs", "fn main() {}\n");
@@ -1685,6 +2043,146 @@ mod tests {
         // The diff of the staging area is empty until the file is staged.
         let staged = diff(&directory, "main.rs", true).expect("the diff is read");
         assert!(staged.trim().is_empty(), "got {staged}");
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// A diff with two pieces of change, as git writes it.
+    const A_DIFF_WITH_TWO_PIECES: &str = "\
+diff --git a/notes.txt b/notes.txt
+index f384549..67ca403 100644
+--- a/notes.txt
++++ b/notes.txt
+@@ -1 +1 @@
+-one
++ONE
+@@ -3 +3 @@ two
+-three
++THREE
+";
+
+    /// A repository with a file that has two changes in it.
+    ///
+    /// The changes are in two places of the file, so that git makes two pieces
+    /// of them: a change that is next to another one is a single change.
+    fn repository_with_two_changes(name: &str) -> Option<PathBuf> {
+        let directory = repository_with_a_commit(name)?;
+        write(&directory, "notes.txt", "one\ntwo\nthree\nfour\n");
+        run(&directory, &["add", "notes.txt"]).expect("the file is added");
+        run(&directory, &["commit", "-m", "the second one"]).expect("the commit is made");
+        write(&directory, "notes.txt", "ONE\ntwo\nTHREE\nfour\n");
+        Some(directory)
+    }
+
+    #[test]
+    fn a_diff_is_split_into_the_pieces_of_it() {
+        let patches = the_patches_of(A_DIFF_WITH_TWO_PIECES);
+
+        assert_eq!(patches.len(), 2, "the diff has two pieces");
+        // Every piece keeps the header of the file: git has to know which
+        // file the piece is about.
+        for patch in &patches {
+            assert!(
+                patch.patch.starts_with("diff --git a/notes.txt b/notes.txt\n"),
+                "got {}",
+                patch.patch
+            );
+            assert!(patch.patch.contains("--- a/notes.txt\n"), "got {}", patch.patch);
+            assert!(patch.patch.contains("+++ b/notes.txt\n"), "got {}", patch.patch);
+        }
+        // The first piece is the change of the first line.
+        assert_eq!(patches[0].lines, 1..2);
+        assert!(
+            patches[0].patch.contains("@@ -1 +1 @@\n-one\n+ONE\n"),
+            "got {}",
+            patches[0].patch
+        );
+        assert!(
+            !patches[0].patch.contains("THREE"),
+            "the second piece is not in the first one: got {}",
+            patches[0].patch
+        );
+        // The second piece is the change of the third line.
+        assert_eq!(patches[1].lines, 3..4);
+        assert!(
+            patches[1].patch.contains("@@ -3 +3 @@ two\n-three\n+THREE\n"),
+            "got {}",
+            patches[1].patch
+        );
+        assert!(
+            !patches[1].patch.contains("+ONE"),
+            "the first piece is not in the second one: got {}",
+            patches[1].patch
+        );
+        // The title says what the piece is about.
+        assert_eq!(patches[0].title, "ONE");
+        assert_eq!(patches[1].title, "THREE");
+    }
+
+    #[test]
+    fn one_piece_of_a_change_can_be_staged_on_its_own() {
+        let Some(directory) = repository_with_two_changes("git-hunk-stage") else {
+            return;
+        };
+
+        stage_a_hunk(&directory, "notes.txt", 0).expect("the first piece is staged");
+
+        // The staging area has the first change and not the second one.
+        let staged = diff(&directory, "notes.txt", true).expect("the diff is read");
+        assert!(staged.contains("ONE"), "got {staged}");
+        assert!(!staged.contains("THREE"), "got {staged}");
+
+        // The file on the disk is not touched at all.
+        let text = std::fs::read_to_string(directory.join("notes.txt")).expect("the file is read");
+        assert_eq!(text, "ONE\ntwo\nTHREE\nfour\n");
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn one_piece_of_a_staged_change_can_be_left_out_of_the_staging_area() {
+        let Some(directory) = repository_with_two_changes("git-hunk-unstage") else {
+            return;
+        };
+        stage(&directory, "notes.txt").expect("the file is staged");
+
+        unstage_a_hunk(&directory, "notes.txt", 0).expect("the first piece is left out");
+
+        let staged = diff(&directory, "notes.txt", true).expect("the diff is read");
+        assert!(!staged.contains("ONE"), "got {staged}");
+        assert!(staged.contains("THREE"), "got {staged}");
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_pieces_of_a_change_are_told_apart_from_the_ones_that_are_staged() {
+        let Some(directory) = repository_with_two_changes("git-hunk-panel") else {
+            return;
+        };
+
+        let the_status = status(&directory).expect("the status is read");
+        let mut panel = GitPanel::new(directory.clone(), the_status.entries);
+        panel.load_the_hunks();
+
+        assert_eq!(panel.hunks.len(), 2, "the change has two pieces");
+        assert!(!panel.hunks[0].staged, "the first piece is not staged");
+        assert!(!panel.hunks[1].staged, "the second piece is not staged");
+        assert_eq!(panel.hunks[0].lines, 1..2);
+        assert_eq!(panel.hunks[1].lines, 3..4);
+        assert_eq!(panel.hunks[0].title, "ONE");
+
+        // One piece is staged: it moves to the group of the staged pieces.
+        stage_a_hunk(&directory, "notes.txt", 0).expect("the first piece is staged");
+        let the_status = status(&directory).expect("the status is read");
+        let mut panel = GitPanel::new(directory.clone(), the_status.entries);
+        panel.load_the_hunks();
+
+        assert_eq!(panel.hunks.len(), 2, "there are still two pieces");
+        assert!(!panel.hunks[0].staged, "the piece that is left is not staged");
+        assert!(panel.hunks[1].staged, "the piece that was staged is staged");
+        assert_eq!(panel.hunks[0].title, "THREE");
+        assert_eq!(panel.hunks[1].title, "ONE");
 
         let _ = std::fs::remove_dir_all(&directory);
     }
