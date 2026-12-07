@@ -198,6 +198,12 @@ pub fn parse(text: &str) -> Loaded {
         }
         loaded.configurations.push(Configuration {
             name: name.to_owned(),
+            kind: configuration
+                .get("type")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|kind| !kind.is_empty())
+                .map(str::to_owned),
             program: program.to_owned(),
             args,
             cwd,
