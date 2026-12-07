@@ -39,6 +39,14 @@ pub struct Geometry {
     pub height: f32,
 }
 
+impl Geometry {
+    pub fn viewport_edges(self, strip: Rect, first: usize, visible: usize) -> (f32, f32) {
+        let top = strip.origin.y + first as f32 * self.line_height;
+        let bottom = strip.origin.y + (first + visible) as f32 * self.line_height;
+        (top, bottom.min(strip.max_y()).max(top + 1.0))
+    }
+}
+
 impl Minimap {
     /// The map of the document.
     ///
@@ -162,9 +170,7 @@ pub fn draw(
     }
 
     // The edge of the part of the file that is on screen.
-    let top = strip.origin.y + first_line as f32 * geometry.line_height;
-    let bottom = strip.origin.y + (first_line + visible_lines) as f32 * geometry.line_height;
-    let bottom = bottom.min(strip.max_y()).max(top + 1.0);
+    let (top, bottom) = geometry.viewport_edges(strip, first_line, visible_lines);
     let width = strip.size.width - 2.0;
     scene.push_quad(
         Rect::new(strip.origin.x + 1.0, top, width, 1.0),

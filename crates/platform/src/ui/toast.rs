@@ -973,8 +973,10 @@ mod tests {
 
     #[test]
     fn a_message_that_is_not_disturbing_stays_off_the_screen() {
-        let mut toasts = Toasts::default();
-        toasts.do_not_disturb = true;
+        let mut toasts = Toasts {
+            do_not_disturb: true,
+            ..Toasts::default()
+        };
         toasts.say("安静一点", Severity::Info);
         assert!(toasts.the_visible().is_empty(), "it is not on the screen");
         assert_eq!(toasts.the_history().len(), 1, "but it is written down");

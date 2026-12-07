@@ -1347,6 +1347,7 @@ pub struct LayoutState {
     centered_layout: bool,
     fullscreen: bool,
     resizing_panel: Option<PanelEdge>,
+    minimap_drag: Option<MinimapDrag>,
     /// The section the side bar shows, and whether it is shown at all.
     ///
     /// The section is a state: switching away and back again leaves the
@@ -1364,6 +1365,14 @@ pub struct LayoutState {
     /// The keyboard is on one thing at a time: the terminal has it, the find
     /// bar has it, and when the person says so, the activity bar has it.
     activity_focus: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct MinimapDrag {
+    column: usize,
+    tab: usize,
+    start_y: f32,
+    first_line: usize,
 }
 
 /// 浮在正文上的面板：提示、比较、另存为、改名与冲突。
@@ -2148,6 +2157,7 @@ impl NativeApplication {
                 centered_layout: false,
                 fullscreen: false,
                 resizing_panel: None,
+                minimap_drag: None,
                 sidebar: SideBar::default(),
                 problem_scroll: 0,
                 problem_filter: problem_filter::ProblemFilter::new(),
@@ -7820,7 +7830,7 @@ impl NativeApplication {
         true
     }
 
-    /// Jumps to the part of the file that was clicked on the map.
+    /// Grabs the viewport or jumps to the part of the file clicked on the map.
     ///
     /// The map shows the whole file, so a click on it says where in the file
     /// the person wants to be. The caret stays where it is: the map is for
@@ -7837,16 +7847,43 @@ impl NativeApplication {
         };
         let pane = &mut self.panes[tab];
         let total = pane.editor.buffer().line_count();
-        let Some(line) = pane
-            .view
-            .minimap(pane.editor.buffer())
-            .line_at(point.y, minimap)
-        else {
+        let visible = ((place.body.size.height / pane.view.zoom().line_height()).floor() as usize).max(1);
+        let first = pane.view.view.first_line;
+        let map = pane.view.minimap(pane.editor.buffer());
+        let (top, bottom) = map.geometry(minimap).viewport_edges(minimap, first, visible);
+        if point.y >= top && point.y <= bottom {
+            self.layout_state.minimap_drag = Some(MinimapDrag {
+                column,
+                tab,
+                start_y: point.y,
+                first_line: first,
+            });
+            return;
+        }
+        let Some(line) = map.line_at(point.y, minimap) else {
             return;
         };
-        let visible = ((place.body.size.height / self.settings_state.zoom.line_height()).floor() as usize).max(1);
         let first = line.saturating_sub(visible / 2).min(total.saturating_sub(1));
         pane.view.view.first_line = first;
+    }
+
+    fn drag_minimap(&mut self, y: f32, layout: &WindowLayout) {
+        let Some(drag) = self.layout_state.minimap_drag else {
+            return;
+        };
+        let Some(strip) = layout.columns.get(drag.column).and_then(|place| place.minimap) else {
+            self.layout_state.minimap_drag = None;
+            return;
+        };
+        if self.groups.front_of(drag.column) != Some(drag.tab) {
+            self.layout_state.minimap_drag = None;
+            return;
+        }
+        let pane = &mut self.panes[drag.tab];
+        let map = pane.view.minimap(pane.editor.buffer());
+        let delta = ((y - drag.start_y) / map.geometry(strip).line_height).round() as isize;
+        let last = map.len().saturating_sub(1);
+        pane.view.view.first_line = drag.first_line.saturating_add_signed(delta).min(last);
     }
 
     /// Puts the caret on a line of the file that is open.
@@ -9821,6 +9858,11 @@ impl NativeApplication {
 
     /// Handles the mouse moving while a drag is in progress.
     fn drag_body(&mut self, scale_factor: f64) {
+        if self.layout_state.minimap_drag.is_some() && let Some(cursor) = self.cursor {
+            let layout = self.window_layout(self.window_size(scale_factor));
+            self.drag_minimap(cursor.y, &layout);
+            return;
+        }
         if let Some(edge) = self.layout_state.resizing_panel && let Some(cursor) = self.cursor {
             let size = self.window_size(scale_factor);
             match edge {
@@ -21274,6 +21316,7 @@ impl ApplicationHandler for NativeApplication {
                 self.window_focused = focused;
                 if !focused {
                     self.layout_state.resizing_panel = None;
+                    self.layout_state.minimap_drag = None;
                     self.tabs_state.tab_drag = None;
                     self.explorer_state.explorer_drag = None;
                     self.panes[front_tab(&self.groups)].view.release();
@@ -21297,6 +21340,9 @@ impl ApplicationHandler for NativeApplication {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if button == MouseButton::Left && state == ElementState::Released {
+                    self.layout_state.minimap_drag = None;
+                }
                 let size = self.window_size(window.scale_factor());
                 if let Some(area) = self.document_preview_area(size) {
                     if button == MouseButton::Left && state == ElementState::Released {
@@ -24171,6 +24217,17 @@ mod tests {
             first > 50 && first < 150,
             "the view is in the middle of the file, got {first}"
         );
+
+        let grab = Point {
+            x: point.x,
+            y: minimap.origin.y + (first + 1) as f32 * geometry.line_height,
+        };
+        app.press_minimap(grab, 0, &layout);
+        assert_eq!(app.panes[0].view.view.first_line, first);
+        app.drag_minimap(grab.y + 20.0 * geometry.line_height, &layout);
+        assert_eq!(app.panes[0].view.view.first_line, first + 20);
+        app.drag_minimap(minimap.origin.y - 100.0, &layout);
+        assert_eq!(app.panes[0].view.view.first_line, 0);
     }
 
     #[test]
