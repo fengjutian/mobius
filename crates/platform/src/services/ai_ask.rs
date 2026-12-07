@@ -180,6 +180,117 @@ pub fn the_tail(lines: &[String], count: usize) -> Vec<String> {
     lines[lines.len() - count..].to_vec()
 }
 
+/// The message of a commit that an answer holds.
+///
+/// The answer of a model is not the message itself: it may be fenced, it
+/// may have a line of talk in front of it, and it may have the message in
+/// quotes. The message is the first line that says what kind of change it
+/// is, the way Conventional Commits says it.
+///
+/// An answer that says nothing of the kind gives its first line of words:
+/// a message that is not in the shape of Conventional Commits is still a
+/// message, and the person can change it.
+pub fn the_message_of_the_commit(answer: &str) -> String {
+    let mut fallback = String::new();
+    for line in answer.lines() {
+        let line = line.trim();
+        // The fences of a block of code are not a message, and neither is
+        // the title of a section of markdown.
+        if line.is_empty() || line.starts_with("```") || line.starts_with('#') {
+            continue;
+        }
+        let line = strip_the_quotes(line);
+        if let Some(message) = the_conventional_commit(&line) {
+            return message;
+        }
+        // The answer may say in which line the message is.
+        if let Some(rest) = after_the_words(&line) {
+            let rest = strip_the_quotes(rest);
+            if let Some(message) = the_conventional_commit(&rest) {
+                return message;
+            }
+            if fallback.is_empty() && !rest.is_empty() {
+                fallback = rest;
+            }
+            continue;
+        }
+        if fallback.is_empty() {
+            fallback = line;
+        }
+    }
+    fallback
+}
+
+/// The message of a commit that a line holds, if the line says it the way
+/// Conventional Commits says it.
+///
+/// The kind of the change comes first: a few letters, and now and then a
+/// scope in brackets. The talk of a model comes first too sometimes, and
+/// that is not a kind of change.
+fn the_conventional_commit(line: &str) -> Option<String> {
+    let (kind, rest) = line.split_once(':').or_else(|| line.split_once('：'))?;
+    if kind.is_empty() || kind.len() > 20 {
+        return None;
+    }
+    if !kind
+        .chars()
+        .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || matches!(letter, '-' | '_' | '(' | ')' | '/' | '!' | '.'))
+    {
+        return None;
+    }
+    if !kind.chars().any(|letter| letter.is_ascii_alphabetic()) {
+        return None;
+    }
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    Some(format!("{kind}: {rest}"))
+}
+
+/// The words that the answer may say before the message.
+fn after_the_words(line: &str) -> Option<&str> {
+    let ascii = line.to_ascii_lowercase();
+    let mut found: Option<(usize, &str)> = None;
+    if let Some(at) = ascii.find("commit message") {
+        found = Some((at, "commit message"));
+    }
+    for word in ["提交信息", "提交消息"] {
+        if let Some(at) = line.find(word)
+            && found.is_none_or(|(current, _)| at < current)
+        {
+            found = Some((at, word));
+        }
+    }
+    let (at, word) = found?;
+    let rest = line[at + word.len()..].trim_start();
+    let rest = rest
+        .strip_prefix(':')
+        .or_else(|| rest.strip_prefix('：'))
+        .unwrap_or(rest);
+    Some(rest.trim())
+}
+
+/// The text of a line without the quotes that hold it.
+fn strip_the_quotes(line: &str) -> String {
+    let trimmed = line.trim();
+    for (open, close) in [
+        ('"', '"'),
+        ('\'', '\''),
+        ('`', '`'),
+        ('“', '”'),
+        ('‘', '’'),
+    ] {
+        if trimmed.len() > open.len_utf8()
+            && trimmed.starts_with(open)
+            && trimmed.ends_with(close)
+        {
+            return trimmed[open.len_utf8()..trimmed.len() - close.len_utf8()].trim().to_owned();
+        }
+    }
+    trimmed.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,5 +353,63 @@ mod tests {
         let tail = the_tail(&lines, 3);
         assert_eq!(tail.len(), 3);
         assert_eq!(tail[2], "line 99");
+    }
+
+    #[test]
+    fn the_message_of_a_commit_is_the_line_that_says_what_kind_it_is() {
+        let answer = "Sure, here it is:\n\nfeat: 加上命令面板\n\nThat is all.";
+        assert_eq!(
+            the_message_of_the_commit(answer),
+            "feat: 加上命令面板",
+            "the talk of the answer is not the message"
+        );
+    }
+
+    #[test]
+    fn a_fenced_message_is_the_message() {
+        let answer = "```\nfix: 修好空指针\n```";
+        assert_eq!(the_message_of_the_commit(answer), "fix: 修好空指针");
+    }
+
+    #[test]
+    fn a_message_in_quotes_is_the_message() {
+        assert_eq!(
+            the_message_of_the_commit("\"fix: 修好空指针\""),
+            "fix: 修好空指针"
+        );
+        assert_eq!(
+            the_message_of_the_commit("`fix: 修好空指针`"),
+            "fix: 修好空指针"
+        );
+    }
+
+    #[test]
+    fn a_scope_may_be_in_the_message() {
+        assert_eq!(
+            the_message_of_the_commit("refactor(ui): 把面板拆开"),
+            "refactor(ui): 把面板拆开"
+        );
+    }
+
+    #[test]
+    fn the_answer_may_say_in_which_line_the_message_is() {
+        let answer = "提交信息：fix: 修好空指针";
+        assert_eq!(the_message_of_the_commit(answer), "fix: 修好空指针");
+    }
+
+    #[test]
+    fn an_answer_without_a_message_gives_its_first_line_of_words() {
+        let answer = "把空指针修好了，改了三个地方。";
+        assert_eq!(
+            the_message_of_the_commit(answer),
+            "把空指针修好了，改了三个地方。"
+        );
+        assert_eq!(the_message_of_the_commit(""), "");
+    }
+
+    #[test]
+    fn a_title_of_markdown_is_not_a_message() {
+        let answer = "# 提交信息\n\n这个改动修了空指针。";
+        assert_eq!(the_message_of_the_commit(answer), "这个改动修了空指针。");
     }
 }

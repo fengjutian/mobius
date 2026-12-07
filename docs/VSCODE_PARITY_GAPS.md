@@ -64,7 +64,8 @@
 | 第 11 批 | P2-4 快速打开的 `>`/`:` 前缀 | ✅ 已补 |
 | 第 12 批 | P2-9 Git：hunk 级 stage/unstage | ✅ 已补 |
 | 第 13 批 | P2-9 Git：三方 diff · amend · merge · rebase · stash | ✅ 已补 |
-| 未动 | P2-10 ～ P2-23 | ⬜ 未做 |
+| 第 14 批 | P2-10 提交信息框：生成 + 历史复用 | ✅ 已补 |
+| 未动 | P2-11 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -116,7 +117,7 @@ P2-6、P2-7 本来就是 ✅，剩下的 P2-9 ～ P2-23 一条未动。
 | P2-7 | **工作区设置只有字号生效** | 原来：`crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | ✅ 认 10 个键：`editor.fontSize`/`formatOnSave`/`formatOnType`/`files.trimTrailingWhitespace`/`files.autoSave`/`files.autoSaveDelay`/`workbench.colorTheme`/`editor.tabSize`/`editor.insertSpaces`/`editor.detectIndentation`，全部生效 | `vs/workbench/services/configuration/common/configurationModels.ts` |
 | P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
 | P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | ✅ **hunk 级**：改动面板按 Enter 进到「一处一处的改动」，S 只把**挑的那一处**放进暂存区、U 只把它拿出来（文件本身一个字不动）；**三方 diff**：分支页按 D 看出「共同点 / 我们这边 / 他们那边」；**amend**（A 改上一次的提交说明）、**merge**（M）、**rebase**（R）、**stash**（Z 放起来 / X 取回来），合并不了或变基不了时 K 能放弃 | `vs/workbench/contrib/scm/common/scmService.ts` |
-| P2-10 | **提交信息框是空的** | `lib.rs:12449` 只弹一个空输入框，无生成、无历史复用 | — | `vs/workbench/contrib/scm/browser/scmViewPane.ts` |
+| P2-10 | **提交信息框是空的** | 原来：`lib.rs` 的 `open_source_control_commit_input` 只弹一个空输入框，无生成、无历史复用 | ✅ 提交框能**生成**（`git.generateCommitMessage` 的答案落进框里，可以改完再提交），也能**复用**：↑/↓ 在这个仓库写过的提交说明之间走（像 shell 走命令历史），说明存在会话旁的 `commit-messages.json`，**按仓库分开** | `vs/workbench/contrib/scm/common/scmService.ts`（`SCMInput` 的 `HistoryNavigator2`） |
 | P2-11 | **任务系统只有一个「构建」按钮** | `crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | — | `vs/workbench/contrib/tasks/browser/taskService.ts` |
 | P2-12 | **终端单实例、无 profile、无 shell integration** | `lib.rs:679` `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:268` 硬编码 `cmd.exe`/`sh` | — | `vs/platform/terminal/common/terminalProfiles.ts` |
 | P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | — | `vs/workbench/contrib/debug/browser/debugAdapterManager.ts` |
@@ -145,8 +146,10 @@ P2-5 文件树多选与角标：**已全部补完**——多选与键盘导航�
 「fuzzy 搜索与最近使用」「改键落盘」「context key 与 when 表达式」与「设置作用域」。）
 
 **第 3 批（生态与工程化）**
-P2-9 Git hunk 级 · P2-11 任务系统 · P2-12 终端 profile ·
-P2-13 DAP 异常断点 · P2-14 扩展贡献点。
+P2-9 Git hunk 级 · P2-10 提交信息框：**这两条已补**——hunk 级暂存、三方 diff、
+amend/merge/rebase/stash 见上面「Git：一处一处地暂存」与「Git：分支之间的事」，
+提交说明的生成与复用见下面「提交说明：生成与复用」。
+剩下：P2-11 任务系统 · P2-12 终端 profile · P2-13 DAP 异常断点 · P2-14 扩展贡献点。
 
 ---
 
@@ -508,6 +511,37 @@ VS Code 里没有同名的键：`editorUndo` / `editorRedo`（VS Code 叫 `canUn
 
 **放弃要两条命令**：合并的放弃和变基的放弃是两回事（`merge --abort` 与
 `rebase --abort`），所以 K 两个都试，哪个算数就用哪个。
+
+### 提交说明：生成与复用
+
+VS Code 的提交框（`scmService.ts` 的 `SCMInput`）有两件我们原来一样都没有：
+**它是空的**，而且**写过的说明留不下来**。现在两件都补上了。
+
+**生成**：命令 `git.generateCommitMessage` 把要提交的改动交给 agent，答案
+**落进提交框**，不是停在 agent 面板里等人手抄。落进去的是**能改的**：框照旧
+开着，人读过、改过，回车才提交。
+
+答案里的话要洗一遍才进框（`ai_ask::the_message_of_the_commit`）：跳过代码围栏、
+跳过 markdown 标题、剥掉首尾的引号，取第一条像 Conventional Commits 的行
+（冒号前面是一小段小写的词：`feat` / `fix` / `refactor(ui)`，冒号后面有话说）；
+一条都不像时，退回答案的第一行——那也是一句说明，人可以改。
+
+**复用**：↑ 与 ↓ 在**这个仓库**写过的提交说明之间走，像 shell 走命令历史。
+- ↑ 往更老的走，↓ 往更新的走；走到头就不动了（最老的说明就是最老的）；
+- 人在框里写字，历史就放下了——写的是自己的话，不是别人的；
+- 走回来时，刚才写的那句话**原样回来**。
+
+**存哪儿**：会话旁边的 `commit-messages.json`
+（[workbench/commit_messages.rs](../crates/platform/src/workbench/commit_messages.rs)），
+**按仓库分开**。VS Code 也是按仓库分的（`SCMInputHistory` 的 key 是
+「provider 标签 + 仓库根」），只是它存在工作区存储里，我们存在会话旁边。
+
+**和 VS Code 不一样的地方**：VS Code 记的是**输入框里出现过的每一个值**
+（打字就存，存 100 条）；我们记的是**真的提交出去过的说明**（每个仓库 20 条）。
+少存的是没提交就丢掉的话，多存不了的是半句话。
+
+**这不是 `git log`**：`git log` 给的是已经提交上去的说明；这里给的是这个人
+在这个仓库里写过的说明——改过一次提交说明之后，旧的那句也还在。
 
 ### 片段：同编号的占位符一起填
 

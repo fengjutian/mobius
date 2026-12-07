@@ -72,6 +72,7 @@ pub mod index_process;
 #[path = "ui/search.rs"] mod search;
 #[path = "workbench/session.rs"] mod session;
 #[path = "workbench/recent.rs"] mod recent;
+#[path = "workbench/commit_messages.rs"] mod commit_messages;
 #[path = "workbench/agent_history.rs"] mod agent_history;
 #[path = "ui/settings.rs"] mod settings;
 #[path = "ui/shortcuts.rs"] mod shortcuts;
@@ -726,6 +727,24 @@ pub struct GitState {
     /// Changing the message of the last commit is a different thing from
     /// making a commit, and the box has to know which one it is for.
     commit_box_is_an_amend: bool,
+    /// Which message of the history the box is showing.
+    ///
+    /// The up and down keys walk through the messages that were written
+    /// before, the way a shell walks through the commands that were run.
+    /// `None` means the box is not showing a message of the history: it is
+    /// showing what the person is writing.
+    commit_box_history: Option<usize>,
+    /// What the person was writing when they walked into the history.
+    ///
+    /// It comes back when they walk out of it again: a message of the
+    /// history is not what they wrote.
+    commit_box_saved: Option<String>,
+    /// Whether the answer of the agent is wanted in the box.
+    ///
+    /// The agent is asked to write the message of a commit, and the answer
+    /// lands in the box that asks for it. The answer of anything else stays
+    /// in the panel of the agent.
+    waiting_for_the_message: bool,
 }
 
 /// 调试：适配器、断点、变量与调用栈、控制台与启动配置。
@@ -1191,6 +1210,13 @@ pub struct SessionState {
     /// person reaches for the same command and the same file every day, and
     /// the editor should not make them look for them again.
     recent: recent::Recent,
+    /// The messages of the commits that were made, by the repository.
+    ///
+    /// A person who commits many times a day writes similar messages, and
+    /// the box that asks for one should not make them write them again. The
+    /// messages are kept per repository: a message is about the code of
+    /// that repository.
+    commit_messages: commit_messages::CommitMessages,
     /// Whether the editor is putting a window back right now.
     ///
     /// The files of a window that is put back are not files that were opened
@@ -2048,6 +2074,7 @@ impl NativeApplication {
             session_state: SessionState {
                 recent_projects: Vec::new(),
                 recent: recent::Recent::default(),
+                commit_messages: commit_messages::CommitMessages::default(),
                 restoring_window: false,
                 last_remembered_state: String::new(),
                 open_workspace: None,
@@ -2199,6 +2226,9 @@ impl NativeApplication {
                 source_control: None,
                 commit_box: None,
                 commit_box_is_an_amend: false,
+                commit_box_history: None,
+                commit_box_saved: None,
+                waiting_for_the_message: false,
             },
 
             explorer_state: ExplorerState {
@@ -2713,6 +2743,22 @@ impl NativeApplication {
         }
     }
 
+    /// Writes the messages of the commits that were made down.
+    ///
+    /// They are kept next to the session, in a file of their own.
+    fn save_the_commit_messages(&mut self) {
+        let Some(path) = self.session_state.session_path
+            .as_ref()
+            .map(|session| session.with_file_name(commit_messages::FILE_NAME))
+        else {
+            return;
+        };
+        let result = commit_messages::write(&path, &self.session_state.commit_messages);
+        if let Err(error) = result {
+            self.note(&error);
+        }
+    }
+
     /// Gives the breakpoints of a file new places.
     ///
     /// The anchors of a file that was closed died with its buffer; when the
@@ -2884,6 +2930,14 @@ impl NativeApplication {
             self.note(&error);
         }
         self.session_state.recent = list;
+        // The messages of the commits that were made are read as well: the
+        // box that asks for one can offer them again.
+        let (messages, errors) =
+            commit_messages::read(&path.with_file_name(commit_messages::FILE_NAME));
+        for error in errors {
+            self.note(&error);
+        }
+        self.session_state.commit_messages = messages;
         self.session_state.session_path = Some(path);
     }
 
@@ -7547,6 +7601,7 @@ impl NativeApplication {
         if was_running {
             self.remember_the_finished_turn();
             self.remember_the_work_of_the_question();
+            self.take_the_generated_message();
         }
         arrived
     }
@@ -12564,6 +12619,9 @@ impl NativeApplication {
     /// Starts an agent turn with a question written by the user.
     fn start_agent_turn_with_prompt(&mut self, prompt: String) -> bool {
         self.agent_state.agent_panel_open = true;
+        // The answer of this turn is not the message of a commit: the box
+        // that asks for one is not waiting for it.
+        self.git_state.waiting_for_the_message = false;
         if prompt.trim().is_empty() {
             self.agent_state.agent_error = Some("请输入问题后再发送".to_owned());
             return false;
@@ -12797,7 +12855,58 @@ impl NativeApplication {
             return;
         };
         let question = ai_ask::about_the_commit_message(&diff);
-        self.ask_the_agent_about(question);
+        let asked = self.ask_the_agent_about(question);
+        // The question waits for the agent when it is still starting up: the
+        // answer comes either way, and it belongs in the box that asks for
+        // the message.
+        if asked || self.agent_state.starting_agent.is_some() {
+            self.git_state.waiting_for_the_message = true;
+        }
+    }
+
+    /// Puts the message that the agent wrote into the box that asks for it.
+    ///
+    /// The answer of the agent is not the message: there may be talk around
+    /// it. The message that is found lands in the box, where the person can
+    /// read it and change it before the commit is made.
+    fn take_the_generated_message(&mut self) {
+        if !self.git_state.waiting_for_the_message {
+            return;
+        }
+        let Some(session) = self.agent_state.agent.as_ref() else {
+            self.git_state.waiting_for_the_message = false;
+            return;
+        };
+        if session.is_running() {
+            // The agent is still working: the answer is not here yet.
+            return;
+        }
+        let answer = session.panel().transcript.clone();
+        self.git_state.waiting_for_the_message = false;
+        if answer.trim().is_empty() {
+            self.status = Some("agent 没有回答".to_owned());
+            return;
+        }
+        self.put_the_message_into_the_box(&answer);
+    }
+
+    /// Puts the message of a commit into the box that asks for it.
+    ///
+    /// The message lands in a box that can be changed: the person reads it
+    /// and writes it the way they want it. It is not made straight away.
+    fn put_the_message_into_the_box(&mut self, answer: &str) -> bool {
+        let message = ai_ask::the_message_of_the_commit(answer);
+        if message.trim().is_empty() {
+            self.status = Some("agent 没有写出提交说明".to_owned());
+            return false;
+        }
+        let mut box_ = RenameBox::message("提交说明");
+        box_.set_text(&message);
+        self.git_state.commit_box = Some(box_);
+        self.git_state.commit_box_is_an_amend = false;
+        self.leave_the_commit_history();
+        self.status = Some("写好了提交说明，可以改，改完回车提交".to_owned());
+        true
     }
 
     /// Asks the agent why the program stopped where it stopped.
@@ -14402,7 +14511,8 @@ impl NativeApplication {
     /// Opens the commit-message input while the source-control side bar stays visible.
     fn open_source_control_commit_input(&mut self) {
         self.git_state.commit_box = Some(RenameBox::message("提交说明"));
-        self.status = Some("写提交说明，Enter 提交，Esc 取消".to_owned());
+        self.leave_the_commit_history();
+        self.status = Some("写提交说明，Enter 提交，Esc 取消，↑↓ 翻旧说明".to_owned());
     }
 
     /// Reads the diff of the file that is picked, or of the commit that is
@@ -14660,8 +14770,9 @@ impl NativeApplication {
                             break 'keys;
                         }
                         self.git_state.commit_box = Some(RenameBox::message("提交说明"));
+                        self.leave_the_commit_history();
                         self.git_state.commit_box_is_an_amend = false;
-                        self.status = Some("写提交说明，回车确认，Esc 取消".to_owned());
+                        self.status = Some("写提交说明，回车确认，Esc 取消，↑↓ 翻旧说明".to_owned());
                     }
                     Some('a') => {
                         // The message of the last commit is changed: the
@@ -14670,8 +14781,9 @@ impl NativeApplication {
                             break 'keys;
                         }
                         self.git_state.commit_box = Some(RenameBox::message("改提交说明"));
+                        self.leave_the_commit_history();
                         self.git_state.commit_box_is_an_amend = true;
-                        self.status = Some("写上一次提交的新说明，回车确认，Esc 取消".to_owned());
+                        self.status = Some("写上一次提交的新说明，回车确认，Esc 取消，↑↓ 翻旧说明".to_owned());
                     }
                     Some('z') => {
                         // The changes that are not committed are put away.
@@ -15435,22 +15547,40 @@ impl NativeApplication {
             Key::Named(NamedKey::Escape) => {
                 self.status = Some("取消了提交".to_owned());
                 keep = false;
+                self.leave_the_commit_history();
             }
             Key::Named(NamedKey::Enter) => {
                 keep = false;
+                self.leave_the_commit_history();
                 self.commit_staged(commit.text());
             }
-            Key::Named(NamedKey::Backspace) => commit.backspace(),
-            Key::Named(NamedKey::Delete) => commit.delete(),
+            Key::Named(NamedKey::Backspace) => {
+                self.leave_the_commit_history();
+                commit.backspace();
+            }
+            Key::Named(NamedKey::Delete) => {
+                self.leave_the_commit_history();
+                commit.delete();
+            }
             Key::Named(NamedKey::ArrowLeft) => commit.left(),
             Key::Named(NamedKey::ArrowRight) => commit.right(),
             Key::Named(NamedKey::Home) => commit.home(),
             Key::Named(NamedKey::End) => commit.end(),
+            // The up and down keys walk through the messages that were
+            // written before, the way a shell walks through the commands
+            // that were run.
+            Key::Named(NamedKey::ArrowUp) => self.walk_the_commit_history(&mut commit, true),
+            Key::Named(NamedKey::ArrowDown) => self.walk_the_commit_history(&mut commit, false),
             // The window system names the space bar instead of making it a
             // character: without this arm no message could have a word in it.
-            Key::Named(NamedKey::Space) => commit.type_text(" "),
+            Key::Named(NamedKey::Space) => {
+                self.leave_the_commit_history();
+                commit.type_text(" ");
+            }
             Key::Character(character) if !self.modifiers.control_key() => {
                 let character = character.as_ref();
+                // The person is writing a message of their own now.
+                self.leave_the_commit_history();
                 if character.chars().any(char::is_control) {
                     // The key did not produce text of its own; the text of the
                     // event is what the user typed.
@@ -15467,6 +15597,73 @@ impl NativeApplication {
             self.git_state.commit_box = Some(commit);
         }
         true
+    }
+
+    /// Walks through the messages of the commits that were made.
+    ///
+    /// The up key goes to the older ones and the down key to the newer
+    /// ones, the way a shell walks through the commands that were run. The
+    /// text that was being written comes back when the walk leaves the
+    /// history: a message of the history is not what the person wrote.
+    fn walk_the_commit_history(&mut self, commit: &mut RenameBox, older: bool) {
+        let Some(root) = self.the_root_of_the_session() else {
+            self.status = Some("这个文件不在 git 仓库里".to_owned());
+            return;
+        };
+        let messages = self
+            .session_state
+            .commit_messages
+            .the_messages_of(&root)
+            .to_vec();
+        if messages.is_empty() {
+            self.status = Some("这个仓库还没有写过提交说明".to_owned());
+            return;
+        }
+        let current = self.git_state.commit_box_history;
+        let next = if older {
+            match current {
+                // From the text that is being written to the newest message.
+                None => Some(0),
+                // From one message to the one before it.
+                Some(index) if index + 1 < messages.len() => Some(index + 1),
+                // The oldest message is the oldest one there is.
+                Some(_) => return,
+            }
+        } else {
+            match current {
+                // The text that is being written is the newest thing there is.
+                None => return,
+                // From one message to the one after it.
+                Some(index) if index > 0 => Some(index - 1),
+                // From the newest message back to the text that was written.
+                Some(_) => None,
+            }
+        };
+        let text = match next {
+            Some(index) => {
+                if older && current.is_none() {
+                    // The text that was being written is put aside: it comes
+                    // back when the walk leaves the history.
+                    self.git_state.commit_box_saved = Some(commit.text().to_owned());
+                }
+                self.git_state.commit_box_history = Some(index);
+                messages[index].clone()
+            }
+            None => {
+                self.git_state.commit_box_history = None;
+                self.git_state.commit_box_saved.take().unwrap_or_default()
+            }
+        };
+        commit.set_text(&text);
+    }
+
+    /// Forgets where in the history of the messages the box was.
+    ///
+    /// The person is writing a message of their own now: the messages that
+    /// were written before are not what is in the box.
+    fn leave_the_commit_history(&mut self) {
+        self.git_state.commit_box_history = None;
+        self.git_state.commit_box_saved = None;
     }
 
     /// Commits what is in the staging area.
@@ -15492,6 +15689,9 @@ impl NativeApplication {
         };
         match said {
             Ok(said) => {
+                // The message is remembered: the next commit of this
+                // repository may want the same words.
+                self.remember_the_commit_message(&root, message);
                 if self.git_state.git.is_some() {
                     self.git_state.git = self.load_git_panel(&root, GitView::Files).ok();
                 } else if let Ok(status) = git::status(&root) {
@@ -15509,6 +15709,15 @@ impl NativeApplication {
                 format!("提交没成：{error}")
             }),
         }
+    }
+
+    /// Remembers the message of a commit that was made.
+    ///
+    /// The messages are kept per repository, next to the session: the box
+    /// that asks for one can offer them again.
+    fn remember_the_commit_message(&mut self, root: &std::path::Path, message: &str) {
+        self.session_state.commit_messages.remember(root, message);
+        self.save_the_commit_messages();
     }
 
     /// Gives the keyboard back to the editor.
@@ -27652,6 +27861,15 @@ mod tests {
         })
     }
 
+    /// The text that is in the box that asks for the message of a commit.
+    fn the_message_in_the_box(app: &NativeApplication) -> String {
+        app.git_state
+            .commit_box
+            .as_ref()
+            .map(|box_| box_.text().to_owned())
+            .unwrap_or_default()
+    }
+
     #[test]
     fn the_letter_a_changes_the_message_of_the_last_commit() {
         let Some((directory, file)) = git_project("git-amend-panel") else {
@@ -27671,6 +27889,140 @@ mod tests {
         assert_eq!(commits[0].message, "ne", "the message of the last commit changed");
         // There is still only one commit: it was made again, not made twice.
         assert_eq!(git::commits(&directory, 10).expect("the commits are read").len(), 1);
+    }
+
+    #[test]
+    fn the_message_of_a_commit_is_remembered() {
+        let Some((directory, file)) = git_project("git-commit-message") else {
+            return;
+        };
+        fs::write(&file, "the second line\n").expect("the file is changed");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.open_git_panel();
+        // The file goes into the staging area.
+        app.handle_git_key(&character("s"), None);
+        // The letter c opens the box that asks for the message.
+        app.handle_git_key(&character("c"), None);
+        assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
+        app.handle_git_key(&character("fix: 修好空指针"), None);
+        app.handle_git_key(&named(NamedKey::Enter), None);
+
+        let commits = git::commits(&directory, 1).expect("the commits are read");
+        assert_eq!(commits[0].message, "fix: 修好空指针", "the commit is made");
+        // The message is remembered: the next commit of this repository may
+        // want the same words.
+        let root = app.the_root_of_the_session().expect("the repository is there");
+        assert_eq!(
+            app.session_state.commit_messages.the_messages_of(&root),
+            &["fix: 修好空指针".to_owned()]
+        );
+    }
+
+    #[test]
+    fn the_up_and_down_keys_walk_through_the_messages_that_were_written() {
+        let Some((_, file)) = git_project("git-commit-history") else {
+            return;
+        };
+        fs::write(&file, "the second line\n").expect("the file is changed");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.open_git_panel();
+        let root = app.the_root_of_the_session().expect("the repository is there");
+        app.session_state
+            .commit_messages
+            .remember(&root, "fix: 修好空指针");
+        app.session_state
+            .commit_messages
+            .remember(&root, "feat: 加上命令面板");
+
+        // The letter c opens the box that asks for the message.
+        app.handle_git_key(&character("c"), None);
+        assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
+
+        // The up key goes to the newest message, and then to the one before.
+        app.handle_git_key(&named(NamedKey::ArrowUp), None);
+        assert_eq!(the_message_in_the_box(&app), "feat: 加上命令面板");
+        app.handle_git_key(&named(NamedKey::ArrowUp), None);
+        assert_eq!(the_message_in_the_box(&app), "fix: 修好空指针");
+        // The oldest message is the oldest one there is.
+        app.handle_git_key(&named(NamedKey::ArrowUp), None);
+        assert_eq!(the_message_in_the_box(&app), "fix: 修好空指针");
+
+        // The down key goes back to the newer messages.
+        app.handle_git_key(&named(NamedKey::ArrowDown), None);
+        assert_eq!(the_message_in_the_box(&app), "feat: 加上命令面板");
+        app.handle_git_key(&named(NamedKey::ArrowDown), None);
+        assert_eq!(
+            the_message_in_the_box(&app),
+            "",
+            "the text that was being written comes back"
+        );
+    }
+
+    #[test]
+    fn what_the_person_writes_is_not_a_message_of_the_history() {
+        let Some((_, file)) = git_project("git-commit-history-typed") else {
+            return;
+        };
+        fs::write(&file, "the second line\n").expect("the file is changed");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.open_git_panel();
+        let root = app.the_root_of_the_session().expect("the repository is there");
+        app.session_state
+            .commit_messages
+            .remember(&root, "fix: 修好空指针");
+        app.handle_git_key(&character("c"), None);
+        app.handle_git_key(&named(NamedKey::ArrowUp), None);
+        assert_eq!(the_message_in_the_box(&app), "fix: 修好空指针");
+
+        // The person types: the message of the history is not what is in the
+        // box any more.
+        app.handle_git_key(&character("x"), None);
+        assert_eq!(the_message_in_the_box(&app), "fix: 修好空指针x");
+        assert!(
+            app.git_state.commit_box_history.is_none(),
+            "the walk through the history is over"
+        );
+    }
+
+    #[test]
+    fn the_message_that_the_agent_wrote_lands_in_the_box() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+
+        // The answer of the agent is not the message: there is talk around it.
+        let answer = "Sure, here it is:\n\n```\nfix: 修好空指针\n```\n";
+        assert!(app.put_the_message_into_the_box(answer), "the message is found");
+        assert_eq!(the_message_in_the_box(&app), "fix: 修好空指针");
+        // The commit is not made straight away: the message is in a box that
+        // can be changed.
+        assert!(!app.git_state.commit_box_is_an_amend);
+        assert!(
+            app.git_state.commit_box_history.is_none(),
+            "the message is not one of the history"
+        );
+    }
+
+    #[test]
+    fn an_answer_without_a_message_does_not_open_the_box() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+
+        assert!(!app.put_the_message_into_the_box("   "), "there is no message");
+        assert!(app.git_state.commit_box.is_none(), "no box was opened");
+    }
+
+    #[test]
+    fn the_answer_of_another_question_does_not_land_in_the_box() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.git_state.waiting_for_the_message = true;
+
+        // Another question is asked: the box is not waiting for its answer.
+        app.start_agent_turn_with_prompt("hello".to_owned());
+        assert!(
+            !app.git_state.waiting_for_the_message,
+            "the box is not waiting for an answer that is not its own"
+        );
     }
 
     #[test]
