@@ -64,6 +64,11 @@ pub struct LaunchRequest {
     /// Without it the adapter decides, and the program may look for its own
     /// files somewhere else than where it is.
     pub cwd: Option<String>,
+    /// The kind of the debugger: `node`, `python`.
+    ///
+    /// It is the `type` that VS Code writes in `launch.json`, and it is the
+    /// name the adapter is chosen by.
+    pub kind: Option<String>,
     /// The fields that belong to the adapter alone.
     pub extra: BTreeMap<String, Value>,
 }
@@ -101,6 +106,9 @@ impl LaunchRequest {
         });
         if let Some(cwd) = &self.cwd {
             arguments["cwd"] = json!(cwd);
+        }
+        if let Some(kind) = &self.kind {
+            arguments["type"] = json!(kind);
         }
         for (name, value) in &self.extra {
             arguments[name] = value.clone();
