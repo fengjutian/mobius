@@ -867,4 +867,18 @@ mod tests {
             "the editor has to work the word out itself"
         );
     }
+    #[test]
+    fn the_launch_request_says_the_kind_of_the_debugger() {
+        let mut request = LaunchRequest::new("C:/work/main.exe");
+        request.kind = Some("one".to_owned());
+        let arguments = request.to_arguments();
+        assert_eq!(arguments["type"], "one");
+    }
+
+    #[test]
+    fn a_launch_request_without_a_kind_does_not_say_one() {
+        let request = LaunchRequest::new("C:/work/main.exe");
+        let arguments = request.to_arguments();
+        assert!(arguments.get("type").is_none(), "got {arguments}");
+    }
 }

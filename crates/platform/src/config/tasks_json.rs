@@ -123,7 +123,33 @@ pub struct TaskDefinition {
     pub detail: Option<String>,
     /// Whether the task is kept out of the list.
     pub hidden: bool,
+    /// The fields of the task that belong to the extension.
+    ///
+    /// A task of a kind that an extension brings has fields of its own: they
+    /// are the ones the extension asked for, and they are handed to the
+    /// extension when the task is run.
+    pub properties: BTreeMap<String, Value>,
 }
+
+/// The fields of a task that the editor reads itself.
+///
+/// The fields that are not in here belong to the extension that brings the
+/// kind of the task.
+const THE_EDITOR_OWNS: &[&str] = &[
+    "label",
+    "type",
+    "command",
+    "args",
+    "options",
+    "group",
+    "dependsOn",
+    "dependsOrder",
+    "problemMatcher",
+    "presentation",
+    "isBackground",
+    "detail",
+    "hide",
+];
 
 /// The tasks of the project.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -201,7 +227,16 @@ fn the_definition_of(task: &Value) -> Result<TaskDefinition, String> {
         return Err("没有名字".to_owned());
     };
     let kind = the_kind_of(task["type"].as_str());
-    let command = the_command_of(&task["command"])?;
+    // A task of a kind that only an extension knows is run by that
+    // extension: the command in the file names the command of the extension,
+    // and it may be left out.
+    let command = match kind {
+        TaskKind::Other(_) => match task.get("command") {
+            None | Some(Value::Null) => String::new(),
+            Some(command) => the_command_of(command)?,
+        },
+        _ => the_command_of(&task["command"])?,
+    };
     let args = the_arguments_of(&task["args"]);
     let cwd = task["options"]["cwd"]
         .as_str()
@@ -220,6 +255,18 @@ fn the_definition_of(task: &Value) -> Result<TaskDefinition, String> {
         .filter(|detail| !detail.is_empty())
         .map(str::to_owned);
     let hidden = task["hide"].as_bool().unwrap_or(false);
+    // The fields that are not the editor's own belong to the extension that
+    // brings the kind of the task.
+    let properties: BTreeMap<String, Value> = task
+        .as_object()
+        .map(|table| {
+            table
+                .iter()
+                .filter(|(name, _)| !THE_EDITOR_OWNS.contains(&name.as_str()))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(TaskDefinition {
         label: label.to_owned(),
         kind,
@@ -234,6 +281,7 @@ fn the_definition_of(task: &Value) -> Result<TaskDefinition, String> {
         is_background,
         detail,
         hidden,
+        properties,
     })
 }
 
@@ -686,5 +734,42 @@ mod tests {
         let (tasks, errors) = read(&folder.join(FILE_NAME));
         assert!(errors.is_empty(), "got {errors:?}");
         assert!(tasks.tasks.is_empty());
+    }
+    #[test]
+    fn a_task_of_a_kind_that_only_an_extension_knows_may_have_no_command() {
+        // The extension runs the task: the file does not have to say how.
+        let (tasks, errors) = parse(
+            r#"{
+              "version": "2.0.0",
+              "tasks": [
+                {
+                  "label": "build",
+                  "type": "one",
+                  "script": "build.js"
+                }
+              ]
+            }"#,
+        );
+        assert!(errors.is_empty(), "got {errors:?}");
+        assert_eq!(tasks.tasks.len(), 1);
+        assert_eq!(tasks.tasks[0].kind, TaskKind::Other("one".to_owned()));
+        assert_eq!(tasks.tasks[0].command, "");
+        // The fields that are not the editor's own belong to the extension.
+        assert_eq!(
+            tasks.tasks[0].properties.get("script"),
+            Some(&Value::String("build.js".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_task_of_the_kinds_the_editor_knows_still_needs_a_command() {
+        let (tasks, errors) = parse(
+            r#"{
+              "version": "2.0.0",
+              "tasks": [ { "label": "build", "type": "shell" } ]
+            }"#,
+        );
+        assert!(tasks.tasks.is_empty(), "the task is not kept");
+        assert!(!errors.is_empty(), "the mistake is named");
     }
 }

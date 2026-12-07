@@ -123,7 +123,7 @@ fn a_command_loads_its_extension_first_and_is_run_afterwards() {
     let mut session = a_session(&[]);
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
-        .run_command("one.go", &extension)
+        .run_command("one.go", &extension, serde_json::Value::Null)
         .expect("the command is asked for");
 
     let events = wait_for(&mut session, |events| {
@@ -151,7 +151,7 @@ fn a_command_of_an_extension_that_is_already_loaded_is_run_right_away() {
     let mut session = a_session(&[]);
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
-        .run_command("one.go", &extension)
+        .run_command("one.go", &extension, serde_json::Value::Null)
         .expect("the command is asked for");
     wait_for(&mut session, |events| {
         answered(events, &Subject::Activate("one".to_owned())).is_some()
@@ -159,7 +159,7 @@ fn a_command_of_an_extension_that_is_already_loaded_is_run_right_away() {
 
     // The second command does not load the extension again.
     session
-        .run_command("one.twice", &extension)
+        .run_command("one.twice", &extension, serde_json::Value::Null)
         .expect("the command is asked for");
     let events = wait_for(&mut session, |events| {
         answered(events, &Subject::Command("one.twice".to_owned())).is_some()
@@ -229,7 +229,7 @@ fn an_extension_that_cannot_be_loaded_says_why_the_command_did_not_run() {
     let mut session = a_session(&["--fail-activate".to_owned()]);
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
-        .run_command("one.go", &extension)
+        .run_command("one.go", &extension, serde_json::Value::Null)
         .expect("the command is asked for");
 
     let events = wait_for(&mut session, |events| {
@@ -251,7 +251,7 @@ fn a_question_of_the_host_is_handed_over_and_answered() {
     let mut session = a_session(&["--ask-editor".to_owned()]);
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
-        .run_command("one.go", &extension)
+        .run_command("one.go", &extension, serde_json::Value::Null)
         .expect("the command is asked for");
 
     // The host asks the editor something: the question comes with the
@@ -311,7 +311,7 @@ fn a_host_that_is_gone_is_seen() {
 fn an_extension_is_loaded(session: &mut HostSession) {
     let extension = LoadedExtension::new("one", "C:/ext/one", "./main.js");
     session
-        .run_command("one.go", &extension)
+        .run_command("one.go", &extension, serde_json::Value::Null)
         .expect("the command is asked for");
     wait_for(session, |events| {
         answered(events, &Subject::Activate("one".to_owned())).is_some()

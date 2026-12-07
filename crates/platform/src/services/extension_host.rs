@@ -513,10 +513,7 @@ impl ExtensionDebugger {
     /// instance), that program is the one that is started and the adapter is
     /// its first argument — the way VS Code starts it too.
     pub fn the_adapter(&self) -> AdapterConfig {
-        let program = match self.program.as_deref() {
-            Some(program) => self.folder.join(program),
-            None => self.folder.clone(),
-        };
+        let program = self.the_program_of_the_adapter();
         match self.runtime.as_deref() {
             Some(runtime) => {
                 let mut args = self.runtime_args.clone();
@@ -528,6 +525,17 @@ impl ExtensionDebugger {
                 self.runtime_args.clone(),
             ),
         }
+    }
+
+    /// The program of the adapter, in the folder of the extension.
+    ///
+    /// The path is as the extension writes it: `./adapter.js` is the adapter
+    /// of the extension, and it is in its folder.
+    fn the_program_of_the_adapter(&self) -> PathBuf {
+        let Some(program) = self.program.as_deref() else {
+            return self.folder.clone();
+        };
+        self.folder.join(program.trim_start_matches("./"))
     }
 }
 
@@ -899,6 +907,31 @@ mod tests {
         an_extension_with_views(name, with_main, enabled, Vec::new())
     }
 
+    /// An extension that says what it brings, written as a manifest.
+    ///
+    /// The manifest is read the way the editor reads one: the test says what
+    /// the extension brings, and the editor's own types are made of it.
+    fn an_extension_that_says(name: &str, contributes: &str) -> Installed {
+        let text = format!(
+            r#"{{
+                "name": "{name}",
+                "displayName": "Extension {name}",
+                "version": "1.0.0",
+                "publisher": "codeweaver",
+                "engines": {{ "codeweaver": ">=0.10.0" }},
+                "main": "./main.js",
+                "contributes": {contributes}
+            }}"#
+        );
+        let loaded = codeweaver_extensions::parse(&text);
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        Installed {
+            folder: PathBuf::from(format!("C:/ext/{name}")),
+            manifest: loaded.manifest.expect("the manifest is whole"),
+            enabled: true,
+        }
+    }
+
     /// An extension that adds views to the side bar.
     fn an_extension_with_views(
         name: &str,
@@ -974,6 +1007,142 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_keys_the_extensions_bind_are_the_keys_of_their_commands() {
+        let extensions = vec![an_extension_that_says(
+            "one",
+            r#"{ "keybindings": [ { "key": "ctrl+alt+b", "command": "one.go" } ] }"#,
+        )];
+        let keybindings = keybindings_of(&extensions);
+        assert_eq!(keybindings.len(), 1);
+        assert_eq!(keybindings[0].key, "ctrl+alt+b");
+        assert_eq!(keybindings[0].command, "one.go");
+        assert_eq!(keybindings[0].extension, "Extension one");
+    }
+
+    #[test]
+    fn an_extension_that_is_off_binds_no_key() {
+        let mut extension = an_extension_that_says(
+            "one",
+            r#"{ "keybindings": [ { "key": "ctrl+alt+b", "command": "one.go" } ] }"#,
+        );
+        extension.enabled = false;
+        assert!(keybindings_of(&[extension]).is_empty());
+    }
+
+    #[test]
+    fn the_settings_the_extensions_bring_are_the_settings_of_the_editor() {
+        let extensions = vec![an_extension_that_says(
+            "one",
+            r#"{ "configuration": { "properties": {
+                "one.check": { "type": "boolean", "default": true }
+            } } }"#,
+        )];
+        let settings = settings_of(&extensions);
+        assert!(settings.refusals.is_empty(), "got {:?}", settings.refusals);
+        assert_eq!(settings.settings.len(), 1);
+        assert_eq!(settings.settings[0].name, "one.check");
+        assert_eq!(settings.settings[0].kind, "boolean");
+        assert_eq!(settings.settings[0].default, Some(Value::Bool(true)));
+    }
+
+    #[test]
+    fn a_setting_that_two_extensions_bring_is_the_one_that_comes_first() {
+        let extensions = vec![
+            an_extension_that_says(
+                "one",
+                r#"{ "configuration": { "properties": {
+                    "shared.check": { "type": "boolean" }
+                } } }"#,
+            ),
+            an_extension_that_says(
+                "two",
+                r#"{ "configuration": { "properties": {
+                    "shared.check": { "type": "boolean" }
+                } } }"#,
+            ),
+        ];
+        let settings = settings_of(&extensions);
+        assert_eq!(settings.settings.len(), 1);
+        assert_eq!(settings.settings[0].extension, "Extension one");
+        assert!(
+            settings
+                .refusals
+                .iter()
+                .any(|refusal| refusal.contains("shared.check")),
+            "got {:?}",
+            settings.refusals
+        );
+    }
+
+    #[test]
+    fn the_debuggers_the_extensions_bring_are_the_adapters_of_the_editor() {
+        let extensions = vec![an_extension_that_says(
+            "one",
+            r#"{ "debuggers": [ {
+                "type": "one",
+                "label": "One",
+                "program": "./adapter.js",
+                "runtime": "node"
+            } ] }"#,
+        )];
+        let debuggers = debuggers_of(&extensions);
+        assert!(debuggers.refusals.is_empty(), "got {:?}", debuggers.refusals);
+        assert_eq!(debuggers.debuggers.len(), 1);
+        assert_eq!(debuggers.debuggers[0].kind, "one");
+        // The adapter is the program of the extension, run by the program the
+        // extension says it runs in.
+        let adapter = debuggers.debuggers[0].the_adapter();
+        assert_eq!(adapter.program, "node");
+        assert_eq!(adapter.args.len(), 1);
+        assert!(
+            adapter.args[0].ends_with("adapter.js"),
+            "the adapter is the first argument of the program it runs in: {:?}",
+            adapter.args
+        );
+    }
+
+    #[test]
+    fn a_debugger_without_a_program_is_not_one() {
+        let extensions = vec![an_extension_that_says(
+            "one",
+            r#"{ "debuggers": [ { "type": "one", "label": "One" } ] }"#,
+        )];
+        let debuggers = debuggers_of(&extensions);
+        assert!(debuggers.debuggers.is_empty());
+        assert!(
+            debuggers
+                .refusals
+                .iter()
+                .any(|refusal| refusal.contains("没有程序")),
+            "got {:?}",
+            debuggers.refusals
+        );
+    }
+
+    #[test]
+    fn the_kinds_of_task_the_extensions_bring_are_the_kinds_of_the_editor() {
+        let extensions = vec![an_extension_that_says(
+            "one",
+            r#"{ "taskDefinitions": [ {
+                "type": "one",
+                "properties": { "program": { "type": "string" } },
+                "required": [ "program" ]
+            } ] }"#,
+        )];
+        let definitions = task_definitions_of(&extensions);
+        assert!(
+            definitions.refusals.is_empty(),
+            "got {:?}",
+            definitions.refusals
+        );
+        assert_eq!(definitions.definitions.len(), 1);
+        assert_eq!(definitions.definitions[0].kind, "one");
+        assert_eq!(
+            definitions.definitions[0].required,
+            vec!["program".to_owned()]
+        );
+    }
     #[test]
     fn the_commands_of_an_extension_are_the_commands_of_the_editor() {
         let commands = commands_of(&[an_extension("one", true, true)]);

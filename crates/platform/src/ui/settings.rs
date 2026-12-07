@@ -2312,4 +2312,51 @@ mod tests {
         assert_eq!(Scope::User.title(), "用户");
         assert_eq!(Scope::Workspace.title(), "工作区");
     }
+    #[test]
+    fn the_settings_of_the_extensions_are_on_the_page() {
+        let settings = vec![
+            ExtensionSetting {
+                name: "one.check".to_owned(),
+                kind: "boolean".to_owned(),
+                default: Some(serde_json::Value::Bool(true)),
+                description: Some("要不要检查".to_owned()),
+                choices: Vec::new(),
+                extension: "One".to_owned(),
+            },
+            ExtensionSetting {
+                name: "one.mode".to_owned(),
+                kind: "string".to_owned(),
+                default: Some(serde_json::Value::String("fast".to_owned())),
+                description: None,
+                choices: vec![serde_json::Value::String("fast".to_owned())],
+                extension: "One".to_owned(),
+            },
+        ];
+        let (page, refusals) = extension_settings(&settings);
+        assert!(refusals.is_empty(), "got {refusals:?}");
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].id, "one.check");
+        assert_eq!(page[0].category, EXTENSIONS);
+        assert_eq!(page[0].control.value(), Value::Flag(true));
+        assert_eq!(page[1].control.value(), Value::Text("fast".to_owned()));
+    }
+
+    #[test]
+    fn a_setting_the_editor_cannot_change_is_said_out_loud() {
+        let settings = vec![ExtensionSetting {
+            name: "one.list".to_owned(),
+            kind: "array".to_owned(),
+            default: None,
+            description: None,
+            choices: Vec::new(),
+            extension: "One".to_owned(),
+        }];
+        let (page, refusals) = extension_settings(&settings);
+        assert!(page.is_empty(), "the setting is not on the page");
+        assert_eq!(refusals.len(), 1);
+        assert!(
+            refusals[0].contains("one.list"),
+            "the setting that cannot be changed is named: {refusals:?}"
+        );
+    }
 }

@@ -263,7 +263,7 @@ fn a_real_host_loads_a_real_extension_and_runs_its_command() {
     let extension = extension_host::loaded_of(std::slice::from_ref(&installed), &command.extension_id)
         .expect("the extension is there");
     session
-        .run_command(&command.id, &extension)
+        .run_command(&command.id, &extension, serde_json::Value::Null)
         .expect("the command is asked for");
 
     let events = until(&mut session, "the command", |events| {
@@ -477,7 +477,7 @@ fn an_installed_extension_is_really_loaded_and_its_command_really_runs() {
     let extension = extension_host::loaded_of(std::slice::from_ref(&installed), &command.extension_id)
         .expect("the extension is there");
     session
-        .run_command(&command.id, &extension)
+        .run_command(&command.id, &extension, serde_json::Value::Null)
         .expect("the command is asked for");
     let events = until(&mut session, "the command", |events| {
         answer(events, &Subject::Command("one.go".to_owned())).is_some()

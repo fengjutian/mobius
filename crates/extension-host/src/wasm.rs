@@ -1114,7 +1114,7 @@ mod tests {
         // A command loads its extension first and runs afterwards.
         let extension = LoadedExtension::new("one", &spec.folder, "./one.wasm");
         session
-            .run_command("one.go", &extension)
+            .run_command("one.go", &extension, serde_json::Value::Null)
             .expect("the command is asked for");
         let events = wait_for(&mut session, |events| {
             answered(events, &Subject::Command("one.go".to_owned())).is_some()
@@ -1140,7 +1140,7 @@ mod tests {
 
         let extension = LoadedExtension::new("one", &spec.folder, "./one.wasm");
         session
-            .run_command("one.go", &extension)
+            .run_command("one.go", &extension, serde_json::Value::Null)
             .expect("the command is asked for");
         let events = wait_for(&mut session, |events| {
             answered(events, &Subject::Command("one.go".to_owned())).is_some()
@@ -1166,7 +1166,7 @@ mod tests {
         });
         let extension = LoadedExtension::new("one", &spec.folder, "./one.wasm");
         session
-            .run_command("one.go", &extension)
+            .run_command("one.go", &extension, serde_json::Value::Null)
             .expect("the command is asked for");
         wait_for(&mut session, |events| {
             answered(events, &Subject::Activate("one".to_owned())).is_some()

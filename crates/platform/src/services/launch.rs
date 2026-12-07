@@ -650,4 +650,24 @@ mod tests {
             Pick::Close
         );
     }
+    #[test]
+    fn the_kind_of_a_configuration_is_read() {
+        // The `type` is the name of the debugger: the extension that brings
+        // a debugger of that kind is the one that debugs.
+        let loaded = parse(
+            r#"{
+                "configurations": [
+                    { "name": "跑起来", "type": "one", "program": "${file}" }
+                ]
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        assert_eq!(loaded.configurations.len(), 1);
+        assert_eq!(loaded.configurations[0].kind.as_deref(), Some("one"));
+        let request = loaded.configurations[0].request(
+            Path::new("C:/work/main.rs"),
+            Path::new("C:/work"),
+        );
+        assert_eq!(request.kind.as_deref(), Some("one"));
+    }
 }

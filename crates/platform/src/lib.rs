@@ -11322,10 +11322,51 @@ impl NativeApplication {
                 (command.clone(), arguments)
             }
             tasks_json::TaskKind::Other(kind) => {
-                self.status = Some(format!(
-                    "任务「{}」是 {kind} 做的，只有扩展能跑",
-                    definition.label
-                ));
+                // A task of a kind that an extension brings is run by that
+                // extension: the command of the file names the command of the
+                // extension, and the fields of the task are handed to it.
+                let kinds = extension_host::task_definitions_of(&self.extensions_state.extensions);
+                let Some(definition_of_the_kind) =
+                    kinds.definitions.iter().find(|one| one.kind == *kind)
+                else {
+                    self.status = Some(format!(
+                        "任务「{}」是 {kind} 做的，没有扩展带来这种类型",
+                        definition.label
+                    ));
+                    return;
+                };
+                // The fields the extension asks for have to be there: a task
+                // without them cannot be run by the extension.
+                let missing: Vec<&str> = definition_of_the_kind
+                    .required
+                    .iter()
+                    .filter(|name| !definition.properties.contains_key(name.as_str()))
+                    .map(|name| name.as_str())
+                    .collect();
+                if !missing.is_empty() {
+                    self.status = Some(format!(
+                        "任务「{}」少了扩展 {} 要的 {}",
+                        definition.label,
+                        definition_of_the_kind.extension,
+                        missing.join("、")
+                    ));
+                    return;
+                }
+                if command.is_empty() {
+                    self.status = Some(format!(
+                        "任务「{}」是 {kind} 做的，扩展 {} 带来这种类型，但任务里没有说是哪个命令来跑",
+                        definition.label, definition_of_the_kind.extension
+                    ));
+                    return;
+                }
+                let properties = serde_json::Value::Object(
+                    definition
+                        .properties
+                        .iter()
+                        .map(|(name, value)| (name.clone(), value.clone()))
+                        .collect(),
+                );
+                self.run_an_extension_command_with(&command, properties);
                 return;
             }
         };
@@ -11377,6 +11418,9 @@ impl NativeApplication {
             return;
         }
         self.read_the_tasks_of_the_project();
+        // A task of a kind that an extension brings can be run: the
+        // extension that brings it is the one that runs it.
+        let kinds = extension_host::task_definitions_of(&self.extensions_state.extensions);
         let rows: Vec<task_picker::TaskRow> = self
             .tasks_state
             .task_definitions
@@ -11386,7 +11430,12 @@ impl NativeApplication {
             .map(|task| task_picker::TaskRow {
                 label: task.label.clone(),
                 detail: task.detail.clone().unwrap_or_else(|| task.command.clone()),
-                runnable: !matches!(task.kind, tasks_json::TaskKind::Other(_)),
+                runnable: match &task.kind {
+                    tasks_json::TaskKind::Other(kind) => {
+                        kinds.definitions.iter().any(|one| one.kind == *kind)
+                    }
+                    _ => true,
+                },
             })
             .collect();
         if rows.is_empty() {
@@ -18362,6 +18411,18 @@ impl NativeApplication {
     /// no program, the host is not there, the host says no. A command that
     /// is pressed and nothing happens is the one thing that must not be.
     fn run_an_extension_command(&mut self, id: &str) -> bool {
+        self.run_an_extension_command_with(id, serde_json::Value::Null)
+    }
+
+    /// Runs a command of an extension, with the arguments it is run with.
+    ///
+    /// The arguments are handed to the extension as they are: they are the
+    /// fields of the task when the command runs a task.
+    fn run_an_extension_command_with(
+        &mut self,
+        id: &str,
+        arguments: serde_json::Value,
+    ) -> bool {
         let Some(command) = self.extensions_state.extension_commands
             .iter()
             .find(|command| command.id == id)
@@ -18387,7 +18448,7 @@ impl NativeApplication {
             self.status = Some(format!("扩展 {} 不见了，命令 {} 跑不了", command.extension, command.id));
             return true;
         };
-        match session.run_command(&command.id, &extension) {
+        match session.run_command(&command.id, &extension, arguments) {
             Ok(()) => {
                 self.status = Some(format!("扩展 {} 正在跑 {}", command.extension, command.title));
             }
@@ -31710,7 +31771,56 @@ mod tests {
         (directory, extension)
     }
 
+
     #[test]
+    fn the_key_an_extension_binds_is_put_on_its_command() {
+        let directory = scratch_dir("extension-keybinding");
+        let extension = extensions::project_folder(&directory).join("one");
+        fs::create_dir_all(&extension).expect("the folder is made");
+        fs::write(
+            extension.join("extension.json"),
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                 "engines": { "codeweaver": ">=0.10.0" },
+                 "contributes": {
+                     "commands": [ { "command": "one.go", "title": "跑 One" } ],
+                     "keybindings": [ { "key": "ctrl+alt+b", "command": "one.go" } ]
+                 } }"#,
+        )
+        .expect("the manifest is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
+        app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+
+        let command = app.commands.get("one.go").expect("the command is there");
+        let key = command.keybinding.as_ref().expect("the key is on it");
+        assert_eq!(key.text(), "Ctrl+Alt+B");
+    }
+
+    #[test]
+    fn the_settings_of_an_extension_are_on_the_page_of_the_settings() {
+        let directory = scratch_dir("extension-settings");
+        let extension = extensions::project_folder(&directory).join("one");
+        fs::create_dir_all(&extension).expect("the folder is made");
+        fs::write(
+            extension.join("extension.json"),
+            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+                 "engines": { "codeweaver": ">=0.10.0" },
+                 "contributes": {
+                     "configuration": { "properties": {
+                         "one.check": { "type": "boolean", "default": true }
+                     } }
+                 } }"#,
+        )
+        .expect("the manifest is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
+        app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+
+        app.open_settings();
+        let page = app.settings_state.settings_page.as_ref().expect("the page is open");
+        let setting = page.setting("one.check").expect("the setting is there");
+        assert_eq!(setting.category, settings::EXTENSIONS);
+    }    #[test]
     fn the_extensions_section_lists_what_is_installed() {
         let (directory, _) = a_project_with_an_extension("extensions-view");
         let mut app = NativeApplication::new(None).expect("the application starts");
