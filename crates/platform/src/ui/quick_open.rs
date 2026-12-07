@@ -30,7 +30,36 @@ const TOP_GAP: f32 = 12.0;
 /// made easier to search by listing all of them.
 const MAX_FILES: usize = 5000;
 
-pub enum Command { None, Close, Open(PathBuf) }
+/// What the picker shows now.
+///
+/// The first character of the box says: a `>` asks for the commands of the
+/// editor, a `:` asks for a line of the file that is open, and anything else
+/// asks for the files of the project. The character stays in the box, and
+/// deleting it asks for the files again. This is what VS Code does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The files of the project.
+    Files,
+    /// The commands of the editor.
+    Commands,
+    /// A line of the file that is open.
+    Line,
+}
+
+/// What the picker wants the editor to do.
+pub enum Command {
+    /// Nothing.
+    None,
+    /// The picker is closed.
+    Close,
+    /// The file is opened.
+    Open(PathBuf),
+    /// The command with that id is run.
+    Run(String),
+    /// The caret goes to that line, and to that column of it when one is
+    /// named.
+    GoTo { line: u32, column: Option<u32> },
+}
 
 pub struct QuickOpen {
     input: RenameBox,
@@ -50,23 +79,31 @@ pub struct QuickOpen {
     /// They come before the others when nothing has been written: the person
     /// reaches for the same file every day.
     recent: Vec<PathBuf>,
+    /// The commands of the editor, for the `>` in the box.
+    ///
+    /// It is the same list the command palette shows: the picker does not
+    /// know about commands, it asks the panel of the commands for them.
+    commands: Option<CommandPalette>,
+    /// The lines of the file that is open, for the `:` in the box.
+    line: Option<GotoLine>,
 }
 
 impl QuickOpen {
     #[cfg(test)]
     pub fn new(roots: Vec<PathBuf>) -> Self {
-        Self::with_worktree(roots, &Worktree::default())
+        Self::with_worktree_and_recent(roots, &Worktree::default(), Vec::new(), None)
     }
 
     #[cfg(test)]
     pub fn with_worktree(roots: Vec<PathBuf>, worktree: &Worktree) -> Self {
-        Self::with_worktree_and_recent(roots, worktree, Vec::new())
+        Self::with_worktree_and_recent(roots, worktree, Vec::new(), None)
     }
 
     pub fn with_worktree_and_recent(
         roots: Vec<PathBuf>,
         worktree: &Worktree,
         recent: Vec<PathBuf>,
+        commands: Option<CommandPalette>,
     ) -> Self {
         let git_ignored: Vec<_> = roots
             .iter()
@@ -84,6 +121,8 @@ impl QuickOpen {
             next_refresh: Instant::now() + REFRESH_INTERVAL,
             refresh: None,
             recent,
+            commands,
+            line: None,
         };
         // The files that were opened lately come first.
         picker.shown = picker.in_the_order_of_use();
@@ -133,11 +172,68 @@ impl QuickOpen {
     pub fn selected(&self) -> usize { self.selected }
     pub fn input(&self) -> &RenameBox { &self.input }
 
+    /// What the box asks for now.
+    ///
+    /// The first character of the box says it: a `>` asks for the commands,
+    /// a `:` for a line of the file that is open.
+    pub fn mode(&self) -> Mode {
+        match self.input.text().chars().next() {
+            Some('>') => Mode::Commands,
+            Some(':') => Mode::Line,
+            _ => Mode::Files,
+        }
+    }
+
+    /// The name of the box, which says what it is asking for.
+    pub fn label(&self) -> &'static str {
+        match self.mode() {
+            Mode::Files => "快速打开",
+            Mode::Commands => "命令",
+            Mode::Line => "跳到行",
+        }
+    }
+
+    /// The text the list is filtered by: the text **after** the prefix.
+    ///
+    /// The prefix stays in the box: the person sees what they asked for, and
+    /// deleting it asks for something else.
+    fn the_needle(&self) -> &str {
+        let text = self.input.text();
+        match self.mode() {
+            Mode::Files => text,
+            Mode::Commands => text.strip_prefix('>').unwrap_or(text),
+            Mode::Line => text.strip_prefix(':').unwrap_or(text),
+        }
+    }
+
     /// How many files the list has now.
-    pub fn len(&self) -> usize { self.shown.len() }
+    pub fn len(&self) -> usize {
+        match self.mode() {
+            Mode::Files => self.shown.len(),
+            Mode::Commands => self
+                .commands
+                .as_ref()
+                .map_or(0, |commands| commands.rows().len()),
+            Mode::Line => self.line.as_ref().map_or(0, |line| line.len()),
+        }
+    }
 
     /// Whether the list has nothing to show.
-    pub fn is_empty(&self) -> bool { self.shown.is_empty() }
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+
+    /// Puts the lines of the file that is open in the box.
+    ///
+    /// The lines are read by the editor: the picker knows nothing about the
+    /// file, only about the numbers.
+    pub fn set_the_lines(&mut self, lines: Vec<String>) {
+        self.line = Some(GotoLine::new(lines));
+        self.filter();
+    }
+
+    /// Whether the box has the lines of the file that is open.
+    pub fn has_the_lines(&self) -> bool {
+        self.line.is_some()
+    }
 
     /// The file at that place in the list, counted from the top of the list.
     ///
@@ -147,11 +243,52 @@ impl QuickOpen {
         self.shown.get(row).and_then(|index| self.files.get(*index)).cloned()
     }
 
+    /// What is at that place in the list.
+    ///
+    /// It is a file, a command, or a line, according to what the box asks
+    /// for.
+    pub fn command_at(&self, row: usize) -> Command {
+        match self.mode() {
+            Mode::Files => self.path_at(row).map(Command::Open).unwrap_or(Command::None),
+            Mode::Commands => self
+                .commands
+                .as_ref()
+                .and_then(|commands| commands.command_at_row(row))
+                .map(|command| Command::Run(command.id.clone()))
+                .unwrap_or(Command::None),
+            Mode::Line => self
+                .line
+                .as_ref()
+                .and_then(|line| line.the_place_at(row))
+                .map(|(line, column)| Command::GoTo { line, column })
+                .unwrap_or(Command::None),
+        }
+    }
+
     pub fn place(&self, path: &Path) -> String {
         self.roots.iter().find_map(|root| path.strip_prefix(root).ok())
             .unwrap_or(path).to_string_lossy().replace('\\', "/")
     }
     fn filter(&mut self) {
+        match self.mode() {
+            Mode::Files => self.filter_the_files(),
+            Mode::Commands => {
+                let needle = self.the_needle().to_owned();
+                if let Some(commands) = self.commands.as_mut() {
+                    commands.set_the_text(&needle);
+                }
+            }
+            Mode::Line => {
+                let needle = self.the_needle().to_owned();
+                if let Some(line) = self.line.as_mut() {
+                    line.set_the_text(&needle);
+                }
+            }
+        }
+    }
+
+    /// Keeps the files that hold what is written.
+    fn filter_the_files(&mut self) {
         let query = self.input.text().trim();
         if query.is_empty() {
             // Nothing has been written: the files that were opened lately come
