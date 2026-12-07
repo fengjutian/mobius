@@ -161,6 +161,78 @@ impl NativeApplication {
             None => Vec::new(),
         };
         let mut changed = hints_changed || semantic_changed || lenses_changed || signature_changed;
+        changed |= self.handle_the_lsp_events(events);
+        changed |= self.handle_the_completion_lists(lists);
+        changed |= self.handle_the_resolved_items(resolved);
+        changed |= self.handle_the_resolved_code_actions(resolved_actions);
+        changed |= self.handle_the_hover_answers(locations);
+        changed |= self.handle_the_navigation_answers(places);
+        changed |= self.handle_the_highlights(highlights);
+        changed |= self.handle_the_document_symbols(document_symbols);
+        changed |= self.handle_the_workspace_symbols(workspace_symbols);
+        // The word at the caret is looked at again: the caret may have moved
+        // while the answer was on its way.
+        if self.ask_about_the_word_at_the_caret() {
+            changed = true;
+        }
+
+        // The formatting answers are put into the buffer. The edits of one
+        // answer are one change of the document.
+        let formattings = match self.language_state.server.as_ref() {
+            Some(server) => server.drain_formattings(),
+            None => Vec::new(),
+        };
+        changed |= self.handle_the_formatting_answers(formattings);
+
+        // The rename answers are put into the buffers. The edits of one file
+        // are one change of that file.
+        let renames = match self.language_state.server.as_ref() {
+            Some(server) => server.drain_renames(),
+            None => Vec::new(),
+        };
+        changed |= self.handle_the_rename_answers(renames);
+
+        // The answers of the on-type formatting are put into the buffer. The
+        // edits of one answer are one change of the document.
+        let on_type = match self.language_state.server.as_ref() {
+            Some(server) => server.drain_on_type_formattings(),
+            None => Vec::new(),
+        };
+        changed |= self.handle_the_on_type_answers(on_type);
+
+        // The prepare-rename answers say whether the place of the caret can
+        // be renamed, and which part of it is the thing to rename.
+        let prepared = match self.language_state.server.as_ref() {
+            Some(server) => server.drain_prepare_renames(),
+            None => Vec::new(),
+        };
+        changed |= self.handle_the_prepared_rename_answers(prepared);
+
+        // The code actions the server offers open the list of the things it
+        // can do about the place of the caret. Nothing is changed before the
+        // user has picked one.
+        let answers = match self.language_state.server.as_ref() {
+            Some(server) => server.drain_code_actions(),
+            None => Vec::new(),
+        };
+        changed |= self.handle_the_code_action_answers(answers);
+
+        // The answers of the commands that were run for the server.
+        let commands = match self.language_state.server.as_ref() {
+            Some(server) => server.drain_commands(),
+            None => Vec::new(),
+        };
+        changed |= self.handle_the_command_answers(commands);
+        changed
+    }
+
+    /// Handles what the server said about the document on screen.
+    ///
+    /// The events of the server are the answers it gives on its own: the
+    /// diagnostics of a document, the fact that it went away, and the
+    /// messages it wants to say.
+    pub(crate) fn handle_the_lsp_events(&mut self, events: Vec<LspEvent>) -> bool {
+        let mut changed = false;
         for event in events {
             match event {
                 LspEvent::Diagnostics { uri, diagnostics } => {
@@ -205,9 +277,18 @@ impl NativeApplication {
                 }
             }
         }
+        changed
+    }
 
-        // The completions the server offered, with the ones that do not
-        // match the word in front of the caret left out.
+    /// Handles the lists of completions the server offered.
+    ///
+    /// The completions the server offered, with the ones that do not
+    /// match the word in front of the caret left out.
+    pub(crate) fn handle_the_completion_lists(
+        &mut self,
+        lists: Vec<(i64, codeweaver_lsp::protocol::CompletionList)>,
+    ) -> bool {
+        let mut changed = false;
         for (id, list) in lists {
             if self.language_state.completion_request.as_ref().is_none_or(|(pending, _)| *pending != id) {
                 continue;
@@ -246,7 +327,15 @@ impl NativeApplication {
                 changed = true;
             }
         }
-        // The whole text about the items the person looked at.
+        changed
+    }
+
+    /// Handles the whole text about the items the person looked at.
+    pub(crate) fn handle_the_resolved_items(
+        &mut self,
+        resolved: Vec<Result<codeweaver_lsp::protocol::CompletionItem, codeweaver_lsp::LspError>>,
+    ) -> bool {
+        let mut changed = false;
         for answer in resolved {
             let Ok(item) = answer else {
                 continue;
@@ -259,7 +348,17 @@ impl NativeApplication {
                 changed = true;
             }
         }
-        // The whole of the thing the server offered: it is done now.
+        changed
+    }
+
+    /// Handles the code actions the server has finished with.
+    ///
+    /// The whole of the thing the server offered: it is done now.
+    pub(crate) fn handle_the_resolved_code_actions(
+        &mut self,
+        resolved_actions: Vec<Result<CodeAction, codeweaver_lsp::LspError>>,
+    ) -> bool {
+        let mut changed = false;
         for answer in resolved_actions {
             let Ok(action) = answer else {
                 continue;
@@ -274,43 +373,94 @@ impl NativeApplication {
             self.put_the_code_action_into_the_files(&action);
             changed = true;
         }
+        changed
+    }
+
+    /// Handles the answers of the question about the word at the caret.
+    pub(crate) fn handle_the_hover_answers(&mut self, locations: Vec<serde_json::Value>) -> bool {
+        let mut changed = false;
         for answer in locations {
             if self.language_state.hover_pending {
                 self.receive_hover_answer(answer);
             }
             changed = true;
         }
+        changed
+    }
+
+    /// Handles the answers of the questions about the places of the text.
+    pub(crate) fn handle_the_navigation_answers(
+        &mut self,
+        places: Vec<(
+            codeweaver_lsp::PlaceQuery,
+            Result<Vec<codeweaver_lsp::protocol::Location>, codeweaver_lsp::LspError>,
+        )>,
+    ) -> bool {
+        let mut changed = false;
         for (query, answer) in places {
             self.receive_navigation_answer(query, answer);
             changed = true;
         }
+        changed
+    }
+
+    /// Handles the places the server lit up.
+    pub(crate) fn handle_the_highlights(
+        &mut self,
+        highlights: Vec<
+            Result<Vec<codeweaver_lsp::protocol::DocumentHighlight>, codeweaver_lsp::LspError>,
+        >,
+    ) -> bool {
+        let mut changed = false;
         for answer in highlights {
             if self.receive_the_highlights(answer) {
                 changed = true;
             }
         }
+        changed
+    }
+
+    /// Handles the symbols of the open document.
+    pub(crate) fn handle_the_document_symbols(
+        &mut self,
+        document_symbols: Vec<
+            Result<Vec<codeweaver_lsp::protocol::DocumentSymbol>, codeweaver_lsp::LspError>,
+        >,
+    ) -> bool {
+        let mut changed = false;
         for answer in document_symbols {
             if self.receive_the_document_symbols(answer) {
                 changed = true;
             }
         }
+        changed
+    }
+
+    /// Handles the symbols of the workspace.
+    pub(crate) fn handle_the_workspace_symbols(
+        &mut self,
+        workspace_symbols: Vec<
+            Result<Vec<codeweaver_lsp::protocol::SymbolInformation>, codeweaver_lsp::LspError>,
+        >,
+    ) -> bool {
+        let mut changed = false;
         for answer in workspace_symbols {
             if self.receive_the_workspace_symbols(answer) {
                 changed = true;
             }
         }
-        // The word at the caret is looked at again: the caret may have moved
-        // while the answer was on its way.
-        if self.ask_about_the_word_at_the_caret() {
-            changed = true;
-        }
+        changed
+    }
 
-        // The formatting answers are put into the buffer. The edits of one
-        // answer are one change of the document.
-        let formattings = match self.language_state.server.as_ref() {
-            Some(server) => server.drain_formattings(),
-            None => Vec::new(),
-        };
+    /// Handles the formatting answers.
+    ///
+    /// The formatting answers are put into the buffer. The edits of one
+    /// answer are one change of the document.
+    pub(crate) fn handle_the_formatting_answers(
+        &mut self,
+        formattings: Vec<Result<Vec<TextEdit>, codeweaver_lsp::LspError>>,
+    ) -> bool {
+        let mut changed = false;
         for answer in formattings {
             match answer {
                 Ok(edits) => {
@@ -340,13 +490,18 @@ impl NativeApplication {
                 changed = true;
             }
         }
+        changed
+    }
 
-        // The rename answers are put into the buffers. The edits of one file
-        // are one change of that file.
-        let renames = match self.language_state.server.as_ref() {
-            Some(server) => server.drain_renames(),
-            None => Vec::new(),
-        };
+    /// Handles the rename answers.
+    ///
+    /// The rename answers are put into the buffers. The edits of one file
+    /// are one change of that file.
+    pub(crate) fn handle_the_rename_answers(
+        &mut self,
+        renames: Vec<Result<WorkspaceEdit, codeweaver_lsp::LspError>>,
+    ) -> bool {
+        let mut changed = false;
         for answer in renames {
             match answer {
                 Ok(edit) => {
@@ -368,13 +523,18 @@ impl NativeApplication {
                 }
             }
         }
+        changed
+    }
 
-        // The answers of the on-type formatting are put into the buffer. The
-        // edits of one answer are one change of the document.
-        let on_type = match self.language_state.server.as_ref() {
-            Some(server) => server.drain_on_type_formattings(),
-            None => Vec::new(),
-        };
+    /// Handles the answers of the on-type formatting.
+    ///
+    /// The answers of the on-type formatting are put into the buffer. The
+    /// edits of one answer are one change of the document.
+    pub(crate) fn handle_the_on_type_answers(
+        &mut self,
+        on_type: Vec<Result<Vec<TextEdit>, codeweaver_lsp::LspError>>,
+    ) -> bool {
+        let mut changed = false;
         for answer in on_type {
             match answer {
                 Ok(edits) => {
@@ -399,13 +559,18 @@ impl NativeApplication {
                 }
             }
         }
+        changed
+    }
 
-        // The prepare-rename answers say whether the place of the caret can
-        // be renamed, and which part of it is the thing to rename.
-        let prepared = match self.language_state.server.as_ref() {
-            Some(server) => server.drain_prepare_renames(),
-            None => Vec::new(),
-        };
+    /// Handles the prepare-rename answers.
+    ///
+    /// The prepare-rename answers say whether the place of the caret can
+    /// be renamed, and which part of it is the thing to rename.
+    pub(crate) fn handle_the_prepared_rename_answers(
+        &mut self,
+        prepared: Vec<Result<Option<codeweaver_lsp::protocol::Range>, codeweaver_lsp::LspError>>,
+    ) -> bool {
+        let mut changed = false;
         for answer in prepared {
             let Some(request) = self.language_state.preparing_rename.take() else {
                 continue;
@@ -468,14 +633,19 @@ impl NativeApplication {
                 }
             }
         }
+        changed
+    }
 
-        // The code actions the server offers open the list of the things it
-        // can do about the place of the caret. Nothing is changed before the
-        // user has picked one.
-        let answers = match self.language_state.server.as_ref() {
-            Some(server) => server.drain_code_actions(),
-            None => Vec::new(),
-        };
+    /// Handles the code actions the server offers.
+    ///
+    /// The code actions the server offers open the list of the things it
+    /// can do about the place of the caret. Nothing is changed before the
+    /// user has picked one.
+    pub(crate) fn handle_the_code_action_answers(
+        &mut self,
+        answers: Vec<Result<Vec<CodeAction>, codeweaver_lsp::LspError>>,
+    ) -> bool {
+        let mut changed = false;
         for answer in answers {
             match answer {
                 Ok(actions) => {
@@ -497,12 +667,15 @@ impl NativeApplication {
                 }
             }
         }
+        changed
+    }
 
-        // The answers of the commands that were run for the server.
-        let commands = match self.language_state.server.as_ref() {
-            Some(server) => server.drain_commands(),
-            None => Vec::new(),
-        };
+    /// Handles the answers of the commands that were run for the server.
+    pub(crate) fn handle_the_command_answers(
+        &mut self,
+        commands: Vec<Result<serde_json::Value, codeweaver_lsp::LspError>>,
+    ) -> bool {
+        let mut changed = false;
         for answer in commands {
             match answer {
                 Ok(_) => {

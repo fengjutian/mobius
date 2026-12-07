@@ -237,7 +237,6 @@ impl NativeApplication {
         }
         self.run_the_command(id)
     }
-
     /// Runs a command that is allowed to run.
     ///
     /// The condition of the command is not asked again here: a button of a
@@ -252,6 +251,38 @@ impl NativeApplication {
         // The command is one of the commands that were used lately: the panel
         // puts it first the next time it is opened with nothing written.
         self.remember_the_command(id);
+        // The commands are in families: each family knows the commands of
+        // its own. The first family that knows the command runs it.
+        if self.run_a_command_of_the_workbench(id) {
+            return true;
+        }
+        if self.run_a_command_of_the_files(id) {
+            return true;
+        }
+        if self.run_a_command_of_the_text(id) {
+            return true;
+        }
+        if self.run_a_command_of_the_repository(id) {
+            return true;
+        }
+        if self.run_a_command_of_the_debugger(id) {
+            return true;
+        }
+        if self.run_a_command_of_the_tools(id) {
+            return true;
+        }
+        // A command of an extension is run by the host: it is not the
+        // editor that does it.
+        if self.run_an_extension_command(id) {
+            return true;
+        }
+        self.status = Some(format!("命令 {id} 还不知道怎么跑"));
+        false
+    }
+
+    /// Runs the commands of the workbench: the panels, the tabs, the way
+    /// the window looks and the messages of the person.
+    fn run_a_command_of_the_workbench(&mut self, id: &str) -> bool {
         match id {
             "workbench.commandPalette" => {
                 // The command of the panel opens the panel again.
@@ -281,7 +312,6 @@ impl NativeApplication {
             "workbench.openSettingsJson" => self.open_the_settings_json_of_the_user(),
             "workbench.openWorkspaceSettingsJson" => self.open_the_settings_json_of_the_workspace(),
             "workbench.openFolderSettingsJson" => self.open_the_settings_json_of_the_folder(),
-            "explorer.toggleFilter" => self.toggle_the_filter_of_the_tree(),
             "view.zoomIn" => {
                 // The size of the user is the one that is changed: the size
                 // that is on the screen may be the size of the workspace.
@@ -312,15 +342,61 @@ impl NativeApplication {
                 }
             }
             "workbench.closeTab" => self.request_close(front_tab(&self.groups)),
-            "workspace.save" => self.save_the_workspace(),
-            "workspace.openFolder" => self.open_the_folder_box(),
             "workbench.reopenClosedTab" => self.reopen_closed_tab(),
             "workbench.saveAll" => self.save_all_tabs(),
             "workbench.closeSaved" => self.close_tabs_in_bulk(true),
             "workbench.closeAll" => self.close_tabs_in_bulk(false),
+            "window.exportPicture" => self.ask_for_the_picture_of_the_window(),
+            "navigation.back" => self.navigate_back(),
+            "navigation.forward" => self.navigate_forward(),
+            "view.toggleBottomPanel" => self.toggle_bottom_panel(),
+            "view.zenMode" => {
+                self.layout_state.zen_mode = !self.layout_state.zen_mode;
+                self.take_the_keyboard_from_the_terminal();
+                self.agent_state.agent_input_focused = false;
+                self.layout_state.activity_focus = false;
+                self.save_session();
+            }
+            "view.centeredLayout" => {
+                self.layout_state.centered_layout = !self.layout_state.centered_layout;
+                self.save_session();
+            }
+            "view.fullscreen" => {
+                self.layout_state.fullscreen = !self.layout_state.fullscreen;
+                if let Some(window) = &self.window {
+                    window.set_fullscreen(self.layout_state.fullscreen.then_some(Fullscreen::Borderless(None)));
+                }
+                self.save_session();
+            }
+            "view.problemsPanel" => self.select_bottom_tab(BottomTab::Problems),
+            "view.outputPanel" => self.select_bottom_tab(BottomTab::Output),
+            "notifications.showList" => self.open_the_list_of_the_messages(),
+            "notifications.hideList" => self.close_the_list_of_the_messages(),
+            "notifications.toggleList" => self.toggle_the_list_of_the_messages(),
+            "notifications.clearAll" => {
+                self.toasts.clear();
+                self.status = Some("消息都清掉了".to_owned());
+            }
+            "notifications.toggleDoNotDisturbMode" => {
+                self.toasts.do_not_disturb = !self.toasts.do_not_disturb;
+                self.status = Some(self.the_said_of_the_quiet_mode());
+            }
+            "view.agentPanel" => self.toggle_agent_panel(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Runs the commands of the files: the workspace and the tree of the
+    /// explorer.
+    fn run_a_command_of_the_files(&mut self, id: &str) -> bool {
+        match id {
+            "workspace.save" => self.save_the_workspace(),
+            "workspace.openFolder" => self.open_the_folder_box(),
             "workspace.addFolder" => self.open_the_add_folder_box(),
             "workspace.removeFolder" => self.open_the_remove_root_box(),
             "workspace.gotoSymbol" => self.open_symbol_panel(),
+            "explorer.toggleFilter" => self.toggle_the_filter_of_the_tree(),
             "explorer.refresh" => self.refresh_explorer(),
             "explorer.collapseAll" => self.collapse_explorer(),
             "explorer.newFile" => self.open_explorer_edit("newFile"),
@@ -336,6 +412,15 @@ impl NativeApplication {
             "explorer.undoDelete" => self.put_the_deleted_back(),
             "explorer.rename" => self.open_explorer_edit("rename"),
             "explorer.delete" => self.open_explorer_edit("delete"),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Runs the commands of the text: the document itself and the search
+    /// in the files.
+    fn run_a_command_of_the_text(&mut self, id: &str) -> bool {
+        match id {
             "editor.format" => self.request_format(),
             "editor.copy" => self.copy_the_selection(),
             "editor.cut" => self.cut_the_selection(),
@@ -385,12 +470,7 @@ impl NativeApplication {
                     self.note("文档预览支持 JSON、YAML 和 Markdown");
                 }
             }
-            "window.exportPicture" => self.ask_for_the_picture_of_the_window(),
             "editor.explainSelection" => self.ask_about_the_selection(),
-            "git.reviewChanges" => self.ask_about_the_changes(),
-            "git.generateCommitMessage" => self.ask_for_the_commit_message(),
-            "debug.explainStop" => self.ask_about_the_debug_stop(),
-            "terminal.suggestFix" => self.ask_about_the_terminal(),
             "editor.rename" => self.open_rename_box(),
             "editor.codeAction" => self.request_code_action(),
             "editor.gotoDefinition" => self.request_navigation(NavigationRequest::Definition),
@@ -400,8 +480,6 @@ impl NativeApplication {
             "editor.showOutline" => self.request_the_outline(),
             "editor.showHover" => self.request_hover(),
             "editor.signatureHelp" => self.request_signature_help(),
-            "navigation.back" => self.navigate_back(),
-            "navigation.forward" => self.navigate_forward(),
             "editor.find" => self.open_find(false),
             "editor.columnSelectDown" => {
                 self.column_select(multicursor::Direction::Down);
@@ -423,49 +501,16 @@ impl NativeApplication {
             "editor.toggleFold" => self.toggle_the_region_at_the_caret(),
             "search.findInFiles" => self.open_search_panel(false),
             "search.replaceInFiles" => self.open_search_panel(true),
-            "terminal.toggle" => self.open_terminal(),
-            "terminal.close" => self.close_terminal(),
-            "terminal.new" => self.new_terminal(),
-            "terminal.selectProfile" => self.open_the_profile_picker(),
-            "view.toggleBottomPanel" => self.toggle_bottom_panel(),
-            "view.zenMode" => {
-                self.layout_state.zen_mode = !self.layout_state.zen_mode;
-                self.take_the_keyboard_from_the_terminal();
-                self.agent_state.agent_input_focused = false;
-                self.layout_state.activity_focus = false;
-                self.save_session();
-            }
-            "view.centeredLayout" => {
-                self.layout_state.centered_layout = !self.layout_state.centered_layout;
-                self.save_session();
-            }
-            "view.fullscreen" => {
-                self.layout_state.fullscreen = !self.layout_state.fullscreen;
-                if let Some(window) = &self.window {
-                    window.set_fullscreen(self.layout_state.fullscreen.then_some(Fullscreen::Borderless(None)));
-                }
-                self.save_session();
-            }
-            "view.problemsPanel" => self.select_bottom_tab(BottomTab::Problems),
-            "view.outputPanel" => self.select_bottom_tab(BottomTab::Output),
-            "notifications.showList" => self.open_the_list_of_the_messages(),
-            "notifications.hideList" => self.close_the_list_of_the_messages(),
-            "notifications.toggleList" => self.toggle_the_list_of_the_messages(),
-            "notifications.clearAll" => {
-                self.toasts.clear();
-                self.status = Some("消息都清掉了".to_owned());
-            }
-            "notifications.toggleDoNotDisturbMode" => {
-                self.toasts.do_not_disturb = !self.toasts.do_not_disturb;
-                self.status = Some(self.the_said_of_the_quiet_mode());
-            }
-            "terminal.runCommand" => {
-                self.panels_state.command_box = Some(CommandBox::new());
-                self.status = Some("写命令，回车就跑，Esc 取消".to_owned());
-            }
-            "task.build" => self.start_build_task(),
-            "task.run" => self.open_the_task_picker(),
-            "task.test" => self.start_the_task_of_the_group(false),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Runs the commands of the repository: the changes and the branches.
+    fn run_a_command_of_the_repository(&mut self, id: &str) -> bool {
+        match id {
+            "git.reviewChanges" => self.ask_about_the_changes(),
+            "git.generateCommitMessage" => self.ask_for_the_commit_message(),
             "git.showChanges" => self.open_git_panel(),
             "git.refreshSidebar" => self.refresh_source_control_sidebar(),
             "git.stageAllSidebar" => self.stage_all_from_source_control_sidebar(),
@@ -476,6 +521,43 @@ impl NativeApplication {
             "git.clone" => self.ask_repository_clone(),
             "git.pull" => self.update_from_the_command(),
             "git.push" => self.ask_to_push_from_the_command(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Runs the commands of the debugger.
+    fn run_a_command_of_the_debugger(&mut self, id: &str) -> bool {
+        match id {
+            "debug.explainStop" => self.ask_about_the_debug_stop(),
+            "debug.toggleBreakpoint" => self.toggle_breakpoint(),
+            "debug.start" => self.start_debug_session(),
+            "debug.stop" => self.stop_debug_session(),
+            "debug.evaluate" => self.ask_for_an_expression(),
+            "debug.console" => self.open_console(),
+            "debug.pick" => self.open_launch_picker(),
+            "debug.restart" => self.restart_the_debug_session(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Runs the commands of the tools: the terminal, the tasks, the
+    /// extensions and the agent.
+    fn run_a_command_of_the_tools(&mut self, id: &str) -> bool {
+        match id {
+            "terminal.suggestFix" => self.ask_about_the_terminal(),
+            "terminal.toggle" => self.open_terminal(),
+            "terminal.close" => self.close_terminal(),
+            "terminal.new" => self.new_terminal(),
+            "terminal.selectProfile" => self.open_the_profile_picker(),
+            "terminal.runCommand" => {
+                self.panels_state.command_box = Some(CommandBox::new());
+                self.status = Some("写命令，回车就跑，Esc 取消".to_owned());
+            }
+            "task.build" => self.start_build_task(),
+            "task.run" => self.open_the_task_picker(),
+            "task.test" => self.start_the_task_of_the_group(false),
             "extension.install" => self.open_the_install_extension_box(),
             "extension.uninstall" => self.open_the_uninstall_extension_box(),
             "extension.market" => {
@@ -486,25 +568,9 @@ impl NativeApplication {
                 let count = self.extensions_state.extensions.len();
                 self.status = Some(format!("扩展重载了：{count} 个{}", self.extension_host_note()));
             }
-            "debug.toggleBreakpoint" => self.toggle_breakpoint(),
-            "debug.start" => self.start_debug_session(),
-            "debug.stop" => self.stop_debug_session(),
-            "debug.evaluate" => self.ask_for_an_expression(),
-            "debug.console" => self.open_console(),
-            "debug.pick" => self.open_launch_picker(),
-            "debug.restart" => self.restart_the_debug_session(),
             "agent.startTurn" => self.focus_agent_input(),
             "agent.showHistory" => self.show_the_agent_history(),
-            "view.agentPanel" => self.toggle_agent_panel(),
-            other => {
-                // A command of an extension is run by the host: it is not the
-                // editor that does it.
-                if self.run_an_extension_command(other) {
-                    return true;
-                }
-                self.status = Some(format!("命令 {other} 还不知道怎么跑"));
-                return false;
-            }
+            _ => return false,
         }
         true
     }
