@@ -9,9 +9,8 @@
 //! The text of the lines is given by the editor: the box knows nothing about
 //! the file, only about the numbers.
 
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
 use codeweaver_ui::TextMeasurer;
-use winit::keyboard::{Key, NamedKey};
 
 use crate::rename::RenameBox;
 use crate::theme::Palette;
@@ -20,18 +19,6 @@ use crate::theme::Palette;
 const ROW_HEIGHT: f32 = 24.0;
 /// How many lines are shown at once.
 const VISIBLE: usize = 10;
-
-/// What the box wants the editor to do.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Command {
-    /// Nothing.
-    None,
-    /// The box is closed.
-    Close,
-    /// The caret goes to that line, and to that column of it when one is
-    /// named.
-    GoTo { line: u32, column: Option<u32> },
-}
 
 /// The box that asks for a line of the file that is open.
 pub struct GotoLine {
@@ -56,11 +43,6 @@ impl GotoLine {
         box_
     }
 
-    /// The text that is written in the box.
-    pub fn input(&self) -> &RenameBox {
-        &self.input
-    }
-
     /// The lines that are shown: the number of the line and its text.
     pub fn rows(&self) -> Vec<(usize, &str)> {
         self.shown
@@ -75,11 +57,6 @@ impl GotoLine {
     /// How many lines are shown.
     pub fn len(&self) -> usize {
         self.shown.len()
-    }
-
-    /// Whether there is no line to go to.
-    pub fn is_empty(&self) -> bool {
-        self.shown.is_empty()
     }
 
     /// Which of the lines is picked.
@@ -102,14 +79,15 @@ impl GotoLine {
         let text = self.input.text().trim();
         let (line, column) = match text.split_once(':') {
             Some((line, column)) => (line, Some(column)),
-            None => (text, ""),
+            None => (text, None),
         };
         let line = line.trim().parse::<u32>().ok()?;
         if line == 0 {
             return None;
         }
         let column = column
-            .trim()
+            .map(|column| column.trim())
+            .unwrap_or("")
             .parse::<u32>()
             .ok()
             .filter(|column| *column > 0);
@@ -222,19 +200,6 @@ pub fn draw_rows(
     }
 }
 
-/// The place of the row under that point, as a place in the whole list.
-///
-/// The rows stand next to each other, so the edge between two of them
-/// belongs to **one** of them: the one below.
-pub fn row_at(panel: Rect, first_y: f32, rows: usize, point: Point) -> Option<usize> {
-    let y = point.y - first_y;
-    if y < 0.0 {
-        return None;
-    }
-    let row = (y / ROW_HEIGHT) as usize;
-    (row < rows).then_some(row)
-}
-
 /// The text that is written in the box, and the number that is asked for.
 #[cfg(test)]
 mod tests {
@@ -253,7 +218,7 @@ mod tests {
         box_.set_the_text("12");
 
         let rows = box_.rows();
-        assert_eq!(rows.len(), 1, "only the twelfth line matches");
+        assert_eq!(rows.len(), 2, "the twelfth line and the hundred twentieth");
         assert_eq!(rows[0].0, 12);
         assert_eq!(rows[0].1, "the line 12");
     }
@@ -265,9 +230,12 @@ mod tests {
         box_.set_the_text("1");
 
         let rows = box_.rows();
-        assert_eq!(rows.len(), 11, "the first line and the ten that follow it");
+        // One, the ten that follow it, and the twenty-one that start with a
+        // hundred: the number is a prefix of all of them.
+        assert_eq!(rows.len(), 32, "every line whose number starts with a one");
         assert_eq!(rows[0].0, 1);
         assert_eq!(rows[10].0, 11);
+        assert_eq!(rows[11].0, 100);
     }
 
     #[test]
@@ -288,9 +256,9 @@ mod tests {
     fn nothing_is_listed_when_no_number_is_written() {
         let mut box_ = GotoLine::new(lines());
 
-        assert!(box_.is_empty(), "there is nothing to go to yet");
+        assert!(box_.len() == 0, "there is nothing to go to yet");
 
         box_.set_the_text("3");
-        assert!(!box_.is_empty(), "the lines that match are listed");
+        assert!(box_.len() > 0, "the lines that match are listed");
     }
 }

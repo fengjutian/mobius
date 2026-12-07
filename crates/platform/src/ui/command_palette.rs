@@ -152,6 +152,11 @@ impl CommandPalette {
         entry.enabled.then_some(&entry.command)
     }
 
+    /// Which of the shown commands is picked.
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+
     /// The command that is picked.
     pub fn selected_command(&self) -> Option<&Command> {
         self.shown

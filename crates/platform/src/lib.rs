@@ -17398,25 +17398,96 @@ impl NativeApplication {
         }
         self.take_the_keyboard_from_the_terminal();
         let worktree = self.explorer_state.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
+        // The `>` in the box asks for the commands: the picker has the list of
+        // the commands from the start, the way VS Code has it.
+        let context = self.command_context();
+        let keys = self.command_context_keys(&context);
+        let commands = CommandPalette::open(
+            &self.commands,
+            &context,
+            &keys,
+            &self.settings_state.translator,
+            &self.session_state.recent.the_commands(),
+        );
         self.search_state.quick_open = Some(QuickOpen::with_worktree_and_recent(
             roots,
             &worktree,
             self.session_state.recent.the_files(),
+            Some(commands),
         ));
         self.status = Some("输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭".to_owned());
     }
 
     fn handle_quick_open_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut panel) = self.search_state.quick_open.take() else { return false; };
-        match panel.handle(key, text, self.modifiers.control_key()) {
-            QuickOpenCommand::None => self.search_state.quick_open = Some(panel),
+        let outcome = panel.handle(key, text, self.modifiers.control_key());
+        match outcome {
+            QuickOpenCommand::None => {
+                // The `:` in the box asks for a line of the file that is open.
+                // The lines are read here: the picker knows nothing about the
+                // file, only about the numbers.
+                if panel.mode() == quick_open::Mode::Line && !panel.has_the_lines() {
+                    panel.set_the_lines(self.the_lines_of_the_open_file());
+                }
+                self.search_state.quick_open = Some(panel);
+            }
             QuickOpenCommand::Close => self.status = Some("快速打开已关闭".to_owned()),
             QuickOpenCommand::Open(path) => {
                 self.open_file(&path);
                 self.status = Some(format!("已打开 {}", path.display()));
             }
+            QuickOpenCommand::Run(id) => {
+                // The picker goes away when the command runs: the command may
+                // open a panel of its own.
+                self.run_named_command(&id);
+                return true;
+            }
+            QuickOpenCommand::GoTo { line, column } => {
+                self.go_to_the_line(line, column);
+            }
         }
         true
+    }
+
+    /// The lines of the file that is open, the first line first.
+    ///
+    /// The lines are read only when the `:` in the box asks for them: reading
+    /// the whole document for every key stroke would be a waste.
+    fn the_lines_of_the_open_file(&self) -> Vec<String> {
+        let Some(pane) = self.panes.get(front_tab(&self.groups)) else {
+            return Vec::new();
+        };
+        pane.editor
+            .buffer()
+            .text()
+            .lines()
+            .map(|line| line.trim_end_matches('\r').to_owned())
+            .collect()
+    }
+
+    /// Puts the caret on that line, and on that column of it when one is
+    /// named.
+    fn go_to_the_line(&mut self, line: u32, column: Option<u32>) {
+        let Some(pane) = self.panes.get_mut(front_tab(&self.groups)) else {
+            return;
+        };
+        let line = line.saturating_sub(1) as usize;
+        let start = pane.editor.buffer().line_range(line).start;
+        let offset = match column {
+            Some(column) => {
+                let end = pane.editor.buffer().line_range(line).end;
+                let text = pane.editor.buffer().slice(start..end);
+                let column = column.saturating_sub(1) as usize;
+                // The column is counted in characters, and the text of the
+                // line may hold more of them than the line has bytes.
+                let taken: String = text.chars().take(column).collect();
+                codeweaver_text::TextOffset(start.0 + taken.len())
+            }
+            None => start,
+        };
+        pane.editor.set_carets(&[offset]);
+        self.keep_caret_visible(1.0);
+        self.status = Some(format!("跳到了第 {} 行", line + 1));
     }
 
     /// Handles a click while the picker of the files is open.
@@ -17434,12 +17505,23 @@ impl NativeApplication {
             .get(self.groups.active())
             .map(|column| column.body)
             .unwrap_or(viewport);
-        if let Some(row) = quick_open::row_at(viewport, body, &panel, cursor)
-            && let Some(path) = panel.path_at(row)
-        {
-            self.open_file(&path);
-            self.status = Some(format!("已打开 {}", path.display()));
-            return;
+        if let Some(row) = quick_open::row_at(viewport, body, &panel, cursor) {
+            match panel.command_at(row) {
+                QuickOpenCommand::Open(path) => {
+                    self.open_file(&path);
+                    self.status = Some(format!("已打开 {}", path.display()));
+                    return;
+                }
+                QuickOpenCommand::Run(id) => {
+                    self.run_named_command(&id);
+                    return;
+                }
+                QuickOpenCommand::GoTo { line, column } => {
+                    self.go_to_the_line(line, column);
+                    return;
+                }
+                QuickOpenCommand::None | QuickOpenCommand::Close => {}
+            }
         }
         if quick_open::contains(viewport, body, &panel, cursor) {
             // The box itself was clicked: it is not the document.
