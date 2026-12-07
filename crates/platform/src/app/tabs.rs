@@ -31,14 +31,6 @@ impl NativeApplication {
         self.panes[front_tab(&self.groups)].document.as_mut()
     }
 
-    /// Whether the file that is in front may be changed.
-    ///
-    /// A file that is too big for the editor to keep up with is opened
-    /// read-only: it can be read and searched in, but not changed.
-    pub(crate) fn the_front_file_is_read_only(&self) -> bool {
-        self.panes[front_tab(&self.groups)].read_only
-    }
-
     /// Opens a file as the text it is.
     ///
     /// The file of a workspace is not opened this way when it is opened as a
@@ -753,32 +745,6 @@ impl NativeApplication {
             .map(|document| document.display_path())
     }
 
-    /// Rebuilds the layout of the text on screen.
-    ///
-    /// The layout is only rebuilt when something it depends on changed, so
-    /// a mouse move does not pay for measuring the text again.
-    pub(crate) fn rebuild_layout(&mut self, scale_factor: f64) {
-        let size = self.window_size(scale_factor);
-        let layout = self.window_layout(size);
-        // The layout of the text is the one of the column that has the
-        // keyboard.
-        let Some(place) = layout.column(self.groups.active()).copied() else {
-            return;
-        };
-        let body = place.body;
-        let Some(renderer) = self.renderer.as_mut() else {
-            return;
-        };
-        let mut measurer = RendererMeasurer::new(renderer, TextFamily::Monospace);
-        let pane = &mut self.panes[front_tab(&self.groups)];
-        pane.view.layout(
-            pane.editor.buffer(),
-            body.size.width,
-            body.size.height,
-            &mut measurer,
-        );
-    }
-
     /// Tells the language server what the text looks like now.
     ///
     /// The server is told about every edit, so its answers are about the text
@@ -880,110 +846,6 @@ impl NativeApplication {
         self.panes[front_tab(&self.groups)].view.scroll(lines, total_lines);
     }
 
-    pub(crate) fn visible_bottom_tab(&self) -> Option<BottomTab> {
-        if self.layout_state.bottom_hidden {
-            return None;
-        }
-        self.layout_state.bottom_tab.or_else(|| {
-            if self.debug_state.console.is_some() || (self.debug_state.debug.is_some() && !self.tasks_state.task_panel) {
-                Some(BottomTab::DebugConsole)
-            } else if !self.tasks_state.terminals.is_empty() {
-                Some(BottomTab::Terminal)
-            } else if self.tasks_state.task_panel {
-                Some(BottomTab::Output)
-            } else {
-                None
-            }
-        })
-    }
-
-    /// The status line: the open file, whether it changed, and the last
-    /// message.
-    ///
-    /// Only the tests read it back: the window draws the status line instead
-    /// of asking for the string.
-    #[allow(dead_code)]
-    pub(crate) fn status_line(&self) -> String {
-        let mut status = match self.panes[front_tab(&self.groups)].document.as_ref() {
-            Some(document) => {
-                let dirty = if document.is_dirty(&self.panes[front_tab(&self.groups)].editor.text()) {
-                    " ●"
-                } else {
-                    ""
-                };
-                format!("{}{dirty}", document.display_path())
-            }
-            None => "untitled".to_owned(),
-        };
-        // What the language server found wrong is counted, so that the user
-        // knows there is something to look at.
-        if self.panes[front_tab(&self.groups)].errors > 0 || self.panes[front_tab(&self.groups)].warnings > 0 {
-            status.push_str(&format!("  ·  ✕ {}  ⚠ {}", self.panes[front_tab(&self.groups)].errors, self.panes[front_tab(&self.groups)].warnings));
-        }
-        // A file that is too big is not coloured, and the user is told why:
-        // a document that quietly loses its colours looks broken.
-        if self.panes[front_tab(&self.groups)].degraded {
-            let policy = self.panes[front_tab(&self.groups)].policy;
-            status.push_str(&format!(
-                "  ·  降级模式：文件超过 {} 字节或 {} 行，不做语法高亮",
-                policy.max_bytes, policy.max_lines
-            ));
-        }
-        // The regions that are folded are counted: text that is not on the
-        // screen has to be said out loud, or the file looks shorter than it
-        // is.
-        let folds = &self.panes[front_tab(&self.groups)].folds;
-        if !folds.is_empty() {
-            status.push_str(&format!("  ·  折叠 {} 处", folds.len()));
-        }
-        if let Some(message) = self.status.as_ref() {
-            status.push_str(&format!("  ·  {message}"));
-        }
-        status
-    }
-
-    /// The columns of the window, and what each of them shows.
-    ///
-    /// A column has its own tabs: the tabs of one column are not the tabs of
-    /// the other, and the tab in front of it is the file the column shows.
-    pub(crate) fn columns_of_the_window(&self) -> Vec<ColumnData> {
-        let mut columns = Vec::new();
-        for index in 0..self.groups.len() {
-            // Every column of the window is in this list, even one that shows
-            // nothing: the columns are numbered the way the layout numbers
-            // them, and the two have to line up.
-            let tab = self.groups.front_of(index);
-            let tabs = self.display_tabs(index);
-            let active = tab
-                .and_then(|tab| {
-                    self.groups
-                        .tabs_of(index)
-                        .iter()
-                        .position(|place| *place == tab)
-                })
-                .unwrap_or(0);
-            // The breakpoints in the margin are the ones of the file that
-            // this column shows: a column shows another file, and the
-            // breakpoints of that file belong in it.
-            let breakpoints = tab
-                .and_then(|tab| self.uri_of_a_pane(tab))
-                .map(|uri| self.breakpoint_marks_of(&uri))
-                .unwrap_or_default();
-            let kind = tab
-                .and_then(|tab| self.tabs_state.tabs.tabs().get(tab))
-                .map(|tab| tab.kind)
-                .unwrap_or(TabKind::File);
-            columns.push(ColumnData {
-                tab,
-                tabs,
-                active,
-                breakpoints,
-                kind,
-            });
-        }
-        columns
-    }
-
     /// The name of a language, for the status bar.
     pub(crate) fn language_of_the_open_file(&self) -> &'static str {
         let pane = &self.panes[front_tab(&self.groups)];
@@ -1022,71 +884,6 @@ impl NativeApplication {
 
     /// The address of the file that is on screen.
     pub(crate) fn uri_of_the_open_file(&self) -> Option<String> {        self.uri_of_a_pane(front_tab(&self.groups))
-    }
-
-    /// What the adapter is to be told when the program starts.
-    ///
-    /// The configurations of the project are read from
-    /// `.vscode/launch.json`; the first one is used. A file that cannot be
-    /// read is **said out loud** rather than silently replaced by the file
-    /// that is open: a person who wrote a configuration wants to know that it
-    /// did not take.
-    pub(crate) fn the_launch_request(
-        &self,
-    ) -> Result<(codeweaver_dap::protocol::LaunchRequest, String, Vec<String>), String> {
-        let pane = &self.panes[front_tab(&self.groups)];
-        let Some(path) = pane
-            .document
-            .as_ref()
-            .map(|document| document.path().to_path_buf())
-        else {
-            return Err("这个文件不属于任何工程，没有可以调试的程序".to_owned());
-        };
-        let Some(root) = self.the_root_of_the_project() else {
-            return Err("找不到工程的根目录，读不到 launch.json".to_owned());
-        };
-        if let Some(loaded) = launch::load(&root) {
-            if let Some(configuration) = loaded.configurations.first() {
-                let request = configuration.request(&path, &root);
-                return Ok((request, configuration.name.clone(), loaded.errors.clone()));
-            }
-            if !loaded.errors.is_empty() {
-                return Err(loaded.errors.join("；"));
-            }
-            return Err(format!(
-                "{} 里没有可以启动的配置",
-                launch::path_in(&root).display()
-            ));
-        }
-        // No launch.json: the file that is open, started in its own folder.
-        let mut request = codeweaver_dap::protocol::LaunchRequest::new(debug::path_for_the_adapter(&path));
-        if let Some(folder) = path.parent() {
-            request.cwd = Some(debug::path_for_the_adapter(folder));
-        }
-        Ok((request, "当前文件".to_owned(), Vec::new()))
-    }
-
-    /// Starts one configuration of `launch.json`.
-    pub(crate) fn start_the_configuration(&mut self, configuration: launch::Configuration) {
-        let Some(root) = self.the_root_of_the_project() else {
-            self.status = Some("还没有工程，读不到 launch.json".to_owned());
-            return;
-        };
-        let Some(loaded) = launch::load(&root) else {
-            self.status = Some(format!("{} 不在了", launch::path_in(&root).display()));
-            return;
-        };
-        let Some(path) = self.panes[front_tab(&self.groups)]
-            .document
-            .as_ref()
-            .map(|document| document.path().to_path_buf())
-        else {
-            self.status = Some("这个文件不属于任何工程，没有可以调试的程序".to_owned());
-            return;
-        };
-        let request = configuration.request(&path, &root);
-        let name = configuration.name.clone();
-        self.begin_debugging(request, &name, loaded.errors);
     }
 
     /// Handles a click while a menu of the bar is open.

@@ -168,6 +168,14 @@ impl NativeApplication {
         self.toasts.expire(std::time::Instant::now())
     }
 
+    /// Whether the file that is in front may be changed.
+    ///
+    /// A file that is too big for the editor to keep up with is opened
+    /// read-only: it can be read and searched in, but not changed.
+    pub(crate) fn the_front_file_is_read_only(&self) -> bool {
+        self.panes[front_tab(&self.groups)].read_only
+    }
+
     /// Refuses a change to a file that is read-only, and says why.
     ///
     /// Returns whether the change was refused.

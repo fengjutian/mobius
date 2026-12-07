@@ -169,6 +169,32 @@ impl NativeApplication {
         ((column.body.size.height / self.settings_state.zoom.line_height()).floor() as usize).max(1)
     }
 
+    /// Rebuilds the layout of the text on screen.
+    ///
+    /// The layout is only rebuilt when something it depends on changed, so
+    /// a mouse move does not pay for measuring the text again.
+    pub(crate) fn rebuild_layout(&mut self, scale_factor: f64) {
+        let size = self.window_size(scale_factor);
+        let layout = self.window_layout(size);
+        // The layout of the text is the one of the column that has the
+        // keyboard.
+        let Some(place) = layout.column(self.groups.active()).copied() else {
+            return;
+        };
+        let body = place.body;
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
+        let mut measurer = RendererMeasurer::new(renderer, TextFamily::Monospace);
+        let pane = &mut self.panes[front_tab(&self.groups)];
+        pane.view.layout(
+            pane.editor.buffer(),
+            body.size.width,
+            body.size.height,
+            &mut measurer,
+        );
+    }
+
     /// Handles the mouse moving while a drag is in progress.
     pub(crate) fn drag_body(&mut self, scale_factor: f64) {
         if self.layout_state.minimap_drag.is_some() && let Some(cursor) = self.cursor {
@@ -289,6 +315,23 @@ impl NativeApplication {
         self.status = Some("活动栏：↑↓ 换分区，Enter 选中，Esc 回到正文".to_owned());
     }
 
+    pub(crate) fn visible_bottom_tab(&self) -> Option<BottomTab> {
+        if self.layout_state.bottom_hidden {
+            return None;
+        }
+        self.layout_state.bottom_tab.or_else(|| {
+            if self.debug_state.console.is_some() || (self.debug_state.debug.is_some() && !self.tasks_state.task_panel) {
+                Some(BottomTab::DebugConsole)
+            } else if !self.tasks_state.terminals.is_empty() {
+                Some(BottomTab::Terminal)
+            } else if self.tasks_state.task_panel {
+                Some(BottomTab::Output)
+            } else {
+                None
+            }
+        })
+    }
+
     pub(crate) fn save_bottom_panel(&mut self) {
         let (Some(session), Some(tab)) = (&self.session_state.session_path, self.layout_state.bottom_tab) else { return; };
         let preferences = bottom_panel::Preferences { tab, hidden: self.layout_state.bottom_hidden, height: self.layout_state.bottom_height };
@@ -326,6 +369,48 @@ impl NativeApplication {
         }
     }
 
+    /// The columns of the window, and what each of them shows.
+    ///
+    /// A column has its own tabs: the tabs of one column are not the tabs of
+    /// the other, and the tab in front of it is the file the column shows.
+    pub(crate) fn columns_of_the_window(&self) -> Vec<ColumnData> {
+        let mut columns = Vec::new();
+        for index in 0..self.groups.len() {
+            // Every column of the window is in this list, even one that shows
+            // nothing: the columns are numbered the way the layout numbers
+            // them, and the two have to line up.
+            let tab = self.groups.front_of(index);
+            let tabs = self.display_tabs(index);
+            let active = tab
+                .and_then(|tab| {
+                    self.groups
+                        .tabs_of(index)
+                        .iter()
+                        .position(|place| *place == tab)
+                })
+                .unwrap_or(0);
+            // The breakpoints in the margin are the ones of the file that
+            // this column shows: a column shows another file, and the
+            // breakpoints of that file belong in it.
+            let breakpoints = tab
+                .and_then(|tab| self.uri_of_a_pane(tab))
+                .map(|uri| self.breakpoint_marks_of(&uri))
+                .unwrap_or_default();
+            let kind = tab
+                .and_then(|tab| self.tabs_state.tabs.tabs().get(tab))
+                .map(|tab| tab.kind)
+                .unwrap_or(TabKind::File);
+            columns.push(ColumnData {
+                tab,
+                tabs,
+                active,
+                breakpoints,
+                kind,
+            });
+        }
+        columns
+    }
+
     /// Where the parts of the window are.
     ///
     /// The drawing and the clicking both go through here: a tab that is
@@ -358,6 +443,47 @@ impl NativeApplication {
         }
         self.write_the_layout_out(&layout);
         layout
+    }
+
+    /// The numbers the checks under `tools/` read, in JSON.
+    ///
+    /// They are the places of the parts of the window and the sizes of the
+    /// things in it. A number that is written down twice — once in the editor
+    /// and once in a check — is a number that goes wrong.
+    pub(crate) fn the_numbers_of_the_layout(&self, layout: &WindowLayout) -> serde_json::Value {
+        let mut numbers = layout.as_json();
+        // The numbers that are not about the place of the parts of the window,
+        // but about how big the things in it are. They are written down once
+        // here as well, for the same reason: a number that is written down
+        // twice goes wrong.
+        if let Some(object) = numbers.as_object_mut() {
+            object.insert(
+                "sidebarTitleHeight".to_owned(),
+                serde_json::Value::from(sidebar::TITLE_HEIGHT),
+            );
+            object.insert(
+                "sidebarRowHeight".to_owned(),
+                serde_json::Value::from(sidebar::ROW_HEIGHT),
+            );
+            object.insert(
+                "lineHeight".to_owned(),
+                serde_json::Value::from(self.settings_state.zoom.line_height()),
+            );
+            // The height of one activity on the bar of activities: the check
+            // clicks on the second one, and it has to know where the second
+            // one is.
+            object.insert(
+                "activityItemHeight".to_owned(),
+                serde_json::Value::from(activity_bar::ITEM_HEIGHT),
+            );
+            // The space on the left of the path: the check clicks on the
+            // first piece of the path, and it has to know where it starts.
+            object.insert(
+                "breadcrumbsPadding".to_owned(),
+                serde_json::Value::from(breadcrumbs::PADDING),
+            );
+        }
+        numbers
     }
 
     /// The title of the section of the side bar that is on screen.
@@ -459,276 +585,5 @@ impl NativeApplication {
     pub(crate) fn console_receives_input(&self) -> bool {
         self.visible_bottom_tab() == Some(BottomTab::DebugConsole)
             && (self.layout_state.console_has_focus || (self.layout_state.bottom_tab.is_none() && self.debug_state.console.is_some()))
-    }
-
-    /// Runs a command that is allowed to run.
-    ///
-    /// The condition of the command is not asked again here: a button of a
-    /// message is an offer that the person took, and a command that is
-    /// offered is run. The command itself still says so when it cannot do
-    /// what it promises.
-    pub(crate) fn run_the_command(&mut self, id: &str) -> bool {
-        // The command that ran is written down when the person allows it.
-        self.settings_state.telemetry.record(
-            telemetry::Event::new("command.run", telemetry::Kind::Usage).with("command", id),
-        );
-        // The command is one of the commands that were used lately: the panel
-        // puts it first the next time it is opened with nothing written.
-        self.remember_the_command(id);
-        match id {
-            "workbench.commandPalette" => {
-                // The command of the panel opens the panel again.
-                self.open_palette();
-            }
-            "workbench.quickOpen" => self.open_quick_open(),
-            "workbench.newWindow" => {
-                // The window is made by the event loop: the command only
-                // asks for one.
-                self.new_window_is_wanted = true;
-                self.status = Some("正在打开一个新窗口".to_owned());
-            }
-            "workbench.developerPanel" => self.open_developer_panel(),
-            "view.activityBar" => self.focus_the_activity_bar(),
-            "view.toggleSidebar" => {
-                if self.layout_state.sidebar.is_open() {
-                    self.layout_state.sidebar.hide();
-                    self.status = Some("侧边栏收起来了".to_owned());
-                } else {
-                    self.layout_state.sidebar.show(self.layout_state.sidebar.section.clone());
-                    self.status = Some("侧边栏打开了".to_owned());
-                }
-                self.save_session();
-            }
-            "workbench.settings" => self.open_settings(),
-            "workbench.keybindings" => self.open_shortcuts(),
-            "workbench.openSettingsJson" => self.open_the_settings_json_of_the_user(),
-            "workbench.openWorkspaceSettingsJson" => self.open_the_settings_json_of_the_workspace(),
-            "workbench.openFolderSettingsJson" => self.open_the_settings_json_of_the_folder(),
-            "explorer.toggleFilter" => self.toggle_the_filter_of_the_tree(),
-            "view.zoomIn" => {
-                // The size of the user is the one that is changed: the size
-                // that is on the screen may be the size of the workspace.
-                self.set_zoom(self.settings_state.user_zoom.bigger());
-                self.say_the_size();
-            }
-            "view.zoomOut" => {
-                self.set_zoom(self.settings_state.user_zoom.smaller());
-                self.say_the_size();
-            }
-            "view.zoomReset" => {
-                self.set_zoom(self.settings_state.user_zoom.reset());
-                self.say_the_size();
-            }
-            "view.splitRight" => self.split_right(),
-            "view.splitDown" => self.split_down(),
-            "workbench.moveTabLeft" => self.move_the_tab_to_the_next_column(false),
-            "workbench.moveTabRight" => self.move_the_tab_to_the_next_column(true),
-            "workbench.save" => {
-                if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
-                    self.save_tab(tab);
-                    self.sync_dirty_flags();
-                }
-            }
-            "workbench.saveAs" => {
-                if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
-                    self.open_the_save_as_box(tab);
-                }
-            }
-            "workbench.closeTab" => self.request_close(front_tab(&self.groups)),
-            "workspace.save" => self.save_the_workspace(),
-            "workspace.openFolder" => self.open_the_folder_box(),
-            "workbench.reopenClosedTab" => self.reopen_closed_tab(),
-            "workbench.saveAll" => self.save_all_tabs(),
-            "workbench.closeSaved" => self.close_tabs_in_bulk(true),
-            "workbench.closeAll" => self.close_tabs_in_bulk(false),
-            "workspace.addFolder" => self.open_the_add_folder_box(),
-            "workspace.removeFolder" => self.open_the_remove_root_box(),
-            "workspace.gotoSymbol" => self.open_symbol_panel(),
-            "explorer.refresh" => self.refresh_explorer(),
-            "explorer.collapseAll" => self.collapse_explorer(),
-            "explorer.newFile" => self.open_explorer_edit("newFile"),
-            "explorer.newFolder" => self.open_explorer_edit("newFolder"),
-            "explorer.copy" => self.remember_explorer_clipboard(false),
-            "explorer.cut" => self.remember_explorer_clipboard(true),
-            "explorer.paste" => self.paste_explorer_clipboard(),
-            "explorer.reveal" => self.reveal_current_file(),
-            "explorer.copyPath" => self.copy_explorer_path(),
-            "explorer.copyRelativePath" => self.copy_the_relative_path(),
-            "explorer.revealInOs" => self.reveal_the_picked_path_in_the_file_manager(),
-            "explorer.openInTerminal" => self.open_the_terminal_at_the_picked_path(),
-            "explorer.undoDelete" => self.put_the_deleted_back(),
-            "explorer.rename" => self.open_explorer_edit("rename"),
-            "explorer.delete" => self.open_explorer_edit("delete"),
-            "editor.format" => self.request_format(),
-            "editor.copy" => self.copy_the_selection(),
-            "editor.cut" => self.cut_the_selection(),
-            "editor.paste" => self.paste_the_clipboard(),
-            "editor.undo" => {
-                // Undo is a command like any other: the menu of Edit, the
-                // panel of the commands and the key all come to here.
-                if let Err(error) = self.undo_the_last_change() {
-                    self.status = Some(format!("撤销失败：{error}"));
-                } else {
-                    self.sync_dirty_flags();
-                }
-            }
-            "editor.redo" => {
-                if let Err(error) = self.redo_the_last_change() {
-                    self.status = Some(format!("重做失败：{error}"));
-                } else {
-                    self.sync_dirty_flags();
-                }
-            }
-            "editor.cursorUndo" => self.undo_the_cursor(),
-            "editor.indent" => self.indent_the_lines(),
-            "editor.outdent" => self.outdent_the_lines(),
-            "editor.toggleComment" => self.toggle_the_comment(),
-            "editor.toggleBlockComment" => self.toggle_the_block_comment(),
-            "editor.moveLineUp" => self.move_the_lines(true),
-            "editor.moveLineDown" => self.move_the_lines(false),
-            "editor.copyLineUp" => self.copy_the_lines(true),
-            "editor.copyLineDown" => self.copy_the_lines(false),
-            "editor.joinLines" => self.join_the_lines(),
-            "editor.sortLines" => self.sort_the_lines(),
-            "editor.deleteLines" => self.delete_the_lines(),
-            "editor.insertCursorAbove" => self.add_a_cursor_vertically(-1),
-            "editor.insertCursorBelow" => self.add_a_cursor_vertically(1),
-            "editor.expandSelection" => self.grow_the_selection(),
-            "editor.shrinkSelection" => self.shrink_the_selection(),
-            "editor.documentPreview" => {
-                if self.language_state.document_preview.take().is_some() {
-                    return true;
-                }
-                let pane = &self.panes[front_tab(&self.groups)];
-                let path = pane.document.as_ref().map(|document| document.path());
-                self.language_state.document_preview = path.and_then(|path| {
-                    document_preview::Preview::open(path, || pane.editor.text())
-                });
-                if self.language_state.document_preview.is_none() {
-                    self.note("文档预览支持 JSON、YAML 和 Markdown");
-                }
-            }
-            "window.exportPicture" => self.ask_for_the_picture_of_the_window(),
-            "editor.explainSelection" => self.ask_about_the_selection(),
-            "git.reviewChanges" => self.ask_about_the_changes(),
-            "git.generateCommitMessage" => self.ask_for_the_commit_message(),
-            "debug.explainStop" => self.ask_about_the_debug_stop(),
-            "terminal.suggestFix" => self.ask_about_the_terminal(),
-            "editor.rename" => self.open_rename_box(),
-            "editor.codeAction" => self.request_code_action(),
-            "editor.gotoDefinition" => self.request_navigation(NavigationRequest::Definition),
-            "editor.gotoTypeDefinition" => self.request_navigation(NavigationRequest::TypeDefinition),
-            "editor.gotoImplementation" => self.request_navigation(NavigationRequest::Implementation),
-            "editor.findReferences" => self.request_navigation(NavigationRequest::References),
-            "editor.showOutline" => self.request_the_outline(),
-            "editor.showHover" => self.request_hover(),
-            "editor.signatureHelp" => self.request_signature_help(),
-            "navigation.back" => self.navigate_back(),
-            "navigation.forward" => self.navigate_forward(),
-            "editor.find" => self.open_find(false),
-            "editor.columnSelectDown" => {
-                self.column_select(multicursor::Direction::Down);
-            }
-            "editor.columnSelectUp" => {
-                self.column_select(multicursor::Direction::Up);
-            }
-            "editor.columnSelectRight" => {
-                self.column_select(multicursor::Direction::Right);
-            }
-            "editor.columnSelectLeft" => {
-                self.column_select(multicursor::Direction::Left);
-            }
-            "editor.addWordCursor" => {
-                self.add_the_next_word();
-            }
-            "editor.foldAll" => self.fold_every_region(),
-            "editor.unfoldAll" => self.open_every_region(),
-            "editor.toggleFold" => self.toggle_the_region_at_the_caret(),
-            "search.findInFiles" => self.open_search_panel(false),
-            "search.replaceInFiles" => self.open_search_panel(true),
-            "terminal.toggle" => self.open_terminal(),
-            "terminal.close" => self.close_terminal(),
-            "terminal.new" => self.new_terminal(),
-            "terminal.selectProfile" => self.open_the_profile_picker(),
-            "view.toggleBottomPanel" => self.toggle_bottom_panel(),
-            "view.zenMode" => {
-                self.layout_state.zen_mode = !self.layout_state.zen_mode;
-                self.take_the_keyboard_from_the_terminal();
-                self.agent_state.agent_input_focused = false;
-                self.layout_state.activity_focus = false;
-                self.save_session();
-            }
-            "view.centeredLayout" => {
-                self.layout_state.centered_layout = !self.layout_state.centered_layout;
-                self.save_session();
-            }
-            "view.fullscreen" => {
-                self.layout_state.fullscreen = !self.layout_state.fullscreen;
-                if let Some(window) = &self.window {
-                    window.set_fullscreen(self.layout_state.fullscreen.then_some(Fullscreen::Borderless(None)));
-                }
-                self.save_session();
-            }
-            "view.problemsPanel" => self.select_bottom_tab(BottomTab::Problems),
-            "view.outputPanel" => self.select_bottom_tab(BottomTab::Output),
-            "notifications.showList" => self.open_the_list_of_the_messages(),
-            "notifications.hideList" => self.close_the_list_of_the_messages(),
-            "notifications.toggleList" => self.toggle_the_list_of_the_messages(),
-            "notifications.clearAll" => {
-                self.toasts.clear();
-                self.status = Some("消息都清掉了".to_owned());
-            }
-            "notifications.toggleDoNotDisturbMode" => {
-                self.toasts.do_not_disturb = !self.toasts.do_not_disturb;
-                self.status = Some(self.the_said_of_the_quiet_mode());
-            }
-            "terminal.runCommand" => {
-                self.panels_state.command_box = Some(CommandBox::new());
-                self.status = Some("写命令，回车就跑，Esc 取消".to_owned());
-            }
-            "task.build" => self.start_build_task(),
-            "task.run" => self.open_the_task_picker(),
-            "task.test" => self.start_the_task_of_the_group(false),
-            "git.showChanges" => self.open_git_panel(),
-            "git.refreshSidebar" => self.refresh_source_control_sidebar(),
-            "git.stageAllSidebar" => self.stage_all_from_source_control_sidebar(),
-            "git.unstageAllSidebar" => self.unstage_all_from_source_control_sidebar(),
-            "git.commitSidebar" => self.open_source_control_commit_input(),
-            "git.showBranches" => self.open_the_git_panel(GitView::Branches),
-            "git.fetch" => self.fetch_from_the_command(),
-            "git.clone" => self.ask_repository_clone(),
-            "git.pull" => self.update_from_the_command(),
-            "git.push" => self.ask_to_push_from_the_command(),
-            "extension.install" => self.open_the_install_extension_box(),
-            "extension.uninstall" => self.open_the_uninstall_extension_box(),
-            "extension.market" => {
-                self.open_the_market_box();
-            }
-            "extension.reload" => {
-                self.reload_the_extensions();
-                let count = self.extensions_state.extensions.len();
-                self.status = Some(format!("扩展重载了：{count} 个{}", self.extension_host_note()));
-            }
-            "debug.toggleBreakpoint" => self.toggle_breakpoint(),
-            "debug.start" => self.start_debug_session(),
-            "debug.stop" => self.stop_debug_session(),
-            "debug.evaluate" => self.ask_for_an_expression(),
-            "debug.console" => self.open_console(),
-            "debug.pick" => self.open_launch_picker(),
-            "debug.restart" => self.restart_the_debug_session(),
-            "agent.startTurn" => self.focus_agent_input(),
-            "agent.showHistory" => self.show_the_agent_history(),
-            "view.agentPanel" => self.toggle_agent_panel(),
-            other => {
-                // A command of an extension is run by the host: it is not the
-                // editor that does it.
-                if self.run_an_extension_command(other) {
-                    return true;
-                }
-                self.status = Some(format!("命令 {other} 还不知道怎么跑"));
-                return false;
-            }
-        }
-        true
     }
 }

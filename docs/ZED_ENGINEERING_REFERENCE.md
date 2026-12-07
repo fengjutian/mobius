@@ -8,7 +8,7 @@ Zed 源码路径以本地 `zed/` checkout `2a1fed50ce` 为基准。下表可作�
 
 | 方向 | 可借鉴的机制 | Möbius Editor 现状与后续 |
 |---|---|---|
-| GPUI 状态与帧调度 | 主线程拥有界面状态，后台任务回传结果。按焦点和上下文分发动作，在状态变化后请求重绘。[窗口](../zed/crates/gpui/src/window.rs) · [键位](../zed/crates/gpui/src/keymap.rs) | 继续沿用现有窗口和渲染栈。后续可测量输入、布局、绘制和任务回传各阶段的耗时。[窗口层](../crates/platform/src/lib.rs) |
+| GPUI 状态与帧调度 | 主线程拥有界面状态，后台任务回传结果。按焦点和上下文分发动作，在状态变化后请求重绘。[窗口](../zed/crates/gpui/src/window.rs) · [键位](../zed/crates/gpui/src/keymap.rs) | 继续沿用现有窗口和渲染栈。后续可测量输入、布局、绘制和任务回传各阶段的耗时。[窗口层](../crates/platform/src/app/handler.rs) |
 | 显示坐标 | 将缓冲区坐标经过内联内容、折叠和软换行映射到视觉行，使光标、选区和鼠标命中使用同一结果。[Display Map](../zed/crates/editor/src/display_map.rs) · [折叠](../zed/crates/editor/src/display_map/fold_map.rs) · [换行](../zed/crates/editor/src/display_map/wrap_map.rs) · [内联内容](../zed/crates/editor/src/display_map/inlay_map.rs) | 现有布局统一了软换行和折叠后的定位，支持换行边界方向、垂直移动首选列和 LSP 内联提示。后续可验证密集提示、多光标与输入法组合输入。[布局](../crates/ui/src/layout.rs) · [编辑器视图](../crates/platform/src/editor_view.rs) |
 | 大文本与稳定位置 | 用树节点摘要实现快速定位，使用快照和 Anchor 表示跨编辑的位置。[SumTree](../zed/crates/sum_tree/src/sum_tree.rs) · [Rope](../zed/crates/rope/src/rope.rs) · [文本模型](../zed/crates/text/src/text.rs) | 当前缓冲区使用 `ropey`，保有快照、事务和 Anchor。摘要树没有引入：现有索引量级还不需要，需要时再按基准决定。[文本模型](../crates/text/src/lib.rs) |
 | 工作区索引 | 以工作树快照连接目录扫描、忽略规则和文件变更，让多个入口共享文件视图。[Worktree](../zed/crates/worktree/src/worktree.rs) | 项目树、Quick Open 和内容搜索共用目录缓存，目录在下次读取时按修改时间复查。Quick Open 已能在打开时刷新。内容搜索仍可继续补文件级增量刷新。[目录缓存](../crates/workspace/src/worktree.rs) · [内容搜索](../crates/workspace/src/search.rs) |

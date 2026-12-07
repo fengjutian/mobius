@@ -19,6 +19,162 @@ impl NativeApplication {
             .collect()
     }
 
+    /// What the commands may ask about.
+    ///
+    /// The editor tells the registry what is true right now; the registry
+    /// says which commands that lets it run.
+    pub(crate) fn command_context(&self) -> CommandContext {        let pane = &self.panes[front_tab(&self.groups)];
+        let has_name_at_caret = rename::word_at_caret(pane.editor.buffer(), pane.editor.caret().0)
+            .is_some();
+        let has_repository = pane
+            .document
+            .as_ref()
+            .and_then(|document| git::repository_root(document.path()))
+            .is_some();
+        CommandContext {
+            has_file: pane.document.is_some(),
+            has_name_at_caret,
+            has_repository,
+            has_workspace: self.session_state.open_workspace.is_some(),
+        }
+    }
+
+    /// The context keys of the editor right now.
+    ///
+    /// A `when` clause is read from these keys: the state of the editor,
+    /// written as names a person can read. The names are the ones VS Code
+    /// uses, so that a keybinding file written for it works here too.
+    ///
+    /// A key that is not in the table is false: a command that asks about
+    /// something the editor cannot say does not run. So only the keys the
+    /// editor can answer **truthfully** are here.
+    pub(crate) fn command_context_keys(&self, context: &CommandContext) -> when::ContextKeys {
+        let mut keys = when::ContextKeys::new();
+        let front = front_tab(&self.groups);
+        let pane = &self.panes[front];
+
+        // Where the keyboard is right now.
+        let a_page_is_in_front = matches!(
+            self.page_in_front(),
+            Some(TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts)
+        );
+        let the_editor_has_it = !self.agent_state.agent_input_focused
+            && !self.layout_state.activity_focus
+            && !self.tasks_state.terminal_has_focus
+            && !self.console_receives_input()
+            && !self.explorer_state.explorer_focus
+            && !self.a_modal_is_open()
+            && !a_page_is_in_front;
+        // The bar of the find takes the keyboard away from the text, but the
+        // editor still has it: that is the difference between `editorFocus`
+        // and `editorTextFocus`.
+        let the_text_has_it = the_editor_has_it && self.find.is_none() && self.panels_state.prompt.is_none();
+        let a_box_has_it = self.a_modal_is_open() || self.find.is_some();
+        keys.set_bool("editorTextFocus", the_text_has_it);
+        keys.set_bool("editorFocus", the_editor_has_it);
+        keys.set_bool("textInputFocus", the_text_has_it || a_box_has_it);
+        keys.set_bool("inputFocus", a_box_has_it);
+        keys.set_bool("terminalFocus", self.tasks_state.terminal_has_focus);
+        keys.set_bool(
+            "panelFocus",
+            self.tasks_state.terminal_has_focus || self.console_receives_input(),
+        );
+        keys.set_bool("explorerFocus", self.explorer_state.explorer_focus);
+        keys.set_bool("explorerViewletFocus", self.explorer_state.explorer_focus);
+        keys.set_bool("sidebarFocus", self.explorer_state.explorer_focus);
+        keys.set_bool("viewFocus", self.explorer_state.explorer_focus);
+        keys.set_bool("explorerHasSelection", !self.explorer_state.explorer_selection.is_empty());
+
+        // The state of the editor.
+        keys.set_bool("hasFile", pane.document.is_some());
+        keys.set_bool("editorReadonly", pane.read_only);
+        keys.set_bool(
+            "editorHasSelection",
+            pane.editor
+                .selections()
+                .iter()
+                .any(|selection| !selection.is_empty(pane.editor.buffer())),
+        );
+        keys.set_bool(
+            "editorHasMultipleSelections",
+            pane.editor.selections().len() > 1,
+        );
+        // Whether there is something to take back and something to make again.
+        // The menu of Edit and the panel of the commands read these two keys,
+        // so that an entry that cannot be used is said to be unusable.
+        let can_undo = pane.editor.can_undo()
+            || (self.the_workspace_change_is_the_newest() && self.workspace_undo.can_undo());
+        let can_redo = pane.editor.can_redo() || self.workspace_undo.can_redo();
+        keys.set_bool("editorUndo", can_undo);
+        keys.set_bool("canUndo", can_undo);
+        keys.set_bool("editorRedo", can_redo);
+        keys.set_bool("canRedo", can_redo);
+        // Whether there is an editor at all, and whether the file in front has
+        // changes that are not on the disk yet.
+        keys.set_bool(
+            "editorIsOpen",
+            self.panes.iter().any(|pane| pane.document.is_some()),
+        );
+        keys.set_bool(
+            "editorIsDirty",
+            self.tabs_state.tabs.tab(pane.tab).is_some_and(|tab| tab.dirty),
+        );
+        // The list of the server is on screen, or a snippet is being filled in.
+        keys.set_bool("editorSuggestWidgetVisible", self.language_state.completion.is_some());
+        keys.set_bool("inSnippetMode", self.language_state.snippet.is_some());
+        // The keys the editor has of its own: the Tab key indents, the Alt
+        // key adds a cursor, and there is no selection of columns.
+        keys.set_bool("editorTabMovesFocus", false);
+        keys.set_text("editorMultiCursorModifier", "alt");
+        keys.set_bool("editorColumnSelection", false);
+
+        // The file that is open.
+        if let Some(document) = pane.document.as_ref() {
+            let path = document.path();
+            keys.set_text("resourceScheme", "file");
+            keys.set_text("resourcePath", &the_path_as_text(path));
+            if let Some(name) = path.file_name() {
+                keys.set_text("resourceFilename", &name.to_string_lossy());
+            }
+            if let Some(name) = path.file_stem() {
+                keys.set_text("resourceBasename", &name.to_string_lossy());
+            }
+            if let Some(extension) = path.extension() {
+                keys.set_text("resourceExtname", &format!(".{}", extension.to_string_lossy()));
+            }
+            if let Some(folder) = path.parent() {
+                keys.set_text("resourceDirname", &folder.to_string_lossy());
+            }
+            if let Some(language) = self.the_language_of(path) {
+                let language = lsp::language_id(language);
+                keys.set_text("resourceLangId", language);
+                keys.set_text("editorLangId", language);
+            }
+        }
+
+        // The workspace: how many folders it names.
+        keys.set_bool("hasWorkspace", self.session_state.open_workspace.is_some());
+        if let Some(workspace) = self.session_state.open_workspace.as_ref() {
+            keys.set_text(
+                "workspaceFolderCount",
+                &workspace.roots.len().to_string(),
+            );
+        }
+
+        // The file is in a repository: the changes of it can be shown.
+        if context.has_repository {
+            keys.set_bool("gitRepository", true);
+            keys.set_text("scmProvider", "git");
+        }
+
+        // The machine the editor runs on, and the terminal that may be there.
+        keys.set_bool("isWindows", cfg!(target_os = "windows"));
+        keys.set_bool("isLinux", cfg!(target_os = "linux"));
+        keys.set_bool("isMac", cfg!(target_os = "macos"));
+        keys.set_bool("terminalHasBeenCreated", !self.tasks_state.terminals.is_empty());
+        keys
+    }
+
     /// The command whose key was pressed, if there is one.
     ///
     /// The key route does not know the commands one by one: it asks the
@@ -87,6 +243,277 @@ impl NativeApplication {
             return false;
         }
         self.run_the_command(id)
+    }
+
+    /// Runs a command that is allowed to run.
+    ///
+    /// The condition of the command is not asked again here: a button of a
+    /// message is an offer that the person took, and a command that is
+    /// offered is run. The command itself still says so when it cannot do
+    /// what it promises.
+    pub(crate) fn run_the_command(&mut self, id: &str) -> bool {
+        // The command that ran is written down when the person allows it.
+        self.settings_state.telemetry.record(
+            telemetry::Event::new("command.run", telemetry::Kind::Usage).with("command", id),
+        );
+        // The command is one of the commands that were used lately: the panel
+        // puts it first the next time it is opened with nothing written.
+        self.remember_the_command(id);
+        match id {
+            "workbench.commandPalette" => {
+                // The command of the panel opens the panel again.
+                self.open_palette();
+            }
+            "workbench.quickOpen" => self.open_quick_open(),
+            "workbench.newWindow" => {
+                // The window is made by the event loop: the command only
+                // asks for one.
+                self.new_window_is_wanted = true;
+                self.status = Some("正在打开一个新窗口".to_owned());
+            }
+            "workbench.developerPanel" => self.open_developer_panel(),
+            "view.activityBar" => self.focus_the_activity_bar(),
+            "view.toggleSidebar" => {
+                if self.layout_state.sidebar.is_open() {
+                    self.layout_state.sidebar.hide();
+                    self.status = Some("侧边栏收起来了".to_owned());
+                } else {
+                    self.layout_state.sidebar.show(self.layout_state.sidebar.section.clone());
+                    self.status = Some("侧边栏打开了".to_owned());
+                }
+                self.save_session();
+            }
+            "workbench.settings" => self.open_settings(),
+            "workbench.keybindings" => self.open_shortcuts(),
+            "workbench.openSettingsJson" => self.open_the_settings_json_of_the_user(),
+            "workbench.openWorkspaceSettingsJson" => self.open_the_settings_json_of_the_workspace(),
+            "workbench.openFolderSettingsJson" => self.open_the_settings_json_of_the_folder(),
+            "explorer.toggleFilter" => self.toggle_the_filter_of_the_tree(),
+            "view.zoomIn" => {
+                // The size of the user is the one that is changed: the size
+                // that is on the screen may be the size of the workspace.
+                self.set_zoom(self.settings_state.user_zoom.bigger());
+                self.say_the_size();
+            }
+            "view.zoomOut" => {
+                self.set_zoom(self.settings_state.user_zoom.smaller());
+                self.say_the_size();
+            }
+            "view.zoomReset" => {
+                self.set_zoom(self.settings_state.user_zoom.reset());
+                self.say_the_size();
+            }
+            "view.splitRight" => self.split_right(),
+            "view.splitDown" => self.split_down(),
+            "workbench.moveTabLeft" => self.move_the_tab_to_the_next_column(false),
+            "workbench.moveTabRight" => self.move_the_tab_to_the_next_column(true),
+            "workbench.save" => {
+                if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
+                    self.save_tab(tab);
+                    self.sync_dirty_flags();
+                }
+            }
+            "workbench.saveAs" => {
+                if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
+                    self.open_the_save_as_box(tab);
+                }
+            }
+            "workbench.closeTab" => self.request_close(front_tab(&self.groups)),
+            "workspace.save" => self.save_the_workspace(),
+            "workspace.openFolder" => self.open_the_folder_box(),
+            "workbench.reopenClosedTab" => self.reopen_closed_tab(),
+            "workbench.saveAll" => self.save_all_tabs(),
+            "workbench.closeSaved" => self.close_tabs_in_bulk(true),
+            "workbench.closeAll" => self.close_tabs_in_bulk(false),
+            "workspace.addFolder" => self.open_the_add_folder_box(),
+            "workspace.removeFolder" => self.open_the_remove_root_box(),
+            "workspace.gotoSymbol" => self.open_symbol_panel(),
+            "explorer.refresh" => self.refresh_explorer(),
+            "explorer.collapseAll" => self.collapse_explorer(),
+            "explorer.newFile" => self.open_explorer_edit("newFile"),
+            "explorer.newFolder" => self.open_explorer_edit("newFolder"),
+            "explorer.copy" => self.remember_explorer_clipboard(false),
+            "explorer.cut" => self.remember_explorer_clipboard(true),
+            "explorer.paste" => self.paste_explorer_clipboard(),
+            "explorer.reveal" => self.reveal_current_file(),
+            "explorer.copyPath" => self.copy_explorer_path(),
+            "explorer.copyRelativePath" => self.copy_the_relative_path(),
+            "explorer.revealInOs" => self.reveal_the_picked_path_in_the_file_manager(),
+            "explorer.openInTerminal" => self.open_the_terminal_at_the_picked_path(),
+            "explorer.undoDelete" => self.put_the_deleted_back(),
+            "explorer.rename" => self.open_explorer_edit("rename"),
+            "explorer.delete" => self.open_explorer_edit("delete"),
+            "editor.format" => self.request_format(),
+            "editor.copy" => self.copy_the_selection(),
+            "editor.cut" => self.cut_the_selection(),
+            "editor.paste" => self.paste_the_clipboard(),
+            "editor.undo" => {
+                // Undo is a command like any other: the menu of Edit, the
+                // panel of the commands and the key all come to here.
+                if let Err(error) = self.undo_the_last_change() {
+                    self.status = Some(format!("撤销失败：{error}"));
+                } else {
+                    self.sync_dirty_flags();
+                }
+            }
+            "editor.redo" => {
+                if let Err(error) = self.redo_the_last_change() {
+                    self.status = Some(format!("重做失败：{error}"));
+                } else {
+                    self.sync_dirty_flags();
+                }
+            }
+            "editor.cursorUndo" => self.undo_the_cursor(),
+            "editor.indent" => self.indent_the_lines(),
+            "editor.outdent" => self.outdent_the_lines(),
+            "editor.toggleComment" => self.toggle_the_comment(),
+            "editor.toggleBlockComment" => self.toggle_the_block_comment(),
+            "editor.moveLineUp" => self.move_the_lines(true),
+            "editor.moveLineDown" => self.move_the_lines(false),
+            "editor.copyLineUp" => self.copy_the_lines(true),
+            "editor.copyLineDown" => self.copy_the_lines(false),
+            "editor.joinLines" => self.join_the_lines(),
+            "editor.sortLines" => self.sort_the_lines(),
+            "editor.deleteLines" => self.delete_the_lines(),
+            "editor.insertCursorAbove" => self.add_a_cursor_vertically(-1),
+            "editor.insertCursorBelow" => self.add_a_cursor_vertically(1),
+            "editor.expandSelection" => self.grow_the_selection(),
+            "editor.shrinkSelection" => self.shrink_the_selection(),
+            "editor.documentPreview" => {
+                if self.language_state.document_preview.take().is_some() {
+                    return true;
+                }
+                let pane = &self.panes[front_tab(&self.groups)];
+                let path = pane.document.as_ref().map(|document| document.path());
+                self.language_state.document_preview = path.and_then(|path| {
+                    document_preview::Preview::open(path, || pane.editor.text())
+                });
+                if self.language_state.document_preview.is_none() {
+                    self.note("文档预览支持 JSON、YAML 和 Markdown");
+                }
+            }
+            "window.exportPicture" => self.ask_for_the_picture_of_the_window(),
+            "editor.explainSelection" => self.ask_about_the_selection(),
+            "git.reviewChanges" => self.ask_about_the_changes(),
+            "git.generateCommitMessage" => self.ask_for_the_commit_message(),
+            "debug.explainStop" => self.ask_about_the_debug_stop(),
+            "terminal.suggestFix" => self.ask_about_the_terminal(),
+            "editor.rename" => self.open_rename_box(),
+            "editor.codeAction" => self.request_code_action(),
+            "editor.gotoDefinition" => self.request_navigation(NavigationRequest::Definition),
+            "editor.gotoTypeDefinition" => self.request_navigation(NavigationRequest::TypeDefinition),
+            "editor.gotoImplementation" => self.request_navigation(NavigationRequest::Implementation),
+            "editor.findReferences" => self.request_navigation(NavigationRequest::References),
+            "editor.showOutline" => self.request_the_outline(),
+            "editor.showHover" => self.request_hover(),
+            "editor.signatureHelp" => self.request_signature_help(),
+            "navigation.back" => self.navigate_back(),
+            "navigation.forward" => self.navigate_forward(),
+            "editor.find" => self.open_find(false),
+            "editor.columnSelectDown" => {
+                self.column_select(multicursor::Direction::Down);
+            }
+            "editor.columnSelectUp" => {
+                self.column_select(multicursor::Direction::Up);
+            }
+            "editor.columnSelectRight" => {
+                self.column_select(multicursor::Direction::Right);
+            }
+            "editor.columnSelectLeft" => {
+                self.column_select(multicursor::Direction::Left);
+            }
+            "editor.addWordCursor" => {
+                self.add_the_next_word();
+            }
+            "editor.foldAll" => self.fold_every_region(),
+            "editor.unfoldAll" => self.open_every_region(),
+            "editor.toggleFold" => self.toggle_the_region_at_the_caret(),
+            "search.findInFiles" => self.open_search_panel(false),
+            "search.replaceInFiles" => self.open_search_panel(true),
+            "terminal.toggle" => self.open_terminal(),
+            "terminal.close" => self.close_terminal(),
+            "terminal.new" => self.new_terminal(),
+            "terminal.selectProfile" => self.open_the_profile_picker(),
+            "view.toggleBottomPanel" => self.toggle_bottom_panel(),
+            "view.zenMode" => {
+                self.layout_state.zen_mode = !self.layout_state.zen_mode;
+                self.take_the_keyboard_from_the_terminal();
+                self.agent_state.agent_input_focused = false;
+                self.layout_state.activity_focus = false;
+                self.save_session();
+            }
+            "view.centeredLayout" => {
+                self.layout_state.centered_layout = !self.layout_state.centered_layout;
+                self.save_session();
+            }
+            "view.fullscreen" => {
+                self.layout_state.fullscreen = !self.layout_state.fullscreen;
+                if let Some(window) = &self.window {
+                    window.set_fullscreen(self.layout_state.fullscreen.then_some(Fullscreen::Borderless(None)));
+                }
+                self.save_session();
+            }
+            "view.problemsPanel" => self.select_bottom_tab(BottomTab::Problems),
+            "view.outputPanel" => self.select_bottom_tab(BottomTab::Output),
+            "notifications.showList" => self.open_the_list_of_the_messages(),
+            "notifications.hideList" => self.close_the_list_of_the_messages(),
+            "notifications.toggleList" => self.toggle_the_list_of_the_messages(),
+            "notifications.clearAll" => {
+                self.toasts.clear();
+                self.status = Some("消息都清掉了".to_owned());
+            }
+            "notifications.toggleDoNotDisturbMode" => {
+                self.toasts.do_not_disturb = !self.toasts.do_not_disturb;
+                self.status = Some(self.the_said_of_the_quiet_mode());
+            }
+            "terminal.runCommand" => {
+                self.panels_state.command_box = Some(CommandBox::new());
+                self.status = Some("写命令，回车就跑，Esc 取消".to_owned());
+            }
+            "task.build" => self.start_build_task(),
+            "task.run" => self.open_the_task_picker(),
+            "task.test" => self.start_the_task_of_the_group(false),
+            "git.showChanges" => self.open_git_panel(),
+            "git.refreshSidebar" => self.refresh_source_control_sidebar(),
+            "git.stageAllSidebar" => self.stage_all_from_source_control_sidebar(),
+            "git.unstageAllSidebar" => self.unstage_all_from_source_control_sidebar(),
+            "git.commitSidebar" => self.open_source_control_commit_input(),
+            "git.showBranches" => self.open_the_git_panel(GitView::Branches),
+            "git.fetch" => self.fetch_from_the_command(),
+            "git.clone" => self.ask_repository_clone(),
+            "git.pull" => self.update_from_the_command(),
+            "git.push" => self.ask_to_push_from_the_command(),
+            "extension.install" => self.open_the_install_extension_box(),
+            "extension.uninstall" => self.open_the_uninstall_extension_box(),
+            "extension.market" => {
+                self.open_the_market_box();
+            }
+            "extension.reload" => {
+                self.reload_the_extensions();
+                let count = self.extensions_state.extensions.len();
+                self.status = Some(format!("扩展重载了：{count} 个{}", self.extension_host_note()));
+            }
+            "debug.toggleBreakpoint" => self.toggle_breakpoint(),
+            "debug.start" => self.start_debug_session(),
+            "debug.stop" => self.stop_debug_session(),
+            "debug.evaluate" => self.ask_for_an_expression(),
+            "debug.console" => self.open_console(),
+            "debug.pick" => self.open_launch_picker(),
+            "debug.restart" => self.restart_the_debug_session(),
+            "agent.startTurn" => self.focus_agent_input(),
+            "agent.showHistory" => self.show_the_agent_history(),
+            "view.agentPanel" => self.toggle_agent_panel(),
+            other => {
+                // A command of an extension is run by the host: it is not the
+                // editor that does it.
+                if self.run_an_extension_command(other) {
+                    return true;
+                }
+                self.status = Some(format!("命令 {other} 还不知道怎么跑"));
+                return false;
+            }
+        }
+        true
     }
 
     /// Handles the keys of the box that asks for a command.

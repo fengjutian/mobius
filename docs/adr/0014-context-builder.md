@@ -108,7 +108,7 @@ prompt 的唯一可靠方式。
 这条"只加一个 piece 类型"的规矩第一次被用上，是在阶段 3 的第四、五块：选区解释、
 变更审查、提交信息、调试归因、终端建议这五个功能，共用了一个新的 piece 类型
 `PieceKind::Material`（`editor/crates/context/src/lib.rs`）和**一个动作**
-（`NativeApplication::ask_the_agent_about`，`editor/crates/platform/src/lib.rs`）。
+（`NativeApplication::ask_the_agent_about`，`editor/crates/platform/src/app/agent.rs`）。
 材料本身由 `editor/crates/platform/src/services/ai_ask.rs` 造（`Material` / `Question`），
 随问题经 `pending_material` 进上下文（`refresh_agent_context` 里追加），发送成功后清空。
 五个功能因此没有各自拼 prompt，也没有各自开一条通道——这正是这份 ADR 要的结果。

@@ -1299,6 +1299,22 @@ impl NativeApplication {
         });
     }
 
+    pub(crate) fn start_repository_clone(&mut self, url: String, path: PathBuf) {
+        let (send, receive) = std::sync::mpsc::channel();
+        match std::thread::Builder::new().name("repository-clone".to_owned()).spawn(move || {
+            let result = git::clone_repository(&url, &path).map(|()| path);
+            let _ = send.send(result);
+        }) {
+            Ok(_) => {
+                self.git_state.git_clone_result = Some(receive);
+                self.status = Some(self.settings_state.translator.t("git.clone.running").to_owned());
+            }
+            Err(error) => {
+                self.status = Some(format!("{} {error}", self.settings_state.translator.t("git.clone.failed")));
+            }
+        }
+    }
+
     pub(crate) fn pump_repository_clone(&mut self) -> bool {
         let Some(receiver) = &self.git_state.git_clone_result else { return false; };
         let result = match receiver.try_recv() {

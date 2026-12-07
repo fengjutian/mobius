@@ -1826,84 +1826,6 @@ impl NativeApplication {
         rows
     }
 
-    /// Makes a new renderer for the window in front, because the device of the
-    /// old one was lost.
-    ///
-    /// The device is lost when the driver gives it up: a crash of the graphics
-    /// driver, a switch of the graphics card, a laptop that changes its mind
-    /// about which card to use. Everything on the device is gone then — the
-    /// buffers, the textures, the pipelines — and there is nothing to do with
-    /// the old renderer but let it go.
-    ///
-    /// **The work of the person is not on the device**: the text, the undo
-    /// history and the files that were not saved live in the editor itself,
-    /// so a device that is lost costs the window its pictures and nothing
-    /// else.
-    ///
-    /// It says whether the window has to be drawn again.
-    pub(crate) fn rebuild_the_renderer(&mut self) -> bool {
-        let Some(window) = self.window.clone() else {
-            // There is no window to draw on, so there is no device to make.
-            // The fault is told anyway: a report that says nothing at all is
-            // not a report.
-            self.fault
-                .write_the_report(self.the_snapshot_of_the_front_document(), "", false);
-            return false;
-        };
-        let reason = self
-            .renderer
-            .as_ref()
-            .and_then(codeweaver_render::Renderer::device_lost_reason)
-            .unwrap_or_default();
-        // The old renderer is let go first: everything on the device is gone,
-        // and holding on to it holds on to a device that answers nothing.
-        self.renderer = None;
-        // The device is dropped too, and with it the context the other
-        // windows were sharing: the next window to be drawn makes a new one.
-        self.gpu = None;
-        let gpu = match self.the_gpu_for(&window) {
-            Ok(gpu) => gpu,
-            Err(error) => {
-                self.status = Some(format!("显卡设备丢了，重新建不好：{error}"));
-                tracing::error!("the GPU device was lost and could not be rebuilt: {error}");
-                let snapshot = self.the_snapshot_of_the_front_document();
-                self.fault.write_the_report(snapshot, &reason, false);
-                return false;
-            }
-        };
-        match pollster::block_on(Renderer::new(gpu, window.clone())) {
-            Ok(renderer) => {
-                // The gate of the AI is the scheduler of the new device: the
-                // work of the completion and the index ask the device that is
-                // there now, not the one that was lost.
-                self.gpu_gate = gpu_gate::GpuGate::of(renderer.scheduler());
-                self.inline.set_gate(self.gpu_gate.clone());
-                self.renderer = Some(renderer);
-                self.status = Some(if reason.is_empty() {
-                    "显卡设备丢了，已经重新建好".to_owned()
-                } else {
-                    format!("显卡设备丢了，已经重新建好：{reason}")
-                });
-                tracing::error!("the GPU device was lost and was rebuilt: {reason}");
-                // The fault that was put in on purpose is written down here:
-                // the device came back, and this is how long it took.
-                let snapshot = self.the_snapshot_of_the_front_document();
-                self.fault.write_the_report(snapshot, &reason, true);
-                true
-            }
-            Err(error) => {
-                // The device could not be made again: the window has nothing
-                // to draw with, and the person is told so rather than left
-                // looking at a window that will never come back.
-                self.status = Some(format!("显卡设备丢了，重新建不好：{error}"));
-                tracing::error!("the GPU device was lost and could not be rebuilt: {error}");
-                let snapshot = self.the_snapshot_of_the_front_document();
-                self.fault.write_the_report(snapshot, &reason, false);
-                false
-            }
-        }
-    }
-
     /// Starts the work of making the index of the project in vectors.
     ///
     /// The work is done on a thread of its own: it reads the whole project
@@ -2018,5 +1940,17 @@ impl NativeApplication {
             );
             shared.say_the_problem(problem);
         });
+    }
+
+    /// The file the index of the meaning is written to.
+    ///
+    /// It is in the folder of the cache of the project it belongs to: every
+    /// project has a cache of its own, so opening another project does not
+    /// throw this one away.
+    pub(crate) fn the_path_of_the_semantic_index(&self) -> Option<PathBuf> {
+        let settings = self.settings_state.settings_path.as_ref()?;
+        let roots = self.the_roots_to_search();
+        let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
+        Some(folder.join(codeweaver_workspace::semantic::THE_FILE))
     }
 }

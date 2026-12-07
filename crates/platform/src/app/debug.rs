@@ -949,6 +949,48 @@ impl NativeApplication {
         Ok(debugger.the_adapter())
     }
 
+    /// What the adapter is to be told when the program starts.
+    ///
+    /// The configurations of the project are read from
+    /// `.vscode/launch.json`; the first one is used. A file that cannot be
+    /// read is **said out loud** rather than silently replaced by the file
+    /// that is open: a person who wrote a configuration wants to know that it
+    /// did not take.
+    pub(crate) fn the_launch_request(
+        &self,
+    ) -> Result<(codeweaver_dap::protocol::LaunchRequest, String, Vec<String>), String> {
+        let pane = &self.panes[front_tab(&self.groups)];
+        let Some(path) = pane
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf())
+        else {
+            return Err("这个文件不属于任何工程，没有可以调试的程序".to_owned());
+        };
+        let Some(root) = self.the_root_of_the_project() else {
+            return Err("找不到工程的根目录，读不到 launch.json".to_owned());
+        };
+        if let Some(loaded) = launch::load(&root) {
+            if let Some(configuration) = loaded.configurations.first() {
+                let request = configuration.request(&path, &root);
+                return Ok((request, configuration.name.clone(), loaded.errors.clone()));
+            }
+            if !loaded.errors.is_empty() {
+                return Err(loaded.errors.join("；"));
+            }
+            return Err(format!(
+                "{} 里没有可以启动的配置",
+                launch::path_in(&root).display()
+            ));
+        }
+        // No launch.json: the file that is open, started in its own folder.
+        let mut request = codeweaver_dap::protocol::LaunchRequest::new(debug::path_for_the_adapter(&path));
+        if let Some(folder) = path.parent() {
+            request.cwd = Some(debug::path_for_the_adapter(folder));
+        }
+        Ok((request, "当前文件".to_owned(), Vec::new()))
+    }
+
     /// Asks which configuration of `launch.json` to run.
     ///
     /// The configurations are read from the project and shown as a list: the
@@ -1002,6 +1044,29 @@ impl NativeApplication {
             }
         }
         true
+    }
+
+    /// Starts one configuration of `launch.json`.
+    pub(crate) fn start_the_configuration(&mut self, configuration: launch::Configuration) {
+        let Some(root) = self.the_root_of_the_project() else {
+            self.status = Some("还没有工程，读不到 launch.json".to_owned());
+            return;
+        };
+        let Some(loaded) = launch::load(&root) else {
+            self.status = Some(format!("{} 不在了", launch::path_in(&root).display()));
+            return;
+        };
+        let Some(path) = self.panes[front_tab(&self.groups)]
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf())
+        else {
+            self.status = Some("这个文件不属于任何工程，没有可以调试的程序".to_owned());
+            return;
+        };
+        let request = configuration.request(&path, &root);
+        let name = configuration.name.clone();
+        self.begin_debugging(request, &name, loaded.errors);
     }
 
     /// Ends the debug session.

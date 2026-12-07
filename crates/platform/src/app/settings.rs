@@ -1275,47 +1275,6 @@ impl NativeApplication {
         }
     }
 
-    /// The numbers the checks under `tools/` read, in JSON.
-    ///
-    /// They are the places of the parts of the window and the sizes of the
-    /// things in it. A number that is written down twice — once in the editor
-    /// and once in a check — is a number that goes wrong.
-    pub(crate) fn the_numbers_of_the_layout(&self, layout: &WindowLayout) -> serde_json::Value {
-        let mut numbers = layout.as_json();
-        // The numbers that are not about the place of the parts of the window,
-        // but about how big the things in it are. They are written down once
-        // here as well, for the same reason: a number that is written down
-        // twice goes wrong.
-        if let Some(object) = numbers.as_object_mut() {
-            object.insert(
-                "sidebarTitleHeight".to_owned(),
-                serde_json::Value::from(sidebar::TITLE_HEIGHT),
-            );
-            object.insert(
-                "sidebarRowHeight".to_owned(),
-                serde_json::Value::from(sidebar::ROW_HEIGHT),
-            );
-            object.insert(
-                "lineHeight".to_owned(),
-                serde_json::Value::from(self.settings_state.zoom.line_height()),
-            );
-            // The height of one activity on the bar of activities: the check
-            // clicks on the second one, and it has to know where the second
-            // one is.
-            object.insert(
-                "activityItemHeight".to_owned(),
-                serde_json::Value::from(activity_bar::ITEM_HEIGHT),
-            );
-            // The space on the left of the path: the check clicks on the
-            // first piece of the path, and it has to know where it starts.
-            object.insert(
-                "breadcrumbsPadding".to_owned(),
-                serde_json::Value::from(breadcrumbs::PADDING),
-            );
-        }
-        numbers
-    }
-
     /// Writes the events to the file, once in a while.
     ///
     /// The window asks for this on every frame, so the events are only
@@ -1338,46 +1297,6 @@ impl NativeApplication {
             // person for: the editor is still working.
             self.note(&format!("遥测写不进去：{error}"));
         }
-    }
-
-    pub(crate) fn start_repository_clone(&mut self, url: String, path: PathBuf) {
-        let (send, receive) = std::sync::mpsc::channel();
-        match std::thread::Builder::new().name("repository-clone".to_owned()).spawn(move || {
-            let result = git::clone_repository(&url, &path).map(|()| path);
-            let _ = send.send(result);
-        }) {
-            Ok(_) => {
-                self.git_state.git_clone_result = Some(receive);
-                self.status = Some(self.settings_state.translator.t("git.clone.running").to_owned());
-            }
-            Err(error) => {
-                self.status = Some(format!("{} {error}", self.settings_state.translator.t("git.clone.failed")));
-            }
-        }
-    }
-
-    /// The file the index of the meaning is written to.
-    ///
-    /// It is in the folder of the cache of the project it belongs to: every
-    /// project has a cache of its own, so opening another project does not
-    /// throw this one away.
-    pub(crate) fn the_path_of_the_semantic_index(&self) -> Option<PathBuf> {
-        let settings = self.settings_state.settings_path.as_ref()?;
-        let roots = self.the_roots_to_search();
-        let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
-        Some(folder.join(codeweaver_workspace::semantic::THE_FILE))
-    }
-
-    /// The file the index of the symbols is written to.
-    ///
-    /// It is in the folder of the cache of the project it belongs to: every
-    /// project has a cache of its own, so opening another project does not
-    /// throw this one away.
-    pub(crate) fn the_path_of_the_symbol_index(&self) -> Option<PathBuf> {
-        let settings = self.settings_state.settings_path.as_ref()?;
-        let roots = self.the_roots_to_search();
-        let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
-        Some(folder.join(codeweaver_workspace::index::THE_FILE))
     }
 
     /// The indentation of the file in front.

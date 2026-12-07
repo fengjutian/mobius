@@ -112,6 +112,51 @@ impl NativeApplication {
         sections
     }
 
+    /// The status line: the open file, whether it changed, and the last
+    /// message.
+    ///
+    /// Only the tests read it back: the window draws the status line instead
+    /// of asking for the string.
+    #[allow(dead_code)]
+    pub(crate) fn status_line(&self) -> String {
+        let mut status = match self.panes[front_tab(&self.groups)].document.as_ref() {
+            Some(document) => {
+                let dirty = if document.is_dirty(&self.panes[front_tab(&self.groups)].editor.text()) {
+                    " ●"
+                } else {
+                    ""
+                };
+                format!("{}{dirty}", document.display_path())
+            }
+            None => "untitled".to_owned(),
+        };
+        // What the language server found wrong is counted, so that the user
+        // knows there is something to look at.
+        if self.panes[front_tab(&self.groups)].errors > 0 || self.panes[front_tab(&self.groups)].warnings > 0 {
+            status.push_str(&format!("  ·  ✕ {}  ⚠ {}", self.panes[front_tab(&self.groups)].errors, self.panes[front_tab(&self.groups)].warnings));
+        }
+        // A file that is too big is not coloured, and the user is told why:
+        // a document that quietly loses its colours looks broken.
+        if self.panes[front_tab(&self.groups)].degraded {
+            let policy = self.panes[front_tab(&self.groups)].policy;
+            status.push_str(&format!(
+                "  ·  降级模式：文件超过 {} 字节或 {} 行，不做语法高亮",
+                policy.max_bytes, policy.max_lines
+            ));
+        }
+        // The regions that are folded are counted: text that is not on the
+        // screen has to be said out loud, or the file looks shorter than it
+        // is.
+        let folds = &self.panes[front_tab(&self.groups)].folds;
+        if !folds.is_empty() {
+            status.push_str(&format!("  ·  折叠 {} 处", folds.len()));
+        }
+        if let Some(message) = self.status.as_ref() {
+            status.push_str(&format!("  ·  {message}"));
+        }
+        status
+    }
+
     /// The numbers that are drawn on the activities.
     ///
     /// The numbers come from the real things: the hits of the search, the

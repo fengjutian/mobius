@@ -580,6 +580,18 @@ impl NativeApplication {
         self.search_state.symbol_index = Some(index);
     }
 
+    /// The file the index of the symbols is written to.
+    ///
+    /// It is in the folder of the cache of the project it belongs to: every
+    /// project has a cache of its own, so opening another project does not
+    /// throw this one away.
+    pub(crate) fn the_path_of_the_symbol_index(&self) -> Option<PathBuf> {
+        let settings = self.settings_state.settings_path.as_ref()?;
+        let roots = self.the_roots_to_search();
+        let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
+        Some(folder.join(codeweaver_workspace::index::THE_FILE))
+    }
+
     /// Replaces everything that was found with something else.
     ///
     /// The files that are open in the editor change in their buffers, as one

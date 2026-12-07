@@ -33,11 +33,17 @@
 
 ## 核查方法上的一个坑（先看这条）
 
-`crates/platform/src/lib.rs` 有 **1.35 MB**。本机 ripgrep 的**目录级**检索会
+> 2026-12-07 拆了 `platform` 之后，这条坑已经**不再适用于本仓库**：
+> `crates/platform/src/lib.rs` 从 1.35 MB 降到 99 KB，窗口应用的行为拆到
+> `crates/platform/src/app/`（最大的 `app/tests.rs` 是 510 KB），都低于本机
+> ripgrep 目录级检索会静默跳过的 1 MB 门槛。下面这段是当时的记录，留着是因为
+> 教训本身没变。
+
+`crates/platform/src/lib.rs` 曾经有 **1.35 MB**。本机 ripgrep 的**目录级**检索会
 **静默跳过**超过约 1 MB 的文件，glob 过滤也会连带把它滤掉。
 
 也就是说：用 `grep crates/` 得到「零命中」就下「这个功能没有」的结论，
-对 `lib.rs` 是**假阴性**。本清单里所有涉及 `lib.rs` 的结论都用
+对当时的 `lib.rs` 是**假阴性**。本清单里所有涉及 `lib.rs` 的结论都用
 **单文件路径**重查过；后来的人继续补这份清单时也必须这么做。
 
 ---

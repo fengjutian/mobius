@@ -387,7 +387,7 @@ CODEWEAVER_FRAME_STATS=<path>
 - **磁盘上的副本是缓存不是真相**：启动读回来之后**照样做增量刷新**（认大小和修改时间），
   工程改了不用手动删这个文件；判断「这份缓存还有没有用」看两样——根目录一样、
   后端的向量维度一样，否则整份重建；
-- 落点：`crates/platform/src/lib.rs` 的 `the_path_of_the_semantic_index()` /
+- 落点：`crates/platform/src/app/language.rs` 的 `the_path_of_the_semantic_index()` /
   `the_semantic_index_of()` / `start_the_semantic_index()`；
   `crates/platform/src/ui/search.rs` 的 `SharedSemanticIndex`（从 type alias 变成 struct，
   多带一个「写不下来的理由」的槽）；
@@ -417,8 +417,9 @@ CODEWEAVER_FRAME_STATS=<path>
   没有它原子写会直接失败；
 - 落点：`crates/workspace/src/cache.rs`（新增：文件夹的名字与位置）、
   `crates/workspace/src/semantic.rs`（`THE_FILE`、`save_to` 建文件夹）、
-  `crates/platform/src/lib.rs`（`the_roots_of_the_project()` / `the_path_of_the_semantic_index()` /
-  `the_semantic_index_of()`）；
+  `crates/platform/src/lib.rs`（自由函数 `the_roots_of_the_project()` / `the_semantic_index_of()`）、
+  `crates/platform/src/app/language.rs`（`the_path_of_the_semantic_index()` /
+  `start_the_semantic_index()`）；
 - **符号索引也搬进来了**：同一个文件夹里现在有两个缓存——
   `semantic.index`（向量）和 `symbol-index.txt`（符号）。符号索引的形状和语义索引
   一样，之前它还是全局的一份（`symbol-index.txt` 在设置文件旁边），打开另一个工程
