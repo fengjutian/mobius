@@ -10,7 +10,7 @@ impl NativeApplication {
     /// A completion that is on its way is worth waking up for: the ghost text
     /// is written as the pieces of the answer arrive, and an answer that
     /// waits for the next wake-up is an answer the person sees late.
-    fn how_long_to_wait(&self) -> Duration {
+    pub(crate) fn how_long_to_wait(&self) -> Duration {
         if self.inline.is_waiting() {
             Duration::from_millis(16)
         } else {
@@ -38,7 +38,7 @@ impl NativeApplication {
     }
 
     /// Tells the language server about the document that is on screen.
-    fn tell_server_about_the_new_document(&mut self) {
+    pub(crate) fn tell_server_about_the_new_document(&mut self) {
         let Some(server) = self.language_state.server.as_ref() else {
             return;
         };
@@ -66,7 +66,7 @@ impl NativeApplication {
         let _ = server.did_open(&uri, lsp::language_id(language), generation, &text);
     }
 
-    fn jump_to_place(&mut self, place: NavigationPlace, remember: bool) {
+    pub(crate) fn jump_to_place(&mut self, place: NavigationPlace, remember: bool) {
         if remember
             && let Some(current) = self.current_navigation_place()
             && current != place
@@ -78,7 +78,7 @@ impl NativeApplication {
         self.go_to_line(place.line);
     }
 
-    fn navigate_back(&mut self) {
+    pub(crate) fn navigate_back(&mut self) {
         let Some(place) = self.language_state.navigation_back.pop() else {
             self.status = Some("没有更早的导航位置".to_owned());
             return;
@@ -90,7 +90,7 @@ impl NativeApplication {
         self.status = Some("已返回上一个位置".to_owned());
     }
 
-    fn navigate_forward(&mut self) {
+    pub(crate) fn navigate_forward(&mut self) {
         let Some(place) = self.language_state.navigation_forward.pop() else {
             self.status = Some("没有更后的导航位置".to_owned());
             return;
@@ -107,7 +107,7 @@ impl NativeApplication {
     /// The server talks on its own thread, so its answers are collected once
     /// per frame - the same way the agent's output is. Returns whether
     /// something the user can see changed.
-    fn pump_lsp(&mut self) -> bool {
+    pub(crate) fn pump_lsp(&mut self) -> bool {
         let pane = &mut self.panes[front_tab(&self.groups)];
         let hints_changed = self.language_state.inlay_hints.poll(
             self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
@@ -520,7 +520,7 @@ impl NativeApplication {
     }
 
     /// Tells the language server what the text of one tab looks like now.
-    fn tell_server_about_the_change_of(&mut self, pane: usize) {
+    pub(crate) fn tell_server_about_the_change_of(&mut self, pane: usize) {
         let Some(uri) = self.panes[pane].document_uri.clone() else {
             return;
         };
@@ -563,7 +563,7 @@ impl NativeApplication {
     /// The places that share a number are picked **together**: what is typed
     /// stands in all of them, the way VS Code fills in a `$1` that is written
     /// twice.
-    fn handle_snippet_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_snippet_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if !matches!(key, Key::Named(NamedKey::Tab)) || self.language_state.snippet.is_none() {
             return false;
         }
@@ -602,7 +602,7 @@ impl NativeApplication {
     /// A person filling in a snippet wants to know how many places are
     /// left: the tab key walks through them, and the place that is being
     /// filled in is the one that is picked.
-    fn note_the_place_in_the_snippet(&mut self) {
+    pub(crate) fn note_the_place_in_the_snippet(&mut self) {
         let Some(session) = self.language_state.snippet.as_ref() else {
             return;
         };
@@ -618,7 +618,7 @@ impl NativeApplication {
     /// The edits of the change say what the text did: every place moves by
     /// the edits that stand before it, and the place that an edit went into
     /// grows with the text that was put there.
-    fn keep_the_snippet_in_place(&mut self, before: BufferVersion) {
+    pub(crate) fn keep_the_snippet_in_place(&mut self, before: BufferVersion) {
         let Some(session) = self.language_state.snippet.as_mut() else {
             return;
         };
@@ -637,7 +637,7 @@ impl NativeApplication {
     ///
     /// The list of completions takes the keys that move inside it, and
     /// Ctrl+Space asks the server what could come next.
-    fn handle_lsp_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_lsp_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         // The places of a snippet are filled in with the tab key.
         if self.handle_snippet_key(key) {
             return true;
@@ -714,7 +714,7 @@ impl NativeApplication {
     ///
     /// The list of the completions closes, and the places of a snippet, when
     /// the item was one, are filled in with the tab key afterwards.
-    fn take_the_completion(&mut self, completion: CompletionPopup) {
+    pub(crate) fn take_the_completion(&mut self, completion: CompletionPopup) {
         let editor = &mut self.panes[front_tab(&self.groups)].editor;
         match completion.apply(editor) {
             // A snippet has places in it that the person fills in, and the
@@ -736,7 +736,7 @@ impl NativeApplication {
     /// the item into the document: the item goes in first, and the text is
     /// typed after it. This is the way the text of an input method ends an
     /// item as well.
-    fn take_the_completion_of_the_commit_character(&mut self, text: &str) -> bool {
+    pub(crate) fn take_the_completion_of_the_commit_character(&mut self, text: &str) -> bool {
         let Some(completion) = self.language_state.completion.as_ref() else {
             return false;
         };
@@ -753,7 +753,7 @@ impl NativeApplication {
     /// The tab key takes the whole suggestion, shift+tab takes the first
     /// line of it, ctrl+right takes the next word of it, and the escape key
     /// throws it away. The keys do nothing when there is no suggestion.
-    fn handle_inline_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_inline_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let tab = front_tab(&self.groups);
         if !self.inline.is_for(tab) {
             return false;
@@ -806,7 +806,7 @@ impl NativeApplication {
     /// The question does not go out at once: it goes out when the hands have
     /// been still for a moment. A question about a text that is still being
     /// written is of no use.
-    fn ask_for_inline_completion(&mut self) {
+    pub(crate) fn ask_for_inline_completion(&mut self) {
         if !self.inline.is_ready() {
             return;
         }
@@ -819,7 +819,7 @@ impl NativeApplication {
     /// The model talks on a thread of its own, so its answer is collected
     /// once the window wakes up — the same way the answer of the language
     /// server is. Returns whether something the user can see changed.
-    fn pump_inline(&mut self) -> bool {
+    pub(crate) fn pump_inline(&mut self) -> bool {
         // The same door as the agent's: a file the project keeps out does not
         // go to an endpoint that is somewhere else ([ADR-0014] §5). Nothing is
         // said about it: the interactive layer never interrupts a person who
@@ -837,7 +837,7 @@ impl NativeApplication {
         changed
     }
 
-    fn request_completion(&mut self, trigger: lsp::CompletionTrigger) {
+    pub(crate) fn request_completion(&mut self, trigger: lsp::CompletionTrigger) {
         self.language_state.completion = None;
         self.language_state.completion_origin = None;
         self.language_state.completion_request = None;
@@ -869,7 +869,7 @@ impl NativeApplication {
     /// They are **snippets**: texts with places in them that the person fills
     /// in. They are one list with the ones of the language server, so that a
     /// snippet and a suggestion of the server are both in the same place.
-    fn the_snippet_items(&self) -> Vec<codeweaver_lsp::protocol::CompletionItem> {
+    pub(crate) fn the_snippet_items(&self) -> Vec<codeweaver_lsp::protocol::CompletionItem> {
         let tab = front_tab(&self.groups);
         let Some(document) = self.panes[tab].document.as_ref() else {
             return Vec::new();
@@ -881,7 +881,7 @@ impl NativeApplication {
     }
 
     /// Opens the list of the snippets of the extensions.
-    fn open_the_list_of_the_snippets(&mut self, origin: CompletionOrigin) {
+    pub(crate) fn open_the_list_of_the_snippets(&mut self, origin: CompletionOrigin) {
         let snippets = self.the_snippet_items();
         if snippets.is_empty() {
             return;
@@ -899,7 +899,7 @@ impl NativeApplication {
     }
 
     /// Asks the language server for a definition or all references at the caret.
-    fn request_navigation(&mut self, request: NavigationRequest) {
+    pub(crate) fn request_navigation(&mut self, request: NavigationRequest) {
         if self.language_state.navigation_request.is_some() || self.language_state.hover_pending {
             self.status = Some("上一个导航请求还没有返回".to_owned());
             return;
@@ -939,7 +939,7 @@ impl NativeApplication {
     ///
     /// The question is asked again only when the word changed: asking about
     /// the same word twice would give the same answer twice.
-    fn ask_about_the_word_at_the_caret(&mut self) -> bool {
+    pub(crate) fn ask_about_the_word_at_the_caret(&mut self) -> bool {
         let Some(server) = self.language_state.server.as_ref() else { return false; };
         if !server.supports_document_highlights() {
             return false;
@@ -982,7 +982,7 @@ impl NativeApplication {
     }
 
     /// Asks the server for the symbols of the open document.
-    fn request_the_outline(&mut self) {
+    pub(crate) fn request_the_outline(&mut self) {
         let Some(uri) = self.uri_of_the_open_file() else {
             self.status = Some("没有打开的文件".to_owned());
             return;
@@ -1006,7 +1006,7 @@ impl NativeApplication {
     }
 
     /// Shows the symbols of the open document.
-    fn receive_the_document_symbols(
+    pub(crate) fn receive_the_document_symbols(
         &mut self,
         answer: Result<Vec<codeweaver_lsp::protocol::DocumentSymbol>, codeweaver_lsp::LspError>,
     ) -> bool {
@@ -1031,7 +1031,7 @@ impl NativeApplication {
     }
 
     /// Asks the server for the symbols of the workspace that match a name.
-    fn request_the_workspace_symbols(&mut self, query: &str) {
+    pub(crate) fn request_the_workspace_symbols(&mut self, query: &str) {
         let Some(server) = self.language_state.server.as_ref() else { return; };
         if !server.supports_workspace_symbols() {
             return;
@@ -1052,7 +1052,7 @@ impl NativeApplication {
     }
 
     /// Puts the symbols of the workspace into the panel.
-    fn receive_the_workspace_symbols(
+    pub(crate) fn receive_the_workspace_symbols(
         &mut self,
         answer: Result<Vec<codeweaver_lsp::protocol::SymbolInformation>, codeweaver_lsp::LspError>,
     ) -> bool {
@@ -1099,7 +1099,7 @@ impl NativeApplication {
         true
     }
 
-    fn request_hover(&mut self) {
+    pub(crate) fn request_hover(&mut self) {
         if self.language_state.navigation_request.is_some() || self.language_state.hover_pending {
             self.status = Some("上一个语言请求还没有返回".to_owned());
             return;
@@ -1124,7 +1124,7 @@ impl NativeApplication {
     }
 
     /// Asks the server what the call at the caret looks like.
-    fn request_signature_help(&mut self) {
+    pub(crate) fn request_signature_help(&mut self) {
         let pane = &self.panes[front_tab(&self.groups)];
         let caret = pane.editor.caret().0;
         let uri = pane.document_uri.clone();
@@ -1142,7 +1142,7 @@ impl NativeApplication {
     /// The tip appears when the person opens a call or moves on to the next
     /// parameter of it: those are the two moments at which the call changes.
     /// A character that changes nothing about the call is not asked about.
-    fn signature_help_on_type(&mut self, typed: &str) {
+    pub(crate) fn signature_help_on_type(&mut self, typed: &str) {
         if !typed.ends_with('(') && !typed.ends_with(',') {
             return;
         }
@@ -1154,7 +1154,7 @@ impl NativeApplication {
         self.request_signature_help();
     }
 
-    fn receive_hover_answer(&mut self, answer: serde_json::Value) {
+    pub(crate) fn receive_hover_answer(&mut self, answer: serde_json::Value) {
         self.language_state.hover_pending = false;
         let contents = answer.get("contents").unwrap_or(&answer);
         self.language_state.hover = hover_text(contents).filter(|text| !text.trim().is_empty());
@@ -1168,7 +1168,7 @@ impl NativeApplication {
     /// The answer comes later: it is put into the buffer by
     /// [`Self::apply_formatting`], when the window collects what the server
     /// has to say.
-    fn request_format(&mut self) {
+    pub(crate) fn request_format(&mut self) {
         if self.language_state.formatting.is_some() {
             // A request is already on its way. Asking again would make the
             // server work twice for one press of the key.
@@ -1223,7 +1223,7 @@ impl NativeApplication {
     /// that is there now, and it is not put in.
     ///
     /// Returns whether the text changed.
-    fn apply_formatting(&mut self, edits: Vec<TextEdit>, sent_at: u64) -> bool {
+    pub(crate) fn apply_formatting(&mut self, edits: Vec<TextEdit>, sent_at: u64) -> bool {
         if sent_at != self.panes[front_tab(&self.groups)].editor.version() {
             self.status = Some("文件在格式化期间变了，格式化结果没有用上".to_owned());
             return false;
@@ -1266,7 +1266,7 @@ impl NativeApplication {
     /// The file is written first and the formatting comes after it: a save
     /// that waits for the server is a save that may never happen. The
     /// formatted text is written to the disk when it comes.
-    fn format_the_file_that_was_saved(&mut self, tab: TabId) {
+    pub(crate) fn format_the_file_that_was_saved(&mut self, tab: TabId) {
         // The answer of the server is put into the file that is in front, so
         // that is the file that can be formatted.
         if self.tabs_state.tabs.index_of(tab) != Some(front_tab(&self.groups)) {
@@ -1299,7 +1299,7 @@ impl NativeApplication {
     /// editor asks about those and about nothing else: guessing would change
     /// the text of the document for nothing. A server that does not do this
     /// is asked once, and after that it is not asked again.
-    fn format_on_type(&mut self, typed: &str) {
+    pub(crate) fn format_on_type(&mut self, typed: &str) {
         if !self.settings_state.format_on_type {
             // The person turned it off: the server is not asked at all.
             return;
@@ -1368,7 +1368,7 @@ impl NativeApplication {
     /// answer for a text that has changed since then does not fit the text
     /// that is there now, and it is not put in. That is not a mistake: the
     /// person simply kept typing.
-    fn apply_on_type_formatting(&mut self, edits: Vec<TextEdit>, sent_at: u64) -> bool {
+    pub(crate) fn apply_on_type_formatting(&mut self, edits: Vec<TextEdit>, sent_at: u64) -> bool {
         if sent_at != self.panes[front_tab(&self.groups)].editor.version() {
             return false;
         }
@@ -1397,7 +1397,7 @@ impl NativeApplication {
     /// Alt+Enter opens the list of the things the server offers, the way it
     /// does in the other editors. Ctrl+. is not used for it: that key
     /// cancels the turn of the agent.
-    fn handle_action_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_action_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if self.language_state.actions.is_some() {
             let mut actions = self.language_state.actions.take().expect("the list is open");
             match key {
@@ -1444,7 +1444,7 @@ impl NativeApplication {
     ///
     /// The answer comes later: the window collects it and opens the list of
     /// the things the server offers.
-    fn request_code_action(&mut self) {
+    pub(crate) fn request_code_action(&mut self) {
         let Some(uri) = self.panes[front_tab(&self.groups)].document_uri.clone() else {
             self.status = Some("这个文件没有语言服务器，代码操作不了".to_owned());
             return;
@@ -1478,7 +1478,7 @@ impl NativeApplication {
     }
 
     /// Does the thing the user picked from the list.
-    fn apply_code_action(&mut self, actions: &ActionPopup) {
+    pub(crate) fn apply_code_action(&mut self, actions: &ActionPopup) {
         let Some(action) = actions.selected_action() else {
             return;
         };
@@ -1489,7 +1489,7 @@ impl NativeApplication {
     ///
     /// The server may keep the changes to itself and offer the thing by its
     /// name only: the whole thing is asked for again first.
-    fn do_the_code_action(&mut self, action: &CodeAction) {
+    pub(crate) fn do_the_code_action(&mut self, action: &CodeAction) {
         // A thing the server cannot do is not done: the reason it gave is
         // said instead.
         if action.is_disabled() {
@@ -1509,7 +1509,7 @@ impl NativeApplication {
     /// Asks the server to say the whole of one thing it offered.
     ///
     /// The answer comes later: the window collects it and does the thing.
-    fn ask_the_server_for_the_whole_action(&mut self, action: &CodeAction) {
+    pub(crate) fn ask_the_server_for_the_whole_action(&mut self, action: &CodeAction) {
         let outcome = self.language_state.server
             .as_ref()
             .map(|server| server.request_code_action_resolve(action));
@@ -1529,7 +1529,7 @@ impl NativeApplication {
     ///
     /// A code action either brings edits of its own or runs a command; the
     /// first is put into the files, the second is given to the server.
-    fn put_the_code_action_into_the_files(&mut self, action: &CodeAction) {
+    pub(crate) fn put_the_code_action_into_the_files(&mut self, action: &CodeAction) {
         let title = action.title.clone();
         if let Some(edit) = action.edit.as_ref() {
             // The operations belong to the file they were asked about, not to
@@ -1583,7 +1583,7 @@ impl NativeApplication {
     /// The answer comes later: it is put into the buffers by
     /// [`Self::apply_rename`], when the window collects what the server has
     /// to say.
-    fn request_rename(&mut self, rename: &RenameBox) {
+    pub(crate) fn request_rename(&mut self, rename: &RenameBox) {
         let new_name = rename.text().to_owned();
         if new_name.is_empty() {
             self.status = Some("新名字不能是空的".to_owned());
@@ -1630,7 +1630,7 @@ impl NativeApplication {
     /// happens because a key was pressed.
     ///
     /// Returns whether there is something to wait for.
-    fn apply_rename(&mut self, edit: WorkspaceEdit, request: &RenameRequest) -> bool {
+    pub(crate) fn apply_rename(&mut self, edit: WorkspaceEdit, request: &RenameRequest) -> bool {
         if request.version != self.panes[front_tab(&self.groups)].editor.version() {
             self.status = Some("文件在重命名期间变了，重命名的结果没有用上".to_owned());
             return false;
@@ -1664,7 +1664,7 @@ impl NativeApplication {
     ///
     /// The rename takes every key: nothing may happen behind it that the
     /// user cannot see.
-    fn handle_rename_preview_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_rename_preview_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if self.language_state.rename_preview.is_none() {
             return false;
         }
@@ -1691,7 +1691,7 @@ impl NativeApplication {
     /// The server sends the items of a list with a short text about them, and
     /// the whole text is only asked for when the person looks at the item. An
     /// item is only asked about once.
-    fn ask_to_resolve_the_picked_completion(&mut self) {
+    pub(crate) fn ask_to_resolve_the_picked_completion(&mut self) {
         let item = self.language_state.completion
             .as_ref()
             .and_then(|popup| popup.selected_item().cloned());
@@ -1723,7 +1723,7 @@ impl NativeApplication {
     /// colon — and the editor asks as soon as one of them is typed. Without
     /// this the list is only there when the person presses Ctrl+Space, and
     /// the hand that is typing has to learn another key.
-    fn completion_on_type(&mut self, typed: &str) {
+    pub(crate) fn completion_on_type(&mut self, typed: &str) {
         let Some(character) = typed.chars().last() else {
             return;
         };
@@ -1738,7 +1738,7 @@ impl NativeApplication {
         ));
     }
 
-    fn diagnostic_rows(&self) -> Vec<SideBarRow> {
+    pub(crate) fn diagnostic_rows(&self) -> Vec<SideBarRow> {
         if self.language_state.diagnostics.is_empty() {
             if self.tasks_state.problems.is_empty() {
                 return vec![sidebar::Row::text("没有问题", "语言服务器尚未报告诊断")];
@@ -1841,7 +1841,7 @@ impl NativeApplication {
     /// else.
     ///
     /// It says whether the window has to be drawn again.
-    fn rebuild_the_renderer(&mut self) -> bool {
+    pub(crate) fn rebuild_the_renderer(&mut self) -> bool {
         let Some(window) = self.window.clone() else {
             // There is no window to draw on, so there is no device to make.
             // The fault is told anyway: a report that says nothing at all is
@@ -1918,7 +1918,7 @@ impl NativeApplication {
     /// crashes must not take the unsaved work with it. When the program
     /// cannot be started, the index is built in the editor after all, and the
     /// person is told that it was.
-    fn start_the_semantic_index(&mut self) {
+    pub(crate) fn start_the_semantic_index(&mut self) {
         let roots = self.the_roots_to_search();
         if roots.is_empty() {
             return;

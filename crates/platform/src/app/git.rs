@@ -11,7 +11,7 @@ impl NativeApplication {
     /// is compared against later. It has to be read when the change arrives,
     /// because a moment later the buffer may have moved on and the baseline
     /// would be wrong.
-    fn note_new_diff(&mut self) {
+    pub(crate) fn note_new_diff(&mut self) {
         let open_paths = self.open_paths();
 
         // The baseline of a change is the buffer as it is when the change
@@ -70,7 +70,7 @@ impl NativeApplication {
     }
 
     /// Picks the block the next keys act on.
-    fn select_hunk(&mut self, index: usize) -> bool {
+    pub(crate) fn select_hunk(&mut self, index: usize) -> bool {
         let Some(path) = self.open_proposal() else {
             return false;
         };
@@ -93,7 +93,7 @@ impl NativeApplication {
     /// of it back. When the buffer moved on since the change was proposed,
     /// the two are merged; a merge that still disagrees is not written, and
     /// the conflicts are shown instead.
-    fn apply_pending_diff(&mut self) {
+    pub(crate) fn apply_pending_diff(&mut self) {
         let Some(pending) = self.panels_state.pending_diff.take() else {
             return;
         };
@@ -181,7 +181,7 @@ impl NativeApplication {
     /// The staged changes are the ones that are committed, so they are the
     /// ones the message is about; when nothing is staged, the changes of the
     /// working tree are.
-    fn ask_for_the_commit_message(&mut self) {
+    pub(crate) fn ask_for_the_commit_message(&mut self) {
         let Some(diff) = self.the_diff_for_the_commit_message() else {
             self.refuse("没有可以提交的东西");
             return;
@@ -201,7 +201,7 @@ impl NativeApplication {
     /// The answer of the agent is not the message: there may be talk around
     /// it. The message that is found lands in the box, where the person can
     /// read it and change it before the commit is made.
-    fn take_the_generated_message(&mut self) {
+    pub(crate) fn take_the_generated_message(&mut self) {
         if !self.git_state.waiting_for_the_message {
             return;
         }
@@ -226,7 +226,7 @@ impl NativeApplication {
     ///
     /// The message lands in a box that can be changed: the person reads it
     /// and writes it the way they want it. It is not made straight away.
-    fn put_the_message_into_the_box(&mut self, answer: &str) -> bool {
+    pub(crate) fn put_the_message_into_the_box(&mut self, answer: &str) -> bool {
         let message = ai_ask::the_message_of_the_commit(answer);
         if message.trim().is_empty() {
             self.status = Some("agent 没有写出提交说明".to_owned());
@@ -242,7 +242,7 @@ impl NativeApplication {
     }
 
     /// The changes of the working tree, as one piece of text.
-    fn the_diff_of_the_working_tree(&self) -> Option<String> {
+    pub(crate) fn the_diff_of_the_working_tree(&self) -> Option<String> {
         let root = self.the_root_of_the_repository()?;
         let status = git::status(&root).ok()?;
         let mut diff = String::new();
@@ -259,7 +259,7 @@ impl NativeApplication {
     /// The staged changes are the ones that are committed. When nothing is
     /// staged, the changes of the working tree are what the person is about
     /// to stage.
-    fn the_diff_for_the_commit_message(&self) -> Option<String> {
+    pub(crate) fn the_diff_for_the_commit_message(&self) -> Option<String> {
         let root = self.the_root_of_the_repository()?;
         let status = git::status(&root).ok()?;
         let mut staged = String::new();
@@ -282,12 +282,12 @@ impl NativeApplication {
     ///
     /// The file that is open decides which repository is meant: the root of
     /// the repository is the folder that holds the `.git` directory.
-    fn open_git_panel(&mut self) {
+    pub(crate) fn open_git_panel(&mut self) {
         self.open_the_git_panel(GitView::Files);
     }
 
     /// Opens the panel of the changes on the page that is asked for.
-    fn open_the_git_panel(&mut self, view: GitView) {
+    pub(crate) fn open_the_git_panel(&mut self, view: GitView) {
         // Only one thing at a time: the box that asks for a new name and the
         // find bar give up their place to the panel of the changes.
         self.panels_state.rename_box = None;
@@ -325,7 +325,7 @@ impl NativeApplication {
     }
 
     /// Reads what git knows and puts it in the panel.
-    fn load_git_panel(&mut self, root: &Path, view: GitView) -> Result<GitPanel, String> {
+    pub(crate) fn load_git_panel(&mut self, root: &Path, view: GitView) -> Result<GitPanel, String> {
         self.load_the_git_panel(root, view, 0)
     }
 
@@ -333,7 +333,7 @@ impl NativeApplication {
     ///
     /// The file is picked before the difference is read: the difference that
     /// is shown is the one of the file that is picked.
-    fn load_the_git_panel(
+    pub(crate) fn load_the_git_panel(
         &mut self,
         root: &Path,
         view: GitView,
@@ -366,7 +366,7 @@ impl NativeApplication {
     }
 
     /// Refreshes the source-control side bar without covering the editor.
-    fn refresh_source_control_sidebar(&mut self) {
+    pub(crate) fn refresh_source_control_sidebar(&mut self) {
         let Some(root) = self.the_repository_of_the_open_file() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -384,7 +384,7 @@ impl NativeApplication {
     }
 
     /// Stages every unstaged entry currently shown in the source-control side bar.
-    fn stage_all_from_source_control_sidebar(&mut self) {
+    pub(crate) fn stage_all_from_source_control_sidebar(&mut self) {
         let Some(root) = self.the_repository_of_the_open_file() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -404,7 +404,7 @@ impl NativeApplication {
     }
 
     /// Stages one path selected in the source-control side bar.
-    fn stage_one_from_source_control_sidebar(&mut self, path: &str) {
+    pub(crate) fn stage_one_from_source_control_sidebar(&mut self, path: &str) {
         let Some(root) = self.the_repository_of_the_open_file() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -419,7 +419,7 @@ impl NativeApplication {
     }
 
     /// Unstages one path selected in the source-control side bar.
-    fn unstage_one_from_source_control_sidebar(&mut self, path: &str) {
+    pub(crate) fn unstage_one_from_source_control_sidebar(&mut self, path: &str) {
         let Some(root) = self.the_repository_of_the_open_file() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -434,7 +434,7 @@ impl NativeApplication {
     }
 
     /// Unstages every staged entry currently shown in the source-control side bar.
-    fn unstage_all_from_source_control_sidebar(&mut self) {
+    pub(crate) fn unstage_all_from_source_control_sidebar(&mut self) {
         let Some(root) = self.the_repository_of_the_open_file() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -454,7 +454,7 @@ impl NativeApplication {
     }
 
     /// Opens the commit-message input while the source-control side bar stays visible.
-    fn open_source_control_commit_input(&mut self) {
+    pub(crate) fn open_source_control_commit_input(&mut self) {
         self.git_state.commit_box = Some(RenameBox::message("提交说明"));
         self.leave_the_commit_history();
         self.status = Some("写提交说明，Enter 提交，Esc 取消，↑↓ 翻旧说明".to_owned());
@@ -462,7 +462,7 @@ impl NativeApplication {
 
     /// Reads the diff of the file that is picked, or of the commit that is
     /// picked.
-    fn load_git_diff(&mut self, panel: &mut GitPanel) -> Result<(), String> {
+    pub(crate) fn load_git_diff(&mut self, panel: &mut GitPanel) -> Result<(), String> {
         if panel.view() == GitView::Commits {
             let Some(commit) = panel.selected_commit() else {
                 panel.diff.clear();
@@ -497,7 +497,7 @@ impl NativeApplication {
     ///
     /// Git is not asked every frame: the branch is read when the file
     /// changes and when the panel of the changes is opened.
-    fn remember_the_branch(&mut self, root: &Path) {
+    pub(crate) fn remember_the_branch(&mut self, root: &Path) {
         self.git_state.current_branch = git::current_branch(root)
             .ok()
             .filter(|name| !name.is_empty());
@@ -508,7 +508,7 @@ impl NativeApplication {
     /// The branch that is checked out follows a branch on a remote, and that
     /// remote is the one that is used; a branch that follows nothing uses the
     /// first remote of the repository.
-    fn the_remote_of(&self, panel: &GitPanel) -> Option<String> {
+    pub(crate) fn the_remote_of(&self, panel: &GitPanel) -> Option<String> {
         let current = panel.branch_items.iter().find_map(|item| match item {
             git::BranchItem::Branch(branch) if branch.current => Some(branch),
             _ => None,
@@ -526,7 +526,7 @@ impl NativeApplication {
     ///
     /// The panel of the changes knows the repository; without the panel, the
     /// file that is open decides which repository is meant.
-    fn the_root_of_the_session(&self) -> Option<PathBuf> {
+    pub(crate) fn the_root_of_the_session(&self) -> Option<PathBuf> {
         self.git_state.git
             .as_ref()
             .map(|panel| panel.root.clone())
@@ -537,7 +537,7 @@ impl NativeApplication {
     ///
     /// Ctrl+Shift+G opens the panel. While the panel is open it takes every
     /// key: nothing may happen behind it that the user cannot see.
-    fn handle_git_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_git_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         // The box that asks git something takes every key while it is open.
         if self.git_state.git_box.is_some() {
             return self.handle_git_box_key(key, text);
@@ -875,7 +875,7 @@ impl NativeApplication {
     ///
     /// The file on the disk is not touched: only the piece goes into the
     /// staging area. That is the whole point of the pieces.
-    fn stage_the_picked_piece(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn stage_the_picked_piece(&mut self, panel: &mut GitPanel) {
         let Some(item) = panel.selected_hunk().cloned() else {
             self.status = Some("没有可以暂存的一处".to_owned());
             return;
@@ -910,7 +910,7 @@ impl NativeApplication {
     /// Takes the piece of the change that is picked out of the staging area.
     ///
     /// The file on the disk is not touched: only the staging area changes.
-    fn unstage_the_picked_piece(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn unstage_the_picked_piece(&mut self, panel: &mut GitPanel) {
         let Some(item) = panel.selected_hunk().cloned() else {
             self.status = Some("没有可以取消暂存的一处".to_owned());
             return;
@@ -944,7 +944,7 @@ impl NativeApplication {
     ///
     /// The working copy goes back to what the last commit says, and the
     /// changes go into a place of their own.
-    fn stash_the_changes(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn stash_the_changes(&mut self, panel: &mut GitPanel) {
         let root = panel.root.clone();
         let file = panel.selected;
         match git::stash(&root, Some("放起来的改动")) {
@@ -962,7 +962,7 @@ impl NativeApplication {
     }
 
     /// Takes the changes that were put away back.
-    fn take_back_the_stash(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn take_back_the_stash(&mut self, panel: &mut GitPanel) {
         let root = panel.root.clone();
         let file = panel.selected;
         match git::stash_pop(&root) {
@@ -979,7 +979,7 @@ impl NativeApplication {
     /// A merge that cannot be done leaves the files that are in the way with
     /// the marks of the conflict in them; the panel shows them, and the merge
     /// can be taken back with [`take_back_the_merge`].
-    fn merge_the_picked_branch(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn merge_the_picked_branch(&mut self, panel: &mut GitPanel) {
         let Some(branch) = panel.selected_branch().cloned() else {
             self.status = Some("挑的是远端，不是分支".to_owned());
             return;
@@ -1007,7 +1007,7 @@ impl NativeApplication {
     ///
     /// A rebase that cannot be done leaves the commits that are in the way
     /// alone; the rebase can be taken back with [`take_back_the_merge`].
-    fn rebase_onto_the_picked_branch(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn rebase_onto_the_picked_branch(&mut self, panel: &mut GitPanel) {
         let Some(branch) = panel.selected_branch().cloned() else {
             self.status = Some("挑的是远端，不是分支".to_owned());
             return;
@@ -1032,7 +1032,7 @@ impl NativeApplication {
     ///
     /// Where the two branches parted, what our branch did since and what
     /// their branch did since: the three are what a merge is made of.
-    fn show_the_three_ways(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn show_the_three_ways(&mut self, panel: &mut GitPanel) {
         let Some(branch) = panel.selected_branch().cloned() else {
             self.status = Some("挑的是远端，不是分支".to_owned());
             return;
@@ -1051,7 +1051,7 @@ impl NativeApplication {
     }
 
     /// Takes back a merge or a rebase that did not finish.
-    fn take_back_the_merge(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn take_back_the_merge(&mut self, panel: &mut GitPanel) {
         let root = panel.root.clone();
         // A merge and a rebase are taken back the same way: the files that
         // are in the way go back to what they were.
@@ -1066,7 +1066,7 @@ impl NativeApplication {
     }
 
     /// Goes to the branch that is picked.
-    fn go_to_the_branch(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn go_to_the_branch(&mut self, panel: &mut GitPanel) {
         let Some(branch) = panel.selected_branch().cloned() else {
             self.status = Some("挑的是远端，不是分支".to_owned());
             return;
@@ -1098,7 +1098,7 @@ impl NativeApplication {
     }
 
     /// Makes a branch and goes to it.
-    fn make_the_branch(&mut self, name: &str) {
+    pub(crate) fn make_the_branch(&mut self, name: &str) {
         let Some(root) = self.the_root_of_the_session() else {
             self.status = Some("不知道在哪儿建分支".to_owned());
             return;
@@ -1119,7 +1119,7 @@ impl NativeApplication {
     }
 
     /// Takes what the remotes have, without changing anything here.
-    fn fetch_the_remotes(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn fetch_the_remotes(&mut self, panel: &mut GitPanel) {
         let root = panel.root.clone();
         let remote = self.the_remote_of(panel);
         match git::fetch(&root, remote.as_deref()) {
@@ -1140,7 +1140,7 @@ impl NativeApplication {
     }
 
     /// Brings what the remote has into the branch that is checked out.
-    fn update_the_branch(&mut self, panel: &mut GitPanel) {
+    pub(crate) fn update_the_branch(&mut self, panel: &mut GitPanel) {
         let root = panel.root.clone();
         let remote = self.the_remote_of(panel);
         let branch = panel.current_branch.clone();
@@ -1167,7 +1167,7 @@ impl NativeApplication {
     /// A push cannot be taken back from here, so it is asked for first: the
     /// box says where the branch goes, and the push only happens when the
     /// answer is given.
-    fn ask_to_push(&mut self, panel: &GitPanel) {
+    pub(crate) fn ask_to_push(&mut self, panel: &GitPanel) {
         let Some(remote) = self.the_remote_of(panel) else {
             self.status = Some("这个仓库没有远端，推不出去".to_owned());
             return;
@@ -1184,7 +1184,7 @@ impl NativeApplication {
     }
 
     /// Pushes the branch to the remote.
-    fn push_the_branch(&mut self, remote: &str, branch: &str) {
+    pub(crate) fn push_the_branch(&mut self, remote: &str, branch: &str) {
         let Some(root) = self.the_root_of_the_session() else {
             self.status = Some("不知道往哪儿推".to_owned());
             return;
@@ -1206,7 +1206,7 @@ impl NativeApplication {
     ///
     /// The box is a thing of its own: a key that means nothing to it is
     /// swallowed, so that the editor behind it never sees it.
-    fn handle_git_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_git_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut asking) = self.git_state.git_box.take() else {
             return false;
         };
@@ -1286,7 +1286,7 @@ impl NativeApplication {
         true
     }
 
-    fn ask_repository_clone(&mut self) {
+    pub(crate) fn ask_repository_clone(&mut self) {
         if self.git_state.git_clone_result.is_some() {
             self.status = Some(self.settings_state.translator.t("git.clone.running").to_owned());
             return;
@@ -1299,7 +1299,7 @@ impl NativeApplication {
         });
     }
 
-    fn pump_repository_clone(&mut self) -> bool {
+    pub(crate) fn pump_repository_clone(&mut self) -> bool {
         let Some(receiver) = &self.git_state.git_clone_result else { return false; };
         let result = match receiver.try_recv() {
             Ok(result) => result,
@@ -1325,7 +1325,7 @@ impl NativeApplication {
     }
 
     /// Asks whether the branch may be pushed, from the command.
-    fn ask_to_push_from_the_command(&mut self) {
+    pub(crate) fn ask_to_push_from_the_command(&mut self) {
         let Some(root) = self.the_repository_of_the_open_file() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -1345,7 +1345,7 @@ impl NativeApplication {
     }
 
     /// Takes what the remotes have, from the command.
-    fn fetch_from_the_command(&mut self) {
+    pub(crate) fn fetch_from_the_command(&mut self) {
         let Some(root) = self.the_repository_of_the_open_file() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -1364,7 +1364,7 @@ impl NativeApplication {
     }
 
     /// Brings what the remote has in, from the command.
-    fn update_from_the_command(&mut self) {
+    pub(crate) fn update_from_the_command(&mut self) {
         let Some(root) = self.the_repository_of_the_open_file() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -1390,7 +1390,7 @@ impl NativeApplication {
     ///
     /// The box is a thing of its own: a key that means nothing to it is
     /// swallowed, so that the editor behind it never sees it.
-    fn handle_commit_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_commit_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut commit) = self.git_state.commit_box.take() else {
             return false;
         };
@@ -1458,7 +1458,7 @@ impl NativeApplication {
     /// ones, the way a shell walks through the commands that were run. The
     /// text that was being written comes back when the walk leaves the
     /// history: a message of the history is not what the person wrote.
-    fn walk_the_commit_history(&mut self, commit: &mut RenameBox, older: bool) {
+    pub(crate) fn walk_the_commit_history(&mut self, commit: &mut RenameBox, older: bool) {
         let Some(root) = self.the_root_of_the_session() else {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
@@ -1514,7 +1514,7 @@ impl NativeApplication {
     ///
     /// The person is writing a message of their own now: the messages that
     /// were written before are not what is in the box.
-    fn leave_the_commit_history(&mut self) {
+    pub(crate) fn leave_the_commit_history(&mut self) {
         self.git_state.commit_box_history = None;
         self.git_state.commit_box_saved = None;
     }
@@ -1524,7 +1524,7 @@ impl NativeApplication {
     /// The message in the box may also be the new message of the last
     /// commit: then the commit is made again with that message, and what it
     /// changed stays the same.
-    fn commit_staged(&mut self, message: &str) {
+    pub(crate) fn commit_staged(&mut self, message: &str) {
         let message = message.trim();
         if message.is_empty() {
             self.status = Some("提交说明不能是空的".to_owned());

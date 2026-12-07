@@ -18,7 +18,7 @@ impl NativeApplication {
     /// The anchors of a file that was closed died with its buffer; when the
     /// file is opened again, its breakpoints get new ones, and they follow
     /// the text from then on.
-    fn track_the_breakpoints_of_the_pane(&mut self, pane: usize) {
+    pub(crate) fn track_the_breakpoints_of_the_pane(&mut self, pane: usize) {
         let Some(uri) = self.uri_of_a_pane(pane) else {
             return;
         };
@@ -38,7 +38,7 @@ impl NativeApplication {
     }
 
     /// Puts a breakpoint on a line of the file that is open, or takes it away.
-    fn toggle_breakpoint_at(&mut self, line: u32) {
+    pub(crate) fn toggle_breakpoint_at(&mut self, line: u32) {
         let Some(uri) = self.uri_of_the_open_file() else {
             self.status = Some("没有打开的文件，断点放不了".to_owned());
             return;
@@ -62,7 +62,7 @@ impl NativeApplication {
     ///
     /// Returns whether the click was on a frame: a click that was not is
     /// none of the panel's business.
-    fn press_the_debug_panel(&mut self, cursor: Point, size: Size) -> bool {
+    pub(crate) fn press_the_debug_panel(&mut self, cursor: Point, size: Size) -> bool {
         if self.visible_bottom_tab() != Some(BottomTab::DebugConsole) || self.debug_state.console.is_some() {
             // The panel of the task is drawn over the panel of the
             // debugger: the click is not on a frame.
@@ -105,7 +105,7 @@ impl NativeApplication {
     /// A variable that has parts is asked about once: the parts are kept
     /// until the program walks on. A variable without parts says so, rather
     /// than doing nothing under the finger of the person.
-    fn press_the_debug_variable(&mut self, cursor: Point, body: Rect) -> bool {
+    pub(crate) fn press_the_debug_variable(&mut self, cursor: Point, body: Rect) -> bool {
         let Some(debug) = self.debug_state.debug.as_ref() else {
             return false;
         };
@@ -139,7 +139,7 @@ impl NativeApplication {
     }
 
     /// The breakpoints of a file, as they are drawn in its margin.
-    fn breakpoint_marks_of(&self, uri: &str) -> Vec<BreakpointMark> {
+    pub(crate) fn breakpoint_marks_of(&self, uri: &str) -> Vec<BreakpointMark> {
         let conditions = self.debug_state.breakpoints.conditions_of(uri);
         self.debug_state.breakpoints
             .lines_of(uri)
@@ -153,7 +153,7 @@ impl NativeApplication {
     }
 
     /// Asks the agent why the program stopped where it stopped.
-    fn ask_about_the_debug_stop(&mut self) {
+    pub(crate) fn ask_about_the_debug_stop(&mut self) {
         let Some(debug) = self.debug_state.debug.as_ref() else {
             self.refuse("现在没有调试会话");
             return;
@@ -201,7 +201,7 @@ impl NativeApplication {
     /// The terminal has the keyboard while it is the one being typed into.
     /// A panel or a box that opens takes the keyboard: what is typed after
     /// that goes into the panel, not into the terminal.
-    fn take_the_keyboard_from_the_terminal(&mut self) {
+    pub(crate) fn take_the_keyboard_from_the_terminal(&mut self) {
         self.tasks_state.terminal_has_focus = false;
         self.layout_state.console_has_focus = false;
     }
@@ -211,7 +211,7 @@ impl NativeApplication {
     /// Ctrl+Shift+E opens the box. While the box is open it takes every
     /// key: an expression that is typed into the document is not an
     /// expression.
-    fn handle_debug_expression_key<T: AsRef<str>>(
+    pub(crate) fn handle_debug_expression_key<T: AsRef<str>>(
         &mut self,
         key: &Key<T>,
         text: Option<&str>,
@@ -262,7 +262,7 @@ impl NativeApplication {
     /// one that knows it. The program has to be stopped, because an
     /// expression is asked about in a frame, and there is no frame while the
     /// program runs.
-    fn ask_for_an_expression(&mut self) {
+    pub(crate) fn ask_for_an_expression(&mut self) {
         let Some(debug) = self.debug_state.debug.as_ref() else {
             self.status = Some("没有调试会话，没法求值".to_owned());
             return;
@@ -284,7 +284,7 @@ impl NativeApplication {
     ///
     /// The answer comes later, on the thread of the adapter: the panel says
     /// it when it arrives.
-    fn evaluate_the_expression(&mut self, expression: &str) {
+    pub(crate) fn evaluate_the_expression(&mut self, expression: &str) {
         let expression = expression.trim();
         if expression.is_empty() {
             self.status = Some("表达式不能是空的".to_owned());
@@ -314,7 +314,7 @@ impl NativeApplication {
     /// The adapter decides what that means: some of them start the program
     /// again, some of them say that they cannot, and that is said out
     /// loud.
-    fn restart_the_debug_session(&mut self) {
+    pub(crate) fn restart_the_debug_session(&mut self) {
         let Some(debug) = self.debug_state.debug.as_mut() else {
             self.status = Some("没有调试会话，没法重新开始".to_owned());
             return;
@@ -338,7 +338,7 @@ impl NativeApplication {
     /// that asks for an expression to watch. Each of them takes every key
     /// while it is open: a word that is typed into the document behind a
     /// box is not a word for the box.
-    fn handle_debug_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_debug_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         if self.debug_state.function_box.is_some() {
             return self.handle_the_function_box_key(key, text);
         }
@@ -349,7 +349,7 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the box that asks for a function to stop in.
-    fn handle_the_function_box_key<T: AsRef<str>>(
+    pub(crate) fn handle_the_function_box_key<T: AsRef<str>>(
         &mut self,
         key: &Key<T>,
         text: Option<&str>,
@@ -379,7 +379,7 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the box that asks for an expression to watch.
-    fn handle_the_watch_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_the_watch_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut box_) = self.debug_state.watch_box.take() else {
             return false;
         };
@@ -408,7 +408,7 @@ impl NativeApplication {
     ///
     /// The name is the one the adapter gave: the editor does not make them
     /// up, and a name the adapter does not know is said out loud.
-    fn toggle_the_exception(&mut self, filter: &str) {
+    pub(crate) fn toggle_the_exception(&mut self, filter: &str) {
         let Some(debug) = self.debug_state.debug.as_mut() else {
             self.status = Some("没有调试会话".to_owned());
             return;
@@ -425,7 +425,7 @@ impl NativeApplication {
     }
 
     /// Asks for the name of a function the program is to stop in.
-    fn ask_for_a_function(&mut self) {
+    pub(crate) fn ask_for_a_function(&mut self) {
         if self.debug_state.debug.is_none() {
             self.status = Some("没有调试会话，没法放函数断点".to_owned());
             return;
@@ -440,7 +440,7 @@ impl NativeApplication {
     }
 
     /// Puts the function the person named on the list.
-    fn add_the_function(&mut self, name: &str) {
+    pub(crate) fn add_the_function(&mut self, name: &str) {
         let Some(debug) = self.debug_state.debug.as_mut() else {
             self.status = Some("没有调试会话，没法放函数断点".to_owned());
             return;
@@ -453,7 +453,7 @@ impl NativeApplication {
     }
 
     /// Takes a function the program was to stop in away.
-    fn forget_the_function(&mut self, name: &str) {
+    pub(crate) fn forget_the_function(&mut self, name: &str) {
         let Some(debug) = self.debug_state.debug.as_mut() else {
             return;
         };
@@ -463,7 +463,7 @@ impl NativeApplication {
     }
 
     /// Asks for an expression to watch.
-    fn ask_for_a_watch(&mut self) {
+    pub(crate) fn ask_for_a_watch(&mut self) {
         if self.debug_state.debug.is_none() {
             self.status = Some("没有调试会话，没法监视".to_owned());
             return;
@@ -478,7 +478,7 @@ impl NativeApplication {
     }
 
     /// Starts watching the expression the person named.
-    fn add_the_watch(&mut self, expression: &str) {
+    pub(crate) fn add_the_watch(&mut self, expression: &str) {
         let expression = expression.trim();
         if expression.is_empty() {
             self.status = Some("表达式不能是空的".to_owned());
@@ -499,7 +499,7 @@ impl NativeApplication {
     }
 
     /// Stops watching an expression.
-    fn forget_the_watch(&mut self, expression: &str) {
+    pub(crate) fn forget_the_watch(&mut self, expression: &str) {
         let Some(debug) = self.debug_state.debug.as_mut() else {
             return;
         };
@@ -514,7 +514,7 @@ impl NativeApplication {
     /// session, F10 and F11 walk through the program, and F8 ends it.
     /// Ctrl+F9 is not here: the box that asks for the condition of a
     /// breakpoint takes it, and it takes it before this.
-    fn handle_debug_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_debug_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if self.modifiers.alt_key() {
             return false;
         }
@@ -540,7 +540,7 @@ impl NativeApplication {
     /// The console needs a session: an expression is asked about in a frame,
     /// and there is no frame without one. Without a session the editor says
     /// so instead of opening an empty panel.
-    fn open_console(&mut self) {
+    pub(crate) fn open_console(&mut self) {
         if self.debug_state.debug.is_none() {
             self.select_bottom_tab(BottomTab::DebugConsole);
             self.layout_state.console_has_focus = false;
@@ -556,7 +556,7 @@ impl NativeApplication {
     ///
     /// While the console is open it takes every key: a letter that is typed
     /// into it is not a letter of the document behind it.
-    fn handle_console_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_console_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         if !self.console_receives_input() {
             return false;
         }
@@ -602,7 +602,7 @@ impl NativeApplication {
     /// and the first answer is about a text that is not there any more. The
     /// question that is on its way is asked again when it comes back and the
     /// text has changed in the meantime.
-    fn ask_for_the_names(&mut self, text: &str, column: u32) {
+    pub(crate) fn ask_for_the_names(&mut self, text: &str, column: u32) {
         let Some(debug) = self.debug_state.debug.as_mut() else {
             return;
         };
@@ -630,7 +630,7 @@ impl NativeApplication {
     }
 
     /// Puts a breakpoint on the line of the caret, or takes it away.
-    fn toggle_breakpoint(&mut self) {
+    pub(crate) fn toggle_breakpoint(&mut self) {
         let Some(uri) = self.uri_of_the_open_file() else {
             self.status = Some("这个文件没有地址，断点放不了".to_owned());
             return;
@@ -667,7 +667,7 @@ impl NativeApplication {
     /// the program the third time it comes to that line. An empty answer is
     /// no answer: the breakpoint stops the program every time it comes to
     /// that line.
-    fn ask_about_the_breakpoint(&mut self, question: BreakpointQuestion) {
+    pub(crate) fn ask_about_the_breakpoint(&mut self, question: BreakpointQuestion) {
         let Some(uri) = self.uri_of_the_open_file() else {
             self.status = Some("这个文件没有地址，断点放不了".to_owned());
             return;
@@ -703,7 +703,7 @@ impl NativeApplication {
     /// Ctrl+F9 opens the box for the condition, Ctrl+Shift+F9 for the hit
     /// condition. While the box is open it takes every key: an answer that
     /// is typed into the document is not an answer.
-    fn handle_breakpoint_box_key<T: AsRef<str>>(
+    pub(crate) fn handle_breakpoint_box_key<T: AsRef<str>>(
         &mut self,
         key: &Key<T>,
         text: Option<&str>,
@@ -761,7 +761,7 @@ impl NativeApplication {
     ///
     /// An empty answer takes the answer away: the breakpoint stops the
     /// program every time it comes to that line again.
-    fn set_what_the_breakpoint_answers_to(&mut self, answer: &str) {
+    pub(crate) fn set_what_the_breakpoint_answers_to(&mut self, answer: &str) {
         let Some(uri) = self.uri_of_the_open_file() else {
             self.status = Some("这个文件没有地址，断点放不了".to_owned());
             return;
@@ -809,7 +809,7 @@ impl NativeApplication {
     /// Remembers where the breakpoint of a line is.    ///
     /// The place is an anchor in the buffer of the file: it follows the text
     /// when the file changes.
-    fn remember_the_place_of_the_breakpoint(&mut self, uri: &str, line: u32) {
+    pub(crate) fn remember_the_place_of_the_breakpoint(&mut self, uri: &str, line: u32) {
         let anchor = {
             let editor = &mut self.panes[front_tab(&self.groups)].editor;
             let offset = editor
@@ -822,7 +822,7 @@ impl NativeApplication {
     }
 
     /// Forgets where the breakpoint of a line was.
-    fn forget_the_place_of_the_breakpoint(&mut self, uri: &str, line: u32) {
+    pub(crate) fn forget_the_place_of_the_breakpoint(&mut self, uri: &str, line: u32) {
         if let Some(anchor) = self.debug_state.breakpoints.forget(uri, line) {
             self.panes[front_tab(&self.groups)]
                 .editor
@@ -837,7 +837,7 @@ impl NativeApplication {
     /// it does not know about is a breakpoint that does not stop anything.
     /// The conditions go with them: a condition the adapter does not know
     /// about is a condition that is not worked out.
-    fn tell_the_adapter_about_the_breakpoints(&mut self, uri: &str) {
+    pub(crate) fn tell_the_adapter_about_the_breakpoints(&mut self, uri: &str) {
         let Some(debug) = self.debug_state.debug.as_mut() else {
             return;
         };
@@ -850,7 +850,7 @@ impl NativeApplication {
     /// A breakpoint that was above a line that was added is on the line the
     /// text is on now: a breakpoint that kept its number would be on the
     /// wrong line.
-    fn follow_the_breakpoints(&mut self) {
+    pub(crate) fn follow_the_breakpoints(&mut self) {
         for pane in 0..self.panes.len() {
             self.follow_the_breakpoints_of(pane);
         }
@@ -863,7 +863,7 @@ impl NativeApplication {
     /// configuration is the one F5 runs, and the others are picked by name
     /// with `debug.pick`. A project without the file starts the file that is
     /// open, the way it always did.
-    fn start_debug_session(&mut self) {
+    pub(crate) fn start_debug_session(&mut self) {
         if self.debug_state.debug.is_some() {
             self.status = Some("调试会话已经在跑了".to_owned());
             return;
@@ -878,7 +878,7 @@ impl NativeApplication {
     ///
     /// The request comes from a configuration of the project, or from the file
     /// that is open when the project has none.
-    fn begin_debugging(
+    pub(crate) fn begin_debugging(
         &mut self,
         request: codeweaver_dap::protocol::LaunchRequest,
         name: &str,
@@ -928,7 +928,7 @@ impl NativeApplication {
     ///
     /// A kind that no extension brings is **said out loud**: the program is
     /// not debugged by an adapter that is not there.
-    fn the_adapter_of(
+    pub(crate) fn the_adapter_of(
         &self,
         request: &codeweaver_dap::protocol::LaunchRequest,
     ) -> Result<AdapterConfig, String> {
@@ -955,7 +955,7 @@ impl NativeApplication {
     /// person picks one with the arrow keys, and the panel says what the
     /// program of each one is, so that two names that look alike are still
     /// told apart.
-    fn open_launch_picker(&mut self) {
+    pub(crate) fn open_launch_picker(&mut self) {
         let Some(root) = self.the_root_of_the_project() else {
             self.status = Some("还没有工程，读不到 launch.json".to_owned());
             return;
@@ -984,7 +984,7 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the list that asks which configuration to run.
-    fn handle_launch_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_launch_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(mut picker) = self.debug_state.launch_picker.take() else {
             return false;
         };
@@ -1005,7 +1005,7 @@ impl NativeApplication {
     }
 
     /// Ends the debug session.
-    fn stop_debug_session(&mut self) {
+    pub(crate) fn stop_debug_session(&mut self) {
         let Some(mut debug) = self.debug_state.debug.take() else {
             self.status = Some("没有调试会话".to_owned());
             return;
@@ -1019,7 +1019,7 @@ impl NativeApplication {
     }
 
     /// Walks the program one step.
-    fn step_debug(&mut self, step: DebugStep) {
+    pub(crate) fn step_debug(&mut self, step: DebugStep) {
         let message = match self.debug_state.debug.as_ref() {
             None => Some("没有调试会话".to_owned()),
             Some(debug) if debug.state != DebugState::Stopped => {
@@ -1050,7 +1050,7 @@ impl NativeApplication {
     ///
     /// The session itself is in the debug component: this only hands it the
     /// breakpoints of the editor.
-    fn pump_debug(&mut self) -> bool {
+    pub(crate) fn pump_debug(&mut self) -> bool {
         if self.debug_state.debug.is_none() {
             return false;
         }
@@ -1086,7 +1086,7 @@ impl NativeApplication {
     /// The answer is about the text that was typed when it was asked for.
     /// Another text now means the answer is of no use: it is thrown away, and
     /// the new text is asked about.
-    fn take_the_names(&mut self, answers: Vec<Result<Vec<CompletionItem>, DapError>>) {
+    pub(crate) fn take_the_names(&mut self, answers: Vec<Result<Vec<CompletionItem>, DapError>>) {
         if answers.is_empty() {
             return;
         }

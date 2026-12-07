@@ -31,7 +31,7 @@ impl NativeApplication {
     }
 
     /// Writes the buffer of a tab back to its file.
-    fn save_tab(&mut self, tab: TabId) {
+    pub(crate) fn save_tab(&mut self, tab: TabId) {
         let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
@@ -95,7 +95,7 @@ impl NativeApplication {
     ///
     /// It is asked once a frame: the editor waits a while before it saves a
     /// file that was changed, and the wait is counted here.
-    fn pump_auto_save(&mut self) -> bool {
+    pub(crate) fn pump_auto_save(&mut self) -> bool {
         let now = Instant::now();
         // The moment the keyboard leaves the editor is the moment the file
         // is written, when that is how the person asked for it.
@@ -154,7 +154,7 @@ impl NativeApplication {
     /// that the keyboard walked away: the terminal, the input of the agent,
     /// the bar of the find, a panel that takes every key — everything that
     /// takes the keys away from the text.
-    fn the_editor_has_the_keyboard(&self) -> bool {
+    pub(crate) fn the_editor_has_the_keyboard(&self) -> bool {
         !self.agent_state.agent_input_focused
             && !self.layout_state.activity_focus
             && !self.tasks_state.terminal_has_focus
@@ -181,7 +181,7 @@ impl NativeApplication {
     ///
     /// It is done every few seconds, and only when there is something to
     /// write: a file that is saved is not in the backups.
-    fn pump_hot_exit(&mut self) -> bool {
+    pub(crate) fn pump_hot_exit(&mut self) -> bool {
         if self.settings_state.hot_exit_mode == hot_exit::Mode::Off {
             return false;
         }
@@ -230,7 +230,7 @@ impl NativeApplication {
     /// becomes the tree of those folders. What went wrong is said out loud: a
     /// workspace that cannot be read is not a project that silently has no
     /// files in it.
-    fn open_the_workspace(&mut self, path: &Path) -> bool {
+    pub(crate) fn open_the_workspace(&mut self, path: &Path) -> bool {
         match workspace_file::Workspace::open(path) {
             Ok(workspace) => {
                 let roots = workspace
@@ -293,7 +293,7 @@ impl NativeApplication {
     /// The size belongs to the window and not to a file: every file is drawn
     /// at the same size. The view of every file is told about it, so that a
     /// file that is opened later is drawn at the same size as the others.
-    fn apply_the_zoom(&mut self) {
+    pub(crate) fn apply_the_zoom(&mut self) {
         let zoom = self.settings_state.zoom;
         for pane in &mut self.panes {
             pane.view.set_zoom(zoom);
@@ -310,7 +310,7 @@ impl NativeApplication {
     /// changed all the same, and what is drawn stays the size of the
     /// workspace. That is said out loud — a change that does not show up must
     /// not look like it did.
-    fn set_zoom(&mut self, zoom: Zoom) {
+    pub(crate) fn set_zoom(&mut self, zoom: Zoom) {
         if zoom == self.settings_state.user_zoom {
             return;
         }
@@ -328,7 +328,7 @@ impl NativeApplication {
     /// the settings of the folder win over the settings of the user: a person
     /// who writes a setting down in a workspace file writes it down for that
     /// one project, and not for every project they open afterwards.
-    fn apply_the_settings_of_the_workspace(&mut self) {
+    pub(crate) fn apply_the_settings_of_the_workspace(&mut self) {
         let workspace = self.session_state.open_workspace.as_ref().map(|workspace| {
             workspace_settings::Settings::new(workspace.settings.clone())
         });
@@ -415,7 +415,7 @@ impl NativeApplication {
     /// A size that the workspace or the folder has fixed cannot be changed
     /// here, and the person has to be told that: the size they changed is not
     /// the size that is on the screen.
-    fn say_the_size(&mut self) {
+    pub(crate) fn say_the_size(&mut self) {
         self.status = Some(if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
             format!(
                 "{}把字号定成 {} 了，你的 {} 这里用不上",
@@ -433,7 +433,7 @@ impl NativeApplication {
     /// The page is a tab of its own, the way VS Code opens its settings: the
     /// file that was open before is still open behind it, and the page is
     /// closed like any other tab.
-    fn open_settings(&mut self) {
+    pub(crate) fn open_settings(&mut self) {
         self.open_the_page(TabKind::Settings, "设置");
     }
 
@@ -441,7 +441,7 @@ impl NativeApplication {
     ///
     /// The page of the settings is the way a person changes a setting; this
     /// is the way a person changes the **file**, with everything in it.
-    fn open_the_settings_json_of_the_user(&mut self) {
+    pub(crate) fn open_the_settings_json_of_the_user(&mut self) {
         let Some(path) = self.settings_state.settings_path.clone() else {
             self.status = Some("这台机器上没有地方放设置文件".to_owned());
             return;
@@ -450,7 +450,7 @@ impl NativeApplication {
     }
 
     /// Opens the file of the settings of the folder, as it is written down.
-    fn open_the_settings_json_of_the_folder(&mut self) {
+    pub(crate) fn open_the_settings_json_of_the_folder(&mut self) {
         let Some(root) = self.the_folder_of_the_settings() else {
             self.status = Some("没有文件夹，没有文件夹的设置文件".to_owned());
             return;
@@ -464,7 +464,7 @@ impl NativeApplication {
     /// A file that is not there is made with an empty object in it: the
     /// person who opens it wants to write in it, and a file that cannot be
     /// opened cannot be written in either.
-    fn open_the_json_of_the_settings(&mut self, path: PathBuf, what: &str) {
+    pub(crate) fn open_the_json_of_the_settings(&mut self, path: PathBuf, what: &str) {
         if !path.exists() {
             if let Some(folder) = path.parent()
                 && let Err(error) = std::fs::create_dir_all(folder)
@@ -484,12 +484,12 @@ impl NativeApplication {
     ///
     /// The keys are not settings: they say how the editor is driven, not how
     /// it looks. VS Code keeps the two apart too, and so does this editor.
-    fn open_shortcuts(&mut self) {
+    pub(crate) fn open_shortcuts(&mut self) {
         self.open_the_page(TabKind::Shortcuts, "键盘快捷方式");
     }
 
     /// Opens a page of the editor, or brings the one that is open forward.
-    fn open_the_page(&mut self, kind: TabKind, title: &str) {
+    pub(crate) fn open_the_page(&mut self, kind: TabKind, title: &str) {
         if let Some(index) = self.page_tab(kind) {
             self.groups.add(index);
             self.activate_tab(index);
@@ -537,7 +537,7 @@ impl NativeApplication {
     }
 
     /// The values the editor has now, as the page of the settings shows them.
-    fn settings_values(&self) -> settings::Values {
+    pub(crate) fn settings_values(&self) -> settings::Values {
         settings::Values {
             font_size: self.settings_state.zoom.font_size() as f64,
             max_lines: self.settings_state.policy.max_lines,
@@ -578,7 +578,7 @@ impl NativeApplication {
     /// Ctrl+, opens the settings and Ctrl+K the keys of the commands. A page
     /// takes every key while it is in front: what is typed is typed into the
     /// page, not into the document behind it.
-    fn handle_page_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_page_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         // A page that waits for a key takes the key first: the chords of the
         // editor must not swallow the key a person is giving to a command.
         if self.settings_state.shortcuts_page
@@ -624,7 +624,7 @@ impl NativeApplication {
     /// to the editor: Ctrl+W closes the tab even while the page is open, the
     /// way it closes it when the document is in front. A letter without a
     /// modifier is always the page's: the search box is written in.
-    fn is_a_chord_of_a_command<T: AsRef<str>>(&self, key: &Key<T>) -> bool {
+    pub(crate) fn is_a_chord_of_a_command<T: AsRef<str>>(&self, key: &Key<T>) -> bool {
         if !(self.modifiers.control_key() || self.modifiers.alt_key()) {
             return false;
         }
@@ -632,7 +632,7 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the page of the settings.
-    fn handle_the_settings_page<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) {
+    pub(crate) fn handle_the_settings_page<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) {
         let Some(mut page) = self.settings_state.settings_page.take() else {
             return;
         };
@@ -718,7 +718,7 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the page of the keys.
-    fn handle_the_shortcuts_page<T: AsRef<str>>(&mut self, key: &Key<T>) {
+    pub(crate) fn handle_the_shortcuts_page<T: AsRef<str>>(&mut self, key: &Key<T>) {
         let Some(mut page) = self.settings_state.shortcuts_page.take() else {
             return;
         };
@@ -754,7 +754,7 @@ impl NativeApplication {
     /// that two commands want is said out loud as well, but it is still the
     /// key of the command that was picked — the last one to ask wins, the way
     /// it does in a file.
-    fn take_the_new_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn take_the_new_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if matches!(key, Key::Named(NamedKey::Escape)) {
             if let Some(page) = self.settings_state.shortcuts_page.as_mut() {
                 page.cancel_recording();
@@ -825,7 +825,7 @@ impl NativeApplication {
     /// not written down is a change that is gone when the editor closes.
     /// The words that are returned say what happened, and they are said
     /// after what the editor did.
-    fn write_the_key_down(&mut self, command: &str, key: &str) -> String {
+    pub(crate) fn write_the_key_down(&mut self, command: &str, key: &str) -> String {
         let Some(path) = self.settings_state.keybindings_path.clone() else {
             return "，但这次没有写进文件".to_owned();
         };
@@ -858,7 +858,7 @@ impl NativeApplication {
     ///
     /// An empty value **takes the secret out**: that is how a secret is
     /// removed without a button of its own.
-    fn put_a_secret(&mut self, name: &str, value: &str) {
+    pub(crate) fn put_a_secret(&mut self, name: &str, value: &str) {
         if value.is_empty() {
             // An empty value takes the secret out.
             match self.settings_state.secrets.remove(name) {
@@ -889,7 +889,7 @@ impl NativeApplication {
     ///
     /// The value is in force at once: a setting that has to be confirmed
     /// before it counts is a setting nobody changes.
-    fn put_the_setting(&mut self, id: &str, value: &SettingValue) {
+    pub(crate) fn put_the_setting(&mut self, id: &str, value: &SettingValue) {
         match id {
             settings::FONT_SIZE => {
                 if let Some(pixels) = value.number() {
@@ -1000,7 +1000,7 @@ impl NativeApplication {
     /// The model of the line completion is asked at once, and the person is
     /// told which model it is and where its data ends up: a model that is
     /// somewhere else is not the same thing as a model on this machine.
-    fn apply_the_endpoints_of_the_models(&mut self) {
+    pub(crate) fn apply_the_endpoints_of_the_models(&mut self) {
         let backend =
             ai_endpoints::the_completion_backend_on(&self.settings_state.user_settings, self.agent_state.device_state);
         self.inline.set_backend(backend);
@@ -1023,7 +1023,7 @@ impl NativeApplication {
     /// The sizes come from the file of the settings of the user. A file that
     /// is too big is opened read-only, and the language server is not started
     /// for it.
-    fn apply_the_large_file_policy(&mut self) {
+    pub(crate) fn apply_the_large_file_policy(&mut self) {
         let mut values = serde_json::Map::new();
         for key in self.settings_state.user_settings.keys() {
             if let Some(value) = self.settings_state.user_settings.get(key) {
@@ -1039,7 +1039,7 @@ impl NativeApplication {
     /// The file is read again before it is written: the settings the editor
     /// does not know have to stay, and the file may have been changed by
     /// another program since the editor read it.
-    fn write_the_setting_of_the_user(
+    pub(crate) fn write_the_setting_of_the_user(
         &mut self,
         id: &str,
         value: impl Into<serde_json::Value>,
@@ -1056,7 +1056,7 @@ impl NativeApplication {
     /// values of the person, of the folder, or of the project. The values that
     /// the file does not say are left alone: they are the ones the editor
     /// has of its own.
-    fn reload_the_settings_page(&mut self) {
+    pub(crate) fn reload_the_settings_page(&mut self) {
         let scope = self.settings_state.settings_page
             .as_ref()
             .map(|page| page.scope())
@@ -1127,7 +1127,7 @@ impl NativeApplication {
 
     /// Writes a setting down, in the file of the user, in the file of the
     /// folder, or in the file of the workspace.
-    fn write_the_setting(&mut self, id: &str, value: &SettingValue) -> Result<(), String> {
+    pub(crate) fn write_the_setting(&mut self, id: &str, value: &SettingValue) -> Result<(), String> {
         let scope = self.settings_state.settings_page
             .as_ref()
             .map(|page| page.scope())
@@ -1152,7 +1152,7 @@ impl NativeApplication {
     ///
     /// The file is in the folder itself, in the `.vscode` folder of it: that
     /// is where VS Code keeps it, and that is where a person looks for it.
-    fn write_the_setting_of_the_folder(
+    pub(crate) fn write_the_setting_of_the_folder(
         &mut self,
         id: &str,
         value: &SettingValue,
@@ -1164,7 +1164,7 @@ impl NativeApplication {
     }
 
     /// Handles a click in a page of the editor.
-    fn press_the_page(&mut self, cursor: Point, place: &ColumnLayout, kind: TabKind) {
+    pub(crate) fn press_the_page(&mut self, cursor: Point, place: &ColumnLayout, kind: TabKind) {
         let area = page_area(place);
         match kind {
             TabKind::Welcome => match welcome::hit(area, cursor, self.session_state.recent_projects.len()) {
@@ -1244,7 +1244,7 @@ impl NativeApplication {
         }
     }
 
-    fn vertical_wheel_lines(&self, delta: MouseScrollDelta, scale_factor: f64) -> f32 {
+    pub(crate) fn vertical_wheel_lines(&self, delta: MouseScrollDelta, scale_factor: f64) -> f32 {
         match delta {
             MouseScrollDelta::LineDelta(_, y) => y * 3.0,
             MouseScrollDelta::PixelDelta(pixels) => {
@@ -1255,7 +1255,7 @@ impl NativeApplication {
 
     /// Whether the code around the caret may go where the completion
     /// endpoint is.
-    fn the_completion_may_leave(&self) -> bool {
+    pub(crate) fn the_completion_may_leave(&self) -> bool {
         let router = codeweaver_inference::Router::from_env_and(
             &ai_endpoints::the_configured_endpoints(&self.settings_state.user_settings),
         );
@@ -1266,7 +1266,7 @@ impl NativeApplication {
     ///
     /// The key is the one VS Code uses, so that a settings file that
     /// works there works here too.
-    fn remember_the_default_profile(&mut self, name: &str) {
+    pub(crate) fn remember_the_default_profile(&mut self, name: &str) {
         let key = terminal_profiles::Platform::the_machine().the_default_key();
         let value = serde_json::Value::String(name.to_owned());
         match self.settings_state.user_settings.set(&key, value) {
@@ -1280,7 +1280,7 @@ impl NativeApplication {
     /// They are the places of the parts of the window and the sizes of the
     /// things in it. A number that is written down twice — once in the editor
     /// and once in a check — is a number that goes wrong.
-    fn the_numbers_of_the_layout(&self, layout: &WindowLayout) -> serde_json::Value {
+    pub(crate) fn the_numbers_of_the_layout(&self, layout: &WindowLayout) -> serde_json::Value {
         let mut numbers = layout.as_json();
         // The numbers that are not about the place of the parts of the window,
         // but about how big the things in it are. They are written down once
@@ -1322,7 +1322,7 @@ impl NativeApplication {
     /// written when there are some and when the last time was a moment ago.
     /// A recorder that is turned off has no events to write and does
     /// nothing at all.
-    fn write_the_telemetry(&mut self) {
+    pub(crate) fn write_the_telemetry(&mut self) {
         if !self.settings_state.telemetry.is_enabled() || self.settings_state.telemetry.pending().is_empty() {
             return;
         }
@@ -1340,7 +1340,7 @@ impl NativeApplication {
         }
     }
 
-    fn start_repository_clone(&mut self, url: String, path: PathBuf) {
+    pub(crate) fn start_repository_clone(&mut self, url: String, path: PathBuf) {
         let (send, receive) = std::sync::mpsc::channel();
         match std::thread::Builder::new().name("repository-clone".to_owned()).spawn(move || {
             let result = git::clone_repository(&url, &path).map(|()| path);
@@ -1361,7 +1361,7 @@ impl NativeApplication {
     /// It is in the folder of the cache of the project it belongs to: every
     /// project has a cache of its own, so opening another project does not
     /// throw this one away.
-    fn the_path_of_the_semantic_index(&self) -> Option<PathBuf> {
+    pub(crate) fn the_path_of_the_semantic_index(&self) -> Option<PathBuf> {
         let settings = self.settings_state.settings_path.as_ref()?;
         let roots = self.the_roots_to_search();
         let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
@@ -1373,7 +1373,7 @@ impl NativeApplication {
     /// It is in the folder of the cache of the project it belongs to: every
     /// project has a cache of its own, so opening another project does not
     /// throw this one away.
-    fn the_path_of_the_symbol_index(&self) -> Option<PathBuf> {
+    pub(crate) fn the_path_of_the_symbol_index(&self) -> Option<PathBuf> {
         let settings = self.settings_state.settings_path.as_ref()?;
         let roots = self.the_roots_to_search();
         let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
@@ -1387,7 +1387,7 @@ impl NativeApplication {
     /// from the file itself: a file that is indented with tabs is indented
     /// with tabs, and a file that is indented with two spaces is indented
     /// with two spaces.
-    fn the_indentation_of_the_front_pane(&self) -> Indent {
+    pub(crate) fn the_indentation_of_the_front_pane(&self) -> Indent {
         if let Some(indent) = self.settings_state.indent {
             return indent;
         }

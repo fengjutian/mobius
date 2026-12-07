@@ -8,7 +8,7 @@ impl NativeApplication {
     /// The room that is kept at the bottom of the window for the output of a
     /// task.
     #[cfg(test)]
-    fn task_panel_height(&self) -> f32 {
+    pub(crate) fn task_panel_height(&self) -> f32 {
         if self.tasks_state.task_panel {
             TASK_PANEL_HEIGHT
         } else {
@@ -20,7 +20,7 @@ impl NativeApplication {
     ///
     /// Esc closes the output panel; the task keeps running. Ctrl+Shift+B is
     /// the key of a command, and the command route builds the project.
-    fn handle_task_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_task_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if self.visible_bottom_tab().is_some() && matches!(key, Key::Named(NamedKey::Escape)) {
             self.hide_bottom_panel();
             self.tasks_state.task_panel = false;
@@ -35,7 +35,7 @@ impl NativeApplication {
     /// one of the group of the builds. A project that has no such task falls
     /// back on the command that the manifest of the project says: a Rust
     /// project is built with cargo, a Node one with npm, a Go one with go.
-    fn start_build_task(&mut self) {
+    pub(crate) fn start_build_task(&mut self) {
         if self.a_task_is_running() {
             // One task at a time: two builds of the same project would fight
             // over the same files.
@@ -88,7 +88,7 @@ impl NativeApplication {
     }
 
     /// Whether a task is running right now.
-    fn a_task_is_running(&self) -> bool {
+    pub(crate) fn a_task_is_running(&self) -> bool {
         self.tasks_state
             .task
             .as_ref()
@@ -99,7 +99,7 @@ impl NativeApplication {
     ///
     /// The file is read again every time the person asks for the tasks: a
     /// task that was written into the file is one that can be run.
-    fn read_the_tasks_of_the_project(&mut self) {
+    pub(crate) fn read_the_tasks_of_the_project(&mut self) {
         let Some(root) = self.the_root_of_the_project() else {
             self.tasks_state.task_definitions = tasks_json::Tasks::default();
             return;
@@ -117,7 +117,7 @@ impl NativeApplication {
     /// The group of the builds and the group of the tests are the two groups
     /// VS Code has: a task of the group of the builds is the one the "run the
     /// build task" command runs.
-    fn the_default_task_of_the_group(&self, build: bool) -> Option<tasks_json::TaskDefinition> {
+    pub(crate) fn the_default_task_of_the_group(&self, build: bool) -> Option<tasks_json::TaskDefinition> {
         self.tasks_state
             .task_definitions
             .tasks
@@ -137,7 +137,7 @@ impl NativeApplication {
     /// The group of the builds and the group of the tests are the two groups
     /// VS Code has: the task of the group is the one that is marked as the
     /// default one.
-    fn start_the_task_of_the_group(&mut self, build: bool) {
+    pub(crate) fn start_the_task_of_the_group(&mut self, build: bool) {
         if self.a_task_is_running() {
             self.status = Some("已经有任务在跑了".to_owned());
             return;
@@ -162,7 +162,7 @@ impl NativeApplication {
     ///
     /// The tasks that this one depends on run first: they are put in the
     /// queue before it, and the queue is emptied one task at a time.
-    fn run_the_task(&mut self, definition: &tasks_json::TaskDefinition) {
+    pub(crate) fn run_the_task(&mut self, definition: &tasks_json::TaskDefinition) {
         let (dependencies, errors) = tasks_json::the_order_of_the_dependencies(
             &self.tasks_state.task_definitions.tasks,
             &definition.label,
@@ -182,7 +182,7 @@ impl NativeApplication {
     ///
     /// The queue holds the tasks that a task depends on and the task itself,
     /// in that order: the dependencies run first.
-    fn start_the_next_task(&mut self) {
+    pub(crate) fn start_the_next_task(&mut self) {
         let Some(definition) = self.tasks_state.queue.pop_front() else {
             return;
         };
@@ -320,7 +320,7 @@ impl NativeApplication {
     }
 
     /// Opens the picker of the tasks of the project.
-    fn open_the_task_picker(&mut self) {
+    pub(crate) fn open_the_task_picker(&mut self) {
         if self.a_task_is_running() {
             self.status = Some("已经有任务在跑了".to_owned());
             return;
@@ -358,7 +358,7 @@ impl NativeApplication {
     ///
     /// The picker takes every key while it is open: a task that is typed
     /// into the document is not a task.
-    fn handle_task_picker_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_task_picker_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut picker) = self.tasks_state.task_picker.take() else {
             return false;
         };
@@ -394,7 +394,7 @@ impl NativeApplication {
     /// The person picks the shell the terminal starts with, and the name
     /// of it is written into the settings of the user: the way VS Code
     /// does it.
-    fn open_the_profile_picker(&mut self) {
+    pub(crate) fn open_the_profile_picker(&mut self) {
         let profiles = self.the_terminal_profiles();
         let current = profiles.the_default_one().map(|profile| profile.name.clone());
         let rows: Vec<profile_picker::ProfileRow> = profiles
@@ -420,7 +420,7 @@ impl NativeApplication {
     ///
     /// The picker takes every key while it is open: a shell that is typed
     /// into the document is not a shell.
-    fn handle_profile_picker_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_profile_picker_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut picker) = self.tasks_state.profile_picker.take() else {
             return false;
         };
@@ -453,7 +453,7 @@ impl NativeApplication {
     ///
     /// The task talks on a thread of its own, so what it has said is
     /// collected once per frame, the way the output of the agent is.
-    fn pump_task(&mut self) -> bool {
+    pub(crate) fn pump_task(&mut self) -> bool {
         let terminal_changed = self.pump_terminal();
         let Some(task) = self.tasks_state.task.as_ref() else {
             return terminal_changed;
@@ -506,7 +506,7 @@ impl NativeApplication {
     /// The matchers of the task read the lines one after another: a problem
     /// may be spread over more than one line, and the matcher knows when it
     /// has all of it.
-    fn read_the_problems_of(&mut self, lines: &[String]) {
+    pub(crate) fn read_the_problems_of(&mut self, lines: &[String]) {
         let mut found = Vec::new();
         for matcher in self.tasks_state.matchers.iter_mut() {
             for line in lines {
@@ -519,17 +519,17 @@ impl NativeApplication {
     }
 
     /// The terminal that is shown, when there is one.
-    fn the_active_terminal(&self) -> Option<&TerminalSession> {
+    pub(crate) fn the_active_terminal(&self) -> Option<&TerminalSession> {
         self.tasks_state.terminals.get(self.tasks_state.active_terminal)
     }
 
     /// The terminal that is shown, when there is one.
-    fn the_active_terminal_mut(&mut self) -> Option<&mut TerminalSession> {
+    pub(crate) fn the_active_terminal_mut(&mut self) -> Option<&mut TerminalSession> {
         let at = self.tasks_state.active_terminal;
         self.tasks_state.terminals.get_mut(at)
     }
 
-    fn pump_terminal(&mut self) -> bool {
+    pub(crate) fn pump_terminal(&mut self) -> bool {
         if self.tasks_state.terminals.is_empty() {
             return false;
         }
@@ -602,7 +602,7 @@ impl NativeApplication {
     ///
     /// The problems are grouped by the file they are in, the way the
     /// diagnostics of the language server are.
-    fn the_rows_of_the_problems_of_the_tasks(&self) -> Vec<SideBarRow> {
+    pub(crate) fn the_rows_of_the_problems_of_the_tasks(&self) -> Vec<SideBarRow> {
         if self.tasks_state.problems.is_empty() {
             return Vec::new();
         }
@@ -652,7 +652,7 @@ impl NativeApplication {
     }
 
     /// Asks the agent what to do about the terminal.
-    fn ask_about_the_terminal(&mut self) {
+    pub(crate) fn ask_about_the_terminal(&mut self) {
         let lines: Vec<String> = self
             .the_active_terminal()
             .map(|session| session.output.lines.clone())
@@ -667,7 +667,7 @@ impl NativeApplication {
     }
 
     /// Starts the terminal in the folder of the picked path.
-    fn open_the_terminal_at_the_picked_path(&mut self) {
+    pub(crate) fn open_the_terminal_at_the_picked_path(&mut self) {
         let Some(path) = self.explorer_primary().map(Path::to_path_buf) else {
             self.status = Some("请先选择文件或文件夹".to_owned());
             return;
@@ -697,7 +697,7 @@ impl NativeApplication {
     /// Opens the terminal, or gives it the keyboard back.
     ///
     /// The shell starts in the project folder. Escape returns focus to the editor.
-    fn open_terminal(&mut self) {
+    pub(crate) fn open_terminal(&mut self) {
         if !self.tasks_state.terminals.is_empty() {
             // The terminal is already there: it takes the keyboard back.
             self.select_bottom_tab(BottomTab::Terminal);
@@ -721,7 +721,7 @@ impl NativeApplication {
     ///
     /// The terminal that is running stays where it is: a person who wants
     /// a second shell does not want the first one to go away.
-    fn new_terminal(&mut self) {
+    pub(crate) fn new_terminal(&mut self) {
         // A panel that takes every key does not open over another one.
         if self.a_modal_is_open() {
             self.status = Some("有个面板开着，先把它关掉再开终端".to_owned());
@@ -740,7 +740,7 @@ impl NativeApplication {
     /// The folder is the one of the path that was picked in the Explorer, when
     /// the terminal is opened from there: a shell that starts at the root of
     /// the project makes the person walk to the place they meant.
-    fn start_the_terminal_at(&mut self, root: &Path) {
+    pub(crate) fn start_the_terminal_at(&mut self, root: &Path) {
         self.start_a_terminal_at(root, None);
     }
 
@@ -749,7 +749,7 @@ impl NativeApplication {
     /// `wanted` is the name of the profile. When it is not there, the
     /// default profile is used, and the shell of the machine when there is
     /// no profile at all.
-    fn start_a_terminal_at(&mut self, root: &Path, wanted: Option<&str>) {
+    pub(crate) fn start_a_terminal_at(&mut self, root: &Path, wanted: Option<&str>) {
         let profiles = self.the_terminal_profiles();
         let profile = wanted
             .and_then(|name| profiles.the_one_named(name).cloned())
@@ -809,7 +809,7 @@ impl NativeApplication {
     /// The profiles the person wrote come first, and the ones the editor
     /// found come after: the person is not asked about a shell they did
     /// not ask for.
-    fn the_terminal_profiles(&self) -> terminal_profiles::TerminalProfiles {
+    pub(crate) fn the_terminal_profiles(&self) -> terminal_profiles::TerminalProfiles {
         let platform = terminal_profiles::Platform::the_machine();
         let written = self
             .settings_state
@@ -832,7 +832,7 @@ impl NativeApplication {
     /// The script is what VS Code writes into the shell when it starts
     /// it: the shell says when a command is done, and the editor knows
     /// where one command ends and the next one begins.
-    fn write_the_script_of_the_shell(&self, program: &str, args: &mut Vec<String>) {
+    pub(crate) fn write_the_script_of_the_shell(&self, program: &str, args: &mut Vec<String>) {
         let Some(shell) = shell_integration::ShellKind::of(program) else { return; };
         if !shell.takes_a_script() {
             return;
@@ -855,7 +855,7 @@ impl NativeApplication {
     ///
     /// The shell is stopped: a shell that nobody is watching is a shell that
     /// nobody can kill.
-    fn close_terminal(&mut self) {
+    pub(crate) fn close_terminal(&mut self) {
         let at = self.tasks_state.active_terminal;
         if at >= self.tasks_state.terminals.len() {
             self.status = Some("没有正在运行的终端".to_owned());
@@ -866,7 +866,7 @@ impl NativeApplication {
     }
 
     /// Closes the terminal at that place in the list.
-    fn close_the_terminal_at(&mut self, at: usize) {
+    pub(crate) fn close_the_terminal_at(&mut self, at: usize) {
         if at >= self.tasks_state.terminals.len() {
             return;
         }
@@ -882,7 +882,7 @@ impl NativeApplication {
     }
 
     /// Routes keystrokes to the focused terminal.
-    fn handle_terminal_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_terminal_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let ctrl = self.modifiers.control_key();
         let shift = self.modifiers.shift_key();
         let alt = self.modifiers.alt_key();
@@ -935,7 +935,7 @@ impl NativeApplication {
         true
     }
 
-    fn write_terminal_input(&mut self, bytes: &str) {
+    pub(crate) fn write_terminal_input(&mut self, bytes: &str) {
         // The command that is being typed is written down: the question about
         // the terminal has to know what was run.
         if bytes == "\r" {

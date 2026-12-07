@@ -6,7 +6,7 @@ use super::*;
 
 impl NativeApplication {
     /// The area the messages float over: everything above the status bar.
-    fn the_area_of_the_messages(&self, size: Size) -> Rect {
+    pub(crate) fn the_area_of_the_messages(&self, size: Size) -> Rect {
         let layout = self.window_layout(size);
         Rect::new(
             0.0,
@@ -21,7 +21,7 @@ impl NativeApplication {
     /// They are the buttons the extension put in the title bar of the view
     /// that is on screen. The sections of the editor have none: an extension
     /// does not put buttons on them yet.
-    fn the_actions_of_the_title_bar(&self) -> Vec<sidebar::TitleAction> {
+    pub(crate) fn the_actions_of_the_title_bar(&self) -> Vec<sidebar::TitleAction> {
         match &self.layout_state.sidebar.section {
             Section::Builtin(Activity::Files) if self.explorer_state.tree.is_none() => Vec::new(),
             Section::Builtin(Activity::Files) => vec![
@@ -106,7 +106,7 @@ impl NativeApplication {
 
     /// The sections of the side bar: the editor's own, and the views the
     /// extensions added.
-    fn the_sections(&self) -> Vec<Section> {
+    pub(crate) fn the_sections(&self) -> Vec<Section> {
         let mut sections = Activity::sections();
         sections.extend(self.the_view_sections());
         sections
@@ -116,7 +116,7 @@ impl NativeApplication {
     ///
     /// The numbers come from the real things: the hits of the search, the
     /// files git knows about, the breakpoints.
-    fn badges(&self) -> Badges {
+    pub(crate) fn badges(&self) -> Badges {
         Badges {
             search: self.search_state.search_hits.len(),
             source_control: self.git_state.source_control
@@ -142,7 +142,7 @@ impl NativeApplication {
     ///
     /// The window system shows it on the title bar and in the task bar, so a
     /// file that is open is recognisable without looking at the window.
-    fn window_title(&self) -> String {
+    pub(crate) fn window_title(&self) -> String {
         let pane = &self.panes[front_tab(&self.groups)];
         let name = match pane.document.as_ref() {
             Some(document) => document
@@ -164,7 +164,7 @@ impl NativeApplication {
     /// The left says what is open and what is wrong with it, the middle says
     /// what the editor is doing inside, and the right says where the caret
     /// is.
-    fn status_bar_text(&self) -> StatusBar {
+    pub(crate) fn status_bar_text(&self) -> StatusBar {
         let pane = &self.panes[front_tab(&self.groups)];
         let (line, column) = self.caret_position();
 
@@ -251,7 +251,7 @@ impl NativeApplication {
     ///
     /// Every section shows what belongs to it. A section that has nothing to
     /// show says why: an empty panel is a panel that looks broken.
-    fn sidebar_rows(&self, panel: Rect) -> Vec<SideBarRow> {
+    pub(crate) fn sidebar_rows(&self, panel: Rect) -> Vec<SideBarRow> {
         match &self.layout_state.sidebar.section {
             Section::Builtin(Activity::Files) => {
                 // The box that filters the files stands at the top of the
@@ -683,11 +683,11 @@ impl NativeApplication {
         }
     }
 
-    fn problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
+    pub(crate) fn problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
         sidebar::list_rows(panel, self.diagnostic_rows())
     }
 
-    fn document_preview_area(&self, size: Size) -> Option<Rect> {
+    pub(crate) fn document_preview_area(&self, size: Size) -> Option<Rect> {
         self.language_state.document_preview.as_ref()?;
         self.window_layout(size).column(self.groups.active()).map(preview_area)
     }

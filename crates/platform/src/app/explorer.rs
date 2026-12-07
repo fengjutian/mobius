@@ -14,7 +14,7 @@ impl NativeApplication {
     /// are the folders they are working in, and a tree that jumped to the
     /// folder of the file would take them away. A workspace that is open holds
     /// the tree instead, as does a folder that was opened by hand.
-    fn show_tree_of(&mut self, path: &Path) {
+    pub(crate) fn show_tree_of(&mut self, path: &Path) {
         if self.session_state.open_workspace.is_some() || self.explorer_state.folder_opened_explicitly {
             return;
         }
@@ -28,7 +28,7 @@ impl NativeApplication {
         self.open_the_folders_that_were_open();
     }
 
-    fn open_the_folder_box(&mut self) {
+    pub(crate) fn open_the_folder_box(&mut self) {
         if self.session_state.open_workspace.is_some() {
             self.status = Some("当前已打开工作区，请使用「把文件夹加进工作区」".to_owned());
             return;
@@ -58,7 +58,7 @@ impl NativeApplication {
     ///
     /// The dialog runs on a thread of its own, so the window has to wake up
     /// to hear what the person said.
-    fn pump_folder_picker(&mut self) -> bool {
+    pub(crate) fn pump_folder_picker(&mut self) -> bool {
         let Some(picker) = self.explorer_state.folder_picker.as_ref() else {
             return false;
         };
@@ -85,7 +85,7 @@ impl NativeApplication {
     ///
     /// The buttons of the title bar are checked **first**: a click on a button
     /// is not a click on a row.
-    fn press_side_bar(&mut self, point: Point, sidebar: Rect, content: Rect) {
+    pub(crate) fn press_side_bar(&mut self, point: Point, sidebar: Rect, content: Rect) {
         if self.layout_state.sidebar.section == Section::Builtin(Activity::Files)
             && let Some(row) = sidebar::hit(&self.sidebar_rows(content), point)
             && let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
@@ -106,7 +106,7 @@ impl NativeApplication {
 
     /// Does what was clicked in the side bar, with the buttons of the title
     /// bar already worked out.
-    fn press_the_side_bar(
+    pub(crate) fn press_the_side_bar(
         &mut self,
         point: Point,
         content: Rect,
@@ -245,7 +245,7 @@ impl NativeApplication {
 
     /// Opens or closes a directory without letting the second press of a
     /// double click immediately reverse the first press.
-    fn toggle_explorer_directory(&mut self, path: &Path) {
+    pub(crate) fn toggle_explorer_directory(&mut self, path: &Path) {
         // The filter says what is shown: the tree of the panel is not what is
         // on the screen, and opening a folder in it would change nothing the
         // person can see.
@@ -271,7 +271,7 @@ impl NativeApplication {
     ///
     /// A person who closes the window and comes back finds the folders open
     /// the way they were left. That is what VS Code does.
-    fn the_tree_changed(&mut self) {
+    pub(crate) fn the_tree_changed(&mut self) {
         self.remember_the_open_folders();
         self.save_session();
     }
@@ -280,7 +280,7 @@ impl NativeApplication {
     ///
     /// The box is the way VS Code lets a person look for a file whose name
     /// they remember, without walking the tree by hand.
-    fn toggle_the_filter_of_the_tree(&mut self) {
+    pub(crate) fn toggle_the_filter_of_the_tree(&mut self) {
         if self.explorer_state.explorer_filter.is_some() {
             self.close_the_filter_of_the_tree();
             self.status = Some("筛选框关掉了".to_owned());
@@ -296,7 +296,7 @@ impl NativeApplication {
     }
 
     /// Closes the box that filters the files, and shows the tree as it was.
-    fn close_the_filter_of_the_tree(&mut self) {
+    pub(crate) fn close_the_filter_of_the_tree(&mut self) {
         self.explorer_state.explorer_filter = None;
         self.explorer_state.filtered_tree = None;
         self.explorer_state.filtered_needle = String::new();
@@ -306,7 +306,7 @@ impl NativeApplication {
     ///
     /// This is what VS Code does: a letter typed in the tree looks for a file,
     /// and the box that filters the files is where the letter goes.
-    fn open_the_filter_of_the_tree_with(&mut self, letter: &str) {
+    pub(crate) fn open_the_filter_of_the_tree_with(&mut self, letter: &str) {
         if self.explorer_state.explorer_filter.is_none() {
             self.toggle_the_filter_of_the_tree();
         }
@@ -322,7 +322,7 @@ impl NativeApplication {
     ///
     /// The box takes every key while it is open: the name that is written in
     /// it is not a command of the editor.
-    fn handle_the_filter_of_the_tree<T: AsRef<str>>(
+    pub(crate) fn handle_the_filter_of_the_tree<T: AsRef<str>>(
         &mut self,
         key: &Key<T>,
         text: Option<&str>,
@@ -350,7 +350,7 @@ impl NativeApplication {
     /// looking for a file and does not know where it is, so the folders that
     /// are closed are read as well. The tree of the panel is left alone: it is
     /// what is shown when the filter is closed.
-    fn read_the_tree_of_the_filter(&mut self) {
+    pub(crate) fn read_the_tree_of_the_filter(&mut self) {
         let Some(box_) = self.explorer_state.explorer_filter.as_ref() else {
             return;
         };
@@ -377,7 +377,7 @@ impl NativeApplication {
     ///
     /// The tree is the one that knows: the folders that are open are the ones
     /// it shows.
-    fn remember_the_open_folders(&mut self) {
+    pub(crate) fn remember_the_open_folders(&mut self) {
         let Some(tree) = self.explorer_state.tree.as_ref() else {
             return;
         };
@@ -389,7 +389,7 @@ impl NativeApplication {
     /// The tree is read lazily, so the folders are opened one layer at a
     /// time: a folder inside a folder that was never read is not in the tree
     /// yet.
-    fn open_the_folders_that_were_open(&mut self) {
+    pub(crate) fn open_the_folders_that_were_open(&mut self) {
         let paths = self.explorer_state.expanded_paths.clone();
         if paths.is_empty() {
             return;
@@ -407,7 +407,7 @@ impl NativeApplication {
     ///
     /// The command of the side bar is the command of the editor: it may belong
     /// to an extension, and then the host runs it.
-    fn run_the_command_of_the_side_bar(&mut self, id: &str) {
+    pub(crate) fn run_the_command_of_the_side_bar(&mut self, id: &str) {
         if self.commands.get(id).is_none() {
             self.status = Some(format!("没有这条命令：{id}"));
             self.note(&format!("没有这条命令：{id}"));
@@ -417,7 +417,7 @@ impl NativeApplication {
     }
 
     /// Does what the piece of the path under the point says.
-    fn go_to_the_place_of_the_path(&mut self, strip: &breadcrumbs::Strip, point: Point) {
+    pub(crate) fn go_to_the_place_of_the_path(&mut self, strip: &breadcrumbs::Strip, point: Point) {
         let Some(crumb) = breadcrumbs::hit(strip, point) else {
             return;
         };
@@ -455,7 +455,7 @@ impl NativeApplication {
     /// so the folders above the row stay in sight.
     ///
     /// Returns false when the tree does not hold the path.
-    fn show_the_row_of(&mut self, path: &Path) -> bool {
+    pub(crate) fn show_the_row_of(&mut self, path: &Path) -> bool {
         if !self.explorer_state.tree.as_ref().is_some_and(|tree| tree.covers(path)) {
             return false;
         }
@@ -491,7 +491,7 @@ impl NativeApplication {
     }
 
     /// Opens the context menu of the Explorer row under the pointer.
-    fn press_explorer_context_menu(&mut self, scale_factor: f64) {
+    pub(crate) fn press_explorer_context_menu(&mut self, scale_factor: f64) {
         let Some(cursor) = self.cursor else { return; };
         let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
@@ -515,7 +515,7 @@ impl NativeApplication {
         self.explorer_state.explorer_menu = Some(ExplorerMenu::new(path, cursor));
     }
 
-    fn run_explorer_menu_action(&mut self, menu: &ExplorerMenu, action: ExplorerMenuAction) {
+    pub(crate) fn run_explorer_menu_action(&mut self, menu: &ExplorerMenu, action: ExplorerMenuAction) {
         if let ExplorerMenuAction::Command { id, enabled, .. } = &action {
             if *enabled {
                 self.run_the_command_of_the_side_bar(id);
@@ -552,7 +552,7 @@ impl NativeApplication {
         self.open_explorer_edit(command);
     }
 
-    fn handle_explorer_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_explorer_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(mut menu) = self.explorer_state.explorer_menu.take() else { return false; };
         match key {
             Key::Named(NamedKey::Escape) => {}
@@ -577,7 +577,7 @@ impl NativeApplication {
     /// and the mark in front of the name is the mark of the file the name
     /// would make. A name that is being changed takes the row of the entry it
     /// belongs to.
-    fn rows_with_the_name_being_typed(
+    pub(crate) fn rows_with_the_name_being_typed(
         &self,
         rows: Vec<SideBarRow>,
         panel: Rect,
@@ -649,7 +649,7 @@ impl NativeApplication {
     }
 
     /// Re-reads the expanded folders shown by the Explorer.
-    fn refresh_explorer(&mut self) {
+    pub(crate) fn refresh_explorer(&mut self) {
         let Some(tree) = self.explorer_state.tree.as_mut() else {
             self.status = Some("没有可刷新的工程，请先打开文件夹".to_owned());
             return;
@@ -661,7 +661,7 @@ impl NativeApplication {
     }
 
     /// Collapses every folder shown by the Explorer.
-    fn collapse_explorer(&mut self) {
+    pub(crate) fn collapse_explorer(&mut self) {
         let Some(tree) = self.explorer_state.tree.as_mut() else {
             self.status = Some("没有可折叠的工程，请先打开文件夹".to_owned());
             return;
@@ -674,18 +674,18 @@ impl NativeApplication {
     ///
     /// It is the last path that was picked: the one a name is typed for, and
     /// the one the tree walks from.
-    fn explorer_primary(&self) -> Option<&Path> {
+    pub(crate) fn explorer_primary(&self) -> Option<&Path> {
         self.explorer_state.explorer_selection.last().map(PathBuf::as_path)
     }
 
     /// Picks one path and lets the rest go.
-    fn explorer_pick(&mut self, path: &Path) {
+    pub(crate) fn explorer_pick(&mut self, path: &Path) {
         self.explorer_state.explorer_selection = vec![path.to_path_buf()];
         self.explorer_state.explorer_anchor = Some(path.to_path_buf());
     }
 
     /// Adds a path to the pick, or takes it away when it was already picked.
-    fn explorer_pick_more(&mut self, path: &Path) {
+    pub(crate) fn explorer_pick_more(&mut self, path: &Path) {
         if let Some(index) = self.explorer_state.explorer_selection
             .iter()
             .position(|picked| picked == path)
@@ -699,7 +699,7 @@ impl NativeApplication {
 
     /// Picks every path between the anchor and this one, the way a Shift+click
     /// does in VS Code.
-    fn explorer_pick_until(&mut self, path: &Path) {
+    pub(crate) fn explorer_pick_until(&mut self, path: &Path) {
         let rows = self.visible_explorer_rows();
         let paths: Vec<PathBuf> = rows
             .iter()
@@ -734,7 +734,7 @@ impl NativeApplication {
     /// walk the rows, Enter opens them, Backspace goes to the folder above and
     /// Esc gives the keyboard back to the text — the keys VS Code gives the
     /// Explorer.
-    fn handle_explorer_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_explorer_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if !self.explorer_state.explorer_focus || self.a_modal_is_open() {
             return false;
         }
@@ -764,7 +764,7 @@ impl NativeApplication {
     }
 
     /// Walks the rows of the tree, and keeps the row that is picked on screen.
-    fn move_in_the_explorer(&mut self, step: isize) {
+    pub(crate) fn move_in_the_explorer(&mut self, step: isize) {
         let paths: Vec<PathBuf> = self.explorer_state.tree
             .as_ref()
             .map(|tree| tree.nodes().iter().map(|node| node.path.clone()).collect())
@@ -787,7 +787,7 @@ impl NativeApplication {
     }
 
     /// Scrolls the tree so that the row is on screen.
-    fn reveal_the_explorer_row(&mut self, index: usize, rows: usize) {
+    pub(crate) fn reveal_the_explorer_row(&mut self, index: usize, rows: usize) {
         let scale_factor = self
             .window
             .as_ref()
@@ -803,7 +803,7 @@ impl NativeApplication {
     }
 
     /// Opens the row that is picked: a file in the editor, a folder in place.
-    fn open_the_picked_row(&mut self) {
+    pub(crate) fn open_the_picked_row(&mut self) {
         let Some(path) = self.explorer_primary().map(Path::to_path_buf) else {
             return;
         };
@@ -819,7 +819,7 @@ impl NativeApplication {
     /// A folder that is already open moves to the row of its first child with
     /// the right arrow, and a folder that is closed moves to the row of the
     /// folder it is in with the left one — the way VS Code walks a tree.
-    fn open_the_picked_folder(&mut self, opening: bool) {
+    pub(crate) fn open_the_picked_folder(&mut self, opening: bool) {
         let Some(path) = self.explorer_primary().map(Path::to_path_buf) else {
             return;
         };
@@ -842,7 +842,7 @@ impl NativeApplication {
     }
 
     /// Picks the folder the picked path is in.
-    fn go_to_the_folder_above(&mut self) {
+    pub(crate) fn go_to_the_folder_above(&mut self) {
         let Some(path) = self.explorer_primary().map(Path::to_path_buf) else {
             return;
         };
@@ -861,7 +861,7 @@ impl NativeApplication {
     }
 
     /// The rows of the Explorer as they are drawn right now.
-    fn visible_explorer_rows(&self) -> Vec<SideBarRow> {
+    pub(crate) fn visible_explorer_rows(&self) -> Vec<SideBarRow> {
         let scale_factor = self
             .window
             .as_ref()
@@ -871,7 +871,7 @@ impl NativeApplication {
         self.sidebar_rows(content)
     }
 
-    fn explorer_target_directory(&self) -> Option<PathBuf> {
+    pub(crate) fn explorer_target_directory(&self) -> Option<PathBuf> {
         if let Some(path) = self.explorer_primary() {
             if path.is_dir() {
                 return Some(path.to_path_buf());
@@ -881,7 +881,7 @@ impl NativeApplication {
         self.explorer_state.tree.as_ref()?.roots().first().map(|path| path.to_path_buf())
     }
 
-    fn poll_explorer_tree(&mut self) -> bool {
+    pub(crate) fn poll_explorer_tree(&mut self) -> bool {
         if self.explorer_state.explorer_refresh_at.is_some_and(|time| time.elapsed() < Duration::from_secs(1))
             || !self.layout_state.sidebar.is_open()
             || self.layout_state.sidebar.section != Section::Builtin(Activity::Files)
@@ -914,7 +914,7 @@ impl NativeApplication {
     ///
     /// The letters are put on the files when the answer comes. A question
     /// that is being answered is not asked again.
-    fn ask_git_about_the_badges(&mut self) {
+    pub(crate) fn ask_git_about_the_badges(&mut self) {
         if self.explorer_state.badges_result.is_some() {
             // Git is still working on the last question.
             return;
@@ -938,7 +938,7 @@ impl NativeApplication {
     ///
     /// Returns whether the letters changed: the tree is drawn again when they
     /// do.
-    fn take_the_badges(&mut self) -> bool {
+    pub(crate) fn take_the_badges(&mut self) -> bool {
         let Some(receiver) = self.explorer_state.badges_result.as_ref() else {
             return false;
         };
@@ -969,7 +969,7 @@ impl NativeApplication {
     ///
     /// It is the repository of the first folder of the tree: the tree is
     /// about that folder, and the letters are about that repository.
-    fn the_repository_of_the_tree(&self) -> Option<PathBuf> {
+    pub(crate) fn the_repository_of_the_tree(&self) -> Option<PathBuf> {
         let root = self
             .explorer_state
             .tree
@@ -978,7 +978,7 @@ impl NativeApplication {
         git::repository_root(root)
     }
 
-    fn reveal_current_file(&mut self) {
+    pub(crate) fn reveal_current_file(&mut self) {
         let Some(path) = self.panes[front_tab(&self.groups)].document.as_ref()
             .map(|document| document.path().to_path_buf())
         else {
@@ -993,7 +993,7 @@ impl NativeApplication {
         self.status = Some(format!("已定位 {}", path.display()));
     }
 
-    fn remember_explorer_clipboard(&mut self, cut: bool) {
+    pub(crate) fn remember_explorer_clipboard(&mut self, cut: bool) {
         if let Some(path) = self.explorer_primary().map(Path::to_path_buf) {
             self.status = Some(format!("已{} {}，请选择目标文件夹后粘贴", if cut { "剪切" } else { "复制" }, path.display()));
             self.explorer_state.explorer_clipboard = Some((path, cut));
@@ -1002,7 +1002,7 @@ impl NativeApplication {
         }
     }
 
-    fn paste_explorer_clipboard(&mut self) {
+    pub(crate) fn paste_explorer_clipboard(&mut self) {
         let Some((source, cut)) = self.explorer_state.explorer_clipboard.clone() else {
             self.status = Some("请先复制或剪切文件".to_owned());
             return;
@@ -1013,7 +1013,7 @@ impl NativeApplication {
         }
     }
 
-    fn copy_explorer_path(&mut self) {
+    pub(crate) fn copy_explorer_path(&mut self) {
         let Some(path) = self.explorer_primary() else {
             self.status = Some("请先选择文件或文件夹".to_owned());
             return;
@@ -1034,7 +1034,7 @@ impl NativeApplication {
     /// The path that is copied is the one a person would type in the code, so
     /// the root of the project is taken off it. A path that is not in the
     /// project is copied as it is.
-    fn copy_the_relative_path(&mut self) {
+    pub(crate) fn copy_the_relative_path(&mut self) {
         let Some(path) = self.explorer_primary().map(Path::to_path_buf) else {
             self.status = Some("请先选择文件或文件夹".to_owned());
             return;
@@ -1062,7 +1062,7 @@ impl NativeApplication {
     }
 
     /// Shows the picked path in the file manager of the machine.
-    fn reveal_the_picked_path_in_the_file_manager(&mut self) {
+    pub(crate) fn reveal_the_picked_path_in_the_file_manager(&mut self) {
         let Some(path) = self.explorer_primary().map(Path::to_path_buf) else {
             self.status = Some("请先选择文件或文件夹".to_owned());
             return;
@@ -1078,7 +1078,7 @@ impl NativeApplication {
     /// The file is not kept by the editor: it is kept by the trash of the
     /// machine, and this asks the trash for it. A machine that had no trash
     /// for the place of the file has kept nothing, and that is said.
-    fn put_the_deleted_back(&mut self) {
+    pub(crate) fn put_the_deleted_back(&mut self) {
         let Some(entry) = self.explorer_state.explorer_deleted.pop() else {
             self.status = Some("没有可还原的删除".to_owned());
             return;
@@ -1109,7 +1109,7 @@ impl NativeApplication {
         }
     }
 
-    fn transfer_explorer_entry(&mut self, source: &Path, folder: &Path, moving: bool) -> bool {
+    pub(crate) fn transfer_explorer_entry(&mut self, source: &Path, folder: &Path, moving: bool) -> bool {
         let result = (|| -> Result<PathBuf, String> {
             let tree = self.explorer_state.tree.as_ref().ok_or("没有打开项目")?;
             let roots = tree.roots();
@@ -1171,7 +1171,7 @@ impl NativeApplication {
         }
     }
 
-    fn finish_explorer_drag(&mut self, content: Rect) {
+    pub(crate) fn finish_explorer_drag(&mut self, content: Rect) {
         let Some((source, start)) = self.explorer_state.explorer_drag.take() else { return; };
         let Some(point) = self.cursor else { return; };
         if (point.x - start.x).hypot(point.y - start.y) < 6.0 { return; }
@@ -1212,7 +1212,7 @@ impl NativeApplication {
     ///
     /// A press that has not moved is a click, not a drag: nothing is being
     /// dragged yet, and there is no place where a file would land.
-    fn remember_the_drop_target(&mut self, content: Rect) {
+    pub(crate) fn remember_the_drop_target(&mut self, content: Rect) {
         let Some((_, start)) = self.explorer_state.explorer_drag.as_ref() else {
             self.explorer_state.explorer_drop_target = None;
             return;
@@ -1229,7 +1229,7 @@ impl NativeApplication {
             self.the_row_under_the_pointer(content).map(|(path, _)| path);
     }
 
-    fn open_explorer_edit(&mut self, kind: &str) {
+    pub(crate) fn open_explorer_edit(&mut self, kind: &str) {
         let edit = match kind {
             "newFile" => self.explorer_target_directory().map(ExplorerEdit::NewFile),
             "newFolder" => self.explorer_target_directory().map(ExplorerEdit::NewFolder),
@@ -1281,7 +1281,7 @@ impl NativeApplication {
         self.explorer_state.explorer_edit = Some((edit, box_));
     }
 
-    fn finish_explorer_edit(&mut self, edit: ExplorerEdit, text: &str) -> Result<Option<PathBuf>, String> {
+    pub(crate) fn finish_explorer_edit(&mut self, edit: ExplorerEdit, text: &str) -> Result<Option<PathBuf>, String> {
         let trimmed = text.trim();
         // A deletion takes every path that is picked: VS Code deletes the
         // whole selection, and the question is asked once.
@@ -1413,7 +1413,7 @@ impl NativeApplication {
         Ok(changed)
     }
 
-    fn handle_explorer_edit_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_explorer_edit_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some((edit, mut box_)) = self.explorer_state.explorer_edit.take() else { return false; };
         match key {
             Key::Named(NamedKey::Escape) => self.status = Some("已取消资源管理器操作".to_owned()),
@@ -1433,7 +1433,7 @@ impl NativeApplication {
     /// A workspace that is open names the folders of the project, and the
     /// search looks in every one of them. A project without a workspace has
     /// one folder: the one the open file belongs to.
-    fn the_roots_to_search(&self) -> Vec<PathBuf> {        if let Some(workspace) = self.session_state.open_workspace.as_ref() {
+    pub(crate) fn the_roots_to_search(&self) -> Vec<PathBuf> {        if let Some(workspace) = self.session_state.open_workspace.as_ref() {
             let roots: Vec<PathBuf> = workspace
                 .roots
                 .iter()

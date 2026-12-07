@@ -9,11 +9,11 @@ impl NativeApplication {
     ///
     /// A file that is already open is not opened twice: the tab that is
     /// already there comes to the front instead.
-    fn open_file(&mut self, path: &Path) -> bool {
+    pub(crate) fn open_file(&mut self, path: &Path) -> bool {
         self.open_file_with_preview(path, false)
     }
 
-    fn open_file_with_preview(&mut self, path: &Path, preview: bool) -> bool {
+    pub(crate) fn open_file_with_preview(&mut self, path: &Path, preview: bool) -> bool {
         // A workspace file is not a text file: it opens a workspace.
         if workspace_file::is_workspace_file(path) {
             return self.open_the_workspace(path);
@@ -26,7 +26,7 @@ impl NativeApplication {
     /// The files of a window that is put back are not remembered: they were
     /// not opened now, and they must not push the files that were opened
     /// lately to the front.
-    fn remember_the_file(&mut self, path: &Path) {
+    pub(crate) fn remember_the_file(&mut self, path: &Path) {
         if self.session_state.restoring_window {
             return;
         }
@@ -35,7 +35,7 @@ impl NativeApplication {
     }
 
     /// Remembers that a command was run, and writes the list down.
-    fn remember_the_command(&mut self, id: &str) {
+    pub(crate) fn remember_the_command(&mut self, id: &str) {
         self.session_state.recent.remember_command(id);
         self.save_the_recent();
     }
@@ -43,7 +43,7 @@ impl NativeApplication {
     /// Writes the list of the things that were used lately down.
     ///
     /// The list is kept next to the session, in a file of its own.
-    fn save_the_recent(&mut self) {
+    pub(crate) fn save_the_recent(&mut self) {
         let Some(path) = self.session_state.session_path
             .as_ref()
             .map(|session| session.with_file_name(recent::FILE_NAME))
@@ -59,7 +59,7 @@ impl NativeApplication {
     /// Writes the messages of the commits that were made down.
     ///
     /// They are kept next to the session, in a file of their own.
-    fn save_the_commit_messages(&mut self) {
+    pub(crate) fn save_the_commit_messages(&mut self) {
         let Some(path) = self.session_state.session_path
             .as_ref()
             .map(|session| session.with_file_name(commit_messages::FILE_NAME))
@@ -126,7 +126,7 @@ impl NativeApplication {
     ///
     /// It is called whenever the shape changes. A window that is remembered
     /// only on a clean exit forgets everything a crash took with it.
-    fn save_session(&mut self) {
+    pub(crate) fn save_session(&mut self) {
         let Some(path) = self.session_state.session_path.clone() else {
             return;
         };
@@ -159,7 +159,7 @@ impl NativeApplication {
     ///
     /// The report says it, so the person does not have to remember it: the
     /// file that was open, the workspace that was open.
-    fn remember_what_the_editor_is_doing(&mut self) {
+    pub(crate) fn remember_what_the_editor_is_doing(&mut self) {
         let front = self.panes[front_tab(&self.groups)]
             .document
             .as_ref()
@@ -178,7 +178,7 @@ impl NativeApplication {
 
     /// The folder the project is in: the first root of the tree of files, or
     /// the folder of the file that is open.
-    fn the_root_of_the_project(&self) -> Option<PathBuf> {
+    pub(crate) fn the_root_of_the_project(&self) -> Option<PathBuf> {
         if let Some(tree) = self.explorer_state.tree.as_ref()
             && let Some(root) = tree.roots().first()
         {
@@ -197,7 +197,7 @@ impl NativeApplication {
     /// A workspace with more than one folder has one set of settings of a
     /// folder: the one of its first root. That is the folder the person
     /// opened first, and it is the one VS Code offers as well.
-    fn the_folder_of_the_settings(&self) -> Option<PathBuf> {
+    pub(crate) fn the_folder_of_the_settings(&self) -> Option<PathBuf> {
         if let Some(workspace) = self.session_state.open_workspace.as_ref()
             && let Some(root) = workspace.roots.first()
         {
@@ -211,7 +211,7 @@ impl NativeApplication {
     /// A workspace that is open is written back into the file it was read
     /// from. A project that has no workspace file yet gets one of its own,
     /// named after the folder and put next to it.
-    fn save_the_workspace(&mut self) {
+    pub(crate) fn save_the_workspace(&mut self) {
         let (path, contents) = match self.session_state.open_workspace.clone() {
             Some(workspace) => (workspace.path.clone(), workspace.contents()),
             None => {
@@ -247,7 +247,7 @@ impl NativeApplication {
     ///
     /// The tree of a workspace is the tree of the folders it names: a folder
     /// that is added or taken out changes it.
-    fn rebuild_the_tree_of_the_workspace(&mut self) {
+    pub(crate) fn rebuild_the_tree_of_the_workspace(&mut self) {
         let Some(workspace) = self.session_state.open_workspace.as_ref() else {
             return;
         };
@@ -266,7 +266,7 @@ impl NativeApplication {
     ///
     /// The workspace file is the truth of a workspace: a folder that is only
     /// on the screen is not a folder of the project.
-    fn write_the_workspace_back(&self) -> Result<(), String> {
+    pub(crate) fn write_the_workspace_back(&self) -> Result<(), String> {
         let Some(workspace) = self.session_state.open_workspace.as_ref() else {
             return Err("还没有工作区".to_owned());
         };
@@ -278,7 +278,7 @@ impl NativeApplication {
     /// The path is taken from the folder of the workspace file itself, unless
     /// it is absolute: a path that is written down in the file means the same
     /// thing wherever the file is.
-    fn open_the_add_folder_box(&mut self) {
+    pub(crate) fn open_the_add_folder_box(&mut self) {
         if self.session_state.open_workspace.is_none() {
             self.status = Some("还没有工作区，先打开一个工作区文件".to_owned());
             return;
@@ -293,7 +293,7 @@ impl NativeApplication {
         );
     }
 
-    fn open_project_folder(&mut self, path: &Path) -> bool {
+    pub(crate) fn open_project_folder(&mut self, path: &Path) -> bool {
         let path = match std::path::absolute(path).and_then(|path| {
             std::fs::read_dir(&path)?;
             Ok(path)
@@ -333,7 +333,7 @@ impl NativeApplication {
     /// Returns whether the folder was added: a folder that is not there is
     /// said out loud and not added, and the box stays open so that the path
     /// can be written again.
-    fn add_a_folder_to_the_workspace(&mut self, path: &str) -> bool {
+    pub(crate) fn add_a_folder_to_the_workspace(&mut self, path: &str) -> bool {
         let Some(mut workspace) = self.session_state.open_workspace.take() else {
             self.status = Some("还没有工作区，先打开一个工作区文件".to_owned());
             return false;
@@ -358,7 +358,7 @@ impl NativeApplication {
     }
 
     /// Takes a folder out of the workspace that is open.
-    fn remove_a_folder_from_the_workspace(&mut self, path: &Path) {
+    pub(crate) fn remove_a_folder_from_the_workspace(&mut self, path: &Path) {
         let Some(mut workspace) = self.session_state.open_workspace.take() else {
             self.status = Some("还没有工作区，先打开一个工作区文件".to_owned());
             return;
@@ -383,7 +383,7 @@ impl NativeApplication {
     ///
     /// The file of a workspace is a file of JSON, and it is opened as the text
     /// it is: the person who asks for it wants to read it and to change it.
-    fn open_the_settings_json_of_the_workspace(&mut self) {
+    pub(crate) fn open_the_settings_json_of_the_workspace(&mut self) {
         let Some(workspace) = self.session_state.open_workspace.clone() else {
             self.status = Some("没有打开工作区，没有工作区的设置文件".to_owned());
             return;
@@ -392,7 +392,7 @@ impl NativeApplication {
     }
 
     /// Writes a setting into the file of the workspace.
-    fn write_the_setting_of_the_workspace(
+    pub(crate) fn write_the_setting_of_the_workspace(
         &mut self,
         id: &str,
         value: &SettingValue,
@@ -409,7 +409,7 @@ impl NativeApplication {
     /// Writes the buffer of a tab over the file, even though the file changed.
     ///
     /// The user was asked and said so; this is the answer to that question.
-    fn save_over_tab(&mut self, tab: TabId) {
+    pub(crate) fn save_over_tab(&mut self, tab: TabId) {
         let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
@@ -442,7 +442,7 @@ impl NativeApplication {
     }
 
     /// The paths of the files that are open.
-    fn open_paths(&self) -> Vec<String> {
+    pub(crate) fn open_paths(&self) -> Vec<String> {
         self.panes
             .iter()
             .filter_map(|pane| pane.document.as_ref())
@@ -451,7 +451,7 @@ impl NativeApplication {
     }
 
     /// Writes the changes of a file that is not open in the editor to disk.
-    fn write_a_file(
+    pub(crate) fn write_a_file(
         &mut self,
         uri: &str,
         changes: &[(std::ops::Range<TextOffset>, String)],
@@ -492,7 +492,7 @@ impl NativeApplication {
     /// editor and nothing at all in the checks.
     ///
     /// The file is written when the layout changes and not on every frame.
-    fn write_the_layout_out(&self, layout: &WindowLayout) {
+    pub(crate) fn write_the_layout_out(&self, layout: &WindowLayout) {
         let Some(path) = std::env::var_os("CODEWEAVER_LAYOUT_FILE") else {
             return;
         };
@@ -517,12 +517,12 @@ impl NativeApplication {
     ///
     /// The messages are kept per repository, next to the session: the box
     /// that asks for one can offer them again.
-    fn remember_the_commit_message(&mut self, root: &std::path::Path, message: &str) {
+    pub(crate) fn remember_the_commit_message(&mut self, root: &std::path::Path, message: &str) {
         self.session_state.commit_messages.remember(root, message);
         self.save_the_commit_messages();
     }
 
-    fn open_quick_open(&mut self) {
+    pub(crate) fn open_quick_open(&mut self) {
         let roots = self.the_roots_to_search();
         if roots.is_empty() {
             self.status = Some("没有可快速打开的工程文件".to_owned());
@@ -556,7 +556,7 @@ impl NativeApplication {
     ///
     /// Every file of that change goes back: this is the one Ctrl+Z that
     /// takes a whole bulk edit back.
-    fn undo_the_workspace_change(&mut self) -> bool {
+    pub(crate) fn undo_the_workspace_change(&mut self) -> bool {
         let outcome = {
             let mut applier = WorkspaceApplier {
                 panes: &mut self.panes,
@@ -582,7 +582,7 @@ impl NativeApplication {
     }
 
     /// Makes the change that touched several files again.
-    fn redo_the_workspace_change(&mut self) -> bool {
+    pub(crate) fn redo_the_workspace_change(&mut self) -> bool {
         let outcome = {
             let mut applier = WorkspaceApplier {
                 panes: &mut self.panes,
@@ -613,7 +613,7 @@ impl NativeApplication {
     /// text on the disk would not be the same text, and the person would be
     /// looking at one of them. The write goes through the workspace, so a
     /// file that somebody else changed on the disk is not overwritten.
-    fn write_a_file_for_the_host(&mut self, path: &Path, text: &str) -> Result<(), String> {
+    pub(crate) fn write_a_file_for_the_host(&mut self, path: &Path, text: &str) -> Result<(), String> {
         let open = self
             .panes
             .iter()

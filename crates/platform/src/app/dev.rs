@@ -14,7 +14,7 @@ impl NativeApplication {
     /// [`logging`]); this is the editor's own channel for what it did, and it
     /// stays on purpose separate from the diagnostics of the libraries, so
     /// that a test can write a log of its own without a subscriber.
-    fn note(&mut self, line: &str) {
+    pub(crate) fn note(&mut self, line: &str) {
         if let Some(log) = self.dev_state.dev_log.as_ref() {
             log.write(line);
         }
@@ -26,7 +26,7 @@ impl NativeApplication {
     /// one thing the log has to have. It is written once per change: the
     /// status is looked at on every frame, and a log that says the same
     /// thing sixty times a second says nothing.
-    fn log_the_status_if_it_changed(&mut self) {
+    pub(crate) fn log_the_status_if_it_changed(&mut self) {
         if self.dev_state.dev_log.is_none() {
             return;
         }
@@ -52,7 +52,7 @@ impl NativeApplication {
     ///
     /// The panel is a modal: it covers the window, the way the settings
     /// panel does, and it takes the keys while it is open.
-    fn open_developer_panel(&mut self) {
+    pub(crate) fn open_developer_panel(&mut self) {
         // Only one panel at a time: the panel that lists the commands and
         // the settings panel give up their place.
         self.search_state.palette = None;
@@ -61,7 +61,7 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the developer panel.
-    fn handle_developer_key<T: AsRef<str>>(&mut self, key: &Key<T>, scale_factor: f64) -> bool {
+    pub(crate) fn handle_developer_key<T: AsRef<str>>(&mut self, key: &Key<T>, scale_factor: f64) -> bool {
         let Some(mut panel) = self.dev_state.developer.take() else {
             return false;
         };
@@ -83,7 +83,7 @@ impl NativeApplication {
     /// The panel says what the editor is made of: the commands and their
     /// keys, whether two of them want the same key, what the language server
     /// and the agent are doing, and what the log says.
-    fn developer_lines(&self) -> Vec<DeveloperLine> {
+    pub(crate) fn developer_lines(&self) -> Vec<DeveloperLine> {
         let mut lines = Vec::new();
 
         // The state of the buffer was on the status bar until the bar was
@@ -208,7 +208,7 @@ impl NativeApplication {
     /// device — reads the pixels back and writes them as a PNG. The file goes
     /// to the folder of the data of the editor, because a picture of the
     /// window is not part of a project.
-    fn ask_for_the_picture_of_the_window(&mut self) {
+    pub(crate) fn ask_for_the_picture_of_the_window(&mut self) {
         let name = self
             .the_roots_to_search()
             .first()

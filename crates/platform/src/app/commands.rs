@@ -6,7 +6,7 @@ use super::*;
 
 impl NativeApplication {
     /// The commands of the editor, as the page of the keys shows them.
-    fn command_rows(&self) -> Vec<shortcuts::Row> {
+    pub(crate) fn command_rows(&self) -> Vec<shortcuts::Row> {
         self.commands
             .all()
             .iter()
@@ -23,7 +23,7 @@ impl NativeApplication {
     ///
     /// The key route does not know the commands one by one: it asks the
     /// registry which command wants this key.
-    fn command_of_the_key<T: AsRef<str>>(&self, key: &Key<T>) -> Option<String> {
+    pub(crate) fn command_of_the_key<T: AsRef<str>>(&self, key: &Key<T>) -> Option<String> {
         let pressed = commands::PressedKey {
             letter: key_letter(key),
             name: key_name(key),
@@ -53,7 +53,7 @@ impl NativeApplication {
     }
 
     /// Runs the command whose key was pressed.
-    fn run_the_command_of_the_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn run_the_command_of_the_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         // A panel that is open takes every key: the key does not belong to
         // the editor then.
         if self.a_modal_is_open() {
@@ -69,7 +69,7 @@ impl NativeApplication {
     ///
     /// The panel of the commands and the keys both come here: a command is
     /// run the same way either way.
-    fn run_named_command(&mut self, id: &str) -> bool {
+    pub(crate) fn run_named_command(&mut self, id: &str) -> bool {
         let context = self.command_context();
         let keys = self.command_context_keys(&context);
         if !self.commands.is_enabled_with(id, &context, &keys) {
@@ -94,7 +94,7 @@ impl NativeApplication {
     /// The box is opened by the command route (Ctrl+Shift+U). While it is
     /// open it takes every key: a command that is typed into the document is
     /// not a command.
-    fn handle_command_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_command_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut box_) = self.panels_state.command_box.take() else {
             // The box is not open: the command route opens it.
             return false;
@@ -135,7 +135,7 @@ impl NativeApplication {
     ///
     /// The command runs in the folder of the project the open file belongs
     /// to, and its output goes into the panel of the task.
-    fn run_command(&mut self, line: &str) {
+    pub(crate) fn run_command(&mut self, line: &str) {
         let line = line.trim();
         if line.is_empty() {
             self.status = Some("命令不能是空的".to_owned());

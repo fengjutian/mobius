@@ -7,7 +7,7 @@ use super::*;
 impl NativeApplication {
     /// Creates the application, with the language server to use when it is
     /// given.
-    fn build(
+    pub(crate) fn build(
         path: Option<PathBuf>,
         server_config: Option<ServerConfig>,
         dev_log: Option<PathBuf>,
@@ -639,7 +639,7 @@ impl NativeApplication {
     /// would fall inside a character is moved back to the start of that
     /// character. A place that cannot be put back is not a reason to refuse
     /// to open the file.
-    fn restore_the_reading_place(&mut self, index: usize, file: &session::OpenFile) {
+    pub(crate) fn restore_the_reading_place(&mut self, index: usize, file: &session::OpenFile) {
         let Some(pane) = self.panes.get_mut(index) else {
             return;
         };
@@ -660,7 +660,7 @@ impl NativeApplication {
     /// Cancels the selection: one caret is left.
     ///
     /// The escape key does that, and the box of text goes with it.
-    fn cancel_the_selection(&mut self) {
+    pub(crate) fn cancel_the_selection(&mut self) {
         let pane = &mut self.panes[front_tab(&self.groups)];
         pane.editor.collapse_to_primary();
         pane.column = None;
@@ -671,7 +671,7 @@ impl NativeApplication {
     /// A box is the same columns of several lines: the corner that moves says
     /// how far the box reaches. The box belongs to the file that is on screen,
     /// so it is where it was when the file is left and come back to.
-    fn column_select(&mut self, direction: multicursor::Direction) -> bool {
+    pub(crate) fn column_select(&mut self, direction: multicursor::Direction) -> bool {
         let tab = front_tab(&self.groups);
         let pane = &mut self.panes[tab];
         let caret = pane.editor.caret().0;
@@ -697,7 +697,7 @@ impl NativeApplication {
     /// The first press takes the word under the caret; every press after that
     /// adds the next place the word appears. The word is the one the rename
     /// uses: a run of letters, digits and underscores.
-    fn add_the_next_word(&mut self) -> bool {
+    pub(crate) fn add_the_next_word(&mut self) -> bool {
         let tab = front_tab(&self.groups);
         let pane = &mut self.panes[tab];
         let buffer = pane.editor.buffer();
@@ -757,7 +757,7 @@ impl NativeApplication {
     /// drawing while the answer is being made. The answer belongs to a
     /// version of the text: an answer that arrives after the text changed
     /// again is about a text that is gone, and is dropped.
-    fn pump_syntax(&mut self) -> bool {
+    pub(crate) fn pump_syntax(&mut self) -> bool {
         let pane = &mut self.panes[front_tab(&self.groups)];
         let version = pane.editor.version();
         let visible = pane.view.visible_range();
@@ -820,7 +820,7 @@ impl NativeApplication {
     }
 
     /// Reads the file of a tab again, throwing away the changes in the buffer.
-    fn reload_tab(&mut self, tab: TabId) {
+    pub(crate) fn reload_tab(&mut self, tab: TabId) {
         let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
@@ -853,7 +853,7 @@ impl NativeApplication {
     /// The map shows the whole file, so a click on it says where in the file
     /// the person wants to be. The caret stays where it is: the map is for
     /// finding a place, not for moving the caret.
-    fn press_minimap(&mut self, point: Point, column: usize, layout: &WindowLayout) {
+    pub(crate) fn press_minimap(&mut self, point: Point, column: usize, layout: &WindowLayout) {
         let Some(place) = layout.columns.get(column) else {
             return;
         };
@@ -886,7 +886,7 @@ impl NativeApplication {
     }
 
     /// Puts the caret on a line of the file that is open.
-    fn go_to_line(&mut self, line: usize) {
+    pub(crate) fn go_to_line(&mut self, line: usize) {
         let pane = &mut self.panes[front_tab(&self.groups)];
         let buffer = pane.editor.buffer();
         if line == 0 || line > buffer.line_count() {
@@ -896,7 +896,7 @@ impl NativeApplication {
         pane.editor.set_carets(&[TextOffset(offset)]);
     }
 
-    fn current_navigation_place(&self) -> Option<NavigationPlace> {
+    pub(crate) fn current_navigation_place(&self) -> Option<NavigationPlace> {
         let pane = self.panes.get(front_tab(&self.groups))?;
         let path = pane.document.as_ref()?.path().to_path_buf();
         let line = pane.editor.buffer().line_of_offset(pane.editor.caret().0) + 1;
@@ -909,7 +909,7 @@ impl NativeApplication {
     /// the change is compared against when the user approves it. When the
     /// panel already holds a baseline — it was recorded when the change
     /// arrived — that one is used.
-    fn note_pending_diff(&mut self, path: String, patch: Option<String>) {
+    pub(crate) fn note_pending_diff(&mut self, path: String, patch: Option<String>) {
         let Some(pane) = self.panes.get(front_tab(&self.groups)) else {
             return;
         };
@@ -934,7 +934,7 @@ impl NativeApplication {
     }
 
     /// Scrolls the body so that the caret is on screen.
-    fn keep_caret_visible(&mut self, scale_factor: f64) {
+    pub(crate) fn keep_caret_visible(&mut self, scale_factor: f64) {
         let pane = &self.panes[front_tab(&self.groups)];
         let total_lines = pane.editor.buffer().line_count();
         let visible = self.visible_lines(scale_factor);
@@ -949,7 +949,7 @@ impl NativeApplication {
     /// Windows can deliver system keys such as Print Screen to the focused
     /// window. Those keys must not pull a manually scrolled viewport back to
     /// a caret that is intentionally off screen.
-    fn keep_changed_editor_input_visible(
+    pub(crate) fn keep_changed_editor_input_visible(
         &mut self,
         scale_factor: f64,
         previous_caret: usize,
@@ -966,7 +966,7 @@ impl NativeApplication {
     /// Handles a mouse press in the editor body.
     ///
     /// Ctrl+click adds a caret instead of moving the one that is there.
-    fn press_body(&mut self, scale_factor: f64) {
+    pub(crate) fn press_body(&mut self, scale_factor: f64) {
         if self.search_state.replace_review.is_some() { return; }
         let Some(cursor) = self.cursor else {
             return;
@@ -1250,7 +1250,7 @@ impl NativeApplication {
     /// Picks the word under the caret, or the line it is on.
     ///
     /// The second click picks the word and the third one picks the line.
-    fn pick_the_word_or_the_line(&mut self, tab: usize, clicks: u32) {
+    pub(crate) fn pick_the_word_or_the_line(&mut self, tab: usize, clicks: u32) {
         let pane = &mut self.panes[tab];
         let caret = TextOffset(pane.editor.caret().0);
         let buffer = pane.editor.buffer();
@@ -1269,7 +1269,7 @@ impl NativeApplication {
     ///
     /// The arrow of a region that can be folded is drawn in that strip: a
     /// click on it folds the region, and a click on it again opens it.
-    fn press_gutter(&mut self, cursor: Point, column: usize, layout: &WindowLayout) {
+    pub(crate) fn press_gutter(&mut self, cursor: Point, column: usize, layout: &WindowLayout) {
         let Some(place) = layout.columns.get(column) else {
             return;
         };
@@ -1315,7 +1315,7 @@ impl NativeApplication {
     ///
     /// The parse is the price of the answer. It is paid once, when the
     /// command is pressed, and the file is the one the person is looking at.
-    fn fold_every_region(&mut self) {
+    pub(crate) fn fold_every_region(&mut self) {
         let tab = front_tab(&self.groups);
         let Some(regions) = self.all_foldables_of(tab) else {
             self.status = Some("这个文件里没有可以折叠的区域".to_owned());
@@ -1329,7 +1329,7 @@ impl NativeApplication {
     }
 
     /// Opens every region of the file that is folded.
-    fn open_every_region(&mut self) {
+    pub(crate) fn open_every_region(&mut self) {
         let tab = front_tab(&self.groups);
         let pane = &mut self.panes[tab];
         let count = pane.folds.len();
@@ -1346,7 +1346,7 @@ impl NativeApplication {
     /// The region is the smallest one that holds the caret: a caret inside a
     /// function inside a module is in the function, and folding the module
     /// would take the caret out of sight.
-    fn toggle_the_region_at_the_caret(&mut self) {
+    pub(crate) fn toggle_the_region_at_the_caret(&mut self) {
         let tab = front_tab(&self.groups);
         let Some(regions) = self.all_foldables_of(tab) else {
             self.status = Some("光标所在的地方没有可以折叠的区域".to_owned());
@@ -1381,7 +1381,7 @@ impl NativeApplication {
     ///
     /// `None` when there is no answer: a file without a grammar has no
     /// regions, and a file that is too big to be parsed has none either.
-    fn all_foldables_of(&self, tab: usize) -> Option<Vec<Foldable>> {
+    pub(crate) fn all_foldables_of(&self, tab: usize) -> Option<Vec<Foldable>> {
         let pane = &self.panes[tab];
         let path = pane.document.as_ref()?.path();
         let language = Language::from_path(path)?;
@@ -1404,7 +1404,7 @@ impl NativeApplication {
     ///
     /// The file of the frame is opened and the caret is put on the line the
     /// frame is on: that is where the program is.
-    fn jump_to_the_frame(&mut self, index: usize) {
+    pub(crate) fn jump_to_the_frame(&mut self, index: usize) {
         let Some(debug) = self.debug_state.debug.as_ref() else {
             return;
         };
@@ -1444,7 +1444,7 @@ impl NativeApplication {
     ///
     /// When the caret is on the edge of the screen, the body scrolls first,
     /// so the caret can keep moving.
-    fn move_caret_vertically(&mut self, scale_factor: f64, delta: isize) {
+    pub(crate) fn move_caret_vertically(&mut self, scale_factor: f64, delta: isize) {
         {
             let pane = &mut self.panes[front_tab(&self.groups)];
             if pane.view.move_vertical(&mut pane.editor, delta) {
@@ -1462,7 +1462,7 @@ impl NativeApplication {
     ///
     /// A positive delta means the wheel was turned away from the user, which
     /// shows the text above.
-    fn scroll_body_by_wheel(&mut self, delta: f32) {
+    pub(crate) fn scroll_body_by_wheel(&mut self, delta: f32) {
         let accumulated = self.wheel_remainder + delta;
         let lines = accumulated.trunc();
         self.wheel_remainder = accumulated - lines;
@@ -1472,7 +1472,7 @@ impl NativeApplication {
     }
 
     /// Asks the server what could come next at the caret.
-    fn completion_target(&self) -> Option<CompletionOrigin> {
+    pub(crate) fn completion_target(&self) -> Option<CompletionOrigin> {
         let tab = front_tab(&self.groups);
         let pane = &self.panes[tab];
         Some(CompletionOrigin {
@@ -1484,7 +1484,7 @@ impl NativeApplication {
     }
 
     /// Puts the places the server lit up into the document.
-    fn receive_the_highlights(
+    pub(crate) fn receive_the_highlights(
         &mut self,
         answer: Result<Vec<codeweaver_lsp::protocol::DocumentHighlight>, codeweaver_lsp::LspError>,
     ) -> bool {
@@ -1513,7 +1513,7 @@ impl NativeApplication {
     /// it is asked first: the word under the caret is not always the thing
     /// that can be renamed, and the server knows that better than the editor
     /// does.
-    fn open_rename_box(&mut self) {
+    pub(crate) fn open_rename_box(&mut self) {
         if self.language_state.server.is_none() {
             self.status = Some("没有语言服务器，重命名不了".to_owned());
             return;
@@ -1565,7 +1565,7 @@ impl NativeApplication {
     ///
     /// `note` is said before the rest, when there is something to say about
     /// why the editor is doing this by itself.
-    fn open_the_rename_box_at_the_caret(&mut self, note: Option<&str>) {
+    pub(crate) fn open_the_rename_box_at_the_caret(&mut self, note: Option<&str>) {
         let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
         let Some((start, end)) =
             rename::word_at_caret(self.panes[front_tab(&self.groups)].editor.buffer(), caret)
@@ -1595,7 +1595,7 @@ impl NativeApplication {
     /// A file that is not open in the editor is written to disk through the
     /// workspace service, which refuses to overwrite a file that changed
     /// behind the editor's back.
-    fn apply_the_renaming(&mut self, preview: RenamePreview) {
+    pub(crate) fn apply_the_renaming(&mut self, preview: RenamePreview) {
         let outcome = self.apply_workspace_edit(
             &preview.edit,
             &preview.request.uri,
@@ -1640,7 +1640,7 @@ impl NativeApplication {
     ///
     /// `what` is how the change is called to the user: a renaming and a code
     /// action are the same work with different words.
-    fn apply_workspace_edit(
+    pub(crate) fn apply_workspace_edit(
         &mut self,
         edit: &WorkspaceEdit,
         uri: &str,
@@ -1727,7 +1727,7 @@ impl NativeApplication {
     }
 
     /// The tab whose file is the one with the given URI.
-    fn pane_of_a_file(&self, uri: &str) -> Option<usize> {
+    pub(crate) fn pane_of_a_file(&self, uri: &str) -> Option<usize> {
         // The paths are compared and not the texts of the URIs: a server
         // says a file in its own spelling, and a file that is open is not
         // recognized as open when it is spelled another way. A file that is
@@ -1746,7 +1746,7 @@ impl NativeApplication {
     /// The file is the one that is open in the editor, or the one on disk
     /// when it is not open. A place that is not in the file means the answer
     /// is about a different text, and the file is not changed at all.
-    fn changes_of_a_file(
+    pub(crate) fn changes_of_a_file(
         &self,
         uri: &str,
         edits: &[TextEdit],
@@ -1760,7 +1760,7 @@ impl NativeApplication {
     }
 
     /// Where the caret is: the line and the column, counting from one.
-    fn caret_position(&self) -> (usize, usize) {
+    pub(crate) fn caret_position(&self) -> (usize, usize) {
         let pane = &self.panes[front_tab(&self.groups)];
         let buffer = pane.editor.buffer();
         let caret = pane.editor.caret().0;
@@ -1774,7 +1774,7 @@ impl NativeApplication {
     ///
     /// A person who asks "what is this" means the selection, and when there
     /// is no selection the line under the caret.
-    fn ask_about_the_selection(&mut self) {
+    pub(crate) fn ask_about_the_selection(&mut self) {
         let front = front_tab(&self.groups);
         let Some(pane) = self.panes.get(front) else {
             self.refuse("没有文件可以问");
@@ -1815,7 +1815,7 @@ impl NativeApplication {
     ///
     /// The text goes in through the editor's own way of writing text into a
     /// document — the same road a keystroke takes.
-    fn put_the_unsaved_work_in(&mut self) {
+    pub(crate) fn put_the_unsaved_work_in(&mut self) {
         let tab = front_tab(&self.groups);
         let pane = &mut self.panes[tab];
         let end = TextOffset(pane.editor.text().len());
@@ -1831,7 +1831,7 @@ impl NativeApplication {
     /// The address comes from the path of the file and not from the language
     /// server: a file that has no server still has an address, and a
     /// breakpoint can be put on it.
-    fn uri_of_a_pane(&self, pane: usize) -> Option<String> {
+    pub(crate) fn uri_of_a_pane(&self, pane: usize) -> Option<String> {
         let path = self.panes[pane]
             .document
             .as_ref()
@@ -1840,7 +1840,7 @@ impl NativeApplication {
     }
 
     /// The line the caret is on.
-    fn the_line_of_the_caret(&self) -> Option<u32> {
+    pub(crate) fn the_line_of_the_caret(&self) -> Option<u32> {
         let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
         let line = self.panes[front_tab(&self.groups)].editor.buffer().line_of_offset(caret) + 1;
         Some(line as u32)
@@ -1849,7 +1849,7 @@ impl NativeApplication {
     /// Moves the breakpoints of one file to the lines the text is on now.
     ///
     /// Returns whether a breakpoint moved.
-    fn follow_the_breakpoints_of(&mut self, pane: usize) -> bool {
+    pub(crate) fn follow_the_breakpoints_of(&mut self, pane: usize) -> bool {
         let Some(uri) = self.uri_of_a_pane(pane) else {
             return false;
         };
@@ -1870,7 +1870,7 @@ impl NativeApplication {
     ///
     /// The editor tells the registry what is true right now; the registry
     /// says which commands that lets it run.
-    fn command_context(&self) -> CommandContext {        let pane = &self.panes[front_tab(&self.groups)];
+    pub(crate) fn command_context(&self) -> CommandContext {        let pane = &self.panes[front_tab(&self.groups)];
         let has_name_at_caret = rename::word_at_caret(pane.editor.buffer(), pane.editor.caret().0)
             .is_some();
         let has_repository = pane
@@ -1890,7 +1890,7 @@ impl NativeApplication {
     ///
     /// The lines are read only when the `:` in the box asks for them: reading
     /// the whole document for every key stroke would be a waste.
-    fn the_lines_of_the_open_file(&self) -> Vec<String> {
+    pub(crate) fn the_lines_of_the_open_file(&self) -> Vec<String> {
         let Some(pane) = self.panes.get(front_tab(&self.groups)) else {
             return Vec::new();
         };
@@ -1904,7 +1904,7 @@ impl NativeApplication {
 
     /// Puts the caret on that line, and on that column of it when one is
     /// named.
-    fn go_to_the_line(&mut self, line: u32, column: Option<u32>) {
+    pub(crate) fn go_to_the_line(&mut self, line: u32, column: Option<u32>) {
         let Some(pane) = self.panes.get_mut(front_tab(&self.groups)) else {
             return;
         };
@@ -1928,7 +1928,7 @@ impl NativeApplication {
     }
 
     /// Opens the file a symbol is in, and puts the caret on its line.
-    fn open_symbol_entry(&mut self, entry: &SymbolEntry, place: &str) {
+    pub(crate) fn open_symbol_entry(&mut self, entry: &SymbolEntry, place: &str) {
         if !self.open_file(&entry.path) {
             return;
         }
@@ -1961,7 +1961,7 @@ impl NativeApplication {
     ///
     /// Returns the account of the file, or `None` when the file was left
     /// alone.
-    fn apply_one_bulk_edit(
+    pub(crate) fn apply_one_bulk_edit(
         &mut self,
         path: &Path,
         original: &str,
@@ -2050,7 +2050,7 @@ impl NativeApplication {
     /// touched several files is still the newest one: the depth of the undo
     /// stack of a document is the same as it was then, and nobody has touched
     /// that document since.
-    fn the_mark_of_the_open_documents(&self) -> workspace_undo::UndoMark {
+    pub(crate) fn the_mark_of_the_open_documents(&self) -> workspace_undo::UndoMark {
         let depths = self
             .panes
             .iter()
@@ -2066,7 +2066,7 @@ impl NativeApplication {
     ///
     /// It is not, when the person changed a document after that change: the
     /// change in the document is newer, and it is the one that goes back.
-    fn the_workspace_change_is_the_newest(&self) -> bool {
+    pub(crate) fn the_workspace_change_is_the_newest(&self) -> bool {
         let Some(group) = self.workspace_undo.peek() else {
             return false;
         };
@@ -2092,7 +2092,7 @@ impl NativeApplication {
     /// The Tab key does this: with nothing selected it puts one step at the
     /// caret, and with lines selected it adds one step to every line the
     /// selection touches.
-    fn indent_the_lines(&mut self) {
+    pub(crate) fn indent_the_lines(&mut self) {
         let indent = self.the_indentation_of_the_front_pane();
         let tab = front_tab(&self.groups);
         let editor = &mut self.panes[tab].editor;
@@ -2113,7 +2113,7 @@ impl NativeApplication {
     /// Takes one step of the indentation away from the lines in front.
     ///
     /// This is what the Shift+Tab key does.
-    fn outdent_the_lines(&mut self) {
+    pub(crate) fn outdent_the_lines(&mut self) {
         let indent = self.the_indentation_of_the_front_pane();
         let tab = front_tab(&self.groups);
         if let Err(error) = self.panes[tab].editor.outdent_lines(&indent) {
@@ -2122,7 +2122,7 @@ impl NativeApplication {
     }
 
     /// Turns the comments of the lines in front on or off.
-    fn toggle_the_comment(&mut self) {
+    pub(crate) fn toggle_the_comment(&mut self) {
         let Some(token) = self.the_comment_token_of_the_front_file() else {
             return;
         };
@@ -2133,7 +2133,7 @@ impl NativeApplication {
     }
 
     /// Moves the lines in front one line up or down.
-    fn move_the_lines(&mut self, up: bool) {
+    pub(crate) fn move_the_lines(&mut self, up: bool) {
         let tab = front_tab(&self.groups);
         let editor = &mut self.panes[tab].editor;
         let result = if up {
@@ -2147,7 +2147,7 @@ impl NativeApplication {
     }
 
     /// Copies the lines in front one line up or down.
-    fn copy_the_lines(&mut self, up: bool) {
+    pub(crate) fn copy_the_lines(&mut self, up: bool) {
         let tab = front_tab(&self.groups);
         let editor = &mut self.panes[tab].editor;
         let result = if up {
@@ -2161,7 +2161,7 @@ impl NativeApplication {
     }
 
     /// Joins the lines in front into one line.
-    fn join_the_lines(&mut self) {
+    pub(crate) fn join_the_lines(&mut self) {
         let tab = front_tab(&self.groups);
         if let Err(error) = self.panes[tab].editor.join_lines() {
             self.status = Some(format!("行没有合并：{error}"));
@@ -2169,7 +2169,7 @@ impl NativeApplication {
     }
 
     /// Sorts the lines in front.
-    fn sort_the_lines(&mut self) {
+    pub(crate) fn sort_the_lines(&mut self) {
         let tab = front_tab(&self.groups);
         if let Err(error) = self.panes[tab].editor.sort_lines() {
             self.status = Some(format!("行没有排序：{error}"));
@@ -2177,7 +2177,7 @@ impl NativeApplication {
     }
 
     /// Deletes the lines in front.
-    fn delete_the_lines(&mut self) {
+    pub(crate) fn delete_the_lines(&mut self) {
         let tab = front_tab(&self.groups);
         if let Err(error) = self.panes[tab].editor.delete_lines() {
             self.status = Some(format!("行没有删掉：{error}"));
@@ -2185,7 +2185,7 @@ impl NativeApplication {
     }
 
     /// Adds a caret above or below the one in front.
-    fn add_a_cursor_vertically(&mut self, direction: isize) {
+    pub(crate) fn add_a_cursor_vertically(&mut self, direction: isize) {
         let tab = front_tab(&self.groups);
         let pane = &mut self.panes[tab];
         pane.view.add_cursor_vertically(&mut pane.editor, direction);
@@ -2196,7 +2196,7 @@ impl NativeApplication {
     ///
     /// The rule is the one VS Code uses, so that the hand that learned it in
     /// another editor finds it here too.
-    fn grow_the_selection(&mut self) {
+    pub(crate) fn grow_the_selection(&mut self) {
         let tab = front_tab(&self.groups);
         let pane = &mut self.panes[tab];
         let buffer = pane.editor.buffer();
@@ -2209,7 +2209,7 @@ impl NativeApplication {
     }
 
     /// Makes the selection smaller, to the range inside it.
-    fn shrink_the_selection(&mut self) {
+    pub(crate) fn shrink_the_selection(&mut self) {
         let tab = front_tab(&self.groups);
         let pane = &mut self.panes[tab];
         let buffer = pane.editor.buffer();
@@ -2226,7 +2226,7 @@ impl NativeApplication {
     /// The change may be one the person made in this document, or one that
     /// touched several files at once. The newer one is the one that goes
     /// back.
-    fn undo_the_last_change(&mut self) -> Result<(), codeweaver_text::ApplyError> {
+    pub(crate) fn undo_the_last_change(&mut self) -> Result<(), codeweaver_text::ApplyError> {
         if self.the_workspace_change_is_the_newest() && self.undo_the_workspace_change() {
             return Ok(());
         }
@@ -2234,7 +2234,7 @@ impl NativeApplication {
     }
 
     /// Makes the last change again.
-    fn redo_the_last_change(&mut self) -> Result<(), codeweaver_text::ApplyError> {
+    pub(crate) fn redo_the_last_change(&mut self) -> Result<(), codeweaver_text::ApplyError> {
         if self.workspace_undo.can_redo() && self.redo_the_workspace_change() {
             return Ok(());
         }
@@ -2246,7 +2246,7 @@ impl NativeApplication {
     /// The text is not touched: this is the undo of the caret alone. It is
     /// empty after the text changed, because a place in the old text is no
     /// place in the new one.
-    fn undo_the_cursor(&mut self) {
+    pub(crate) fn undo_the_cursor(&mut self) {
         let editor = &mut self.panes[front_tab(&self.groups)].editor;
         if editor.cursor_undo() {
             self.status = Some("回到了上次的光标位置".to_owned());
@@ -2259,7 +2259,7 @@ impl NativeApplication {
     ///
     /// The clipboard of the system is the one of Windows: the text can be
     /// pasted into another program too.
-    fn copy_the_selection(&mut self) {
+    pub(crate) fn copy_the_selection(&mut self) {
         let pane = &self.panes[front_tab(&self.groups)];
         let Some(text) = pane.editor.selected_text() else {
             self.status = Some("没有选中任何内容".to_owned());
@@ -2274,7 +2274,7 @@ impl NativeApplication {
     /// Puts the selection into the clipboard and takes it out of the text.
     ///
     /// The text goes away in **one** step: one `Ctrl+Z` brings it back.
-    fn cut_the_selection(&mut self) {
+    pub(crate) fn cut_the_selection(&mut self) {
         if self.refuse_the_change_to_a_read_only_file() {
             return;
         }
@@ -2301,7 +2301,7 @@ impl NativeApplication {
     }
 
     /// Puts the text of the clipboard of the system where the selections are.
-    fn paste_the_clipboard(&mut self) {
+    pub(crate) fn paste_the_clipboard(&mut self) {
         let text = match clipboard::text() {
             Ok(Some(text)) => text,
             Ok(None) => {
@@ -2335,7 +2335,7 @@ impl NativeApplication {
     ///
     /// The server hears about the new text, the tab says that it has changes
     /// that are not on disk, and the caret is brought back on screen.
-    fn after_the_text_changed(&mut self, previous_caret: usize, previous_version: u64) {
+    pub(crate) fn after_the_text_changed(&mut self, previous_caret: usize, previous_version: u64) {
         let scale_factor = self
             .window
             .as_ref()
@@ -2352,7 +2352,7 @@ impl NativeApplication {
     /// The caret is on the line that was found: the place is the point of
     /// the whole search. The root is the folder the place is in, when there is
     /// one: the path that starts at the drive of the machine says less.
-    fn open_search_hit(&mut self, hit: &SearchHit, root: Option<&Path>) {
+    pub(crate) fn open_search_hit(&mut self, hit: &SearchHit, root: Option<&Path>) {
         if !self.open_file(&hit.path) {
             return;
         }
@@ -2394,7 +2394,7 @@ impl NativeApplication {
     /// overwritten. That change cannot be undone in the editor — the same
     /// trade-off the renaming of a file that is not open makes — and the
     /// status bar says so.
-    fn edit_a_file_for_the_host(
+    pub(crate) fn edit_a_file_for_the_host(
         &mut self,
         path: &Path,
         edits: &[extension_host::TextEdit],

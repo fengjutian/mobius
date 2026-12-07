@@ -21,7 +21,7 @@ impl NativeApplication {
     /// one extension it serves. A host that cannot be started is **said out
     /// loud** — a command of an extension that has nobody to run it must not
     /// be a command that does nothing.
-    fn start_extension_host(&mut self) {
+    pub(crate) fn start_extension_host(&mut self) {
         let Some(program) = self.extensions_state.extension_host_program.clone() else {
             return;
         };
@@ -78,7 +78,7 @@ impl NativeApplication {
     /// project. The list is kept, because the side bar shows it and the
     /// switches change it; reading it again on every frame would be a walk of
     /// the disk sixty times a second.
-    fn load_extensions(&mut self) {
+    pub(crate) fn load_extensions(&mut self) {
         let mut folders = Vec::new();
         if let Some(user) = self.the_extension_folder() {
             folders.push(user);
@@ -94,7 +94,7 @@ impl NativeApplication {
     /// It is the folder of the user, unless a caller names another one: the
     /// checks of this crate write in a folder of their own, and they must not
     /// touch the extensions of the person who runs them.
-    fn the_extension_folder(&self) -> Option<PathBuf> {
+    pub(crate) fn the_extension_folder(&self) -> Option<PathBuf> {
         self.extensions_state.extension_folder.clone().or_else(extensions::user_folder)
     }
 
@@ -102,7 +102,7 @@ impl NativeApplication {
     ///
     /// The switches are read first: an extension is on unless the file says
     /// it is off.
-    fn load_extensions_from(&mut self, folders: Vec<PathBuf>) {
+    pub(crate) fn load_extensions_from(&mut self, folders: Vec<PathBuf>) {
         let path = self.extensions_state.extension_store_path
             .clone()
             .or_else(extensions::user_path);
@@ -129,7 +129,7 @@ impl NativeApplication {
     ///
     /// What could not be read is **said out loud**: a theme that cannot be
     /// used is a theme the person asked for and did not get.
-    fn refresh_extension_contributions(&mut self) {
+    pub(crate) fn refresh_extension_contributions(&mut self) {
         self.extensions_state.extension_contrib = extension_contrib::Contributions::of(&self.extensions_state.extensions);
         self.extensions_state.theme_registry = theme::builtin::registry().extended(
             self.extensions_state.extension_contrib
@@ -156,12 +156,12 @@ impl NativeApplication {
     ///
     /// What the editor knows comes first: an extension adds files, it does
     /// not take the files of the editor away.
-    fn the_language_of(&self, path: &Path) -> Option<Language> {
+    pub(crate) fn the_language_of(&self, path: &Path) -> Option<Language> {
         Language::from_path(path).or_else(|| self.extensions_state.extension_contrib.language_of(path))
     }
 
     /// The queries the extensions add to a language.
-    fn the_queries_of(&self, language: Option<Language>) -> Vec<String> {
+    pub(crate) fn the_queries_of(&self, language: Option<Language>) -> Vec<String> {
         match language {
             Some(language) => self.extensions_state.extension_contrib.queries_of(language.name()),
             None => Vec::new(),
@@ -173,7 +173,7 @@ impl NativeApplication {
     ///
     /// An extension that says which files are in which language, or that adds
     /// queries to a language, changes what the files that are open look like.
-    fn refresh_the_languages_of_the_panes(&mut self) {
+    pub(crate) fn refresh_the_languages_of_the_panes(&mut self) {
         let contributions = &self.extensions_state.extension_contrib;
         let wanted: Vec<(usize, Option<Language>, Vec<String>)> = self
             .panes
@@ -206,7 +206,7 @@ impl NativeApplication {
     /// A command whose id is already taken is **refused out loud**: two
     /// commands with one name are two commands, and only one of them can be
     /// the one the code asks for.
-    fn refresh_extension_commands(&mut self) {
+    pub(crate) fn refresh_extension_commands(&mut self) {
         for command in self.extensions_state.extension_commands.drain(..) {
             self.commands.unregister(&command.id);
         }
@@ -246,7 +246,7 @@ impl NativeApplication {
     ///
     /// A key that cannot be put on is **named**: the command it names is not
     /// there, or the key itself cannot be read.
-    fn put_the_keys_of_the_extensions(&mut self) {
+    pub(crate) fn put_the_keys_of_the_extensions(&mut self) {
         let bindings: Vec<keybindings::Binding> =
             extension_host::keybindings_of(&self.extensions_state.extensions)
                 .into_iter()
@@ -288,7 +288,7 @@ impl NativeApplication {
     ///
     /// A view that was refused is **said out loud**: a view that is not there
     /// is a view the person cannot get to.
-    fn refresh_extension_views(&mut self) {
+    pub(crate) fn refresh_extension_views(&mut self) {
         let views = extension_host::views_of(&self.extensions_state.extensions);
         self.extensions_state.extension_view_items
             .retain(|id, _| views.views.iter().any(|view| &view.id == id));
@@ -305,7 +305,7 @@ impl NativeApplication {
     /// A button is a way into a command of the extension. A button that was
     /// refused is **said out loud**: a button that is not there is a command
     /// the person cannot get to.
-    fn refresh_extension_menu_buttons(&mut self) {
+    pub(crate) fn refresh_extension_menu_buttons(&mut self) {
         let buttons = extension_host::menu_buttons_of(&self.extensions_state.extensions);
         self.extensions_state.extension_menu_buttons = buttons.buttons;
         if let Some(refusal) = buttons.refusals.first() {
@@ -315,7 +315,7 @@ impl NativeApplication {
     }
 
     /// The views the extensions added, as sections of the side bar.
-    fn the_view_sections(&self) -> Vec<Section> {
+    pub(crate) fn the_view_sections(&self) -> Vec<Section> {
         self.extensions_state.extension_views
             .iter()
             .map(|view| Section::View {
@@ -341,7 +341,7 @@ impl NativeApplication {
     ///
     /// A picture that cannot be read is **said out loud**: the icon of the
     /// extensions is drawn in its place.
-    fn upload_the_pictures_of_the_extensions(&mut self) {
+    pub(crate) fn upload_the_pictures_of_the_extensions(&mut self) {
         // The size of the picture on the GPU. It is bigger than the icon on
         // the screen, so that the screen may have a scale factor of its own.
         const SIZE: u32 = 64;
@@ -408,7 +408,7 @@ impl NativeApplication {
     ///
     /// The switch is written at once: a switch that is only in the memory is
     /// a switch the next start forgets, and the person has no way to know.
-    fn toggle_extension(&mut self, id: &str) {
+    pub(crate) fn toggle_extension(&mut self, id: &str) {
         let Some(installed) = self.extensions_state.extensions
             .iter_mut()
             .find(|installed| installed.manifest.id() == id)
@@ -442,7 +442,7 @@ impl NativeApplication {
     }
 
     /// The folder a person puts an extension in, for an empty list to name.
-    fn extension_folder_hint(&self) -> String {
+    pub(crate) fn extension_folder_hint(&self) -> String {
         if let Some(root) = self.the_root_of_the_project() {
             return extensions::project_folder(&root).display().to_string();
         }
@@ -461,7 +461,7 @@ impl NativeApplication {
     /// What is named may be a **folder** or a **zip package**: an extension
     /// that is published is a package, and the person who has one should not
     /// have to take it apart by hand.
-    fn open_the_install_extension_box(&mut self) {
+    pub(crate) fn open_the_install_extension_box(&mut self) {
         self.git_state.git = None;
         self.search_state.search = None;
         self.extensions_state.extension_box = Some(RenameBox::message("扩展的路径（文件夹或 zip 包）"));
@@ -479,7 +479,7 @@ impl NativeApplication {
     /// Returns whether it was installed: one that is not installed is **said
     /// out loud**, and the box stays open so that the path can be written
     /// again.
-    fn install_the_extension(&mut self, path: &str) -> bool {
+    pub(crate) fn install_the_extension(&mut self, path: &str) -> bool {
         let source = PathBuf::from(path);
         // A name that is not a path is the id of an extension in one of the
         // markets: the person names the extension, not the file it is in.
@@ -527,7 +527,7 @@ impl NativeApplication {
     /// The work happens on a thread of its own: a market may be behind a
     /// network, and a window that waits for a download is a window that does
     /// not answer.
-    fn install_the_extension_from_a_market(&mut self, id: &str) -> bool {
+    pub(crate) fn install_the_extension_from_a_market(&mut self, id: &str) -> bool {
         let markets = self.settings_state.user_settings.texts(EXTENSION_MARKETPLACES);
         if markets.is_empty() {
             self.status = Some(format!(
@@ -579,7 +579,7 @@ impl NativeApplication {
     /// Picks up the answer of the thread that is installing an extension.
     ///
     /// Returns whether the window has to be drawn again.
-    fn pump_extension_install(&mut self) -> bool {
+    pub(crate) fn pump_extension_install(&mut self) -> bool {
         let Some(installing) = self.extensions_state.installing_extension.as_ref() else {
             return false;
         };
@@ -652,7 +652,7 @@ impl NativeApplication {
     /// The work happens on a thread of its own: a market may be behind a
     /// network, and a window that waits for a download is a window that does
     /// not answer.
-    fn install_the_extension_of_a_market(&mut self, market: &str, id: &str) -> bool {
+    pub(crate) fn install_the_extension_of_a_market(&mut self, market: &str, id: &str) -> bool {
         // One install at a time: the answer of the first one would be lost if
         // the second one took its place.
         if let Some(going) = self.extensions_state.installing_extension.as_ref() {
@@ -704,7 +704,7 @@ impl NativeApplication {
     /// The work happens on a thread of its own, like the installing: a
     /// market may be behind a network, and a window that waits for a
     /// download is a window that does not answer.
-    fn upgrade_the_extension_of_a_market(&mut self, market: &str, id: &str) -> bool {
+    pub(crate) fn upgrade_the_extension_of_a_market(&mut self, market: &str, id: &str) -> bool {
         // One at a time: the answer of the first one would be lost if the
         // second one took its place.
         if let Some(going) = self.extensions_state.installing_extension.as_ref() {
@@ -768,7 +768,7 @@ impl NativeApplication {
     /// The reading happens on a thread of its own: a market may be behind a
     /// network, and a window that waits for an index is a window that does
     /// not answer.
-    fn open_the_market_box(&mut self) -> bool {
+    pub(crate) fn open_the_market_box(&mut self) -> bool {
         let markets = self.settings_state.user_settings.texts(EXTENSION_MARKETPLACES);
         if markets.is_empty() {
             self.status = Some(format!(
@@ -814,7 +814,7 @@ impl NativeApplication {
     /// Picks up the answer of the thread that is reading the markets.
     ///
     /// Returns whether the window has to be drawn again.
-    fn pump_extension_market(&mut self) -> bool {
+    pub(crate) fn pump_extension_market(&mut self) -> bool {
         let Some(loading) = self.extensions_state.loading_market.as_ref() else {
             return false;
         };
@@ -889,7 +889,7 @@ impl NativeApplication {
     /// Asks which extension is taken away.
     ///
     /// The extensions that are installed are listed and one of them is picked.
-    fn open_the_uninstall_extension_box(&mut self) {
+    pub(crate) fn open_the_uninstall_extension_box(&mut self) {
         if self.extensions_state.extensions.is_empty() {
             self.status = Some("没有装扩展，没什么可卸的".to_owned());
             return;
@@ -903,7 +903,7 @@ impl NativeApplication {
     }
 
     /// Takes an extension away.
-    fn remove_the_extension(&mut self, id: &str) {
+    pub(crate) fn remove_the_extension(&mut self, id: &str) {
         let Some(index) = self.extensions_state.extensions
             .iter()
             .position(|one| one.manifest.id() == id)
@@ -944,7 +944,7 @@ impl NativeApplication {
     /// The host is told which extensions there are when it is started, so a
     /// host that is not started again does not know about the extension that
     /// was just installed.
-    fn reload_the_extensions(&mut self) {
+    pub(crate) fn reload_the_extensions(&mut self) {
         self.load_extensions();
         self.restart_the_extension_host();
     }
@@ -959,7 +959,7 @@ impl NativeApplication {
     /// that is going away, and the new host has not put anything there yet.
     /// A view that shows rows of a host that is gone shows rows that are not
     /// true any more.
-    fn restart_the_extension_host(&mut self) {
+    pub(crate) fn restart_the_extension_host(&mut self) {
         self.stop_the_extension_host();
         self.extensions_state.extension_view_items.clear();
         self.extensions_state.extension_host_problem = None;
@@ -974,7 +974,7 @@ impl NativeApplication {
     ///
     /// The extensions that could not stop are **said out loud**: an extension
     /// that was not stopped may still be holding something.
-    fn stop_the_extension_host(&mut self) {
+    pub(crate) fn stop_the_extension_host(&mut self) {
         let hosts = std::mem::take(&mut self.extensions_state.extension_hosts);
         for (_, session) in hosts {
             for outcome in session.shutdown() {
@@ -990,7 +990,7 @@ impl NativeApplication {
     /// A host that could not be started is said out loud: a command of an
     /// extension that has nobody to run it must not be a command that does
     /// nothing.
-    fn extension_host_note(&self) -> String {
+    pub(crate) fn extension_host_note(&self) -> String {
         if let Some(problem) = self.extensions_state.extension_host_problem.as_ref() {
             return format!("；{problem}");
         }
@@ -1005,7 +1005,7 @@ impl NativeApplication {
     /// While one of them is open it takes every key: a path that is typed
     /// into the document is not a path, and an extension that is picked out of
     /// the document is not an extension.
-    fn handle_extension_box_key<T: AsRef<str>>(
+    pub(crate) fn handle_extension_box_key<T: AsRef<str>>(
         &mut self,
         key: &Key<T>,
         text: Option<&str>,
@@ -1023,7 +1023,7 @@ impl NativeApplication {
     }
 
     /// Gives a key to the box that asks for the folder of an extension.
-    fn handle_install_extension_box_key<T: AsRef<str>>(
+    pub(crate) fn handle_install_extension_box_key<T: AsRef<str>>(
         &mut self,
         key: &Key<T>,
         text: Option<&str>,
@@ -1057,7 +1057,7 @@ impl NativeApplication {
     }
 
     /// Gives a key to the box that asks which extension is taken away.
-    fn handle_uninstall_extension_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_uninstall_extension_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(mut box_) = self.extensions_state.extension_pick_box.take() else {
             return false;
         };
@@ -1112,7 +1112,7 @@ impl NativeApplication {
     /// The picked extension is the one that is installed: the install runs on
     /// a thread of its own, and the box says that the extension is on its way
     /// until the answer comes.
-    fn handle_market_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_market_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(mut box_) = self.extensions_state.market_box.take() else {
             return false;
         };
@@ -1187,7 +1187,7 @@ impl NativeApplication {
     ///
     /// A view is filled by the extension itself: until it is loaded, the view
     /// has nothing in it.
-    fn load_the_extension_of_the_view(&mut self, view_id: &str) {
+    pub(crate) fn load_the_extension_of_the_view(&mut self, view_id: &str) {
         let Some(view) = self.extensions_state.extension_views
             .iter()
             .find(|view| view.id == view_id)
@@ -1217,7 +1217,7 @@ impl NativeApplication {
     /// The rows are the ones the extension last put in the view: they stay
     /// until the extension puts others there. A view that has nothing in it
     /// **says why** — a panel that is empty looks broken.
-    fn rows_of_a_view(&self, id: &str, name: &str, panel: Rect) -> Vec<SideBarRow> {
+    pub(crate) fn rows_of_a_view(&self, id: &str, name: &str, panel: Rect) -> Vec<SideBarRow> {
         let items = self.extensions_state.extension_view_items.get(id);
         let Some(items) = items.filter(|items| !items.is_empty()) else {
             // The view says **whose** view it is: a view of an extension that
@@ -1264,7 +1264,7 @@ impl NativeApplication {
     /// Everything that can go wrong is **said out loud**: the extension has
     /// no program, the host is not there, the host says no. A command that
     /// is pressed and nothing happens is the one thing that must not be.
-    fn run_an_extension_command(&mut self, id: &str) -> bool {
+    pub(crate) fn run_an_extension_command(&mut self, id: &str) -> bool {
         self.run_an_extension_command_with(id, serde_json::Value::Null)
     }
 
@@ -1272,7 +1272,7 @@ impl NativeApplication {
     ///
     /// The arguments are handed to the extension as they are: they are the
     /// fields of the task when the command runs a task.
-    fn run_an_extension_command_with(
+    pub(crate) fn run_an_extension_command_with(
         &mut self,
         id: &str,
         arguments: serde_json::Value,
@@ -1319,7 +1319,7 @@ impl NativeApplication {
     /// from time to time to hear what it said. A message for the person
     /// goes to the status bar, a line of the host's log goes to the log of
     /// the run.
-    fn pump_extension_host(&mut self) -> bool {
+    pub(crate) fn pump_extension_host(&mut self) -> bool {
         // Every host is asked what it said. There is **one host per
         // extension**, so the editor has to hear from all of them — and it
         // has to know which one each word came from: the permission of an
@@ -1412,7 +1412,7 @@ impl NativeApplication {
     /// A process an extension started belongs to the editor, and the editor
     /// does not leave the shell of a process that is gone behind: when the
     /// process ends, the editor says so and lets it go.
-    fn reap_the_extension_processes(&mut self) {
+    pub(crate) fn reap_the_extension_processes(&mut self) {
         let mut ended: Vec<String> = Vec::new();
         let mut alive = Vec::with_capacity(self.extensions_state.extension_processes.len());
         for mut spawned in std::mem::take(&mut self.extensions_state.extension_processes) {
@@ -1439,7 +1439,7 @@ impl NativeApplication {
     /// **The extension is named**, because there is one host per extension:
     /// the answer goes back to the host that asked, and the permission of the
     /// extension is what the editor holds it to.
-    fn answer_the_host(
+    pub(crate) fn answer_the_host(
         &mut self,
         extension: &str,
         id: u64,
@@ -1470,7 +1470,7 @@ impl NativeApplication {
     ///
     /// The editor holds the process: it is the one that has to be able to
     /// stop it, and the one that knows which extension it belongs to.
-    fn spawn_a_process_of_an_extension(
+    pub(crate) fn spawn_a_process_of_an_extension(
         &mut self,
         extension: &str,
         params: &serde_json::Value,
@@ -1509,7 +1509,7 @@ impl NativeApplication {
     /// The request goes on a thread of its own: the window must not wait for
     /// the network. The answer comes back through the channel, and the window
     /// writes it to the host that asked.
-    fn ask_the_network_for_an_extension(
+    pub(crate) fn ask_the_network_for_an_extension(
         &mut self,
         extension: &str,
         id: u64,
@@ -1564,7 +1564,7 @@ impl NativeApplication {
     ///
     /// The answers that were written are given back: they say what the
     /// network said.
-    fn answer_the_hosts_that_went_to_the_network(
+    pub(crate) fn answer_the_hosts_that_went_to_the_network(
         &mut self,
     ) -> Vec<extension_net::Answered> {
         let answered = self.extensions_state.extension_net.drain();
@@ -1588,7 +1588,7 @@ impl NativeApplication {
     /// The list in the manifest is **asked for**, not given: the editor gives
     /// an extension only the permissions it really has, and a permission the
     /// editor does not have is said out loud when the manifest is read.
-    fn extension_asks_for(&self, extension: &str, permission: &str) -> bool {
+    pub(crate) fn extension_asks_for(&self, extension: &str, permission: &str) -> bool {
         self.extensions_state.extensions
             .iter()
             .find(|installed| installed.manifest.id() == extension)
@@ -1608,7 +1608,7 @@ impl NativeApplication {
     ///
     /// A view that is not there is **refused with the reason**: an extension
     /// that puts rows in a view nobody has is an extension that is lost.
-    fn set_the_items_of_a_view(
+    pub(crate) fn set_the_items_of_a_view(
         &mut self,
         params: &serde_json::Value,
     ) -> Result<(), String> {

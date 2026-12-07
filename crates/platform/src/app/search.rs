@@ -5,7 +5,7 @@
 use super::*;
 
 impl NativeApplication {
-    fn receive_navigation_answer(
+    pub(crate) fn receive_navigation_answer(
         &mut self,
         query: codeweaver_lsp::PlaceQuery,
         answer: Result<Vec<codeweaver_lsp::protocol::Location>, codeweaver_lsp::LspError>,
@@ -60,7 +60,7 @@ impl NativeApplication {
     ///
     /// Ctrl+H finds and replaces in the file that is open. Ctrl+F is the
     /// key of a command, and the command route opens the bar.
-    fn handle_find_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_find_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if !self.modifiers.control_key() {
             return false;
         }
@@ -85,7 +85,7 @@ impl NativeApplication {
     ///
     /// Returns `true` when the key belonged to the find bar. The bar is taken
     /// out of the application while it is handled, so that it can be closed.
-    fn handle_find_bar_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_find_bar_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut find) = self.find.take() else {
             return false;
         };
@@ -163,7 +163,7 @@ impl NativeApplication {
     }
 
     /// Opens the find bar and searches for what the editor has selected.
-    fn open_find(&mut self, replacing: bool) {
+    pub(crate) fn open_find(&mut self, replacing: bool) {
         let mut find = self.find.take().unwrap_or_default();
         find.open(&mut self.panes[front_tab(&self.groups)].editor, replacing);
         self.find = Some(find);
@@ -174,7 +174,7 @@ impl NativeApplication {
     /// The rules are the same ones the search panel of the side bar has, so
     /// that the two ways of finding text in a project do not disagree about
     /// what a match is.
-    fn toggle_the_rule_of_the_search(&mut self, rule: FindRule) {
+    pub(crate) fn toggle_the_rule_of_the_search(&mut self, rule: FindRule) {
         let Some(mut find) = self.find.take() else {
             return;
         };
@@ -204,7 +204,7 @@ impl NativeApplication {
     /// Ctrl+Shift+P opens it, the way VS Code opens its own. While the panel
     /// is open it takes every key: a command that is typed into the document
     /// is not a command.
-    fn handle_palette_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_palette_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut palette) = self.search_state.palette.take() else {
             // The panel is not open: Ctrl+Shift+P opens it.
             // A panel that takes every key does not open over another one.
@@ -247,7 +247,7 @@ impl NativeApplication {
     /// Ctrl+Shift+F opens the panel. While the panel is open it takes every
     /// key: a word that is typed into the document behind it is not a word
     /// the person is looking for.
-    fn handle_search_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_search_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         if self.search_state.replace_review.is_some() { return self.handle_replace_review(key); }
         let Some(mut panel) = self.search_state.search.take() else {
             // The panel is not open: Ctrl+Shift+F opens it, and Ctrl+Shift+H
@@ -325,7 +325,7 @@ impl NativeApplication {
     ///
     /// With `replacing` the panel has a box for the text that takes the
     /// place of what is found: it replaces as well as it finds.
-    fn open_search_panel(&mut self, replacing: bool) {
+    pub(crate) fn open_search_panel(&mut self, replacing: bool) {
         let roots = self.the_roots_to_search();
         self.layout_state.sidebar.show(Section::Builtin(Activity::Search));
         if roots.is_empty() {
@@ -375,7 +375,7 @@ impl NativeApplication {
     ///
     /// Ctrl+Shift+O opens the panel. While the panel is open it takes every
     /// key: nothing may happen behind it that the user cannot see.
-    fn handle_symbol_panel_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_symbol_panel_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut panel) = self.search_state.symbol_panel.take() else {
             // The panel is not open: Ctrl+Shift+O opens it.
             // A panel that takes every key does not open over another one.
@@ -427,7 +427,7 @@ impl NativeApplication {
     ///
     /// The folders that are looked in are the ones the search looks in: the
     /// folders of the workspace that is open, or the folder of the open file.
-    fn open_symbol_panel(&mut self) {
+    pub(crate) fn open_symbol_panel(&mut self) {
         let roots = self.the_roots_to_search();
         if roots.is_empty() {
             self.status = Some("没有打开的文件，不知道在哪儿找".to_owned());
@@ -461,7 +461,7 @@ impl NativeApplication {
         ));
     }
 
-    fn handle_quick_open_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_quick_open_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut panel) = self.search_state.quick_open.take() else { return false; };
         let was = panel.mode();
         let outcome = panel.handle(key, text, self.modifiers.control_key());
@@ -508,7 +508,7 @@ impl NativeApplication {
     /// a click anywhere else closes the picker. Either way the click is eaten,
     /// so a click that missed a row does not move the caret in the text that
     /// happens to be under the picker.
-    fn press_quick_open(&mut self, cursor: Point, size: Size) {
+    pub(crate) fn press_quick_open(&mut self, cursor: Point, size: Size) {
         let Some(panel) = self.search_state.quick_open.take() else { return; };
         let viewport = Rect::new(0.0, 0.0, size.width, size.height);
         let layout = self.window_layout(size);
@@ -547,7 +547,7 @@ impl NativeApplication {
     ///
     /// The index is built on a thread of its own, so the window has to wake
     /// up to hear what it found.
-    fn pump_symbol_panel(&mut self) -> bool {
+    pub(crate) fn pump_symbol_panel(&mut self) -> bool {
         let Some(panel) = self.search_state.symbol_panel.as_mut() else {
             return false;
         };
@@ -571,7 +571,7 @@ impl NativeApplication {
     /// The index is worth more than one look: the files that did not change
     /// are not read again. A file that cannot be written is not a reason to
     /// lose the index: it stays in the memory until the editor is closed.
-    fn remember_the_symbol_index(&mut self, index: SymbolIndex) {
+    pub(crate) fn remember_the_symbol_index(&mut self, index: SymbolIndex) {
         if let Some(path) = self.the_path_of_the_symbol_index()
             && let Err(error) = index.save_to(&path)
         {
@@ -593,7 +593,7 @@ impl NativeApplication {
     ///
     /// Returns how many files were changed, how many places were replaced,
     /// and how many files were left alone.
-    fn begin_replace_review(&mut self, panel: &SearchPanel, needle: &str, replacement: &str) {
+    pub(crate) fn begin_replace_review(&mut self, panel: &SearchPanel, needle: &str, replacement: &str) {
         let mut seen = std::collections::HashSet::new();
         let mut files = Vec::new();
         let mut skipped = 0;
@@ -638,7 +638,7 @@ impl NativeApplication {
         }
     }
 
-    fn handle_replace_review<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_replace_review<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(mut review) = self.search_state.replace_review.take() else { return false; };
         if matches!(key, Key::Named(NamedKey::Escape)) {
             self.status = Some("已取消替换，没有写入文件".to_owned());
@@ -663,7 +663,7 @@ impl NativeApplication {
         true
     }
 
-    fn apply_replace_review(&mut self, review: ReplaceReview) {
+    pub(crate) fn apply_replace_review(&mut self, review: ReplaceReview) {
         let (mut applied, mut skipped) = (0, review.skipped);
         let mut entries: Vec<workspace_undo::DocumentUndo> = Vec::new();
         for file in review.files.into_iter().filter(|file| !file.accepted.is_empty()) {
@@ -701,7 +701,7 @@ impl NativeApplication {
         ));
     }
 
-    fn open_pane_for_search_path(&self, path: &Path) -> Option<usize> {
+    pub(crate) fn open_pane_for_search_path(&self, path: &Path) -> Option<usize> {
         let canonical = path.canonicalize().ok();
         self.panes.iter().position(|pane| pane.document.as_ref().is_some_and(|document| {
             document.path() == path || canonical.as_ref().is_some_and(|absolute| {
@@ -714,7 +714,7 @@ impl NativeApplication {
     ///
     /// The search runs on a thread of its own, so the window has to wake up
     /// to hear what it found.
-    fn pump_search(&mut self) -> bool {
+    pub(crate) fn pump_search(&mut self) -> bool {
         // What happened to the index of the meaning is said out loud: an
         // index that could not be written down is an index the next run of
         // the editor has to make again.

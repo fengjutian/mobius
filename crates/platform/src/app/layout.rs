@@ -74,7 +74,7 @@ impl NativeApplication {
     ///
     /// The pieces belong to the file and not to the window: two columns show
     /// two files, and each of them has its own path above the text.
-    fn refresh_crumbs_of(&mut self, index: usize) {
+    pub(crate) fn refresh_crumbs_of(&mut self, index: usize) {
         let path = self
             .panes
             .get(index)
@@ -100,7 +100,7 @@ impl NativeApplication {
     ///
     /// A view of an extension is **asked for its extension**: a view that has
     /// nothing in it is a view whose extension was never loaded.
-    fn press_activity_bar(&mut self, point: Point, layout: &WindowLayout) {
+    pub(crate) fn press_activity_bar(&mut self, point: Point, layout: &WindowLayout) {
         let views = self.the_view_sections();
         let bar = activity_bar::ActivityBar::layout(
             layout.activity_bar,
@@ -131,7 +131,7 @@ impl NativeApplication {
         }
     }
 
-    fn drag_minimap(&mut self, y: f32, layout: &WindowLayout) {
+    pub(crate) fn drag_minimap(&mut self, y: f32, layout: &WindowLayout) {
         let Some(drag) = self.layout_state.minimap_drag else {
             return;
         };
@@ -151,7 +151,7 @@ impl NativeApplication {
     }
 
     /// The size of the window, in logical pixels.
-    fn window_size(&self, scale_factor: f64) -> Size {
+    pub(crate) fn window_size(&self, scale_factor: f64) -> Size {
         match self.renderer.as_ref() {
             Some(renderer) => renderer.logical_size(scale_factor),
             None => Size::new(0.0, 0.0),
@@ -159,7 +159,7 @@ impl NativeApplication {
     }
 
     /// How many lines of the body fit on screen.
-    fn visible_lines(&self, scale_factor: f64) -> usize {
+    pub(crate) fn visible_lines(&self, scale_factor: f64) -> usize {
         let layout = self.window_layout(self.window_size(scale_factor));
         // The lines that fit on screen are the ones of the column that has
         // the keyboard.
@@ -170,7 +170,7 @@ impl NativeApplication {
     }
 
     /// Handles the mouse moving while a drag is in progress.
-    fn drag_body(&mut self, scale_factor: f64) {
+    pub(crate) fn drag_body(&mut self, scale_factor: f64) {
         if self.layout_state.minimap_drag.is_some() && let Some(cursor) = self.cursor {
             let layout = self.window_layout(self.window_size(scale_factor));
             self.drag_minimap(cursor.y, &layout);
@@ -228,7 +228,7 @@ impl NativeApplication {
     /// The keys with a modifier belong to the editor: the shortcuts are the
     /// same wherever the keyboard is, and the activity bar gives the keyboard
     /// up when one of them is pressed.
-    fn handle_activity_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_activity_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if !self.layout_state.activity_focus {
             return false;
         }
@@ -283,13 +283,13 @@ impl NativeApplication {
     }
 
     /// Gives the keyboard to the activity bar.
-    fn focus_the_activity_bar(&mut self) {
+    pub(crate) fn focus_the_activity_bar(&mut self) {
         self.layout_state.activity_focus = true;
         self.layout_state.sidebar.show(Section::Builtin(Activity::Files));
         self.status = Some("活动栏：↑↓ 换分区，Enter 选中，Esc 回到正文".to_owned());
     }
 
-    fn save_bottom_panel(&mut self) {
+    pub(crate) fn save_bottom_panel(&mut self) {
         let (Some(session), Some(tab)) = (&self.session_state.session_path, self.layout_state.bottom_tab) else { return; };
         let preferences = bottom_panel::Preferences { tab, hidden: self.layout_state.bottom_hidden, height: self.layout_state.bottom_height };
         if let Some(parent) = session.parent()
@@ -300,7 +300,7 @@ impl NativeApplication {
         }
     }
 
-    fn select_bottom_tab(&mut self, tab: BottomTab) {
+    pub(crate) fn select_bottom_tab(&mut self, tab: BottomTab) {
         self.layout_state.bottom_tab = Some(tab);
         self.layout_state.bottom_hidden = false;
         self.agent_state.agent_input_focused = false;
@@ -310,7 +310,7 @@ impl NativeApplication {
         self.save_bottom_panel();
     }
 
-    fn hide_bottom_panel(&mut self) {
+    pub(crate) fn hide_bottom_panel(&mut self) {
         self.layout_state.bottom_tab = self.visible_bottom_tab().or(self.layout_state.bottom_tab);
         self.layout_state.bottom_hidden = true;
         self.layout_state.console_has_focus = false;
@@ -318,7 +318,7 @@ impl NativeApplication {
         self.save_bottom_panel();
     }
 
-    fn toggle_bottom_panel(&mut self) {
+    pub(crate) fn toggle_bottom_panel(&mut self) {
         if self.visible_bottom_tab().is_some() {
             self.hide_bottom_panel();
         } else {
@@ -331,7 +331,7 @@ impl NativeApplication {
     /// The drawing and the clicking both go through here: a tab that is
     /// drawn in one place and clicked in another is a tab that cannot be
     /// clicked.
-    fn window_layout(&self, size: Size) -> WindowLayout {
+    pub(crate) fn window_layout(&self, size: Size) -> WindowLayout {
         let natural_height = if self.layout_state.zen_mode { 0.0 } else { self.bottom_panel_height() };
         let bottom = if natural_height > 0.0 {
             self.layout_state.bottom_height.unwrap_or(natural_height).min((size.height - layout::STATUS_BAR_HEIGHT - 80.0).max(0.0))
@@ -365,7 +365,7 @@ impl NativeApplication {
     /// The section of the files is the resource manager, unless a workspace is
     /// open: then the title is the name of the workspace, so that the person
     /// sees which project the files belong to.
-    fn sidebar_title(&self) -> String {
+    pub(crate) fn sidebar_title(&self) -> String {
         match (self.session_state.open_workspace.as_ref(), &self.layout_state.sidebar.section) {
             (Some(workspace), Section::Builtin(Activity::Files)) => workspace.name.clone(),
             (_, Section::Builtin(Activity::Files)) => self.settings_state.translator.t("panel.activity.files").to_owned(),
@@ -373,7 +373,7 @@ impl NativeApplication {
         }
     }
 
-    fn bottom_problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
+    pub(crate) fn bottom_problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
         let rows = self.diagnostic_rows();
         let visible = (panel.size.height / sidebar::ROW_HEIGHT).floor() as usize;
         let offset = self.layout_state.problem_scroll.min(rows.len().saturating_sub(visible.max(1)));
@@ -385,7 +385,7 @@ impl NativeApplication {
     /// The filter takes the keyboard only while it is being written in: a
     /// filter that took the keys of the editor would make the editor
     /// unusable.
-    fn handle_problem_filter_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_problem_filter_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         if !self.layout_state.problem_filter.focused() {
             return false;
         }
@@ -423,7 +423,7 @@ impl NativeApplication {
     /// The application and the state of a window have the same fields: the
     /// state of the window in front is the state of the application, and the
     /// state of a window that is not in front is put aside in its own place.
-    fn swap_the_window_state(&mut self, other: &mut WindowState) {
+    pub(crate) fn swap_the_window_state(&mut self, other: &mut WindowState) {
         std::mem::swap(&mut self.panes, &mut other.panes);
         std::mem::swap(&mut self.groups, &mut other.groups);
         std::mem::swap(&mut self.tabs_state.tabs, &mut other.tabs);
@@ -443,7 +443,7 @@ impl NativeApplication {
     /// It says which row it is and whether that row is a folder: a file that
     /// is dropped on a folder goes into it, and a file that is dropped on
     /// another file goes into the folder of that file.
-    fn the_row_under_the_pointer(&self, content: Rect) -> Option<(PathBuf, bool)> {
+    pub(crate) fn the_row_under_the_pointer(&self, content: Rect) -> Option<(PathBuf, bool)> {
         let point = self.cursor?;
         if !content.contains(point) || self.layout_state.sidebar.section != Section::Builtin(Activity::Files) {
             return None;
@@ -456,7 +456,7 @@ impl NativeApplication {
         }
     }
 
-    fn console_receives_input(&self) -> bool {
+    pub(crate) fn console_receives_input(&self) -> bool {
         self.visible_bottom_tab() == Some(BottomTab::DebugConsole)
             && (self.layout_state.console_has_focus || (self.layout_state.bottom_tab.is_none() && self.debug_state.console.is_some()))
     }
@@ -467,7 +467,7 @@ impl NativeApplication {
     /// message is an offer that the person took, and a command that is
     /// offered is run. The command itself still says so when it cannot do
     /// what it promises.
-    fn run_the_command(&mut self, id: &str) -> bool {
+    pub(crate) fn run_the_command(&mut self, id: &str) -> bool {
         // The command that ran is written down when the person allows it.
         self.settings_state.telemetry.record(
             telemetry::Event::new("command.run", telemetry::Kind::Usage).with("command", id),

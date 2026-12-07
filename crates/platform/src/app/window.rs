@@ -9,7 +9,7 @@ impl NativeApplication {
     ///
     /// The dialog of the system needs it to know which window it belongs to.
     #[cfg(windows)]
-    fn window_handle(&self) -> Option<isize> {
+    pub(crate) fn window_handle(&self) -> Option<isize> {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let window = self.window.as_ref()?;
         match window.window_handle().ok()?.as_raw() {
@@ -22,7 +22,7 @@ impl NativeApplication {
     ///
     /// There is no such handle on the other systems.
     #[cfg(not(windows))]
-    fn window_handle(&self) -> Option<isize> {
+    pub(crate) fn window_handle(&self) -> Option<isize> {
         None
     }
 
@@ -32,7 +32,7 @@ impl NativeApplication {
     /// comes to the front takes the state of the application. Everything the
     /// application does afterwards is about that window: its documents, its
     /// layout, and the renderer it is drawn with.
-    fn bring_the_window_to_the_front(&mut self, index: usize) {
+    pub(crate) fn bring_the_window_to_the_front(&mut self, index: usize) {
         if self.front_window == Some(index) {
             return;
         }
@@ -60,7 +60,7 @@ impl NativeApplication {
     }
 
     /// Whether the renderer of the window in front lost its device.
-    fn renderer_of_the_front_window_is_lost(&self) -> bool {
+    pub(crate) fn renderer_of_the_front_window_is_lost(&self) -> bool {
         self.renderer
             .as_ref()
             .is_some_and(codeweaver_render::Renderer::device_is_lost)
@@ -70,7 +70,7 @@ impl NativeApplication {
     ///
     /// The text is hashed instead of being kept: two snapshots are compared,
     /// not read.
-    fn the_snapshot_of_the_front_document(&self) -> fault::Snapshot {
+    pub(crate) fn the_snapshot_of_the_front_document(&self) -> fault::Snapshot {
         let tab = front_tab(&self.groups);
         let pane = &self.panes[tab];
         let path = pane
@@ -87,7 +87,7 @@ impl NativeApplication {
     /// flagged, not simulated — so the editor's own path is the one that is
     /// measured: the callback of the device writes the reason down, the
     /// window notices, and another device is made.
-    fn fire_the_device_loss_fault(&mut self) {
+    pub(crate) fn fire_the_device_loss_fault(&mut self) {
         if !self.fault.should_fire() {
             return;
         }
@@ -112,7 +112,7 @@ impl NativeApplication {
     /// device, the queue and the ledger, and only its surface is its own. A
     /// device that was lost cannot be shared, so the context is made again
     /// after it is dropped.
-    fn the_gpu_for(&mut self, window: &Arc<Window>) -> Result<Arc<GpuContext>> {
+    pub(crate) fn the_gpu_for(&mut self, window: &Arc<Window>) -> Result<Arc<GpuContext>> {
         if let Some(gpu) = &self.gpu {
             return Ok(gpu.clone());
         }
@@ -122,7 +122,7 @@ impl NativeApplication {
     }
 
     /// Asks every window to be drawn again.
-    fn ask_the_windows_to_be_drawn(&self) {
+    pub(crate) fn ask_the_windows_to_be_drawn(&self) {
         for entry in &self.windows {
             if let Some(handle) = entry.handle.as_ref() {
                 handle.request_redraw();
@@ -134,7 +134,7 @@ impl NativeApplication {
     ///
     /// The other windows stay: the person may have several windows open at
     /// the same time. The application only stops when the last window goes.
-    fn close_the_window(&mut self, index: usize, event_loop: &ActiveEventLoop) {
+    pub(crate) fn close_the_window(&mut self, index: usize, event_loop: &ActiveEventLoop) {
         self.windows.remove(index);
         if self.windows.is_empty() {
             // The extensions are stopped before the window goes: one of them
@@ -155,9 +155,9 @@ impl NativeApplication {
     }
 
     /// Makes a window and puts it in the table of the windows.
-    fn create_window(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+    pub(crate) fn create_window(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let icon = winit::window::Icon::from_rgba(
-            include_bytes!("../../../assets/logo.rgba").to_vec(),
+            include_bytes!("../../../../assets/logo.rgba").to_vec(),
             64,
             64,
         )

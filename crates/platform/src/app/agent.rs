@@ -43,7 +43,7 @@ impl NativeApplication {
     /// The history is read back when the editor starts, and it is shown when
     /// the person asks for it: a list that is always on screen is a list
     /// nobody reads.
-    fn show_the_agent_history(&mut self) {
+    pub(crate) fn show_the_agent_history(&mut self) {
         let Some(history) = self.agent_state.agent_history.clone() else {
             self.status = Some("没有可看的执行记录".to_owned());
             return;
@@ -163,7 +163,7 @@ impl NativeApplication {
     /// It is called when the turn ends. The facts and nothing else: the kind
     /// of work, where it went, how many tokens it was, how long it took and
     /// whether it was called off ([ADR-0013] §6).
-    fn remember_the_work_of_the_question(&mut self) {
+    pub(crate) fn remember_the_work_of_the_question(&mut self) {
         let Some(turn) = self.agent_state.agent_turn.take() else {
             return;
         };
@@ -194,7 +194,7 @@ impl NativeApplication {
     /// It is called when the turn ends. The turn is over, so what it did is a
     /// fact, and the fact is worth keeping: the endpoint may go away, and
     /// what it did should not go with it.
-    fn remember_the_finished_turn(&mut self) {
+    pub(crate) fn remember_the_finished_turn(&mut self) {
         let Some(session) = self.agent_state.agent.as_ref() else {
             return;
         };
@@ -232,7 +232,7 @@ impl NativeApplication {
     }
 
     /// The unified diff the agent sent for a path.
-    fn patch_for(&self, path: &str) -> Option<String> {
+    pub(crate) fn patch_for(&self, path: &str) -> Option<String> {
         let session = self.agent_state.agent.as_ref()?;
         session.panel().patches.get(path).cloned()
     }
@@ -345,7 +345,7 @@ impl NativeApplication {
     /// with forward slashes — while the editor knows it by the path it opened
     /// it with. The two names are put together here, so that a change
     /// proposed for `src/app.rs` is found for the file the editor has open.
-    fn open_proposal(&self) -> Option<String> {
+    pub(crate) fn open_proposal(&self) -> Option<String> {
         let open = self.open_path()?;
         let paths = self.open_paths();
         let session = self.agent_state.agent.as_ref()?;
@@ -362,7 +362,7 @@ impl NativeApplication {
     ///
     /// Returns whether there was a change to decide about: a key that means
     /// nothing when no change is waiting is left to the editor.
-    fn decide_hunk(&mut self, index: usize, decision: HunkDecision) -> bool {
+    pub(crate) fn decide_hunk(&mut self, index: usize, decision: HunkDecision) -> bool {
         let Some(path) = self.open_proposal() else {
             return false;
         };
@@ -380,7 +380,7 @@ impl NativeApplication {
     }
 
     /// Decides about every block of the proposed change.
-    fn decide_whole_file(&mut self, decision: HunkDecision) -> bool {
+    pub(crate) fn decide_whole_file(&mut self, decision: HunkDecision) -> bool {
         let Some(path) = self.open_proposal() else {
             return false;
         };
@@ -398,7 +398,7 @@ impl NativeApplication {
     ///
     /// Returns `true` when the key belonged to the agent, so the caller does
     /// not also feed it to the editor.
-    fn handle_agent_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_agent_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let control = self.modifiers.control_key();
         let alt = self.modifiers.alt_key();
         if !control && !alt {
@@ -499,7 +499,7 @@ impl NativeApplication {
 
     /// Whether the code around the caret may go where the completion
     /// endpoint is.
-    fn the_completion_may_leave_with(&self, router: &codeweaver_inference::Router) -> bool {
+    pub(crate) fn the_completion_may_leave_with(&self, router: &codeweaver_inference::Router) -> bool {
         if !self.the_front_file_is_kept_out() {
             return true;
         }
@@ -512,7 +512,7 @@ impl NativeApplication {
             .is_ok()
     }
 
-    fn agent_endpoint(&self) -> Result<EndpointSettings, String> {
+    pub(crate) fn agent_endpoint(&self) -> Result<EndpointSettings, String> {
         if let Some(endpoint) = &self.agent_state.endpoint {
             return Ok(endpoint.clone());
         }
@@ -522,7 +522,7 @@ impl NativeApplication {
     }
 
     /// Shows or hides the panel of the agent.
-    fn toggle_agent_panel(&mut self) {
+    pub(crate) fn toggle_agent_panel(&mut self) {
         self.agent_state.agent_panel_open = !self.agent_state.agent_panel_open;
         self.agent_state.agent_input_focused = self.agent_state.agent_panel_open;
         // The panel shows what is going to be sent, so the list is made when
@@ -560,7 +560,7 @@ impl NativeApplication {
     }
 
     /// Starts an agent turn with a question written by the user.
-    fn start_agent_turn_with_prompt(&mut self, prompt: String) -> bool {
+    pub(crate) fn start_agent_turn_with_prompt(&mut self, prompt: String) -> bool {
         self.agent_state.agent_panel_open = true;
         // The answer of this turn is not the message of a commit: the box
         // that asks for one is not waiting for it.
@@ -615,7 +615,7 @@ impl NativeApplication {
         self.send_agent_prompt(&prompt)
     }
 
-    fn send_agent_prompt(&mut self, prompt: &str) -> bool {
+    pub(crate) fn send_agent_prompt(&mut self, prompt: &str) -> bool {
         // The files the user may send travel with the question, and the list
         // is up to date before it is read.
         self.refresh_agent_context();
@@ -658,7 +658,7 @@ impl NativeApplication {
     /// Whether the context may go where the agent endpoint is.
     ///
     /// The table is the one the environment asks for.
-    fn the_context_may_leave(&mut self) -> bool {
+    pub(crate) fn the_context_may_leave(&mut self) -> bool {
         let router = codeweaver_inference::Router::from_env();
         self.the_context_may_leave_with(&router)
     }
@@ -674,7 +674,7 @@ impl NativeApplication {
     /// it may not be: the editor cannot see that, so the endpoint counts as
     /// "somewhere else" until the user says it is local
     /// (`CODEWEAVER_AGENT_LOCAL=1`).
-    fn the_context_may_leave_with(&mut self, router: &codeweaver_inference::Router) -> bool {
+    pub(crate) fn the_context_may_leave_with(&mut self, router: &codeweaver_inference::Router) -> bool {
         let marked = self.agent_state.context_is_local_only
             || self.agent_state.pending_material.iter().any(|piece| piece.local_only);
         if !marked {
@@ -703,7 +703,7 @@ impl NativeApplication {
     /// their question this way, and the answer lands in the panel of the
     /// agent. The material of the question travels with it as a piece of the
     /// context, so that the model can tell the request from the material.
-    fn ask_the_agent_about(&mut self, question: ai_ask::Question) -> bool {
+    pub(crate) fn ask_the_agent_about(&mut self, question: ai_ask::Question) -> bool {
         self.agent_state.agent_panel_open = true;
         self.agent_state.pending_material = question.pieces();
         // The material comes from the place the question is about. When that
@@ -735,7 +735,7 @@ impl NativeApplication {
     }
 
     /// Asks the agent to look at the changes of the working tree.
-    fn ask_about_the_changes(&mut self) {
+    pub(crate) fn ask_about_the_changes(&mut self) {
         let Some(diff) = self.the_diff_of_the_working_tree() else {
             self.refuse("这个工程里没有改动");
             return;
@@ -745,7 +745,7 @@ impl NativeApplication {
     }
 
     /// The context the user chose to send with the question.
-    fn chosen_context(&self) -> Vec<ContextItem> {
+    pub(crate) fn chosen_context(&self) -> Vec<ContextItem> {
         self.agent_state.agent
             .as_ref()
             .map(|session| {
@@ -764,7 +764,7 @@ impl NativeApplication {
     /// The session is opened on a thread, so the window does not wait for the
     /// endpoint. The answer is looked for between frames, the way the agent's
     /// own output is.
-    fn pump_agent_start(&mut self) -> bool {
+    pub(crate) fn pump_agent_start(&mut self) -> bool {
         let Some(starting) = self.agent_state.starting_agent.as_ref() else {
             return false;
         };
@@ -807,7 +807,7 @@ impl NativeApplication {
     }
 
     /// Gives the keyboard to the visible AI conversation input.
-    fn focus_agent_input(&mut self) {
+    pub(crate) fn focus_agent_input(&mut self) {
         self.layout_state.activity_focus = false;
         self.take_the_keyboard_from_the_terminal();
         self.agent_state.agent_panel_open = true;
@@ -815,7 +815,7 @@ impl NativeApplication {
         self.status = Some("AI 对话输入框已聚焦；Enter 发送，Esc 返回编辑器".to_owned());
     }
 
-    fn submit_agent_input(&mut self) {
+    pub(crate) fn submit_agent_input(&mut self) {
         let draft = self.agent_state.agent_input.text().to_owned();
         let prompt = draft.trim();
         if self.start_agent_turn_with_prompt(prompt.to_owned()) {
@@ -826,7 +826,7 @@ impl NativeApplication {
     }
 
     /// Handles text editing and submission in the AI conversation input.
-    fn handle_agent_input_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_agent_input_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         if !self.agent_state.agent_panel_open || !self.agent_state.agent_input_focused {
             return false;
         }
@@ -853,7 +853,7 @@ impl NativeApplication {
     /// The machine is asked every half minute and not on every keystroke:
     /// the driver is asked over the system, and that is not free. What it
     /// says is what the routing table of [ADR-0013] §2 reads.
-    fn refresh_the_state_of_the_machine_if_it_is_time(&mut self) {
+    pub(crate) fn refresh_the_state_of_the_machine_if_it_is_time(&mut self) {
         let now = Instant::now();
         if self.agent_state.device_state_asked_at
             .is_some_and(|asked| now.duration_since(asked) < Duration::from_secs(30))
@@ -873,7 +873,7 @@ impl NativeApplication {
     /// A key that is not in the table is false: a command that asks about
     /// something the editor cannot say does not run. So only the keys the
     /// editor can answer **truthfully** are here.
-    fn command_context_keys(&self, context: &CommandContext) -> when::ContextKeys {
+    pub(crate) fn command_context_keys(&self, context: &CommandContext) -> when::ContextKeys {
         let mut keys = when::ContextKeys::new();
         let front = front_tab(&self.groups);
         let pane = &self.panes[front];
@@ -1013,7 +1013,7 @@ impl NativeApplication {
     ///   allowed.
     /// * **The things the editor knows.** The roots of the workspace, the
     ///   text of a file, the file that is open now.
-    fn the_answer_of_the_host(
+    pub(crate) fn the_answer_of_the_host(
         &mut self,
         extension: &str,
         id: u64,
@@ -1067,7 +1067,7 @@ impl NativeApplication {
     ///
     /// The change to the text is **one transaction**: the user undoes the
     /// whole of it with one undo, the way the undo of a formatting works.
-    fn apply_the_change(
+    pub(crate) fn apply_the_change(
         &mut self,
         method: &str,
         params: &serde_json::Value,

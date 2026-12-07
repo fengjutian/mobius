@@ -7,7 +7,7 @@ use super::*;
 impl NativeApplication {
     /// The pane that is on screen.
     #[cfg(test)]
-    fn pane_mut(&mut self) -> &mut EditorPane {
+    pub(crate) fn pane_mut(&mut self) -> &mut EditorPane {
         &mut self.panes[front_tab(&self.groups)]
     }
 
@@ -35,7 +35,7 @@ impl NativeApplication {
     ///
     /// A file that is too big for the editor to keep up with is opened
     /// read-only: it can be read and searched in, but not changed.
-    fn the_front_file_is_read_only(&self) -> bool {
+    pub(crate) fn the_front_file_is_read_only(&self) -> bool {
         self.panes[front_tab(&self.groups)].read_only
     }
 
@@ -44,7 +44,7 @@ impl NativeApplication {
     /// The file of a workspace is not opened this way when it is opened as a
     /// workspace: the person who asks for the text of it wants to see the
     /// text, and not to open the workspace again.
-    fn open_the_text_of_the_file(&mut self, path: &Path, preview: bool) -> bool {
+    pub(crate) fn open_the_text_of_the_file(&mut self, path: &Path, preview: bool) -> bool {
         let before = self.tabs_state.tabs.len();
         let tab = self.tabs_state.tabs.open(path.to_path_buf(), shell::title_of(path));
         if self.pinned_paths.contains(path) {
@@ -163,7 +163,7 @@ impl NativeApplication {
     }
 
     /// Brings a tab to the front.
-    fn activate_tab(&mut self, index: usize) {
+    pub(crate) fn activate_tab(&mut self, index: usize) {
         if index >= self.panes.len() {
             return;
         }
@@ -195,7 +195,7 @@ impl NativeApplication {
     ///
     /// The new column takes the second half of the place the active column
     /// had: the active column keeps the first half and stays where it was.
-    fn split_right(&mut self) {
+    pub(crate) fn split_right(&mut self) {
         self.split_the_window(Axis::Side);
     }
 
@@ -203,7 +203,7 @@ impl NativeApplication {
     ///
     /// The column that opens has its own strip of tabs, its own line numbers
     /// and its own text: it is an editor of its own, under the other one.
-    fn split_down(&mut self) {
+    pub(crate) fn split_down(&mut self) {
         self.split_the_window(Axis::Stacked);
     }
 
@@ -216,7 +216,7 @@ impl NativeApplication {
     /// The tab goes to the end of the other column: the person who moves it
     /// wants to see it, and the tab that is in front is the one that was
     /// there before.
-    fn move_the_tab_to_the_next_column(&mut self, to_the_right: bool) {
+    pub(crate) fn move_the_tab_to_the_next_column(&mut self, to_the_right: bool) {
         let tab = front_tab(&self.groups);
         let Some(source) = self.groups.column_of(tab) else {
             return;
@@ -239,7 +239,7 @@ impl NativeApplication {
 
     /// Divides the active column in two, and opens a file of its own in the
     /// new one.
-    fn split_the_window(&mut self, axis: Axis) {
+    pub(crate) fn split_the_window(&mut self, axis: Axis) {
         self.layout_state.split_ratios.clear();
         let tab = self.tabs_state.tabs.open_scratch("untitled");
         let index = self.tabs_state.tabs.len() - 1;
@@ -435,7 +435,7 @@ impl NativeApplication {
     ///
     /// A window that is being put back does not need the tab it was born
     /// with: it would sit in front of every file of the session.
-    fn drop_the_empty_start(&mut self) {
+    pub(crate) fn drop_the_empty_start(&mut self) {
         if self.tabs_state.tabs.len() != 1 || self.panes.len() != 1 {
             return;
         }
@@ -452,12 +452,12 @@ impl NativeApplication {
     ///
     /// The box is over when the keys that made it are let go: what is left is
     /// a plain selection on every line of the box.
-    fn end_the_column_selection(&mut self) {
+    pub(crate) fn end_the_column_selection(&mut self) {
         self.panes[front_tab(&self.groups)].column = None;
     }
 
     /// Closes a tab.
-    fn close_tab(&mut self, index: usize) {
+    pub(crate) fn close_tab(&mut self, index: usize) {
         if index >= self.panes.len() {
             return;
         }
@@ -502,7 +502,7 @@ impl NativeApplication {
     }
 
     /// Closes the tab with the given id, wherever it is.
-    fn close_tab_by_id(&mut self, tab: TabId) {
+    pub(crate) fn close_tab_by_id(&mut self, tab: TabId) {
         if let Some(index) = self.tabs_state.tabs.index_of(tab) {
             self.close_tab(index);
         }
@@ -511,7 +511,7 @@ impl NativeApplication {
         self.settings_state.auto_save_timer.forget(tab);
     }
 
-    fn reopen_closed_tab(&mut self) {
+    pub(crate) fn reopen_closed_tab(&mut self) {
         if let Some(path) = self.tabs_state.closed_tabs.pop() {
             if !self.open_file(&path) {
                 self.tabs_state.closed_tabs.push(path);
@@ -521,7 +521,7 @@ impl NativeApplication {
         }
     }
 
-    fn save_all_tabs(&mut self) {
+    pub(crate) fn save_all_tabs(&mut self) {
         self.sync_dirty_flags();
         let dirty: Vec<_> = self.tabs_state.tabs.tabs().iter().filter(|tab| tab.dirty).map(|tab| tab.id).collect();
         for tab in dirty {
@@ -533,7 +533,7 @@ impl NativeApplication {
         self.status = Some("所有文件已保存".to_owned());
     }
 
-    fn close_tabs_in_bulk(&mut self, saved_only: bool) {
+    pub(crate) fn close_tabs_in_bulk(&mut self, saved_only: bool) {
         self.sync_dirty_flags();
         let clean: Vec<_> = self.tabs_state.tabs.tabs().iter()
             .filter(|tab| !tab.dirty && (!saved_only || !self.tabs_state.pinned_tabs.contains(&tab.id)))
@@ -550,7 +550,7 @@ impl NativeApplication {
     }
 
     /// The first tab whose changes are not on disk.
-    fn the_first_dirty_tab(&self) -> Option<TabId> {
+    pub(crate) fn the_first_dirty_tab(&self) -> Option<TabId> {
         self.tabs_state.tabs
             .tabs()
             .iter()
@@ -564,7 +564,7 @@ impl NativeApplication {
     }
 
     /// Brings the dirty flags of the tabs up to date.
-    fn sync_dirty_flags(&mut self) {
+    pub(crate) fn sync_dirty_flags(&mut self) {
         for index in 0..self.panes.len() {
             let Some(tab) = self.tabs_state.tabs.tabs().get(index) else {
                 continue;
@@ -586,7 +586,7 @@ impl NativeApplication {
     /// The files are saved the way a file is saved by hand: a file that
     /// changed on disk behind the editor's back is not overwritten, and the
     /// person is asked about it instead.
-    fn save_the_dirty_ones(&mut self, why: &str) -> bool {
+    pub(crate) fn save_the_dirty_ones(&mut self, why: &str) -> bool {
         self.sync_dirty_flags();
         let dirty: Vec<_> = self.tabs_state.tabs
             .tabs()
@@ -619,7 +619,7 @@ impl NativeApplication {
     }
 
     /// The place of a file that is open, if it is open.
-    fn index_of_the_file(&self, path: &Path) -> Option<usize> {
+    pub(crate) fn index_of_the_file(&self, path: &Path) -> Option<usize> {
         self.tabs_state.tabs
             .tabs()
             .iter()
@@ -627,7 +627,7 @@ impl NativeApplication {
     }
 
     /// Opens a fresh, unnamed text document from the welcome page.
-    fn open_new_file(&mut self) {
+    pub(crate) fn open_new_file(&mut self) {
         let tab = self.tabs_state.tabs.open_scratch("untitled");
         let index = self.tabs_state.tabs.len() - 1;
         self.panes.push(EditorPane::scratch(tab, None));
@@ -636,12 +636,12 @@ impl NativeApplication {
     }
 
     /// The place of the page of that kind, if it is open.
-    fn page_tab(&self, kind: TabKind) -> Option<usize> {
+    pub(crate) fn page_tab(&self, kind: TabKind) -> Option<usize> {
         self.tabs_state.tabs.tabs().iter().position(|tab| tab.kind == kind)
     }
 
     /// The kind of page the tab in front is, when it is a page.
-    fn page_in_front(&self) -> Option<TabKind> {
+    pub(crate) fn page_in_front(&self) -> Option<TabKind> {
         let front = front_tab(&self.groups);
         self.tabs_state.tabs.tabs().get(front).map(|tab| tab.kind)
     }
@@ -651,7 +651,7 @@ impl NativeApplication {
     /// The tab belongs to the column it was clicked in: a column has its own
     /// tabs, and the one that is clicked comes to the front of its own
     /// column. That column becomes the one that has the keyboard.
-    fn press_tab_bar(&mut self, point: Point, column: usize, layout: &WindowLayout) {
+    pub(crate) fn press_tab_bar(&mut self, point: Point, column: usize, layout: &WindowLayout) {
         let Some(strip) = self.tab_strip(column, layout) else { return; };
         self.tabs_state.tab_drag = if strip.hit_close(point).is_none() {
             strip.hit(point).map(|tab| (tab, point))
@@ -661,7 +661,7 @@ impl NativeApplication {
         self.activate_tab_at(point, &strip);
     }
 
-    fn display_tabs(&self, column: usize) -> Vec<(Tab, bool)> {
+    pub(crate) fn display_tabs(&self, column: usize) -> Vec<(Tab, bool)> {
         let mut tabs = tabs_of_a_column(&self.tabs_state.tabs, &self.groups, column);
         for (tab, _) in &mut tabs {
             if self.tabs_state.pinned_tabs.contains(&tab.id) {
@@ -673,7 +673,7 @@ impl NativeApplication {
         tabs
     }
 
-    fn tab_strip(&mut self, column: usize, layout: &WindowLayout) -> Option<shell::TabStrip> {
+    pub(crate) fn tab_strip(&mut self, column: usize, layout: &WindowLayout) -> Option<shell::TabStrip> {
         let place = layout.columns.get(column)?;
         let tabs = self.display_tabs(column);
         let renderer = self.renderer.as_mut()?;
@@ -682,7 +682,7 @@ impl NativeApplication {
         Some(shell::TabStrip::layout(&tabs, active, place.tab_bar, &mut measurer))
     }
 
-    fn finish_tab_drag(&mut self, scale_factor: f64) {
+    pub(crate) fn finish_tab_drag(&mut self, scale_factor: f64) {
         let Some((tab, start)) = self.tabs_state.tab_drag.take() else { return; };
         let Some(point) = self.cursor else { return; };
         if (point.x - start.x).hypot(point.y - start.y) < 5.0 {
@@ -707,7 +707,7 @@ impl NativeApplication {
     }
 
     /// Brings the tab under the point to the front.
-    fn activate_tab_at(&mut self, point: Point, strip: &shell::TabStrip) {
+    pub(crate) fn activate_tab_at(&mut self, point: Point, strip: &shell::TabStrip) {
         // The close button is checked first: a click on it says "close this
         // one", not "show me this one".
         if let Some(id) = strip.hit_close(point)
@@ -728,7 +728,7 @@ impl NativeApplication {
     /// A folder of the path is a folder of files: the tree of files goes to
     /// that folder, so that the person can see what is in it. The file
     /// itself is the file that is open already, so it only says so.
-    fn press_breadcrumbs(&mut self, point: Point, column: usize, layout: &WindowLayout) {
+    pub(crate) fn press_breadcrumbs(&mut self, point: Point, column: usize, layout: &WindowLayout) {
         let strip = {
             let Some(renderer) = self.renderer.as_mut() else {
                 return;
@@ -746,7 +746,7 @@ impl NativeApplication {
     }
 
     /// The path of the file that is open, as the agent names it.
-    fn open_path(&self) -> Option<String> {
+    pub(crate) fn open_path(&self) -> Option<String> {
         self.panes
             .get(front_tab(&self.groups))
             .and_then(|pane| pane.document.as_ref())
@@ -757,7 +757,7 @@ impl NativeApplication {
     ///
     /// The layout is only rebuilt when something it depends on changed, so
     /// a mouse move does not pay for measuring the text again.
-    fn rebuild_layout(&mut self, scale_factor: f64) {
+    pub(crate) fn rebuild_layout(&mut self, scale_factor: f64) {
         let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
         // The layout of the text is the one of the column that has the
@@ -783,7 +783,7 @@ impl NativeApplication {
     ///
     /// The server is told about every edit, so its answers are about the text
     /// that is on screen and not about the text as the file was opened.
-    fn tell_server_about_the_change(&mut self) {
+    pub(crate) fn tell_server_about_the_change(&mut self) {
         let active = front_tab(&self.groups);
         self.tell_server_about_the_change_of(active);
     }
@@ -792,14 +792,14 @@ impl NativeApplication {
     ///
     /// A click in a column is a click in that column: the keyboard goes
     /// there, because that is what the person means.
-    fn column_of_the_click(&mut self, cursor: Point, layout: &WindowLayout) -> Option<usize> {
+    pub(crate) fn column_of_the_click(&mut self, cursor: Point, layout: &WindowLayout) -> Option<usize> {
         let column = layout.column_at(cursor)?;
         self.groups.activate(column);
         Some(column)
     }
 
     /// Opens a context menu when the pointer is over an editor tab.
-    fn press_tab_context_menu(&mut self, scale_factor: f64) -> bool {
+    pub(crate) fn press_tab_context_menu(&mut self, scale_factor: f64) -> bool {
         let Some(cursor) = self.cursor else { return false; };
         let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
@@ -814,7 +814,7 @@ impl NativeApplication {
         true
     }
 
-    fn run_tab_menu_action(&mut self, menu: &TabMenu, action: TabMenuAction) {
+    pub(crate) fn run_tab_menu_action(&mut self, menu: &TabMenu, action: TabMenuAction) {
         let Some(target) = self.tabs_state.tabs.index_of(menu.tab) else { return; };
         if action == TabMenuAction::TogglePinned {
             self.tabs_state.preview_tabs.remove(&menu.tab);
@@ -859,7 +859,7 @@ impl NativeApplication {
         for tab in candidates { self.close_tab_by_id(tab); }
     }
 
-    fn handle_tab_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_tab_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(mut menu) = self.tabs_state.tab_menu.take() else { return false; };
         match key {
             Key::Named(NamedKey::Escape) => {}
@@ -875,12 +875,12 @@ impl NativeApplication {
     }
 
     /// Scrolls the body by a number of lines.
-    fn scroll_body(&mut self, lines: isize) {
+    pub(crate) fn scroll_body(&mut self, lines: isize) {
         let total_lines = self.panes[front_tab(&self.groups)].editor.buffer().line_count();
         self.panes[front_tab(&self.groups)].view.scroll(lines, total_lines);
     }
 
-    fn visible_bottom_tab(&self) -> Option<BottomTab> {
+    pub(crate) fn visible_bottom_tab(&self) -> Option<BottomTab> {
         if self.layout_state.bottom_hidden {
             return None;
         }
@@ -903,7 +903,7 @@ impl NativeApplication {
     /// Only the tests read it back: the window draws the status line instead
     /// of asking for the string.
     #[allow(dead_code)]
-    fn status_line(&self) -> String {
+    pub(crate) fn status_line(&self) -> String {
         let mut status = match self.panes[front_tab(&self.groups)].document.as_ref() {
             Some(document) => {
                 let dirty = if document.is_dirty(&self.panes[front_tab(&self.groups)].editor.text()) {
@@ -946,7 +946,7 @@ impl NativeApplication {
     ///
     /// A column has its own tabs: the tabs of one column are not the tabs of
     /// the other, and the tab in front of it is the file the column shows.
-    fn columns_of_the_window(&self) -> Vec<ColumnData> {
+    pub(crate) fn columns_of_the_window(&self) -> Vec<ColumnData> {
         let mut columns = Vec::new();
         for index in 0..self.groups.len() {
             // Every column of the window is in this list, even one that shows
@@ -985,7 +985,7 @@ impl NativeApplication {
     }
 
     /// The name of a language, for the status bar.
-    fn language_of_the_open_file(&self) -> &'static str {
+    pub(crate) fn language_of_the_open_file(&self) -> &'static str {
         let pane = &self.panes[front_tab(&self.groups)];
         let language = pane
             .document
@@ -995,13 +995,13 @@ impl NativeApplication {
     }
 
     /// Whether the file that is on screen is one the project keeps out.
-    fn the_front_file_is_kept_out(&self) -> bool {
+    pub(crate) fn the_front_file_is_kept_out(&self) -> bool {
         let front = front_tab(&self.groups);
         self.panes.get(front).is_some_and(|pane| pane.kept_out)
     }
 
     /// The root of the repository the editor is in.
-    fn the_root_of_the_repository(&self) -> Option<std::path::PathBuf> {
+    pub(crate) fn the_root_of_the_repository(&self) -> Option<std::path::PathBuf> {
         let front = front_tab(&self.groups);
         let path = self
             .panes
@@ -1012,7 +1012,7 @@ impl NativeApplication {
     }
 
     /// The root of the repository of the file that is open.
-    fn the_repository_of_the_open_file(&self) -> Option<PathBuf> {
+    pub(crate) fn the_repository_of_the_open_file(&self) -> Option<PathBuf> {
         let path = self.panes[front_tab(&self.groups)]
             .document
             .as_ref()
@@ -1021,7 +1021,7 @@ impl NativeApplication {
     }
 
     /// The address of the file that is on screen.
-    fn uri_of_the_open_file(&self) -> Option<String> {        self.uri_of_a_pane(front_tab(&self.groups))
+    pub(crate) fn uri_of_the_open_file(&self) -> Option<String> {        self.uri_of_a_pane(front_tab(&self.groups))
     }
 
     /// What the adapter is to be told when the program starts.
@@ -1031,7 +1031,7 @@ impl NativeApplication {
     /// read is **said out loud** rather than silently replaced by the file
     /// that is open: a person who wrote a configuration wants to know that it
     /// did not take.
-    fn the_launch_request(
+    pub(crate) fn the_launch_request(
         &self,
     ) -> Result<(codeweaver_dap::protocol::LaunchRequest, String, Vec<String>), String> {
         let pane = &self.panes[front_tab(&self.groups)];
@@ -1067,7 +1067,7 @@ impl NativeApplication {
     }
 
     /// Starts one configuration of `launch.json`.
-    fn start_the_configuration(&mut self, configuration: launch::Configuration) {
+    pub(crate) fn start_the_configuration(&mut self, configuration: launch::Configuration) {
         let Some(root) = self.the_root_of_the_project() else {
             self.status = Some("还没有工程，读不到 launch.json".to_owned());
             return;
@@ -1095,7 +1095,7 @@ impl NativeApplication {
     /// another title opens that menu, and a click anywhere else closes the
     /// menu. The click is eaten either way: it did not belong to the
     /// document.
-    fn press_app_menu(&mut self, cursor: Point, layout: &WindowLayout, viewport: Rect) {
+    pub(crate) fn press_app_menu(&mut self, cursor: Point, layout: &WindowLayout, viewport: Rect) {
         let Some(menu) = self.tabs_state.app_menu.as_ref() else {
             return;
         };
@@ -1129,7 +1129,7 @@ impl NativeApplication {
     /// The menu holds the commands of the editor: what is written next to a
     /// thing is the key that runs it, and a thing that cannot be used now is
     /// written dim. Clicking the title of the menu that is open closes it.
-    fn open_app_menu(&mut self, menu: usize) {
+    pub(crate) fn open_app_menu(&mut self, menu: usize) {
         if self.tabs_state.app_menu
             .as_ref()
             .is_some_and(|state| state.index() == menu)
@@ -1150,7 +1150,7 @@ impl NativeApplication {
     ///
     /// While the menu is open it takes every key: what is typed then is not
     /// typed into the document.
-    fn handle_app_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_app_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(mut menu) = self.tabs_state.app_menu.take() else {
             return false;
         };
@@ -1178,7 +1178,7 @@ impl NativeApplication {
 
     /// Wraps the text that is selected in a block of comments, or takes it
     /// out.
-    fn toggle_the_block_comment(&mut self) {
+    pub(crate) fn toggle_the_block_comment(&mut self) {
         let pane = &self.panes[front_tab(&self.groups)];
         let Some(path) = pane.document.as_ref().map(|document| document.path()) else {
             self.status = Some("这个标签还没有文件".to_owned());
@@ -1202,7 +1202,7 @@ impl NativeApplication {
     ///
     /// `None` when the editor does not know how the comments of that
     /// language are written: it says so instead of guessing.
-    fn the_comment_token_of_the_front_file(&self) -> Option<&'static str> {
+    pub(crate) fn the_comment_token_of_the_front_file(&self) -> Option<&'static str> {
         let pane = &self.panes[front_tab(&self.groups)];
         let path = pane.document.as_ref()?.path();
         let language = self.the_language_of(path)?;

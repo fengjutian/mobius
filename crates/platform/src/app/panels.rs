@@ -9,7 +9,7 @@ impl NativeApplication {
     ///
     /// The log is not enough: a question that cannot be asked has to be
     /// refused on the screen, or the editor looks like it did nothing.
-    fn refuse(&mut self, message: &str) {
+    pub(crate) fn refuse(&mut self, message: &str) {
         self.status = Some(message.to_owned());
         self.note(message);
         // The message is a toast as well: the status bar is one line, and the
@@ -23,12 +23,12 @@ impl NativeApplication {
     /// It is the way the editor says something that is not a mistake: a thing
     /// that worked, a thing that is going to take a while, a thing the person
     /// should know about.
-    fn announce(&mut self, message: &str, severity: toast::Severity) {
+    pub(crate) fn announce(&mut self, message: &str, severity: toast::Severity) {
         self.toasts.say(message, severity);
     }
 
     /// Opens or closes the list of the messages.
-    fn toggle_the_list_of_the_messages(&mut self) {
+    pub(crate) fn toggle_the_list_of_the_messages(&mut self) {
         if self.toasts.center_open {
             self.close_the_list_of_the_messages();
         } else {
@@ -37,19 +37,19 @@ impl NativeApplication {
     }
 
     /// Opens the list of the messages.
-    fn open_the_list_of_the_messages(&mut self) {
+    pub(crate) fn open_the_list_of_the_messages(&mut self) {
         self.toasts.open();
         self.status = Some("通知中心打开了".to_owned());
     }
 
     /// Closes the list of the messages.
-    fn close_the_list_of_the_messages(&mut self) {
+    pub(crate) fn close_the_list_of_the_messages(&mut self) {
         self.toasts.close();
         self.status = Some("通知中心关掉了".to_owned());
     }
 
     /// What the editor says about the quiet mode.
-    fn the_said_of_the_quiet_mode(&self) -> String {
+    pub(crate) fn the_said_of_the_quiet_mode(&self) -> String {
         if self.toasts.do_not_disturb {
             "不打扰模式开了：消息只写下来，不浮在角上".to_owned()
         } else {
@@ -61,7 +61,7 @@ impl NativeApplication {
     ///
     /// It says whether the click was one of them: a click that is not on a
     /// message belongs to the thing under it.
-    fn press_a_message(&mut self, cursor: Point, size: Size) -> bool {
+    pub(crate) fn press_a_message(&mut self, cursor: Point, size: Size) -> bool {
         // The list of the messages is over the window: while it is open it
         // takes the click, and a click outside of it closes it.
         if self.toasts.center_open {
@@ -132,7 +132,7 @@ impl NativeApplication {
     ///
     /// The list takes every key while it is open: a key that is typed into
     /// the document is not a key of the list.
-    fn handle_the_list_of_the_messages<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_the_list_of_the_messages<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if !self.toasts.center_open {
             return false;
         }
@@ -164,14 +164,14 @@ impl NativeApplication {
     ///
     /// It says whether anything went: the window has to be drawn again when
     /// something went, or a message that should have gone stays on the screen.
-    fn pump_the_messages(&mut self) -> bool {
+    pub(crate) fn pump_the_messages(&mut self) -> bool {
         self.toasts.expire(std::time::Instant::now())
     }
 
     /// Refuses a change to a file that is read-only, and says why.
     ///
     /// Returns whether the change was refused.
-    fn refuse_the_change_to_a_read_only_file(&mut self) -> bool {
+    pub(crate) fn refuse_the_change_to_a_read_only_file(&mut self) -> bool {
         if !self.the_front_file_is_read_only() {
             return false;
         }
@@ -184,7 +184,7 @@ impl NativeApplication {
     /// It is asked while the window is closing: the window goes when every
     /// file has been dealt with, and it stays when there is nothing left to
     /// deal with.
-    fn ask_about_the_next_dirty_file(&mut self) {
+    pub(crate) fn ask_about_the_next_dirty_file(&mut self) {
         self.sync_dirty_flags();
         if let Some(tab) = self.the_first_dirty_tab() {
             self.panels_state.prompt = Some(Prompt::CloseDirty { tab });
@@ -199,7 +199,7 @@ impl NativeApplication {
     /// A tab without unsaved changes is closed right away; one with them is
     /// a question for the user, because throwing their work away is not the
     /// editor's decision to make.
-    fn request_close(&mut self, index: usize) {
+    pub(crate) fn request_close(&mut self, index: usize) {
         self.sync_dirty_flags();
         let Some(tab) = self.tabs_state.tabs.tabs().get(index) else {
             return;
@@ -217,7 +217,7 @@ impl NativeApplication {
     /// The change is not applied: the user is asked what to do with it. A
     /// file that is overwritten without asking is a file somebody's work is
     /// lost in.
-    fn poll_disk(&mut self) -> bool {
+    pub(crate) fn poll_disk(&mut self) -> bool {
         let tree_changed = self.poll_explorer_tree();
         let changes = self.detector.poll();
         if changes.is_empty() {
@@ -242,7 +242,7 @@ impl NativeApplication {
     }
 
     /// Asks for a folder by hand, when the dialog of the system is not there.
-    fn ask_for_a_folder_by_hand(&mut self) {
+    pub(crate) fn ask_for_a_folder_by_hand(&mut self) {
         self.git_state.git = None;
         self.search_state.search = None;
         self.panels_state.add_folder_box = Some(RenameBox::message("打开文件夹"));
@@ -254,7 +254,7 @@ impl NativeApplication {
     /// A workspace may name several folders, so "take one out" cannot be
     /// answered by a name that is already known: the roots are listed and one
     /// of them is picked.
-    fn open_the_remove_root_box(&mut self) {
+    pub(crate) fn open_the_remove_root_box(&mut self) {
         let Some(workspace) = self.session_state.open_workspace.as_ref() else {
             self.status = Some("还没有工作区，先打开一个工作区文件".to_owned());
             return;
@@ -282,7 +282,7 @@ impl NativeApplication {
     /// While one of them is open it takes every key: a path that is typed
     /// into the document is not a path, and a folder that is picked out of the
     /// document is not a folder of the workspace.
-    fn handle_workspace_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_workspace_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         if self.panels_state.add_folder_box.is_some() {
             return self.handle_add_folder_box_key(key, text);
         }
@@ -293,7 +293,7 @@ impl NativeApplication {
     }
 
     /// Gives a key to the box that asks for the path of a folder.
-    fn handle_add_folder_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_add_folder_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut box_) = self.panels_state.add_folder_box.take() else {
             return false;
         };
@@ -327,7 +327,7 @@ impl NativeApplication {
     }
 
     /// Gives a key to the box that asks which folder is taken out.
-    fn handle_remove_root_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_remove_root_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(mut box_) = self.panels_state.remove_root_box.take() else {
             return false;
         };
@@ -362,7 +362,7 @@ impl NativeApplication {
     ///
     /// While the window is asking, it takes every key: a question that can be
     /// answered by typing into the document is not a question.
-    fn handle_prompt_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_prompt_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         let Some(prompt) = self.panels_state.prompt else {
             return false;
         };
@@ -439,7 +439,7 @@ impl NativeApplication {
     /// The file was changed on disk while it was open: the two versions are
     /// put next to each other, so that the person can see what happened
     /// before deciding what to do.
-    fn compare_the_file_on_disk(&mut self, tab: TabId) {
+    pub(crate) fn compare_the_file_on_disk(&mut self, tab: TabId) {
         let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };        let Some(path) = self.panes[index]
@@ -475,7 +475,7 @@ impl NativeApplication {
     ///
     /// The box starts with the path the file has now, so that the name of
     /// the file is the first thing the person changes.
-    fn open_the_save_as_box(&mut self, tab: TabId) {
+    pub(crate) fn open_the_save_as_box(&mut self, tab: TabId) {
         let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
@@ -493,7 +493,7 @@ impl NativeApplication {
     ///
     /// The tab keeps its place in the strip and points at the new file: the
     /// person is still working on the same text.
-    fn save_as_tab(&mut self, index: usize, path: &Path) -> bool {
+    pub(crate) fn save_as_tab(&mut self, index: usize, path: &Path) -> bool {
         let Some(tab) = self.tabs_state.tabs.tabs().get(index).map(|tab| tab.id) else {
             return false;
         };
@@ -527,7 +527,7 @@ impl NativeApplication {
     }
 
     /// Gives a key to the box that asks for the path to write to.
-    fn handle_save_as_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_save_as_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut box_) = self.panels_state.save_as_box.take() else {
             return false;
         };
@@ -562,7 +562,7 @@ impl NativeApplication {
     /// The context list is short and the user is looking at the panel, so
     /// one key that walks through the list is enough to choose what goes
     /// with the prompt.
-    fn cycle_agent_context(&mut self) -> bool {
+    pub(crate) fn cycle_agent_context(&mut self) -> bool {
         let Some(session) = self.agent_state.agent.as_ref() else {
             return false;
         };
@@ -577,7 +577,7 @@ impl NativeApplication {
     }
 
     /// Decides about the block that is picked.
-    fn decide_selected_hunk(&mut self, decision: HunkDecision) -> bool {
+    pub(crate) fn decide_selected_hunk(&mut self, decision: HunkDecision) -> bool {
         self.decide_hunk(self.panels_state.selected_hunk, decision)
     }
 
@@ -585,7 +585,7 @@ impl NativeApplication {
     ///
     /// The last conflict settles the whole thing: the merged text is
     /// written into the buffer as one transaction.
-    fn settle_conflict(&mut self, choice: codeweaver_diff::Choice) -> bool {
+    pub(crate) fn settle_conflict(&mut self, choice: codeweaver_diff::Choice) -> bool {
         let Some(pending) = self.panels_state.conflicts.as_mut() else {
             return false;
         };
@@ -622,7 +622,7 @@ impl NativeApplication {
         true
     }
 
-    fn bottom_panel_height(&self) -> f32 {
+    pub(crate) fn bottom_panel_height(&self) -> f32 {
         match self.visible_bottom_tab() {
             Some(BottomTab::DebugConsole) => console::HEIGHT + bottom_panel::HEADER,
             Some(_) => TASK_PANEL_HEIGHT + bottom_panel::HEADER,
@@ -636,7 +636,7 @@ impl NativeApplication {
     /// the document is not a name.
     ///
     /// Returns `true` when the key belonged to the box.
-    fn handle_rename_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_rename_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut rename) = self.panels_state.rename_box.take() else {
             return false;
         };
@@ -674,7 +674,7 @@ impl NativeApplication {
     /// A panel opens over the window and the keys go to the one that is on
     /// top: two panels open at once means the one below is stuck and the
     /// person does not know which one he is typing into.
-    fn a_modal_is_open(&self) -> bool {
+    pub(crate) fn a_modal_is_open(&self) -> bool {
         self.panels_state.rename_box.is_some()
             || self.git_state.commit_box.is_some()
             || self.language_state.rename_preview.is_some()
@@ -705,7 +705,7 @@ impl NativeApplication {
     }
 
     /// Reads the panel again, with the file and the piece that were picked.
-    fn put_the_panel_back(
+    pub(crate) fn put_the_panel_back(
         &mut self,
         panel: &mut GitPanel,
         root: &Path,
@@ -726,7 +726,7 @@ impl NativeApplication {
     ///
     /// The file that is picked stays picked: the person is in the middle of
     /// something and should not lose their place.
-    fn read_the_panel_again(
+    pub(crate) fn read_the_panel_again(
         &mut self,
         panel: &mut GitPanel,
         root: &Path,
@@ -743,7 +743,7 @@ impl NativeApplication {
     /// The panel is the one the person writes a few letters into to find a
     /// command. It is opened by Ctrl+Shift+P and by the command of its own
     /// in the panel, the way VS Code opens its own.
-    fn open_palette(&mut self) {
+    pub(crate) fn open_palette(&mut self) {
         // Only one panel at a time: the box that asks for a new name and the
         // box that asks for a command give up their place.
         self.panels_state.rename_box = None;
