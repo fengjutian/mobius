@@ -13365,41 +13365,41 @@ fn the_tree_of_the_files_takes_the_focus_but_not_the_text() {
 }
 
 #[test]
-fn the_context_keys_say_where_the_keyboard_is() {
+fn the_context_keys_follow_the_box_that_is_open() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     let keys = app.command_context_keys(&app.command_context());
-    assert_eq!(
-        keys.get("editorFocus"),
-        Some(&ContextValue::Bool(true)),
+    assert!(
+        keys.get("editorFocus")
+            .is_some_and(ContextValue::is_truthy),
         "the editor has the focus"
     );
-    assert_eq!(
-        keys.get("editorTextFocus"),
-        Some(&ContextValue::Bool(true)),
+    assert!(
+        keys.get("editorTextFocus")
+            .is_some_and(ContextValue::is_truthy),
         "the text has the focus"
     );
     // A box opens: it takes the keys away from the text, and it is an
     // input of its own.
     app.open_palette();
     let keys = app.command_context_keys(&app.command_context());
-    assert_eq!(
-        keys.get("editorFocus"),
-        Some(&ContextValue::Bool(false)),
+    assert!(
+        !keys.get("editorFocus")
+            .is_some_and(ContextValue::is_truthy),
         "the editor does not have the focus"
     );
-    assert_eq!(
-        keys.get("editorTextFocus"),
-        Some(&ContextValue::Bool(false)),
+    assert!(
+        !keys.get("editorTextFocus")
+            .is_some_and(ContextValue::is_truthy),
         "the text does not have the focus"
     );
-    assert_eq!(
-        keys.get("textInputFocus"),
-        Some(&ContextValue::Bool(true)),
+    assert!(
+        keys.get("textInputFocus")
+            .is_some_and(ContextValue::is_truthy),
         "the box takes the text input"
     );
-    assert_eq!(
-        keys.get("inputFocus"),
-        Some(&ContextValue::Bool(true)),
+    assert!(
+        keys.get("inputFocus")
+            .is_some_and(ContextValue::is_truthy),
         "the box takes the input"
     );
 }

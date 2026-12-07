@@ -9,6 +9,7 @@
 | 文件 | 管什么 |
 | --- | --- |
 | [app/core.rs](../crates/platform/src/app/core.rs) | 构造（`new` / `build`）、事件循环（`run`）、编辑器的出入口（`editor` / `editor_mut`）、热退出恢复 |
+| [app/modal.rs](../crates/platform/src/app/modal.rs) | 键盘在谁手上：`Modal`（哪个框开着）、`Keyboard`（键盘在谁那儿）、`take_over_the_keyboard`（框接管键盘） |
 | [app/handler.rs](../crates/platform/src/app/handler.rs) | winit 的窗口事件（`resumed` / `about_to_wait` / `window_event`） |
 | [app/tabs.rs](../crates/platform/src/app/tabs.rs) | 标签栏、标签菜单、分栏、面包屑、应用菜单 |
 | [app/layout.rs](../crates/platform/src/app/layout.rs) | 窗口布局、侧栏宽度、底部面板、活动栏 |
