@@ -33230,15 +33230,19 @@ mod tests {
         let original = "first\nkeep\nlast\n";
         std::fs::write(&path, original).unwrap();
         let mut app = NativeApplication::new(Some(path.clone())).unwrap();
-        let mut session = AgentSession::start(&EndpointSettings {
-            program: node,
-            args: vec![fixture.to_string_lossy().into_owned(), "snapshot".into()],
-            cwd: directory,
-        }).unwrap();
-        session.start_prompt_with_context("Propose a change", &[]).unwrap();
-        app.agent_state.agent = Some(session);
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
+        app.put_the_setting(agent::COMMAND, &SettingValue::Text(node));
+        let args = serde_json::to_string(&[fixture.to_string_lossy().as_ref(), "snapshot"]).unwrap();
+        app.put_the_setting(agent::ARGS, &SettingValue::Text(args));
+        app.put_the_setting(agent::CWD, &SettingValue::Text(directory.to_string_lossy().into_owned()));
+        app.start_agent_turn_with_prompt("Propose a change".to_owned());
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while app.agent_state.starting_agent.is_some() && std::time::Instant::now() < deadline {
+            app.pump_agent_start();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(app.agent_state.agent.is_some(), "{:?}", app.agent_state.agent_error);
         while app.agent_state.agent.as_ref().unwrap().is_running() && std::time::Instant::now() < deadline {
             app.pump_agent();
             std::thread::sleep(std::time::Duration::from_millis(10));
