@@ -10,7 +10,8 @@
 | --- | --- |
 | [app/core.rs](../crates/platform/src/app/core.rs) | 构造（`new` / `build`）、事件循环（`run`）、编辑器的出入口（`editor` / `editor_mut`）、热退出恢复 |
 | [app/modal.rs](../crates/platform/src/app/modal.rs) | 键盘在谁手上：`Modal`（哪个框开着）、`Keyboard`（键盘在谁那儿）、`take_over_the_keyboard`（框接管键盘） |
-| [app/handler.rs](../crates/platform/src/app/handler.rs) | winit 的窗口事件（`resumed` / `about_to_wait` / `window_event`） |
+| [app/handler.rs](../crates/platform/src/app/handler.rs) | winit 的窗口事件（`resumed` / `about_to_wait` / `window_event`）；`window_event` 只做分发 |
+| [app/window_events.rs](../crates/platform/src/app/window_events.rs) | 每种窗口事件一个方法：关闭、缩放、IME、鼠标、滚轮、按键、重绘 |
 | [app/tabs.rs](../crates/platform/src/app/tabs.rs) | 标签栏、标签菜单、分栏、面包屑、应用菜单 |
 | [app/layout.rs](../crates/platform/src/app/layout.rs) | 窗口布局、侧栏宽度、底部面板、活动栏 |
 | [app/editing.rs](../crates/platform/src/app/editing.rs) | 正文里的编辑行为：选区、撤销重做、注释、缩进、复制粘贴、折叠 |
@@ -33,7 +34,7 @@
 | 任务 | 从哪里看 |
 | --- | --- |
 | 启动、命令行与会话恢复 | [app/main.rs](../crates/app/src/main.rs) 中的 `main` 和 `build_application`，随后进入 `NativeApplication::run`。 |
-| 窗口、键盘、IME 和快捷键 | 窗口事件在 [app/handler.rs](../crates/platform/src/app/handler.rs)，按键与 IME 的路由在各 `app/` 文件里，`NativeApplication` 本身在 [platform/lib.rs](../crates/platform/src/lib.rs)。 |
+| 窗口、键盘、IME 和快捷键 | 窗口事件在 [app/handler.rs](../crates/platform/src/app/handler.rs) 的分发器与 [app/window_events.rs](../crates/platform/src/app/window_events.rs) 的各个方法里，按键与 IME 的路由在各 `app/` 文件里，`NativeApplication` 本身在 [platform/lib.rs](../crates/platform/src/lib.rs)。 |
 | 打开、保存、自动保存 | `open_file_with_preview` 在 [app/session.rs](../crates/platform/src/app/session.rs)，`save_tab` 在 [app/settings.rs](../crates/platform/src/app/settings.rs)，磁盘读写和保存冲突在 [workspace](../crates/workspace/src/lib.rs)。 |
 | 收尾：另存为、冲突比较、回收站、编码 | 另存为与冲突提示在 [app/panels.rs](../crates/platform/src/app/panels.rs) 的 `save_as_tab` / `compare_the_file_on_disk`，`Prompt::ChangedOnDisk` 在 [platform/lib.rs](../crates/platform/src/lib.rs)，双栏比较画在 [platform/ui/compare.rs](../crates/platform/src/ui/compare.rs)，删除进回收站在 [platform/services/trash.rs](../crates/platform/src/services/trash.rs)，编码（UTF-8 / UTF-16 / Latin-1）在 [workspace](../crates/workspace/src/lib.rs) 的 `Encoding`。 |
 | 编辑、选区、查找与撤销 | [editor-core](../crates/editor-core/src/lib.rs) 管理编辑行为，[text](../crates/text/src/lib.rs) 管理缓冲区、快照、位置和事务。 |
