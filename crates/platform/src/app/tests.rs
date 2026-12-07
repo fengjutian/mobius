@@ -13340,7 +13340,7 @@ fn the_editor_loses_the_keyboard_when_a_box_is_open() {
 
 #[test]
 fn the_tree_of_the_files_takes_the_focus_but_not_the_text() {
-    let mut app = NativeApplication::new(None).expect("the application starts");
+    let mut app = app_with_file("the-tree-takes-the-focus");
     app.explorer_state.explorer_focus = true;
     assert_eq!(
         app.the_keyboard(),
@@ -13366,7 +13366,7 @@ fn the_tree_of_the_files_takes_the_focus_but_not_the_text() {
 
 #[test]
 fn the_context_keys_follow_the_box_that_is_open() {
-    let mut app = NativeApplication::new(None).expect("the application starts");
+    let mut app = app_with_file("the-context-keys-follow-the-box");
     let keys = app.command_context_keys(&app.command_context());
     assert!(
         keys.get("editorFocus")
