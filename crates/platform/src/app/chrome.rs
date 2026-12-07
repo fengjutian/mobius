@@ -1,0 +1,694 @@
+// The chrome behavior of the window.
+//
+// Part of `NativeApplication`; the parts live in `crates/platform/src/app/`.
+
+use super::*;
+
+impl NativeApplication {
+    /// The area the messages float over: everything above the status bar.
+    fn the_area_of_the_messages(&self, size: Size) -> Rect {
+        let layout = self.window_layout(size);
+        Rect::new(
+            0.0,
+            0.0,
+            size.width,
+            layout.status_bar.origin.y.max(0.0),
+        )
+    }
+
+    /// The buttons of the title bar of the side bar.
+    ///
+    /// They are the buttons the extension put in the title bar of the view
+    /// that is on screen. The sections of the editor have none: an extension
+    /// does not put buttons on them yet.
+    fn the_actions_of_the_title_bar(&self) -> Vec<sidebar::TitleAction> {
+        match &self.layout_state.sidebar.section {
+            Section::Builtin(Activity::Files) if self.explorer_state.tree.is_none() => Vec::new(),
+            Section::Builtin(Activity::Files) => vec![
+                sidebar::TitleAction { title: "新文件".to_owned(), command: "explorer.newFile".to_owned() },
+                sidebar::TitleAction { title: "新文件夹".to_owned(), command: "explorer.newFolder".to_owned() },
+                sidebar::TitleAction {
+                    title: "刷新".to_owned(),
+                    command: "explorer.refresh".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "全部折叠".to_owned(),
+                    command: "explorer.collapseAll".to_owned(),
+                },
+                sidebar::TitleAction { title: "重命名".to_owned(), command: "explorer.rename".to_owned() },
+                sidebar::TitleAction { title: "删除".to_owned(), command: "explorer.delete".to_owned() },
+            ],
+            Section::Builtin(Activity::Search) => vec![sidebar::TitleAction {
+                title: "替换".to_owned(),
+                command: "search.replaceInFiles".to_owned(),
+            }],
+            Section::Builtin(Activity::SourceControl) => vec![
+                sidebar::TitleAction {
+                    title: "刷新".to_owned(),
+                    command: "git.refreshSidebar".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "+全部".to_owned(),
+                    command: "git.stageAllSidebar".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "-全部".to_owned(),
+                    command: "git.unstageAllSidebar".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "提交".to_owned(),
+                    command: "git.commitSidebar".to_owned(),
+                },
+            ],
+            Section::Builtin(Activity::Debug) => vec![
+                sidebar::TitleAction {
+                    title: "开始".to_owned(),
+                    command: "debug.start".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "停止".to_owned(),
+                    command: "debug.stop".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "控制台".to_owned(),
+                    command: "debug.console".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "重新开始".to_owned(),
+                    command: "debug.restart".to_owned(),
+                },
+            ],
+            Section::Builtin(Activity::Extensions) => vec![
+                sidebar::TitleAction {
+                    title: "市场".to_owned(),
+                    command: "extension.market".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "安装".to_owned(),
+                    command: "extension.install".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "重载".to_owned(),
+                    command: "extension.reload".to_owned(),
+                },
+            ],
+            Section::View { id, .. } => self.extensions_state.extension_menu_buttons
+                .iter()
+                .filter(|button| &button.view == id)
+                .map(|button| sidebar::TitleAction {
+                    title: button.title.clone(),
+                    command: button.command.clone(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The sections of the side bar: the editor's own, and the views the
+    /// extensions added.
+    fn the_sections(&self) -> Vec<Section> {
+        let mut sections = Activity::sections();
+        sections.extend(self.the_view_sections());
+        sections
+    }
+
+    /// The numbers that are drawn on the activities.
+    ///
+    /// The numbers come from the real things: the hits of the search, the
+    /// files git knows about, the breakpoints.
+    fn badges(&self) -> Badges {
+        Badges {
+            search: self.search_state.search_hits.len(),
+            source_control: self.git_state.source_control
+                .as_ref()
+                .map(|status| status.entries.len())
+                .unwrap_or(0),
+            debug: self.debug_state.breakpoints
+                .all()
+                .iter()
+                .map(|(_, lines)| lines.len())
+                .sum(),
+            problems: self
+                .language_state
+                .diagnostics
+                .values()
+                .map(Vec::len)
+                .sum::<usize>()
+                + self.tasks_state.problems.len(),
+        }
+    }
+
+    /// The title of the window: the file that is on screen, and the editor.
+    ///
+    /// The window system shows it on the title bar and in the task bar, so a
+    /// file that is open is recognisable without looking at the window.
+    fn window_title(&self) -> String {
+        let pane = &self.panes[front_tab(&self.groups)];
+        let name = match pane.document.as_ref() {
+            Some(document) => document
+                .path()
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "untitled".to_owned()),
+            None => "untitled".to_owned(),
+        };
+        let marker = if pane.is_dirty() { "● " } else { "" };
+        match self.session_state.open_workspace.as_ref() {
+            Some(workspace) => format!("{marker}{name} — {} — CodeWeaver", workspace.name),
+            None => format!("{marker}{name} — CodeWeaver"),
+        }
+    }
+
+    /// What the status bar at the bottom of the window says.
+    ///
+    /// The left says what is open and what is wrong with it, the middle says
+    /// what the editor is doing inside, and the right says where the caret
+    /// is.
+    fn status_bar_text(&self) -> StatusBar {
+        let pane = &self.panes[front_tab(&self.groups)];
+        let (line, column) = self.caret_position();
+
+        // The left says where the program is and what is wrong with the file:
+        // the same things VS Code puts there. The path of the file is not
+        // repeated here — it is on the tab, in the breadcrumbs and in the
+        // window title, and a path that long pushes everything else out.
+        let mut left = String::new();
+        if let Some(name) = self.git_state.current_branch.as_deref() {
+            left.push_str(&format!("分支 {name}"));
+        }
+        if pane.errors > 0 || pane.warnings > 0 {
+            if !left.is_empty() {
+                left.push_str("  ");
+            }
+            left.push_str(&format!("✕ {}  ⚠ {}", pane.errors, pane.warnings));
+        }
+        if let Some(workspace) = self.session_state.open_workspace.as_ref() {
+            if !left.is_empty() {
+                left.push_str("  ");
+            }
+            left.push_str(&format!(
+                "工作区 {} · {} 个文件夹",
+                workspace.name,
+                workspace.roots.len()
+            ));
+        }
+        if pane.degraded {
+            if !left.is_empty() {
+                left.push_str("  ");
+            }
+            left.push_str("降级（文件太大，不高亮）");
+        }
+
+        // The middle says the last thing the editor did. The state of the
+        // buffer (version, input method, undo) is what the developer panel is
+        // for: a person reading a status bar is not reading a debug screen.
+        let middle = self.status.clone().unwrap_or_default();
+
+        // The right says where the caret is, what the file is, how it is
+        // written and how big the text is — in that order, the way VS Code
+        // reads.
+        let mut right = format!(
+            "行 {line}，列 {column}  {}",
+            self.language_of_the_open_file()
+        );
+        right.push_str("  UTF-8");
+        if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
+            right.push_str(&format!(
+                "  {}（{}定的）",
+                self.settings_state.zoom.label(),
+                self.settings_state.settings_in_force.source.title()
+            ));
+        } else {
+            right.push_str(&format!("  {}", self.settings_state.zoom.label()));
+        }
+        if self.groups.len() > 1 {
+            right.push_str(&format!(
+                "  第 {}/{} 栏",
+                self.groups.active() + 1,
+                self.groups.len()
+            ));
+        }
+        // A window that is divided downwards says so: the number alone does
+        // not say that the columns are not all in one row.
+        if self.groups.has_stacked() {
+            right.push_str("  上下分栏");
+        }
+        StatusBar {
+            left,
+            middle,
+            right,
+            // The bell of the messages stands at the far right of the bar:
+            // it has a dot on it while there is something that has not been
+            // read, and a line through it while the messages are quiet.
+            bell: Some(status_bar::Bell {
+                unread: self.toasts.the_unread(),
+                do_not_disturb: self.toasts.do_not_disturb,
+            }),
+        }
+    }
+
+    /// The rows of the section of the side bar that is on screen.
+    ///
+    /// Every section shows what belongs to it. A section that has nothing to
+    /// show says why: an empty panel is a panel that looks broken.
+    fn sidebar_rows(&self, panel: Rect) -> Vec<SideBarRow> {
+        match &self.layout_state.sidebar.section {
+            Section::Builtin(Activity::Files) => {
+                // The box that filters the files stands at the top of the
+                // tree, and the rows of the tree are under it.
+                let panel = if self.explorer_state.explorer_filter.is_some() {
+                    Rect::new(
+                        panel.origin.x,
+                        panel.origin.y + sidebar::FILTER_HEIGHT,
+                        panel.size.width,
+                        (panel.size.height - sidebar::FILTER_HEIGHT).max(1.0),
+                    )
+                } else {
+                    panel
+                };
+                // The filter says what is shown: the tree it made is drawn
+                // instead of the tree of the panel.
+                let tree = self
+                    .explorer_state
+                    .filtered_tree
+                    .as_ref()
+                    .or(self.explorer_state.tree.as_ref());
+                match tree {
+                    Some(tree) => {
+                        let list = codeweaver_ui::list::ListViewport::new(
+                            tree.nodes().len(), panel.size.height, sidebar::ROW_HEIGHT,
+                        );
+                        let mut rows = sidebar::tree_rows(
+        &tree.nodes()[list.visible(self.explorer_state.explorer_scroll)],
+        panel,
+        &self.explorer_state.badges,
+    );
+                        for row in &mut rows {
+                            if let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
+                                && self.explorer_state.explorer_selection.iter().any(|picked| picked == path)
+                            {
+                                row.selected = true;
+                            }
+                        }
+                        // The name of a new file or folder is typed in the tree,
+                        // where the entry will stand, the way VS Code asks for it.
+                        self.rows_with_the_name_being_typed(rows, panel)
+                    }
+                    None => {
+                        let mut open = sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_folder"), "");
+                        open.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
+                        let mut clone = sidebar::Row::text(self.settings_state.translator.t("command.git.clone"), "");
+                        clone.action = SideBarAction::RunCommand("git.clone".to_owned());
+                        let mut rows = vec![
+                            sidebar::Row::text(self.settings_state.translator.t("panel.explorer.no_folder"), ""),
+                            sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_prompt"), ""),
+                            open,
+                            clone,
+                        ];
+                        if !self.session_state.recent_projects.is_empty() {
+                            rows.push(sidebar::Row::text(self.settings_state.translator.t("panel.explorer.recent"), ""));
+                        }
+                        for path in &self.session_state.recent_projects {
+                            let mut row = sidebar::Row::text(path.display().to_string(), "");
+                            row.action = SideBarAction::OpenFolder(path.clone());
+                            rows.push(row);
+                        }
+                        let inset = 12.0;
+                        let content = Rect::new(panel.origin.x + inset, panel.origin.y + 8.0,
+                            (panel.size.width - 2.0 * inset).max(0.0), (panel.size.height - 8.0).max(0.0));
+                        sidebar::list_rows(content, rows)
+                    }
+                }
+            }
+            Section::Builtin(Activity::Search) => {
+                // The boxes of the search stand at the top of the side bar:
+                // the places that were found are the rows under them.
+                let panel = match self.search_state.search.as_ref() {
+                    Some(search) => {
+                        let used = search::sidebar_boxes_height(search);
+                        Rect::new(
+                            panel.origin.x,
+                            panel.origin.y + used,
+                            panel.size.width,
+                            (panel.size.height - used).max(1.0),
+                        )
+                    }
+                    None => panel,
+                };
+                let mut rows = Vec::new();
+                if let Some(search) = self.search_state.search.as_ref().filter(|search| !search.needle().is_empty()) {
+                    rows.push(sidebar::Row {
+                        title: format!("搜索：{}", search.needle()),
+                        detail: search.status().to_owned(),
+                        depth: 0,
+                        directory: false,
+                        expanded: false,
+                        action: SideBarAction::None,
+                        selected: false,
+                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    });
+                }
+                if self.search_state.search.is_none() && self.search_state.search_hits.is_empty() {
+                    if self.the_roots_to_search().is_empty() {
+                        let mut row = sidebar::Row::text("打开文件夹以搜索", "");
+                        row.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
+                        return sidebar::list_rows(panel, vec![row]);
+                    }
+                    return sidebar::list_rows(panel, vec![sidebar::Row {
+                        title: "搜索整个工程…".to_owned(),
+                        detail: "点击输入搜索内容".to_owned(),
+                        depth: 0,
+                        directory: false,
+                        expanded: false,
+                        action: SideBarAction::RunCommand("search.findInFiles".to_owned()),
+                        selected: false,
+                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    }]);
+                }
+                let mut groups = std::collections::BTreeMap::<&Path, Vec<_>>::new();
+                for hit in &self.search_state.search_hits {
+                    groups.entry(&hit.path).or_default().push(hit);
+                }
+                for (path, hits) in groups {
+                    let collapsed = self.search_state.collapsed_search_files.contains(path);
+                    let mut header = sidebar::Row::text(
+                        path.file_name().and_then(|name| name.to_str()).unwrap_or("?"),
+                        hits.len().to_string(),
+                    );
+                    header.directory = true;
+                    header.expanded = !collapsed;
+                    header.action = SideBarAction::ToggleSearchGroup(path.to_path_buf());
+                    rows.push(header);
+                    if collapsed { continue; }
+                    rows.extend(hits.into_iter().map(|hit| sidebar::Row {
+                        title: hit.text.trim().to_owned(),
+                        detail: where_the_place_is(hit),
+                        depth: 1,
+                        directory: false,
+                        expanded: false,
+                        action: SideBarAction::OpenFileAt {
+                            path: hit.path.clone(),
+                            line: hit.line,
+                        },
+                        selected: false,
+                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    }));
+                }
+                sidebar::list_rows(panel, rows)
+            }
+            Section::Builtin(Activity::SourceControl) => match self.git_state.source_control.as_ref() {
+                Some(status) => {
+                    let root = self.the_repository_of_the_open_file();
+                    let mut rows = Vec::new();
+                    for (staged, title) in [(true, "暂存的更改"), (false, "更改")] {
+                        let entries: Vec<_> = status
+                            .entries
+                            .iter()
+                            .filter(|entry| entry.staged == staged)
+                            .collect();
+                        if entries.is_empty() {
+                            continue;
+                        }
+                        rows.push(sidebar::Row::text(title, entries.len().to_string()));
+                        for entry in entries {
+                            rows.push(sidebar::Row {
+                                title: entry.path.clone(),
+                                detail: entry.label(),
+                                depth: 1,
+                                directory: false,
+                                expanded: false,
+                                action: if entry.state == "D" {
+                                    SideBarAction::None
+                                } else {
+                                    root.as_ref()
+                                        .map(|root| SideBarAction::OpenFile(root.join(&entry.path)))
+                                        .unwrap_or(SideBarAction::None)
+                                },
+                                selected: false,
+                                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                            });
+                            rows.push(sidebar::Row {
+                                title: if staged { "取消暂存" } else { "暂存" }.to_owned(),
+                                detail: entry.path.clone(),
+                                depth: 2,
+                                directory: false,
+                                expanded: false,
+                                action: if staged {
+                                    SideBarAction::UnstageGitPath(entry.path.clone())
+                                } else {
+                                    SideBarAction::StageGitPath(entry.path.clone())
+                                },
+                                selected: false,
+                                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                            });
+                        }
+                    }
+                    sidebar::list_rows(panel, rows)
+                }
+                None => sidebar::list_rows(panel, vec![sidebar::Row {
+                    title: "打开源代码管理…".to_owned(),
+                    detail: "读取当前仓库的改动".to_owned(),
+                    depth: 0,
+                    directory: false,
+                    expanded: false,
+                    action: SideBarAction::RunCommand("git.showChanges".to_owned()),
+                    selected: false,
+                    rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                }]),
+            },
+            Section::Builtin(Activity::Debug) => {
+                let mut rows = vec![sidebar::Row {
+                    title: self.debug_state.debug
+                        .as_ref()
+                        .map(|debug| debug.state.text())
+                        .unwrap_or("开始调试…")
+                        .to_owned(),
+                    detail: "F5".to_owned(),
+                    depth: 0,
+                    directory: false,
+                    expanded: false,
+                    action: SideBarAction::RunCommand("debug.start".to_owned()),
+                    selected: false,
+                    rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                }];
+                if let Some(debug) = self.debug_state.debug.as_ref() {
+                    if !debug.variables.is_empty() {
+                        rows.push(sidebar::Row::text("变量", debug.variables.len().to_string()));
+                        rows.extend(debug.variables.iter().map(|variable| sidebar::Row {
+                            title: variable.name.clone(),
+                            detail: match variable.type_.as_deref() {
+                                Some(type_) if !type_.is_empty() => format!("{type_} = {}", variable.value),
+                                _ => variable.value.clone(),
+                            },
+                            depth: 1,
+                            directory: false,
+                            expanded: false,
+                            action: SideBarAction::None,
+                            selected: false,
+                            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                        }));
+                    }
+                    if !debug.frames.is_empty() {
+                        rows.push(sidebar::Row::text("调用栈", debug.frames.len().to_string()));
+                        rows.extend(debug.frames.iter().enumerate().map(|(index, frame)| {
+                            sidebar::Row {
+                                title: frame.name.clone(),
+                                detail: if index == debug.selected_frame {
+                                    format!("● {}", frame.line())
+                                } else {
+                                    frame.line()
+                                },
+                                depth: 1,
+                                directory: false,
+                                expanded: false,
+                                action: SideBarAction::SelectDebugFrame(index),
+                                selected: false,
+                                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                            }
+                        }));
+                    }
+                    // The exceptions the program is to stop on: the
+                    // adapter says which ones it can catch, and the person
+                    // picks the ones to pick.
+                    if !debug.exception_breaks.filters.is_empty() {
+                        rows.push(sidebar::Row::text(
+                            "异常断点",
+                            debug.exception_breaks.on.len().to_string(),
+                        ));
+                        for filter in &debug.exception_breaks.filters {
+                            let on = debug.exception_breaks.is_on(&filter.filter);
+                            rows.push(sidebar::Row {
+                                title: format!(
+                                    "{} {}",
+                                    if on { "☑" } else { "☐" },
+                                    filter.label
+                                ),
+                                detail: filter.filter.clone(),
+                                depth: 1,
+                                directory: false,
+                                expanded: false,
+                                action: SideBarAction::ToggleExceptionBreak(filter.filter.clone()),
+                                selected: false,
+                                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                            });
+                        }
+                    }
+                    // The functions the program is to stop in.
+                    rows.push(sidebar::Row {
+                        title: "函数断点".to_owned(),
+                        detail: format!("{} · 点这里加", debug.function_breaks.len()),
+                        depth: 0,
+                        directory: false,
+                        expanded: false,
+                        action: SideBarAction::AddFunctionBreakpoint,
+                        selected: false,
+                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    });
+                    for function in &debug.function_breaks {
+                        rows.push(sidebar::Row {
+                            title: function.name.clone(),
+                            detail: "点一下拿掉".to_owned(),
+                            depth: 1,
+                            directory: false,
+                            expanded: false,
+                            action: SideBarAction::ForgetFunctionBreakpoint(function.name.clone()),
+                            selected: false,
+                            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                        });
+                    }
+                    // The expressions that are watched: their worth is
+                    // asked for every time the program stops.
+                    rows.push(sidebar::Row {
+                        title: "监视".to_owned(),
+                        detail: format!("{} · 点这里加", debug.watches.len()),
+                        depth: 0,
+                        directory: false,
+                        expanded: false,
+                        action: SideBarAction::AddWatchExpression,
+                        selected: false,
+                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    });
+                    for expression in &debug.watches {
+                        rows.push(sidebar::Row {
+                            title: expression.clone(),
+                            detail: debug
+                                .watch_values
+                                .get(expression)
+                                .cloned()
+                                .unwrap_or_else(|| "点一下拿掉".to_owned()),
+                            depth: 1,
+                            directory: false,
+                            expanded: false,
+                            action: SideBarAction::ForgetWatchExpression(expression.clone()),
+                            selected: false,
+                            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                        });
+                    }
+                }
+                if let Some(uri) = self.uri_of_the_open_file() {
+                    let lines = self.debug_state.breakpoints.lines_of(&uri);
+                    if !lines.is_empty() {
+                        rows.push(sidebar::Row::text("断点", lines.len().to_string()));
+                    }
+                    for line in lines {
+                        // What is said about the breakpoint: the condition it
+                        // has, how many times the program has stopped at it,
+                        // and which time it stops there.
+                        let mut detail = Vec::new();
+                        if self.debug_state.breakpoints.condition_of(&uri, line).is_some() {
+                            detail.push("有条件".to_owned());
+                        }
+                        if let Some(hit_condition) = self.debug_state.breakpoints.hit_condition_of(&uri, line) {
+                            detail.push(format!("第 {hit_condition} 次才停"));
+                        }
+                        // A breakpoint with a message is a log point: the
+                        // program does not stop there, the message is
+                        // written down.
+                        if let Some(message) = self.debug_state.breakpoints.log_message_of(&uri, line) {
+                            detail.push(format!("记「{message}」"));
+                        }
+                        if let Some(count) = self.debug_state.breakpoints.hit_count_of(&uri, line) {
+                            detail.push(format!("命中 {count} 次"));
+                        }
+                        rows.push(sidebar::Row {
+                            title: format!("第 {line} 行"),
+                            detail: detail.join(" · "),
+                            depth: 0,
+                            directory: false,
+                            expanded: false,
+                            action: SideBarAction::ToggleBreakpoint(line),
+                            selected: false,
+                            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                        });
+                    }
+                }
+                sidebar::list_rows(panel, rows)
+            }
+            Section::Builtin(Activity::Extensions) => {
+                // The market is how an extension is found, so it is the first
+                // row: it is there even when nothing is installed yet.
+                let mut market = sidebar::Row::text("浏览扩展市场…", "");
+                market.action = SideBarAction::RunCommand("extension.market".to_owned());
+                if self.extensions_state.extensions.is_empty() {
+                    let detail = match self.extensions_state.extension_errors.first() {
+                        Some(error) => error.clone(),
+                        None => format!("把扩展放进 {}", self.extension_folder_hint()),
+                    };
+                    let mut install = sidebar::Row::text("安装扩展…", "");
+                    install.action = SideBarAction::RunCommand("extension.install".to_owned());
+                    return sidebar::list_rows(
+                        panel,
+                        vec![market, install, sidebar::Row::text(detail, "")],
+                    );
+                }
+                let mut rows: Vec<sidebar::Row> = self.extensions_state.extensions
+                    .iter()
+                    .map(|installed| {
+                        // An extension that brings views says so: the person
+                        // has to be able to find the view of the extension.
+                        let views = self.extensions_state.extension_views
+                            .iter()
+                            .filter(|view| view.extension_id == installed.manifest.id())
+                            .count();
+                        let state = if installed.enabled { "开着" } else { "停用" };
+                        let detail = if views > 0 {
+                            format!("{} · {state} · {views} 个视图", installed.manifest.version)
+                        } else {
+                            format!("{} · {state}", installed.manifest.version)
+                        };
+                        sidebar::Row {
+                            title: installed.manifest.display_name.clone(),
+                            detail,
+                            depth: 0,
+                            directory: false,
+                            expanded: false,
+                            action: SideBarAction::ToggleExtension(installed.manifest.id()),
+                            selected: false,
+                            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                        }
+                    })
+                    .collect();
+                rows.insert(0, market);
+                sidebar::list_rows(panel, rows)
+            }
+            Section::Builtin(Activity::Problems) => self.problem_rows(panel),
+            Section::Builtin(Activity::Agent) => sidebar::list_rows(
+                panel,
+                vec![sidebar::Row::text(
+                    "AI 对话显示在窗口右侧",
+                    "按 Enter 聚焦输入框",
+                )],
+            ),
+            Section::View { id, name, .. } => self.rows_of_a_view(id, name, panel),
+        }
+    }
+
+    fn problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
+        sidebar::list_rows(panel, self.diagnostic_rows())
+    }
+
+    fn document_preview_area(&self, size: Size) -> Option<Rect> {
+        self.language_state.document_preview.as_ref()?;
+        self.window_layout(size).column(self.groups.active()).map(preview_area)
+    }
+}
