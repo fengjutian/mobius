@@ -46,6 +46,12 @@ pub const FILE_NAME: &str = "launch.json";
 pub struct Configuration {
     /// The name the person picks it by.
     pub name: String,
+    /// The kind of the debugger: `node`, `python`.
+    ///
+    /// It is the `type` that VS Code writes, and it is the name the
+    /// adapter is chosen by: the extension that brings a debugger of that
+    /// kind is the one that debugs.
+    pub kind: Option<String>,
     /// The program, as it is written: it may hold `${file}`.
     pub program: String,
     /// The arguments of the program.
@@ -64,6 +70,7 @@ impl Configuration {
     /// file of the project the person is in.
     pub fn request(&self, file: &Path, root: &Path) -> LaunchRequest {
         let mut request = LaunchRequest::new(resolve(&self.program, file, root));
+        request.kind = self.kind.clone();
         request.args = self
             .args
             .iter()
