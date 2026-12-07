@@ -110,6 +110,8 @@ pub(crate) struct Chrome<'a> {
     pub(crate) explorer_edit: Option<&'a RenameBox>,
     /// The box that filters the files of the Explorer, when it is open.
     pub(crate) explorer_filter: Option<&'a RenameBox>,
+    /// The row a file that is being dragged would land in.
+    pub(crate) explorer_drop_target: Option<&'a Path>,
     /// The context menu of the selected Explorer entry.
     pub(crate) explorer_menu: Option<&'a ExplorerMenu>,
     /// The context menu of an editor tab.
@@ -819,6 +821,7 @@ pub(crate) fn build_scene(
             chrome.sidebar_rows,
             name_caret,
             chrome.explorer_focus,
+            chrome.explorer_drop_target,
             &mut ui_measurer,
             theme,
         );
@@ -1043,6 +1046,7 @@ pub(crate) fn build_scene(
                     chrome.problems,
                     None,
                     false,
+                    None,
                     &mut ui_measurer,
                     theme,
                 )

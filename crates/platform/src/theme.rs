@@ -204,6 +204,8 @@ pub struct Window {
     pub list_active_selection_foreground: Color,
     pub list_inactive_selection_background: Color,
     pub list_hover_background: Color,
+    /// The ground of the row a file would land in while it is dragged.
+    pub list_drop_background: Color,
     pub list_error_foreground: Color,
     pub list_warning_foreground: Color,
 
@@ -923,6 +925,12 @@ impl Window {
                 "list.hoverBackground",
                 "codeweaver.list.background",
                 rgb(26, 31, 41),
+            ),
+            list_drop_background: slot(
+                colors,
+                "list.dropBackground",
+                "list.activeSelectionBackground",
+                rgb(36, 66, 116),
             ),
             list_error_foreground: slot(
                 colors,

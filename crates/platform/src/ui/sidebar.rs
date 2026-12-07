@@ -321,6 +321,21 @@ fn file_path(action: &Action) -> Option<&Path> {
     }
 }
 
+/// The place the row stands for, whether it is a file or a directory.
+///
+/// It is the place the row is about, and it is what the drag of a file is
+/// compared with: the row that is under the pointer says where the file would
+/// land.
+fn the_path_of_the_row(action: &Action) -> Option<&Path> {
+    match action {
+        Action::OpenFile(path)
+        | Action::OpenFileAt { path, .. }
+        | Action::ToggleDirectory(path)
+        | Action::Editing(path) => Some(path),
+        _ => None,
+    }
+}
+
 /// Draws the section: its title, the buttons of its title, and its rows.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
@@ -338,6 +353,9 @@ pub fn draw(
     // Whether the section has the keyboard: a row that is picked is drawn in
     // the color of the selection that is in force while it does.
     focus: bool,
+    // The row a file that is being dragged would land in. It is drawn in the
+    // color of a place where a file may be put, the way VS Code draws it.
+    drop_target: Option<&Path>,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
@@ -427,7 +445,7 @@ pub fn draw(
         );
     }
 
-    draw_rows(scene, viewport, panel, rows, name_caret, focus, measurer, theme);
+    draw_rows(scene, viewport, panel, rows, name_caret, focus, drop_target, measurer, theme);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -440,6 +458,8 @@ pub fn draw_rows(
     name_caret: Option<usize>,
     // Whether the section has the keyboard.
     focus: bool,
+    // The row a file that is being dragged would land in.
+    drop_target: Option<&Path>,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
@@ -479,6 +499,13 @@ pub fn draw_rows(
                 },
                 panel,
             );
+        }
+        // The row a file that is being dragged would land in has the ground of
+        // a place where a file may be put.
+        if let Some(target) = drop_target
+            && the_path_of_the_row(&row.action) == Some(target)
+        {
+            scene.push_quad(row.rect, theme.window.list_drop_background, panel);
         }
         let indent = codeweaver_ui::tree::indent_x(row.rect.origin.x + PADDING, row.depth, INDENT);
         // Thin hierarchy guides make a deep tree readable without spending
@@ -654,6 +681,7 @@ pub fn filter_area(content: Rect) -> Rect {
 /// stands where the next character will go. The text that is written in it
 /// slides to the left when it does not fit, so that the caret is always
 /// visible.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_filter(
     scene: &mut FrameScene,
     viewport: Rect,
@@ -816,6 +844,7 @@ mod tests {
             &rows,
             None,
             true,
+            None,
             &mut measurer,
             &theme(),
         );
@@ -845,6 +874,7 @@ mod tests {
             &rows,
             None,
             true,
+            None,
             &mut measurer,
             &theme(),
         );
@@ -855,6 +885,33 @@ mod tests {
         assert_eq!(
             name.origin.x,
             panel().origin.x + PADDING + INDENT + DISCLOSURE_WIDTH + MARK_WIDTH
+        );
+    }
+
+    #[test]
+    fn the_row_a_file_would_land_in_has_the_ground_of_a_place_where_a_file_may_be_put() {
+        let mut scene = FrameScene::default();
+        let mut measurer = MonospaceMeasurer::new(8.0);
+        let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
+        draw(
+            &mut scene,
+            Rect::new(0.0, 0.0, 800.0, 600.0),
+            panel(),
+            "文件",
+            &[],
+            &rows,
+            None,
+            true,
+            Some(Path::new("src")),
+            &mut measurer,
+            &theme(),
+        );
+        assert!(
+            scene
+                .quads
+                .iter()
+                .any(|quad| quad.color == theme().window.list_drop_background),
+            "the row the file would land in is drawn in the colour of a place where a file may be put"
         );
     }
 

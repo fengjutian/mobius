@@ -160,6 +160,27 @@ impl CommandPalette {
             .map(|row| &row.command)
     }
 
+    /// The command at that place in the list.
+    ///
+    /// A click gives a place on the screen; the panel turns it into a place
+    /// in the list with [`row_at`] and then asks for the command.
+    pub fn command_at_row(&self, row: usize) -> Option<&Command> {
+        self.shown
+            .get(row)
+            .and_then(|index| self.rows.get(*index))
+            .map(|entry| &entry.command)
+    }
+
+    /// Puts the text in the box and keeps the commands that hold it.
+    ///
+    /// The quick open uses the panel as the list of its commands: the text is
+    /// what is written in the box of the picker, without the `>` in front of
+    /// it.
+    pub fn set_the_text(&mut self, text: &str) {
+        self.input.set_text(text);
+        self.filter();
+    }
+
     /// The text that is written in the box.
     pub fn input(&self) -> &RenameBox {
         &self.input
@@ -276,7 +297,7 @@ impl CommandPalette {
     }
 
     /// Picks the command after this one.
-    fn select_next(&mut self) {
+    pub fn select_next(&mut self) {
         if self.shown.is_empty() {
             return;
         }
@@ -284,7 +305,7 @@ impl CommandPalette {
     }
 
     /// Picks the command before this one.
-    fn select_previous(&mut self) {
+    pub fn select_previous(&mut self) {
         if self.shown.is_empty() {
             return;
         }
@@ -382,11 +403,39 @@ pub fn draw(
     );
 
     // The commands.
+    draw_rows(
+        scene,
+        viewport,
+        panel,
+        &rows,
+        palette.selected,
+        panel.origin.y + PADDING + HEADER_HEIGHT,
+        measurer,
+        theme,
+    );
+}
+
+/// Draws the commands of a list.
+///
+/// The rows stand under a box: the panel of the commands draws them under
+/// its own header, and the picker of the files draws them when the box asks
+/// for commands. The rows are drawn over the text of the window, because the
+/// picker floats over the document.
+pub fn draw_rows(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    panel: Rect,
+    rows: &[&PaletteRow],
+    selected: usize,
+    first_y: f32,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
     for (index, row) in rows.iter().take(VISIBLE).enumerate() {
-        let y = panel.origin.y + PADDING + HEADER_HEIGHT + index as f32 * ITEM_HEIGHT;
-        if index == palette.selected {
+        let y = first_y + index as f32 * ITEM_HEIGHT;
+        if index == selected {
             // The row that is picked is the one that stands out.
-            scene.push_quad(
+            scene.push_overlay_quad(
                 Rect::new(panel.origin.x, y, panel.size.width, ITEM_HEIGHT),
                 theme.window.quick_input_list_focus_background,
                 viewport,
@@ -410,7 +459,7 @@ pub fn draw(
             measurer.measure(&group, 12.0).width
         };
         if !group.is_empty() {
-            scene.push_text(
+            scene.push_overlay_text(
                 group,
                 Rect::new(left, y + 5.0, group_width + 2.0, 16.0),
                 TextStyle {
@@ -422,7 +471,7 @@ pub fn draw(
                 },
             );
         }
-        scene.push_text(
+        scene.push_overlay_text(
             row.command.title.clone(),
             Rect::new(
                 left + group_width + if group_width > 0.0 { 6.0 } else { 0.0 },
@@ -441,7 +490,7 @@ pub fn draw(
         if let Some(keybinding) = row.command.keybinding.as_ref() {
             let keys = keybinding.text();
             let width = measurer.measure(&keys, 12.0).width;
-            scene.push_text(
+            scene.push_overlay_text(
                 keys,
                 Rect::new(
                     panel.origin.x + panel.size.width - width - PADDING - 4.0,

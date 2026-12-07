@@ -10,6 +10,8 @@ use codeweaver_workspace::worktree::Worktree;
 use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
 use codeweaver_ui::TextMeasurer;
 use winit::keyboard::{Key, NamedKey};
+use crate::command_palette::CommandPalette;
+use crate::goto_line::GotoLine;
 use crate::rename::RenameBox;
 use crate::theme::Palette;
 

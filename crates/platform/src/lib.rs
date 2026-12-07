@@ -41,6 +41,7 @@ pub mod index_process;
 #[path = "fuzzy.rs"] mod fuzzy;
 #[path = "editor/clicks.rs"] mod clicks;
 #[path = "ui/folder_picker.rs"] mod folder_picker;
+#[path = "ui/goto_line.rs"] mod goto_line;
 #[path = "editor/folding.rs"] mod folding;
 #[path = "services/git.rs"] mod git;
 #[path = "workbench/groups.rs"] mod groups;
@@ -651,6 +652,12 @@ pub struct ExplorerState {
     explorer_deleted: Vec<DeletedEntry>,
     explorer_clipboard: Option<(PathBuf, bool)>,
     explorer_drag: Option<(PathBuf, Point)>,
+    /// The row a file that is being dragged would land in.
+    ///
+    /// It is the row under the pointer while the file is being dragged, and it
+    /// is drawn in the color of a place where a file may be put, the way VS
+    /// Code draws it.
+    explorer_drop_target: Option<PathBuf>,
     /// The last directory pressed in the Explorer. A double click is one
     /// gesture: its second press must not immediately undo the first one.
     last_explorer_directory_click: Option<(PathBuf, Instant)>,
@@ -2197,6 +2204,7 @@ impl NativeApplication {
                 explorer_deleted: Vec::new(),
                 explorer_clipboard: None,
                 explorer_drag: None,
+                explorer_drop_target: None,
                 last_explorer_directory_click: None,
                 explorer_refresh_at: None,
                 explorer_scroll: 0,
@@ -7125,6 +7133,22 @@ impl NativeApplication {
         self.explorer_state.explorer_filter = None;
         self.explorer_state.filtered_tree = None;
         self.explorer_state.filtered_needle = String::new();
+    }
+
+    /// Opens the box that filters the files, with a letter already in it.
+    ///
+    /// This is what VS Code does: a letter typed in the tree looks for a file,
+    /// and the box that filters the files is where the letter goes.
+    fn open_the_filter_of_the_tree_with(&mut self, letter: &str) {
+        if self.explorer_state.explorer_filter.is_none() {
+            self.toggle_the_filter_of_the_tree();
+        }
+        let Some(mut box_) = self.explorer_state.explorer_filter.take() else {
+            return;
+        };
+        box_.type_text(letter);
+        self.explorer_state.explorer_filter = Some(box_);
+        self.read_the_tree_of_the_filter();
     }
 
     /// The keys of the box that filters the files.
@@ -13570,9 +13594,9 @@ impl NativeApplication {
             Key::Named(NamedKey::ArrowLeft) => self.open_the_picked_folder(false),
             Key::Named(NamedKey::Backspace) => self.go_to_the_folder_above(),
             // A letter typed while the tree has the keys is not a letter of the
-            // document behind it: the tree takes it, and does nothing with it
-            // until there is a filter to put it in.
-            Key::Character(_) => {}
+            // document behind it: the tree takes it, and puts it in the box
+            // that filters the files, the way VS Code does.
+            Key::Character(character) => self.open_the_filter_of_the_tree_with(character.as_ref()),
             _ => return false,
         }
         true
@@ -14014,25 +14038,80 @@ impl NativeApplication {
         }
     }
 
-    fn finish_explorer_drag(&mut self, scale_factor: f64) {
+    fn finish_explorer_drag(&mut self, content: Rect) {
         let Some((source, start)) = self.explorer_state.explorer_drag.take() else { return; };
         let Some(point) = self.cursor else { return; };
         if (point.x - start.x).hypot(point.y - start.y) < 6.0 { return; }
-        let layout = self.window_layout(self.window_size(scale_factor));
-        let content = layout.sidebar_content();
         if !content.contains(point) || self.layout_state.sidebar.section != Section::Builtin(Activity::Files) {
+            self.explorer_state.explorer_drop_target = None;
             return;
         }
-        let rows = self.sidebar_rows(content);
-        let destination = match sidebar::hit(&rows, point).map(|row| &row.action) {
-            Some(SideBarAction::ToggleDirectory(folder)) => Some(folder.clone()),
-            Some(SideBarAction::OpenFile(file)) => file.parent().map(Path::to_path_buf),
-            None => self.explorer_state.tree.as_ref().and_then(|tree| tree.roots().first().map(|root| root.to_path_buf())),
-            _ => None,
-        };
+        let destination = self
+            .the_row_under_the_pointer(content)
+            .and_then(|(path, is_folder)| {
+                if is_folder {
+                    Some(path)
+                } else {
+                    path.parent().map(Path::to_path_buf)
+                }
+            })
+            .or_else(|| {
+                self.explorer_state.tree.as_ref().and_then(|tree| tree.roots().first().map(|root| root.to_path_buf()))
+            });
         if let Some(folder) = destination {
-            self.transfer_explorer_entry(&source, &folder, true);
+            // A file that is dragged with the copy key held is copied, not
+            // moved: that is what VS Code does, and it is the way a file is
+            // put in two places at once.
+            let copying = if cfg!(target_os = "macos") {
+                self.modifiers.alt_key()
+            } else {
+                self.modifiers.control_key()
+            };
+            self.transfer_explorer_entry(&source, &folder, !copying);
         }
+        self.explorer_state.explorer_drop_target = None;
+    }
+
+    /// The row under the pointer, in the tree of the Explorer.
+    ///
+    /// It says which row it is and whether that row is a folder: a file that
+    /// is dropped on a folder goes into it, and a file that is dropped on
+    /// another file goes into the folder of that file.
+    fn the_row_under_the_pointer(&self, content: Rect) -> Option<(PathBuf, bool)> {
+        let point = self.cursor?;
+        if !content.contains(point) || self.layout_state.sidebar.section != Section::Builtin(Activity::Files) {
+            return None;
+        }
+        let rows = self.sidebar_rows(content);
+        match sidebar::hit(&rows, point).map(|row| &row.action) {
+            Some(SideBarAction::ToggleDirectory(folder)) => Some((folder.clone(), true)),
+            Some(SideBarAction::OpenFile(file)) => Some((file.clone(), false)),
+            _ => None,
+        }
+    }
+
+    /// Remembers the row a file that is being dragged would land in.
+    ///
+    /// The row is drawn in the color of a place where a file may be put, so
+    /// that the person sees where the file goes before letting go of it.
+    ///
+    /// A press that has not moved is a click, not a drag: nothing is being
+    /// dragged yet, and there is no place where a file would land.
+    fn remember_the_drop_target(&mut self, content: Rect) {
+        let Some((_, start)) = self.explorer_state.explorer_drag.as_ref() else {
+            self.explorer_state.explorer_drop_target = None;
+            return;
+        };
+        let Some(point) = self.cursor else {
+            self.explorer_state.explorer_drop_target = None;
+            return;
+        };
+        if (point.x - start.x).hypot(point.y - start.y) < 6.0 {
+            self.explorer_state.explorer_drop_target = None;
+            return;
+        }
+        self.explorer_state.explorer_drop_target =
+            self.the_row_under_the_pointer(content).map(|(path, _)| path);
     }
 
     fn open_explorer_edit(&mut self, kind: &str) {
@@ -19061,6 +19140,8 @@ impl ApplicationHandler for NativeApplication {
                     None => CursorIcon::Default,
                 });
                 self.drag_body(scale_factor);
+                let layout = self.window_layout(self.window_size(scale_factor));
+                self.remember_the_drop_target(layout.sidebar_content());
                 window.request_redraw();
             }
             WindowEvent::Focused(focused) => {
@@ -19127,7 +19208,8 @@ impl ApplicationHandler for NativeApplication {
                                 self.save_session();
                             }
                             self.finish_tab_drag(scale_factor);
-                            self.finish_explorer_drag(scale_factor);
+                            let layout = self.window_layout(self.window_size(scale_factor));
+                            self.finish_explorer_drag(layout.sidebar_content());
                             self.panes[front_tab(&self.groups)].view.release();
                         }
                     }
@@ -19908,6 +19990,7 @@ impl ApplicationHandler for NativeApplication {
                             .filter(|(edit, _)| matches!(edit, ExplorerEdit::Delete(_)))
                             .map(|(_, box_)| box_),
                         explorer_filter: self.explorer_state.explorer_filter.as_ref(),
+                        explorer_drop_target: self.explorer_state.explorer_drop_target.as_deref(),
                         explorer_menu: self.explorer_state.explorer_menu.as_ref(),
                         tab_menu: self.tabs_state.tab_menu.as_ref(),
                         app_menu: self.tabs_state.app_menu.as_ref(),
@@ -31898,6 +31981,151 @@ mod tests {
         assert!(
             app.session().expanded.is_empty(),
             "the folder was closed, so nothing is remembered"
+        );
+    }
+
+    #[test]
+    fn the_filter_box_shows_only_the_files_that_match() {
+        let root = scratch_dir("explorer-filter");
+        fs::create_dir_all(root.join("src")).expect("the folder is there");
+        fs::write(root.join("src").join("main.rs"), "fn main() {}\n").expect("the file is written");
+        fs::write(root.join("README.md"), "#\n").expect("the file is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        assert!(app.open_project_folder(&root));
+
+        app.toggle_the_filter_of_the_tree();
+        for letter in ["m", "a", "i", "n"] {
+            assert!(
+                app.handle_the_filter_of_the_tree(&character(letter), None),
+                "the box takes the key"
+            );
+        }
+
+        let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
+        let names: Vec<String> = app.sidebar_rows(panel).into_iter().map(|row| row.title).collect();
+        assert_eq!(
+            names,
+            vec!["src".to_owned(), "main.rs".to_owned()],
+            "the tree shows the file that matches and the folder it is in"
+        );
+    }
+
+    #[test]
+    fn the_filter_box_is_closed_by_escape() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.toggle_the_filter_of_the_tree();
+        assert!(app.explorer_state.explorer_filter.is_some(), "the box is open");
+
+        assert!(app.handle_the_filter_of_the_tree(&named(NamedKey::Escape), None));
+        assert!(
+            app.explorer_state.explorer_filter.is_none(),
+            "the escape key closes the box"
+        );
+    }
+
+    #[test]
+    fn the_command_of_the_filter_opens_the_box() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.run_named_command("explorer.toggleFilter");
+        assert!(
+            app.explorer_state.explorer_filter.is_some(),
+            "the command of the panel opens the box"
+        );
+        app.run_named_command("explorer.toggleFilter");
+        assert!(
+            app.explorer_state.explorer_filter.is_none(),
+            "the command closes the box again"
+        );
+    }
+
+    #[test]
+    fn a_letter_typed_in_the_tree_goes_into_the_filter() {
+        let root = scratch_dir("explorer-filter-letter");
+        fs::write(root.join("main.rs"), "fn main() {}\n").expect("the file is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        assert!(app.open_project_folder(&root));
+        app.explorer_state.explorer_focus = true;
+
+        assert!(app.handle_explorer_key(&character("m")));
+        let box_ = app
+            .explorer_state
+            .explorer_filter
+            .as_ref()
+            .expect("the box is open");
+        assert_eq!(box_.text(), "m", "the letter is in the box");
+        assert!(
+            !app.explorer_state.explorer_focus,
+            "the keyboard is in the box now"
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_dragged_with_the_copy_key_held_is_copied() {
+        let root = std::path::absolute(scratch_dir("explorer-drag-copy")).expect("the path is absolute");
+        fs::create_dir_all(root.join("dest")).expect("the folder is there");
+        fs::write(root.join("note.txt"), "note\n").expect("the file is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        assert!(app.open_project_folder(&root));
+
+        let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
+        let rows = app.sidebar_rows(panel);
+        let source = rows
+            .iter()
+            .find(|row| row.action == SideBarAction::OpenFile(root.join("note.txt")))
+            .expect("the row of the file is there");
+        let target = rows
+            .iter()
+            .find(|row| row.action == SideBarAction::ToggleDirectory(root.join("dest")))
+            .expect("the row of the folder is there");
+
+        app.explorer_state.explorer_drag = Some((root.join("note.txt"), source.rect.origin));
+        app.cursor = Some(Point {
+            x: target.rect.origin.x + 10.0,
+            y: target.rect.origin.y + 4.0,
+        });
+        app.modifiers = ModifiersState::CONTROL;
+        app.finish_explorer_drag(panel);
+
+        assert!(root.join("note.txt").is_file(), "the file is still where it was");
+        assert!(
+            root.join("dest").join("note.txt").is_file(),
+            "the file is copied into the folder"
+        );
+    }
+
+    #[test]
+    fn the_row_under_the_pointer_is_the_place_the_file_would_land_in() {
+        let root = std::path::absolute(scratch_dir("explorer-drop-target")).expect("the path is absolute");
+        fs::create_dir_all(root.join("dest")).expect("the folder is there");
+        fs::write(root.join("note.txt"), "note\n").expect("the file is written");
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        assert!(app.open_project_folder(&root));
+
+        let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
+        let rows = app.sidebar_rows(panel);
+        let source = rows
+            .iter()
+            .find(|row| row.action == SideBarAction::OpenFile(root.join("note.txt")))
+            .expect("the row of the file is there");
+        let target = rows
+            .iter()
+            .find(|row| row.action == SideBarAction::ToggleDirectory(root.join("dest")))
+            .expect("the row of the folder is there");
+
+        // Nothing is being dragged: there is no place where a file would land.
+        app.cursor = Some(Point {
+            x: target.rect.origin.x + 10.0,
+            y: target.rect.origin.y + 4.0,
+        });
+        app.remember_the_drop_target(panel);
+        assert!(app.explorer_state.explorer_drop_target.is_none());
+
+        app.explorer_state.explorer_drag = Some((root.join("note.txt"), source.rect.origin));
+        app.remember_the_drop_target(panel);
+        assert_eq!(
+            app.explorer_state.explorer_drop_target,
+            Some(root.join("dest")),
+            "the row under the pointer is the place the file would land in"
         );
     }
 

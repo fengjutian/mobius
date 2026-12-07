@@ -571,7 +571,7 @@ pub fn default_registry() -> CommandRegistry {
         // The box that filters the files of the tree is opened from the
         // panel of the commands: VS Code gives it no key either, and the
         // person who wants it wants to type a name right away.
-        plain_command("explorer.toggleFilter", "筛选文件", "视图", When::HasWorkspace),
+        plain_command("explorer.toggleFilter", "筛选文件", "视图", When::Always),
         plain_command(
             "workbench.openWorkspaceSettingsJson",
             "打开工作区设置(JSON)",
