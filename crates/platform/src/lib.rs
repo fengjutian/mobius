@@ -25463,7 +25463,8 @@ mod tests {
     }
 
     #[test]
-    fn the_place_of_a_breakpoint_is_released_when_it_is_taken_away() {        let directory = scratch_dir("breakpoint-released");
+    fn the_place_of_a_breakpoint_is_released_when_it_is_taken_away() {
+        let directory = scratch_dir("breakpoint-released");
         let file = directory.join("notes.txt");
         fs::write(&file, "one\ntwo\n").unwrap();
 

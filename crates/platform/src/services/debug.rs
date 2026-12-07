@@ -12,7 +12,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use codeweaver_dap::handshake::{Handshake, Step};
-use codeweaver_dap::protocol::{CompletionItem, LaunchRequest, StackFrame, Thread, Variable};
+use codeweaver_dap::protocol::{
+    CompletionItem, DataBreakpoint, ExceptionFilter, FunctionBreakpoint, LaunchRequest,
+    StackFrame, Thread, Variable,
+};
 use codeweaver_dap::{AdapterConfig, Client, DapError, DapEvent, ThreadEventReason};
 use codeweaver_text::{Anchor, Buffer};
 
@@ -112,6 +115,13 @@ pub struct Breakpoints {
     /// **what** has to be true, a hit condition says **which time** it stops.
     /// The two are kept apart: setting one does not take the other away.
     hit_conditions: BTreeMap<String, BTreeMap<u32, String>>,
+    /// The message of every breakpoint that has one, by the file and the
+    /// line it is on.
+    ///
+    /// A breakpoint with a message is a **log point**: the program does not
+    /// stop there, the adapter writes the message down and goes on. It is
+    /// the way VS Code does it too.
+    log_messages: BTreeMap<String, BTreeMap<u32, String>>,
     /// How many times the program has stopped at every breakpoint, by the file
     /// and the line it is on.
     ///
@@ -137,6 +147,8 @@ impl Breakpoints {
             // The hit condition and the count belong to the breakpoint too.
             self.forget_the_hit_condition(uri, line);
             self.forget_the_hit_count(uri, line);
+            // And so does the message of a log point.
+            self.forget_the_log_message(uri, line);
             false
         } else {
             lines.insert(line);
@@ -177,6 +189,45 @@ impl Breakpoints {
         conditions.remove(&line);
         if conditions.is_empty() {
             self.conditions.remove(uri);
+        }
+    }
+
+    /// The message of the breakpoint of a line, when it has one.
+    ///
+    /// A breakpoint with a message is a log point: the program does not
+    /// stop there, the adapter writes the message down and goes on.
+    pub fn log_message_of(&self, uri: &str, line: u32) -> Option<&str> {
+        self.log_messages
+            .get(uri)
+            .and_then(|messages| messages.get(&line))
+            .map(String::as_str)
+    }
+
+    /// Gives a message to the breakpoint of a line, or takes it away.
+    ///
+    /// An empty message is no message: the breakpoint stops the program
+    /// every time it comes to that line.
+    pub fn set_log_message(&mut self, uri: &str, line: u32, message: Option<&str>) {
+        let message = message.map(str::trim).filter(|text| !text.is_empty());
+        match message {
+            Some(text) => {
+                self.log_messages
+                    .entry(uri.to_owned())
+                    .or_default()
+                    .insert(line, text.to_owned());
+            }
+            None => self.forget_the_log_message(uri, line),
+        }
+    }
+
+    /// Takes the message of the breakpoint of a line away.
+    fn forget_the_log_message(&mut self, uri: &str, line: u32) {
+        let Some(messages) = self.log_messages.get_mut(uri) else {
+            return;
+        };
+        messages.remove(&line);
+        if messages.is_empty() {
+            self.log_messages.remove(uri);
         }
     }
 
@@ -266,14 +317,21 @@ impl Breakpoints {
     pub fn with_conditions_of(&self, uri: &str) -> Vec<BreakpointRequest> {
         let conditions = self.conditions_of(uri);
         let hit_conditions = self.hit_conditions_of(uri);
+        let messages = self.log_messages_of(uri);
         self.lines_of(uri)
             .into_iter()
             .map(|line| BreakpointRequest {
                 line,
                 condition: conditions.get(&line).cloned(),
                 hit_condition: hit_conditions.get(&line).cloned(),
+                log_message: messages.get(&line).cloned(),
             })
             .collect()
+    }
+
+    /// The messages of the breakpoints of a file, by the line they are on.
+    pub fn log_messages_of(&self, uri: &str) -> BTreeMap<u32, String> {
+        self.log_messages.get(uri).cloned().unwrap_or_default()
     }
 
     /// The hit conditions of the breakpoints of a file, by the line they are on.
@@ -288,12 +346,14 @@ impl Breakpoints {
             .map(|(uri, lines)| {
                 let conditions = self.conditions_of(&uri);
                 let hit_conditions = self.hit_conditions_of(&uri);
+                let messages = self.log_messages_of(&uri);
                 let breakpoints = lines
                     .into_iter()
                     .map(|line| BreakpointRequest {
                         line,
                         condition: conditions.get(&line).cloned(),
                         hit_condition: hit_conditions.get(&line).cloned(),
+                        log_message: messages.get(&line).cloned(),
                     })
                     .collect();
                 (uri, breakpoints)
@@ -490,6 +550,29 @@ pub struct Debugger {
     /// The variables that are shown are the ones of the frame that is
     /// picked, and an expression is asked about in it.
     pub selected_frame: usize,
+    /// The ways of catching exceptions that the adapter offers.
+    ///
+    /// The adapter says them in its answer to the hello: it is the one that
+    /// knows which exceptions it can catch.
+    pub exception_filters: Vec<ExceptionFilter>,
+    /// The exceptions the program is to stop on.
+    ///
+    /// The names are the ones the adapter gave: the editor does not make
+    /// them up.
+    pub exception_breaks: Vec<String>,
+    /// The functions the program is to stop in.
+    pub function_breaks: Vec<FunctionBreakpoint>,
+    /// The variables the program is to stop at when they change.
+    pub data_breaks: Vec<DataBreakpoint>,
+    /// The expressions the person is watching.
+    ///
+    /// They belong to the session: a new session starts with none of them.
+    pub watches: Vec<String>,
+    /// What the watched expressions were worth the last time the program
+    /// stopped.
+    pub watch_values: HashMap<String, String>,
+    /// The watched expressions that are being asked about.
+    watch_evaluating: Vec<String>,
     /// The expressions that were asked about and have no answer yet.
     ///
     /// The answer of the adapter does not carry the expression, so the
@@ -565,6 +648,13 @@ impl Debugger {
             breakpoint_ids: HashMap::new(),
             hit_counts: HashMap::new(),
             asked_files: VecDeque::new(),
+            exception_filters: Vec::new(),
+            exception_breaks: Vec::new(),
+            function_breaks: Vec::new(),
+            data_breaks: Vec::new(),
+            watches: Vec::new(),
+            watch_values: HashMap::new(),
+            watch_evaluating: Vec::new(),
         })
     }
 
@@ -608,7 +698,24 @@ impl Debugger {
         for answer in self.client.drain_hello() {
             changed = true;
             match answer {
-                Ok(_) => {
+                Ok(hello) => {
+                    // The adapter says in its answer which exceptions it
+                    // can catch: the person picks the ones the program is
+                    // to stop on.
+                    let filters = codeweaver_dap::protocol::the_exception_filters_of(&hello);
+                    if !filters.is_empty() {
+                        self.exception_filters = filters;
+                        // The ones that are on to begin with are the ones
+                        // that are on: the adapter says so itself.
+                        let on: Vec<String> = self
+                            .exception_filters
+                            .iter()
+                            .filter(|filter| filter.default)
+                            .map(|filter| filter.filter.clone())
+                            .collect();
+                        self.exception_breaks = on;
+                        let _ = self.tell_about_the_exceptions();
+                    }
                     let steps = self.handshake.after_the_hello(&self.launch, &files);
                     self.send_steps(&steps);
                 }
@@ -943,6 +1050,181 @@ impl Debugger {
     ///
     /// Returns whether the frame was picked: a frame that is already the one
     /// that is shown is not picked again.
+    /// Tells the adapter which exceptions the program is to stop on.
+    ///
+    /// The names are the ones the adapter gave: the editor does not make
+    /// them up, and a name the adapter does not know is a name that is
+    /// said out loud.
+    pub fn tell_about_the_exceptions(&mut self) -> Result<(), DapError> {
+        let known: Vec<&str> = self
+            .exception_filters
+            .iter()
+            .map(|filter| filter.filter.as_str())
+            .collect();
+        for name in &self.exception_breaks {
+            if !known.contains(&name.as_str()) {
+                self.push_output(&format!("适配器不认识这个异常：{name}"));
+            }
+        }
+        self.client.set_exception_breakpoints(&self.exception_breaks)
+    }
+
+    /// Turns one of the exceptions on or off.
+    ///
+    /// It says what the adapter can catch: a filter that is not there is a
+    /// filter the person cannot pick.
+    pub fn toggle_the_exception(&mut self, filter: &str) -> bool {
+        if !self
+            .exception_filters
+            .iter()
+            .any(|one| one.filter == filter)
+        {
+            return false;
+        }
+        if let Some(place) = self.exception_breaks.iter().position(|one| one == filter) {
+            self.exception_breaks.remove(place);
+        } else {
+            self.exception_breaks.push(filter.to_owned());
+        }
+        if let Err(error) = self.tell_about_the_exceptions() {
+            self.push_output(&format!("异常断点说不到：{error}"));
+        }
+        true
+    }
+
+    /// Whether the program is to stop on that exception.
+    pub fn the_exception_is_on(&self, filter: &str) -> bool {
+        self.exception_breaks.iter().any(|one| one == filter)
+    }
+
+    /// Tells the adapter which functions the program is to stop in.
+    pub fn tell_about_the_functions(&mut self) -> Result<(), DapError> {
+        self.client.set_function_breakpoints(&self.function_breaks)
+    }
+
+    /// Adds a function the program is to stop in.
+    ///
+    /// A function that is there already is not added twice: the person may
+    /// ask for it twice, and the adapter should not hear about it twice.
+    pub fn add_the_function(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        if self.function_breaks.iter().any(|one| one.name == name) {
+            return false;
+        }
+        self.function_breaks.push(FunctionBreakpoint {
+            name: name.to_owned(),
+            condition: None,
+            hit_condition: None,
+        });
+        if let Err(error) = self.tell_about_the_functions() {
+            self.push_output(&format!("函数断点说不到：{error}"));
+        }
+        true
+    }
+
+    /// Takes a function the program was to stop in away.
+    pub fn forget_the_function(&mut self, name: &str) -> bool {
+        let Some(place) = self.function_breaks.iter().position(|one| one.name == name) else {
+            return false;
+        };
+        self.function_breaks.remove(place);
+        if let Err(error) = self.tell_about_the_functions() {
+            self.push_output(&format!("函数断点说不到：{error}"));
+        }
+        true
+    }
+
+    /// Tells the adapter which variables the program is to stop at when
+    /// they change.
+    pub fn tell_about_the_data(&mut self) -> Result<(), DapError> {
+        self.client.set_data_breakpoints(&self.data_breaks)
+    }
+
+    /// Starts the program over.
+    ///
+    /// The adapter decides what that means: some of them start it again,
+    /// some of them say that they cannot.
+    pub fn restart(&mut self) -> Result<(), DapError> {
+        self.client.restart()
+    }
+
+    /// Asks what an expression is worth, in the frame that is picked.
+    ///
+    /// The place says why the question is asked: `watch` for a watched
+    /// expression, `repl` for the line of the console.
+    pub fn evaluate_in(&mut self, expression: &str, context: &str) -> Result<(), DapError> {
+        let Some(frame_id) = self.frame_id else {
+            return Err(DapError::Protocol("程序没有停住，没有地方问".to_owned()));
+        };
+        self.client.evaluate_in(expression, frame_id, context)
+    }
+
+    /// Watches an expression.
+    ///
+    /// The expression is watched until the program is done: a person who
+    /// wants to see what it is worth does not want to type it again every
+    /// time the program stops.
+    pub fn watch(&mut self, expression: &str) -> bool {
+        let expression = expression.trim();
+        if expression.is_empty() {
+            return false;
+        }
+        if self.watches.iter().any(|one| one == expression) {
+            return false;
+        }
+        self.watches.push(expression.to_owned());
+        true
+    }
+
+    /// Stops watching an expression.
+    pub fn forget_the_watch(&mut self, expression: &str) -> bool {
+        let Some(place) = self.watches.iter().position(|one| one == expression) else {
+            return false;
+        };
+        self.watches.remove(place);
+        self.watch_values.remove(expression);
+        true
+    }
+
+    /// Asks what the watched expressions are worth.
+    ///
+    /// The question is asked when the program stops: an expression that is
+    /// watched is one the person wants to see the worth of, again and
+    /// again.
+    pub fn ask_the_watches(&mut self) {
+        let Some(frame_id) = self.frame_id else {
+            return;
+        };
+        for expression in self.watches.clone() {
+            if self.watch_evaluating.contains(&expression) {
+                continue;
+            }
+            match self.client.evaluate_a_watch(&expression, frame_id) {
+                Ok(()) => self.watch_evaluating.push(expression),
+                Err(error) => self.push_output(&format!("{expression} 求不了：{error}")),
+            }
+        }
+    }
+
+    /// Takes the answers of the watched expressions.
+    ///
+    /// The answer does not carry the expression, so the one that was asked
+    /// is taken off the list of the ones that are waiting.
+    pub fn take_the_watch_answers(&mut self) {
+        for answer in self.client.drain_watch_evaluations() {
+            let expression = self.watch_evaluating.pop().unwrap_or_default();
+            match answer {
+                Ok(value) => {
+                    self.watch_values.insert(expression, value.result);
+                }
+                Err(error) => self.push_output(&format!("{expression} 求不了：{error}")),
+            }
+        }
+    }
+
     pub fn select_frame(&mut self, index: usize) -> bool {
         let Some((id, name)) = pick_frame(&self.frames, index) else {
             return false;

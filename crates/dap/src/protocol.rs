@@ -27,6 +27,13 @@ pub struct BreakpointRequest {
     /// How many times the line has to be reached before the program stops there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hit_condition: Option<String>,
+    /// The message that is written down when the program comes to that line.
+    ///
+    /// A breakpoint with a message is a **log point**: the program does not
+    /// stop there, the adapter writes the message down and goes on. It is
+    /// the way VS Code does it too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_message: Option<String>,
 }
 
 impl BreakpointRequest {
@@ -36,6 +43,7 @@ impl BreakpointRequest {
             line,
             condition: None,
             hit_condition: None,
+            log_message: None,
         }
     }
 }
@@ -132,6 +140,91 @@ pub struct SourceBreakpoint {
     /// This is the adapter's business: the editor only says what the person
     /// asked for.
     #[serde(rename = "hitCondition", skip_serializing_if = "Option::is_none")]
+    pub hit_condition: Option<String>,
+    /// The message that is written down when the program comes to that line.
+    ///
+    /// A breakpoint with a message is a **log point**: the program does not
+    /// stop there, the adapter writes the message down and goes on.
+    #[serde(rename = "logMessage", skip_serializing_if = "Option::is_none")]
+    pub log_message: Option<String>,
+}
+
+/// One way of catching exceptions, as the adapter says it.
+///
+/// The adapter says in its answer to `initialize` which exceptions it can
+/// catch and what they are called. The person picks the ones the program is
+/// to stop on, and the editor tells the adapter with
+/// `setExceptionBreakpoints`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExceptionFilter {
+    /// The name the adapter knows the filter by.
+    ///
+    /// This is the name that goes into the request.
+    #[serde(default)]
+    pub filter: String,
+    /// The name a person reads.
+    #[serde(default)]
+    pub label: String,
+    /// What the filter is about, said under its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Whether the filter is on to begin with.
+    #[serde(default)]
+    pub default: bool,
+    /// Whether a condition may be given for this filter.
+    #[serde(default, rename = "supportsCondition")]
+    pub supports_condition: bool,
+}
+
+/// The ways of catching exceptions that the adapter offers.
+///
+/// The adapter says them in its answer to the hello: it is the one that
+/// knows which exceptions it can catch. An adapter that says nothing has
+/// no exceptions to catch.
+pub fn the_exception_filters_of(hello: &Value) -> Vec<ExceptionFilter> {
+    let Some(list) = hello
+        .get("capabilities")
+        .and_then(|capabilities| capabilities.get("exceptionBreakpointFilters"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|one| serde_json::from_value(one.clone()).ok())
+        .filter(|filter: &ExceptionFilter| !filter.filter.is_empty())
+        .collect()
+}
+
+/// A function the program is to stop in.
+///
+/// It is not a line in a file: the adapter knows the name of the function
+/// and stops when it comes to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct FunctionBreakpoint {
+    /// The name of the function.
+    pub name: String,
+    /// The condition that has to be true for the program to stop there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    /// How many times the function has to be reached before it stops there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hit_condition: Option<String>,
+}
+
+/// A variable the program is to stop at when it changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct DataBreakpoint {
+    /// The name the adapter gave the variable.
+    pub data_id: String,
+    /// When the program stops there: when it is read, when it is written,
+    /// or both.
+    #[serde(rename = "accessType", skip_serializing_if = "Option::is_none")]
+    pub access_type: Option<String>,
+    /// The condition that has to be true for the program to stop there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    /// How many times it has to change before the program stops there.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hit_condition: Option<String>,
 }
 

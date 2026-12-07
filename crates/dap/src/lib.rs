@@ -198,6 +198,12 @@ enum Pending {
     SetVariable(Sender<Result<SetVariableResult, DapError>>),
     /// The answer of `evaluate` is the worth of the expression.
     Evaluation(Sender<Result<EvaluateResult, DapError>>),
+    /// The answer of `evaluate` for a watched expression.
+    ///
+    /// A watched expression has an answer of its own: the person sees the
+    /// worth of the expression next to it, and not in the transcript of the
+    /// adapter.
+    Watch(Sender<Result<EvaluateResult, DapError>>),
     /// The answer of `completions` is the list of the names that are on offer.
     Completions(Sender<Result<Vec<CompletionItem>, DapError>>),
 }
@@ -438,6 +444,12 @@ pub struct Client {
     thread_events: Receiver<ThreadEvent>,
     set_variables: Receiver<Result<SetVariableResult, DapError>>,
     evaluations: Receiver<Result<EvaluateResult, DapError>>,
+    /// The answers of the watched expressions.
+    ///
+    /// A watched expression has an answer of its own: the person sees the
+    /// worth of the expression next to it, and not in the transcript of the
+    /// adapter.
+    watch_evaluations: Receiver<Result<EvaluateResult, DapError>>,
     completions: Receiver<Result<Vec<CompletionItem>, DapError>>,
     /// What the client knows about the threads of the program.
     ///
@@ -469,6 +481,7 @@ struct Senders {
     thread_events: Sender<ThreadEvent>,
     set_variables: Sender<Result<SetVariableResult, DapError>>,
     evaluations: Sender<Result<EvaluateResult, DapError>>,
+    watch_evaluations: Sender<Result<EvaluateResult, DapError>>,
     completions: Sender<Result<Vec<CompletionItem>, DapError>>,
 }
 
@@ -502,6 +515,7 @@ impl Client {
         let (thread_event_sender, thread_events) = channel();
         let (set_variable_sender, set_variables) = channel();
         let (evaluation_sender, evaluations) = channel();
+        let (watch_evaluation_sender, watch_evaluations) = channel();
         let (completion_sender, completions) = channel();
         let senders = Senders {
             hello: hello_sender,
@@ -515,6 +529,7 @@ impl Client {
             thread_events: thread_event_sender,
             set_variables: set_variable_sender,
             evaluations: evaluation_sender,
+            watch_evaluations: watch_evaluation_sender,
             completions: completion_sender,
         };
         let pending: Arc<Mutex<HashMap<i64, Pending>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -559,6 +574,7 @@ impl Client {
             thread_events,
             set_variables,
             evaluations,
+            watch_evaluations,
             completions,
             thread_state,
             ready,
@@ -652,6 +668,7 @@ impl Client {
                 }),
                 condition: breakpoint.condition.clone(),
                 hit_condition: breakpoint.hit_condition.clone(),
+                log_message: breakpoint.log_message.clone(),
             })
             .collect();
         let lines: Vec<u32> = breakpoints.iter().map(|breakpoint| breakpoint.line).collect();
@@ -784,15 +801,97 @@ impl Client {
     /// The expression is in the language of the program that is being
     /// debugged: the adapter is the one that knows it.
     pub fn evaluate(&self, expression: &str, frame_id: i64) -> Result<(), DapError> {
+        self.evaluate_in(expression, frame_id, "repl")
+    }
+
+    /// Asks the adapter what an expression is worth, in a certain place.
+    ///
+    /// The place says why the question is asked: `repl` for the line of the
+    /// console, `watch` for a watched expression, `hover` for the mouse
+    /// that is over the text. The adapter may answer differently in each
+    /// of them.
+    pub fn evaluate_in(
+        &self,
+        expression: &str,
+        frame_id: i64,
+        context: &str,
+    ) -> Result<(), DapError> {
         self.request(
             "evaluate",
             json!({
                 "expression": expression,
                 "frameId": frame_id,
-                "context": "repl",
+                "context": context,
             }),
             Some(Pending::Evaluation(self.evaluations_sender())),
         )
+    }
+
+    /// Asks the adapter what a watched expression is worth.
+    ///
+    /// The answer goes to a channel of its own: the person sees the worth
+    /// of the expression next to it, and not in the transcript of the
+    /// adapter.
+    pub fn evaluate_a_watch(
+        &self,
+        expression: &str,
+        frame_id: i64,
+    ) -> Result<(), DapError> {
+        self.request(
+            "evaluate",
+            json!({
+                "expression": expression,
+                "frameId": frame_id,
+                "context": "watch",
+            }),
+            Some(Pending::Watch(self.watch_evaluations_sender())),
+        )
+    }
+
+    /// Tells the adapter which exceptions the program is to stop on.
+    ///
+    /// The names are the ones the adapter gave in its answer to the hello:
+    /// the editor does not make them up. A filter that is not in the list
+    /// is one the adapter does not know.
+    pub fn set_exception_breakpoints(&self, filters: &[String]) -> Result<(), DapError> {
+        self.request(
+            "setExceptionBreakpoints",
+            json!({ "filters": filters }),
+            None,
+        )
+    }
+
+    /// Tells the adapter which functions the program is to stop in.
+    pub fn set_function_breakpoints(
+        &self,
+        breakpoints: &[crate::protocol::FunctionBreakpoint],
+    ) -> Result<(), DapError> {
+        self.request(
+            "setFunctionBreakpoints",
+            json!({ "breakpoints": breakpoints }),
+            None,
+        )
+    }
+
+    /// Tells the adapter which variables the program is to stop at when
+    /// they change.
+    pub fn set_data_breakpoints(
+        &self,
+        breakpoints: &[crate::protocol::DataBreakpoint],
+    ) -> Result<(), DapError> {
+        self.request(
+            "setDataBreakpoints",
+            json!({ "breakpoints": breakpoints }),
+            None,
+        )
+    }
+
+    /// Asks the adapter to start the program over.
+    ///
+    /// The adapter decides what that means: some of them start the program
+    /// again, some of them say that they cannot.
+    pub fn restart(&self) -> Result<(), DapError> {
+        self.request("restart", json!({}), None)
     }
 
     /// Sets the worth of a variable.
@@ -951,6 +1050,11 @@ impl Client {
         drain(&self.evaluations)
     }
 
+    /// The answers of the requests for the worth of a watched expression.
+    pub fn drain_watch_evaluations(&self) -> Vec<Result<EvaluateResult, DapError>> {
+        drain(&self.watch_evaluations)
+    }
+
     /// The answers of the requests for the names that are on offer.
     pub fn drain_completions(&self) -> Vec<Result<Vec<CompletionItem>, DapError>> {
         drain(&self.completions)
@@ -1066,6 +1170,12 @@ impl Client {
     /// expression.
     fn evaluations_sender(&self) -> Sender<Result<EvaluateResult, DapError>> {
         self.senders.evaluations.clone()
+    }
+
+    /// A channel for the answers of the requests for the worth of a watched
+    /// expression.
+    fn watch_evaluations_sender(&self) -> Sender<Result<EvaluateResult, DapError>> {
+        self.senders.watch_evaluations.clone()
     }
 
     /// A channel for the answers of the requests for the names that are on
@@ -1262,6 +1372,12 @@ fn dispatch(
                     });
                 }
                 Pending::Evaluation(sender) => {
+                    let _ = sender.send(match error {
+                        Some(error) => Err(error),
+                        None => read_one(&body),
+                    });
+                }
+                Pending::Watch(sender) => {
                     let _ = sender.send(match error {
                         Some(error) => Err(error),
                         None => read_one(&body),
