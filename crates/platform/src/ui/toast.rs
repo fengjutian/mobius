@@ -96,9 +96,9 @@ impl Severity {
     /// The color of that kind of message.
     pub fn color(self, theme: &Palette) -> Color {
         match self {
-            Severity::Info => theme.text.info_foreground,
-            Severity::Warning => theme.text.warning_foreground,
-            Severity::Error => theme.text.error_foreground,
+            Severity::Info => theme.window.info_foreground,
+            Severity::Warning => theme.window.warning_foreground,
+            Severity::Error => theme.window.error_foreground,
         }
     }
 }
@@ -177,6 +177,20 @@ impl Toasts {
 
     /// Says something, with buttons on it.
     pub fn say_with_buttons(&mut self, text: &str, severity: Severity, buttons: Vec<ToastButton>) {
+        let until = Some(Instant::now() + severity.lifetime());
+        self.say_until(text, severity, until, buttons);
+    }
+
+    /// Says something, and says when it goes away on its own.
+    ///
+    /// `None` means that the message stays until it is closed by hand.
+    pub fn say_until(
+        &mut self,
+        text: &str,
+        severity: Severity,
+        until: Option<Instant>,
+        buttons: Vec<ToastButton>,
+    ) {
         // The same thing said twice in a row is said once: a message that
         // repeats itself over and over is a message nobody reads.
         if let Some((said, at)) = &self.last
@@ -189,7 +203,7 @@ impl Toasts {
             text: text.to_owned(),
             severity,
             buttons,
-            until: Some(Instant::now() + severity.lifetime()),
+            until,
         };
         self.last = Some((text.to_owned(), Instant::now()));
         self.history.insert(0, toast.clone());
@@ -279,20 +293,25 @@ impl Toasts {
     }
 
     /// Picks the message after this one.
+    ///
+    /// Only the messages that the list shows are walked through: a message
+    /// that is not on the screen is not a message the keyboard can be on.
     pub fn pick_next(&mut self) {
-        if self.history.is_empty() {
+        let count = self.history.len().min(CENTER_VISIBLE);
+        if count == 0 {
             return;
         }
-        self.picked = (self.picked + 1) % self.history.len();
+        self.picked = (self.picked + 1) % count;
     }
 
     /// Picks the message before this one.
     pub fn pick_previous(&mut self) {
-        if self.history.is_empty() {
+        let count = self.history.len().min(CENTER_VISIBLE);
+        if count == 0 {
             return;
         }
         self.picked = if self.picked == 0 {
-            self.history.len() - 1
+            count - 1
         } else {
             self.picked - 1
         };
@@ -502,8 +521,9 @@ fn draw_one(
     theme: &Palette,
 ) {
     let color = box_.severity.color(theme);
-    // The ground of the message.
-    scene.push_quad(box_.rect, theme.window.widget_background, viewport);
+    // The ground of the message. It is drawn over the text of the window: a
+    // message that floats over the document covers the document.
+    scene.push_overlay_quad(box_.rect, theme.window.widget_background, viewport);
     // The line around it: a message that floats without a border is hard to
     // tell from the text under it.
     for edge in [
@@ -532,17 +552,22 @@ fn draw_one(
             box_.rect.size.height,
         ),
     ] {
-        scene.push_quad(edge, theme.window.widget_border, viewport);
+        scene.push_overlay_quad(edge, theme.window.widget_border, viewport);
     }
     // The bar of the kind of the message on the left: it says how loud the
     // message is without reading it.
-    scene.push_quad(
-        Rect::new(box_.rect.origin.x + 1.0, box_.rect.origin.y + 1.0, 3.0, box_.rect.size.height - 2.0),
+    scene.push_overlay_quad(
+        Rect::new(
+            box_.rect.origin.x + 1.0,
+            box_.rect.origin.y + 1.0,
+            3.0,
+            box_.rect.size.height - 2.0,
+        ),
         color,
         viewport,
     );
     // The icon of the kind of the message.
-    crate::icons::draw_by_name(
+    draw_an_icon(
         scene,
         viewport,
         Rect::new(
@@ -558,9 +583,14 @@ fn draw_one(
     let left = box_.rect.origin.x + PADDING + ICON + 8.0;
     for (number, line) in box_.lines.iter().enumerate() {
         let y = box_.rect.origin.y + PADDING + number as f32 * LINE;
-        scene.push_text(
+        scene.push_overlay_text(
             line.clone(),
-            Rect::new(left, y, (box_.rect.max_x() - left - PADDING).max(20.0), LINE),
+            Rect::new(
+                left,
+                y,
+                (box_.rect.max_x() - left - PADDING).max(20.0),
+                LINE,
+            ),
             TextStyle {
                 clip: viewport,
                 color: theme.window.list_foreground,
@@ -571,7 +601,7 @@ fn draw_one(
         );
     }
     // The cross that closes the message.
-    scene.push_text(
+    scene.push_overlay_text(
         "×".to_owned(),
         Rect::new(
             box_.close.origin.x,
@@ -589,8 +619,8 @@ fn draw_one(
     );
     // The buttons of the message.
     for (rect, title) in &box_.buttons {
-        scene.push_quad(*rect, theme.window.button_background, viewport);
-        scene.push_text(
+        scene.push_overlay_quad(*rect, theme.window.button_background, viewport);
+        scene.push_overlay_text(
             title.clone(),
             Rect::new(
                 rect.origin.x + 8.0,
@@ -609,6 +639,41 @@ fn draw_one(
     }
 }
 
+/// Draws the glyph of that name over the text of the window.
+///
+/// The icons of the editor are drawn in the layer under the text, and a
+/// message floats over the text: its icon has to be drawn in the layer over
+/// it, or the ground of the message covers it.
+fn draw_an_icon(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    rect: Rect,
+    name: &str,
+    color: Color,
+) {
+    let Some(glyph) = crate::icons::codepoint_of_name(name) else {
+        return;
+    };
+    let size = rect.size.width.min(rect.size.height).max(1.0);
+    let bounds = Rect::new(
+        rect.origin.x + (rect.size.width - size) / 2.0,
+        rect.origin.y + (rect.size.height - size) / 2.0,
+        size,
+        size,
+    );
+    scene.push_overlay_text(
+        glyph.to_string(),
+        bounds,
+        TextStyle {
+            clip: viewport,
+            color,
+            font_size: size,
+            line_height: size,
+            family: TextFamily::Icon,
+        },
+    );
+}
+
 /// Draws the list of every message the editor has said.
 pub fn draw_center(
     scene: &mut FrameScene,
@@ -620,9 +685,9 @@ pub fn draw_center(
 ) {
     let center = the_center(area, toasts);
     // The ground of the list.
-    scene.push_quad(center.rect, theme.window.quick_input_background, viewport);
+    scene.push_overlay_quad(center.rect, theme.window.quick_input_background, viewport);
     // The line on the top: the list has the keyboard.
-    scene.push_quad(
+    scene.push_overlay_quad(
         Rect::new(
             center.rect.origin.x,
             center.rect.origin.y,
@@ -633,7 +698,7 @@ pub fn draw_center(
         viewport,
     );
     // The title of the list, and the two buttons of it.
-    scene.push_text(
+    scene.push_overlay_text(
         "通知".to_owned(),
         Rect::new(
             center.rect.origin.x + PADDING,
@@ -675,15 +740,10 @@ pub fn draw_center(
             );
         }
         let color = toast.severity.color(theme);
-        crate::icons::draw_by_name(
+        draw_an_icon(
             scene,
             viewport,
-            Rect::new(
-                rect.origin.x,
-                rect.origin.y + 4.0,
-                ICON,
-                ICON,
-            ),
+            Rect::new(rect.origin.x, rect.origin.y + 4.0, ICON, ICON),
             toast.severity.icon(),
             color,
         );
@@ -715,8 +775,8 @@ fn draw_a_button(
     title: &str,
     theme: &Palette,
 ) {
-    scene.push_quad(rect, theme.window.button_background, viewport);
-    scene.push_text(
+    scene.push_overlay_quad(rect, theme.window.button_background, viewport);
+    scene.push_overlay_text(
         title.to_owned(),
         Rect::new(
             rect.origin.x + 8.0,
@@ -873,6 +933,34 @@ mod tests {
     }
 
     #[test]
+    fn a_message_that_is_given_no_time_stays_until_it_is_closed() {
+        let mut toasts = Toasts::default();
+        toasts.say_until("不走", Severity::Info, None, Vec::new());
+        assert_eq!(toasts.the_visible().len(), 1);
+        assert!(
+            !toasts.expire(Instant::now() + Duration::from_secs(3600)),
+            "it does not go away on its own"
+        );
+        assert_eq!(toasts.the_visible().len(), 1, "it is still there");
+    }
+
+    #[test]
+    fn the_keys_walk_through_the_messages_that_the_list_shows() {
+        let mut toasts = Toasts::default();
+        for number in 0..(CENTER_VISIBLE + 2) {
+            toasts.say(&format!("第 {number} 句"), Severity::Info);
+        }
+        toasts.open();
+        for _ in 0..(CENTER_VISIBLE + 2) {
+            toasts.pick_next();
+        }
+        assert!(
+            toasts.picked < CENTER_VISIBLE,
+            "the keyboard stays on a message that is on the screen"
+        );
+    }
+
+    #[test]
     fn the_list_counts_what_has_not_been_read_until_it_is_opened() {
         let mut toasts = Toasts::default();
         toasts.say("第一句", Severity::Info);
@@ -1000,9 +1088,12 @@ mod tests {
             &mut measurer,
             &theme(),
         );
-        assert!(!scene.quads.is_empty(), "the ground of the message is drawn");
         assert!(
-            scene.glyph_runs.iter().any(|run| run.text.contains("看得见")),
+            !scene.overlay_quads.is_empty(),
+            "the ground of the message is drawn over the window"
+        );
+        assert!(
+            scene.overlay_glyph_runs.iter().any(|run| run.text.contains("看得见")),
             "the text of the message is written"
         );
     }
@@ -1023,7 +1114,7 @@ mod tests {
             &theme(),
         );
         assert!(
-            scene.glyph_runs.iter().any(|run| run.text.contains("通知")),
+            scene.overlay_glyph_runs.iter().any(|run| run.text.contains("通知")),
             "the title of the list is written"
         );
     }

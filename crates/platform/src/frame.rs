@@ -891,6 +891,34 @@ pub(crate) fn build_scene(
         theme,
     );
 
+    // The messages float in the corner of the window, above the status bar.
+    // The list of the messages takes the corner when it is open: two things
+    // in the same corner is one thing too many.
+    let area = Rect::new(
+        0.0,
+        0.0,
+        size.width,
+        layout.status_bar.origin.y.max(0.0),
+    );
+    toast::draw(
+        &mut scene,
+        viewport,
+        area,
+        chrome.toasts,
+        &mut ui_measurer,
+        theme,
+    );
+    if chrome.toasts.center_open {
+        toast::draw_center(
+            &mut scene,
+            viewport,
+            area,
+            chrome.toasts,
+            &mut ui_measurer,
+            theme,
+        );
+    }
+
     // The question the window is asking is drawn last, over everything.
     if let Some(prompt) = chrome.prompt {
         push_prompt(&mut scene, viewport, size, prompt, theme);

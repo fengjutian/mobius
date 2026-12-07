@@ -69,7 +69,8 @@
 | 第 16 批 | P2-12 终端：profile · 多实例 · shell integration | ✅ 已补 |
 | 第 17 批 | P2-13 DAP：异常断点 · 日志点 · restart · watch 面板 | ✅ 已补 |
 | 第 18 批 | P2-14 扩展贡献点：keybindings · configuration · debuggers · taskDefinitions | ✅ 已补 |
-| 未动 | P2-15 ～ P2-23 | ⬜ 未做 |
+| 第 19 批 | P2-15 Toast：角上的消息 · 自动过期 · 通知中心 | ✅ 已补 |
+| 未动 | P2-16 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -108,7 +109,7 @@
 
 做了六条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、P2-2（context key 与 when 表达式）、
 P2-8（设置作用域：Folder 层 + settings.json 原文入口）、P2-5（文件树）与 P2-4（快速打开的前缀）。
-P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-14 也已补上，剩下的 P2-15 ～ P2-23 一条未动。
+P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-15 也已补上，剩下的 P2-16 ～ P2-23 一条未动。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
@@ -126,7 +127,7 @@ P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-14 也已补上，剩下的 P2-15 ～
 | P2-12 | **终端单实例、无 profile、无 shell integration** | 原来：`lib.rs` 的 `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:288` 硬编码 `cmd.exe`/`sh` | ✅ **profile**：读 `terminal.integrated.profiles.<平台>` 与 `terminal.integrated.defaultProfile.<平台>`（键名与 VS Code 一样），命令「**选择默认终端…**」把选中的名字写进用户的 `settings.json`；编辑器自己也会**找到机器上的 shell**（Windows 上是 PowerShell / 命令提示符 / Git Bash / WSL）并标成「自动找到的」；**多实例**：终端可以开好几个，面板上方一行标签写着各自是哪一个，点一下就换过去，命令「**新建终端**」再开一个；**shell integration**：按 VS Code 的 `OSC 633` 序列与 shell 对话，认得出**一条命令什么时候结束、退出码是几、当前在哪个目录**（bash 与 PowerShell 注入脚本，脚本被 Windows 的执行策略拒绝时照样能开终端，只是没有集成） | `vs/platform/terminal/common/terminalProfiles.ts` |
 | P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | ✅ **异常断点**：适配器在握手里说它能抓哪些异常（`capabilities.exceptionBreakpointFilters`），调试侧栏**照它说的列**（`☑`/`☐`，点一下开关），开哪些会发给适配器，**它不认的名字说出来**；**日志点**：断点上按 **Ctrl+Alt+F9** 写一句「记什么」，程序**不停**在那儿、只把这句话写下来（侧栏断点行写着「记「…」」）；**函数断点**：侧栏「函数断点 · 点这里加」写函数名；**监视**：侧栏「监视 · 点这里加」写表达式，程序**每停一次**就把值算出来显示在旁边；**restart**：命令「**重新启动调试**」（Ctrl+Shift+F5），能不能重启是适配器说了算，说不行就把原因说出来；`source` 协议层本来就有（栈帧与断点都带文件） | `vs/workbench/contrib/debug/browser/debugService.ts:1235` |
 | P2-14 | **扩展贡献点窄** | `crates/extensions/src/compat.rs:371` 只有 commands/views/menus/themes/languages/snippets/grammars；没有 keybindings/configuration/debuggers/taskDefinitions | ✅ **四种新贡献点都读了**（清单的字段名跟 VS Code 一样）：**键位**（`contributes.keybindings`）放在扩展自己的命令上，**人自己写的键最大**；**设置**（`contributes.configuration`）进设置页自己的「扩展」分类里，改了写进用户的 `settings.json`，种类改不了的**说出来**；**调试器**（`contributes.debuggers`）由 `launch.json` 里的 `"type"` 点名，谁带来那种种类谁来调，`type` 也发给适配器；**任务类型**（`contributes.taskDefinitions`）由 `tasks.json` 里的 `"type"` 点名，任务自己的字段**交给扩展**，`required` 里的字段少了就说出来 | `vs/workbench/services/extensions/common/extensionsRegistry.ts` |
-| P2-15 | **无 Toast / 通知中心** | 所有反馈都走状态栏单行 `self.status`（`lib.rs:2002` `refuse`）；`toast`/`notification` 在 `crates/platform/src` 零命中 | — | `vs/workbench/browser/parts/notifications/notificationsToasts.ts` |
+| P2-15 | **无 Toast / 通知中心** | 原来：所有反馈都走状态栏单行 `self.status`（`lib.rs:2002` `refuse`）；`toast`/`notification` 在 `crates/platform/src` 零命中 | ✅ **角上的消息**（`crates/platform/src/ui/toast.rs`）：编辑器说的话浮在窗口右下角，**最多三条**，**按种类自动过期**（提示 10 秒 / 警告 12 秒 / 错误 15 秒，与 VS Code 的 `PURGE_TIMEOUT` 一样）；左边一道颜色条加图标说清多严重，右上角一个叉关掉它；**消息上可以带按钮**，按钮写的是**命令 id**，按下就跑那条命令；**通知中心**：状态栏最右边一个**铃铛**（有没读过的消息时是 `bell-dot`，不打扰时是 `bell-slash`），点开是**所有消息的列表**（新的在上面），`↑`/`↓` 走，`Enter` 跑选中那条的第一个按钮，`Esc` 关掉，列表上有「**全部清除**」与「**不打扰**」两个按钮；`refuse()`（编辑器拒绝一件事）现在**同时**升起一条错误消息；命令 id 与 VS Code 一样（`notifications.showList` / `notifications.hideList` / `notifications.toggleList` / `notifications.clearAll` / `notifications.toggleDoNotDisturbMode`） | `vs/workbench/browser/parts/notifications/notificationsToasts.ts` |
 | P2-16 | **面包屑只有路径，没有符号层级** | `crates/platform/src/editor/breadcrumbs.rs:1` 的 `Crumb` 只有 label/path/file | — | `vs/workbench/browser/parts/editor/breadcrumbsModel.ts` |
 | P2-17 | **没有可访问性层** | `crates/platform/src` 搜 `accessibility`/`aria-label` 零命中；渲染是自绘 `FrameScene`，无语义树 | — | `vs/platform/accessibility/browser/accessibleView.ts` |
 | P2-18 | **四个语言能力缺席** | `textDocument/documentLink`、`textDocument/foldingRange`、`textDocument/selectionRange`、`textDocument/documentColor` 全部零命中（折叠目前只靠 Tree-sitter） | — | `vs/editor/contrib/links/browser/getLinks.ts` |
@@ -150,14 +151,15 @@ P2-5 文件树多选与角标：**已全部补完**——多选与键盘导航�
 「fuzzy 搜索与最近使用」「改键落盘」「context key 与 when 表达式」与「设置作用域」。）
 
 **第 3 批（生态与工程化）**
-P2-9 Git hunk 级 · P2-10 提交信息框 · P2-11 任务系统 · P2-12 终端 · P2-13 DAP · P2-14 扩展贡献点：**这六条已补**——hunk 级暂存、
+P2-9 Git hunk 级 · P2-10 提交信息框 · P2-11 任务系统 · P2-12 终端 · P2-13 DAP · P2-14 扩展贡献点 · P2-15 Toast：**这七条已补**——hunk 级暂存、
 三方 diff、amend/merge/rebase/stash 见上面「Git：一处一处地暂存」与「Git：分支之间的事」，
 提交说明的生成与复用见上面「提交说明：生成与复用」，任务文件、依赖与问题匹配器
 见下面「任务：文件里写的任务」，终端的 profile、多实例与 shell integration
 见下面「终端：选哪个 shell、开几个、命令到哪儿了」，调试的异常断点、日志点、监视与重新启动
 见下面「调试：异常断点、日志点、监视与重新启动」，扩展的四种新贡献点
-见下面「扩展：键位、设置、调试器与任务类型」。
-剩下：P2-15～P2-23（Toast · 面包屑 · 可访问性 · 文件监听 · 热退出隔离 · save participant）。
+见下面「扩展：键位、设置、调试器与任务类型」，角上的消息与通知中心
+见下面「通知：角上的消息与通知中心」。
+剩下：P2-16～P2-23（面包屑 · 可访问性 · 语言能力 · 文件监听 · 热退出隔离 · 格式化时机 · save participant）。
 
 ---
 
@@ -776,6 +778,50 @@ VS Code 的提交框（`scmService.ts` 的 `SCMInput`）有两件我们原来一
 - 扩展的设置**编辑器改得了**（在设置页里），扩展自己**还读不到**
   （还没有 `workspace/configuration` 这个方法）。
 
+### 通知：角上的消息与通知中心
+
+原来编辑器说的话只有一条路：状态栏中间那一行 `self.status`。下一件事一说，
+上一句就没了——「保存不了这个文件」和「好了」长得一模一样。现在分成两层：
+
+**角上的消息（toast）**——`crates/platform/src/ui/toast.rs`
+
+- 浮在窗口**右下角**、状态栏**上面**，最多**三条**（VS Code 的
+  `MAX_NOTIFICATIONS = 3`）：角落里堆满消息的角落是读不了的角落。
+- **按种类自动过期**：提示 10 秒、警告 12 秒、错误 15 秒——VS Code 的
+  `PURGE_TIMEOUT` 就是这三个数，**越严重待得越久**，因为看漏了的人需要时间读。
+- 左边一道**颜色条**加一个图标说清多严重（`info` / `warning` / `error`），
+  右上角一个**叉**关掉它。
+- **消息上可以带按钮**，按钮写的是**命令 id**，按下就跑那条命令。按钮与画它
+  的地方是同一处算出来的（`the_boxes`），所以**画在哪儿就点在哪儿**。
+- 同一句话**连着说两次只算一次**（半秒之内）：重复的消息是没人读的消息。
+
+**通知中心**——状态栏最右边一个**铃铛**（`status_bar::Bell`）
+
+- 图标跟 VS Code 一样：没消息是 `bell`，有没读过的消息是 `bell-dot`，
+  不打扰时是 `bell-slash` / `bell-slash-dot`。
+- 点开是**所有消息的列表**（新的在上面）：`↑`/`↓` 走，`Enter` 跑选中那条的
+  第一个按钮，`Esc` 关掉。列表上有「**全部清除**」与「**不打扰**」两个按钮。
+- **打开列表就算读过了**：没读过的条数归零（VS Code 的 `newNotificationsCount`
+  在打开中心时清零）。
+- **不打扰**时消息**照写不误**，只是**不浮在角上**。
+
+**接进编辑器的地方**
+
+- `refuse()`（编辑器拒绝一件事）现在**同时**升起一条错误消息。
+- 资源管理器里删掉文件之后，角上会浮一条消息，**带一个「撤销」按钮**，按钮
+  跑的就是 `explorer.undoDelete`。
+- 命令 id 与 VS Code 一样：`notifications.showList` / `notifications.hideList` /
+  `notifications.toggleList` / `notifications.clearAll` /
+  `notifications.toggleDoNotDisturbMode`。
+
+**和 VS Code 不一样的地方**
+
+- 消息的**按钮**跑命令时**不再问命令的 `when` 条件**：按钮是编辑器递到人
+  手里的**提议**，人接了提议，命令就跑。命令自己该说的话照说
+  （`run_the_command` 与 `run_named_command` 分开了）。
+- VS Code 的通知中心有**来源**（source）这一层，我们的消息没有来源，
+  列表里只有消息本身。
+
 ### 片段：同编号的占位符一起填
 
 VS Code 的 `OneSnippet` 把占位符**按编号分组**
@@ -859,6 +905,9 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
   taskDefinitions；编辑器那一侧在 `crates/platform/src/services/extension_host.rs`
   （`keybindings_of` / `settings_of` / `debuggers_of` / `task_definitions_of`）。
   见上面「扩展：键位、设置、调试器与任务类型」。
+- **角上的消息与通知中心**：**已经补上了**（`crates/platform/src/ui/toast.rs`
+  的 `Toasts` / `Severity` / `ToastButton`，`status_bar::Bell` 的铃铛，
+  `lib.rs` 的 `refuse` → 错误消息）。见上面「通知：角上的消息与通知中心」。
 
 ### 资源管理器：键盘、多选、菜单、撤销删除
 

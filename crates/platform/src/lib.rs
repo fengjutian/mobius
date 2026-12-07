@@ -2488,6 +2488,158 @@ impl NativeApplication {
         self.toasts.say(message, severity);
     }
 
+    /// The area the messages float over: everything above the status bar.
+    fn the_area_of_the_messages(&self, size: Size) -> Rect {
+        let layout = self.window_layout(size);
+        Rect::new(
+            0.0,
+            0.0,
+            size.width,
+            layout.status_bar.origin.y.max(0.0),
+        )
+    }
+
+    /// Opens or closes the list of the messages.
+    fn toggle_the_list_of_the_messages(&mut self) {
+        if self.toasts.center_open {
+            self.close_the_list_of_the_messages();
+        } else {
+            self.open_the_list_of_the_messages();
+        }
+    }
+
+    /// Opens the list of the messages.
+    fn open_the_list_of_the_messages(&mut self) {
+        self.toasts.open();
+        self.status = Some("通知中心打开了".to_owned());
+    }
+
+    /// Closes the list of the messages.
+    fn close_the_list_of_the_messages(&mut self) {
+        self.toasts.close();
+        self.status = Some("通知中心关掉了".to_owned());
+    }
+
+    /// What the editor says about the quiet mode.
+    fn the_said_of_the_quiet_mode(&self) -> String {
+        if self.toasts.do_not_disturb {
+            "不打扰模式开了：消息只写下来，不浮在角上".to_owned()
+        } else {
+            "不打扰模式关了".to_owned()
+        }
+    }
+
+    /// Handles a click on the messages or on the list of them.
+    ///
+    /// It says whether the click was one of them: a click that is not on a
+    /// message belongs to the thing under it.
+    fn press_a_message(&mut self, cursor: Point, size: Size) -> bool {
+        // The list of the messages is over the window: while it is open it
+        // takes the click, and a click outside of it closes it.
+        if self.toasts.center_open {
+            let area = self.the_area_of_the_messages(size);
+            let center = toast::the_center(area, &self.toasts);
+            match toast::hit_center(&center, cursor) {
+                Some(toast::CenterHit::Clear) => {
+                    self.toasts.clear();
+                    self.status = Some("消息都清掉了".to_owned());
+                }
+                Some(toast::CenterHit::Quiet) => {
+                    self.toasts.do_not_disturb = !self.toasts.do_not_disturb;
+                    let said = self.the_said_of_the_quiet_mode();
+                    self.status = Some(said);
+                }
+                Some(toast::CenterHit::Row(index)) => {
+                    // A message that is taken off the list is a message that
+                    // the person has dealt with.
+                    self.toasts.forget(index);
+                }
+                None => {
+                    self.toasts.close();
+                }
+            }
+            return true;
+        }
+        // The bell of the messages is in the bar at the bottom of the window.
+        let layout = self.window_layout(size);
+        let bar = self.status_bar_text();
+        if let Some(bell) = bar.the_bell(layout.status_bar)
+            && bell.contains(cursor)
+        {
+            self.toggle_the_list_of_the_messages();
+            return true;
+        }
+        // The messages themselves.
+        let area = self.the_area_of_the_messages(size);
+        let mut fallback = codeweaver_ui::MonospaceMeasurer::new(8.0);
+        let mut shaped = self
+            .renderer
+            .as_mut()
+            .map(|renderer| RendererMeasurer::new(renderer, TextFamily::SansSerif));
+        let measurer: &mut dyn codeweaver_ui::TextMeasurer = match shaped.as_mut() {
+            Some(shaped) => shaped,
+            None => &mut fallback,
+        };
+        let boxes = toast::the_boxes(area, &self.toasts, measurer);
+        match toast::hit_toast(&boxes, cursor) {
+            Some(toast::ToastHit::Button(index, number)) => {
+                let command = self
+                    .toasts
+                    .the_visible()
+                    .get(index)
+                    .and_then(|toast| toast.buttons.get(number))
+                    .map(|button| button.command.clone());
+                self.toasts.dismiss(index);
+                if let Some(command) = command {
+                    self.run_the_command(&command);
+                }
+            }
+            Some(toast::ToastHit::Close(index)) => self.toasts.dismiss(index),
+            None => return false,
+        }
+        true
+    }
+
+    /// Handles the keys of the list of the messages.
+    ///
+    /// The list takes every key while it is open: a key that is typed into
+    /// the document is not a key of the list.
+    fn handle_the_list_of_the_messages<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+        if !self.toasts.center_open {
+            return false;
+        }
+        match key {
+            Key::Named(NamedKey::Escape) => {
+                self.toasts.close();
+                self.status = Some("通知中心关掉了".to_owned());
+            }
+            Key::Named(NamedKey::ArrowDown) => self.toasts.pick_next(),
+            Key::Named(NamedKey::ArrowUp) => self.toasts.pick_previous(),
+            Key::Named(NamedKey::Enter) => {
+                // The first button of the message that is picked runs: a
+                // message that offers something offers it here too.
+                let command = self
+                    .toasts
+                    .the_picked()
+                    .and_then(|toast| toast.buttons.first())
+                    .map(|button| button.command.clone());
+                if let Some(command) = command {
+                    self.run_the_command(&command);
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// Takes away the messages whose time is up.
+    ///
+    /// It says whether anything went: the window has to be drawn again when
+    /// something went, or a message that should have gone stays on the screen.
+    fn pump_the_messages(&mut self) -> bool {
+        self.toasts.expire(std::time::Instant::now())
+    }
+
     /// Writes the status into the log, when the status has changed.
     ///
     /// The status line is where the editor says what it did, so it is the
@@ -9026,6 +9178,12 @@ impl NativeApplication {
             self.press_quick_open(cursor, size);
             return;
         }
+        // The messages float over the window, and the bell of them is in the
+        // bar at the bottom: a click on either of them is not a click on the
+        // document.
+        if self.press_a_message(cursor, size) {
+            return;
+        }
         let layout = self.window_layout(size);
         if !self.a_modal_is_open() && let Some(edge) = panel_edge_at(&layout, cursor) {
             self.layout_state.resizing_panel = Some(edge);
@@ -15266,7 +15424,21 @@ impl NativeApplication {
                     }
                 }
                 said.extend(failed.iter().map(|failure| format!("删除失败：{failure}")));
-                self.status = Some(said.join("；"));
+                let text = said.join("；");
+                self.status = Some(text.clone());
+                // The file that went into the trash can come back: the message
+                // says so, and the button on it is the way back.
+                if !text.is_empty() {
+                    if failed.is_empty() {
+                        self.toasts.say_with_buttons(
+                            &text,
+                            toast::Severity::Info,
+                            vec![toast::ToastButton::new("撤销", "explorer.undoDelete")],
+                        );
+                    } else {
+                        self.announce(&text, toast::Severity::Warning);
+                    }
+                }
                 None
             }
         };
@@ -18172,6 +18344,16 @@ impl NativeApplication {
             });
             return false;
         }
+        self.run_the_command(id)
+    }
+
+    /// Runs a command that is allowed to run.
+    ///
+    /// The condition of the command is not asked again here: a button of a
+    /// message is an offer that the person took, and a command that is
+    /// offered is run. The command itself still says so when it cannot do
+    /// what it promises.
+    fn run_the_command(&mut self, id: &str) -> bool {
         // The command that ran is written down when the person allows it.
         self.settings_state.telemetry.record(
             telemetry::Event::new("command.run", telemetry::Kind::Usage).with("command", id),
@@ -18375,6 +18557,17 @@ impl NativeApplication {
             }
             "view.problemsPanel" => self.select_bottom_tab(BottomTab::Problems),
             "view.outputPanel" => self.select_bottom_tab(BottomTab::Output),
+            "notifications.showList" => self.open_the_list_of_the_messages(),
+            "notifications.hideList" => self.close_the_list_of_the_messages(),
+            "notifications.toggleList" => self.toggle_the_list_of_the_messages(),
+            "notifications.clearAll" => {
+                self.toasts.clear();
+                self.status = Some("消息都清掉了".to_owned());
+            }
+            "notifications.toggleDoNotDisturbMode" => {
+                self.toasts.do_not_disturb = !self.toasts.do_not_disturb;
+                self.status = Some(self.the_said_of_the_quiet_mode());
+            }
             "terminal.runCommand" => {
                 self.panels_state.command_box = Some(CommandBox::new());
                 self.status = Some("写命令，回车就跑，Esc 取消".to_owned());
@@ -20819,6 +21012,12 @@ impl ApplicationHandler for NativeApplication {
         {
             self.ask_the_windows_to_be_drawn();
         }
+        // The messages go away on their own: the window has to wake up to take
+        // them off the screen, or a message that should have gone stays there.
+        if self.pump_the_messages()
+        {
+            self.ask_the_windows_to_be_drawn();
+        }
         // The search runs on a thread of its own, so the window has to wake
         // up to hear what it found.
         if self.pump_search()
@@ -21307,6 +21506,11 @@ impl ApplicationHandler for NativeApplication {
                 }
                 // While the window is asking a question, it takes every key.
                 if self.handle_prompt_key(&event.logical_key.as_ref()) {
+                    window.request_redraw();
+                    return;
+                }
+                // The list of the messages takes every key while it is open.
+                if self.handle_the_list_of_the_messages(&event.logical_key.as_ref()) {
                     window.request_redraw();
                     return;
                 }
@@ -21905,6 +22109,7 @@ impl ApplicationHandler for NativeApplication {
                         agent: &self.agent_state,
                         explorer_focus: self.explorer_state.explorer_focus,
                         status,
+                        toasts: &self.toasts,
                         sidebar: self.layout_state.sidebar.clone(),
                         sidebar_title,
                         translator: &self.settings_state.translator,
@@ -35696,6 +35901,123 @@ mod tests {
             index.entries.iter().any(|entry| entry.name == "answer"),
             "the symbol of the project is in it"
         );
+    }
+
+    #[test]
+    fn a_mistake_is_said_in_the_corner_of_the_window() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.refuse("保存不了这个文件");
+        assert_eq!(
+            app.toasts.the_visible().len(),
+            1,
+            "the mistake is on the screen"
+        );
+        assert_eq!(app.toasts.the_visible()[0].text, "保存不了这个文件");
+        // The bell says that there is something that has not been read.
+        let bar = app.status_bar_text();
+        let bell = bar.bell.expect("the bar has a bell");
+        assert_eq!(bell.unread, 1);
+    }
+
+    #[test]
+    fn the_bell_of_the_messages_opens_the_list_of_them() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.refuse("一件事");
+        let size = Size::new(1280.0, 800.0);
+        let layout = app.window_layout(size);
+        let bar = app.status_bar_text();
+        let bell = bar.the_bell(layout.status_bar).expect("the bar has a bell");
+        let middle = Point {
+            x: bell.origin.x + bell.size.width / 2.0,
+            y: bell.origin.y + bell.size.height / 2.0,
+        };
+        assert!(app.press_a_message(middle, size), "the click was on the bell");
+        assert!(app.toasts.center_open, "the list of the messages is open");
+        assert_eq!(app.toasts.the_unread(), 0, "the person has seen them");
+
+        // A click outside of the list closes it.
+        assert!(app.press_a_message(Point { x: 10.0, y: 10.0 }, size));
+        assert!(!app.toasts.center_open, "the list is closed");
+    }
+
+    #[test]
+    fn the_button_of_a_message_runs_the_command_it_names() {
+        let directory = scratch_dir("toast-button");
+        let file = directory.join("main.rs");
+        fs::write(&file, "one\n").expect("the file is written");
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        // The size is remembered in the file of the check, not in the file of
+        // the person who runs the checks.
+        app.settings_state.settings_path = Some(directory.join("settings.json"));
+
+        app.toasts.say_with_buttons(
+            "点我",
+            toast::Severity::Info,
+            vec![toast::ToastButton::new("放大", "view.zoomIn")],
+        );
+        let size = Size::new(1280.0, 800.0);
+        let area = app.the_area_of_the_messages(size);
+        let mut measurer = MonospaceMeasurer::new(8.0);
+        let boxes = toast::the_boxes(area, &app.toasts, &mut measurer);
+        let (rect, title) = &boxes[0].buttons[0];
+        assert_eq!(title, "放大");
+        let middle = Point {
+            x: rect.origin.x + rect.size.width / 2.0,
+            y: rect.origin.y + rect.size.height / 2.0,
+        };
+        assert!(app.press_a_message(middle, size), "the button was pressed");
+        assert_eq!(
+            app.settings_state.zoom.percent, 110.0,
+            "the command of the button ran"
+        );
+        assert!(
+            app.toasts.the_visible().is_empty(),
+            "the message went away with its button"
+        );
+    }
+
+    #[test]
+    fn the_messages_go_away_when_their_time_is_up() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.announce("一会儿就没了", toast::Severity::Info);
+        assert_eq!(app.toasts.the_visible().len(), 1);
+        assert!(!app.pump_the_messages(), "the time is not up yet");
+        // The time of the message is up: it goes, and the list keeps it.
+        app.toasts.say_until(
+            "时间到了",
+            toast::Severity::Info,
+            Some(std::time::Instant::now() - std::time::Duration::from_secs(1)),
+            Vec::new(),
+        );
+        assert!(app.pump_the_messages(), "the message went");
+        assert_eq!(app.toasts.the_visible().len(), 1);
+        assert_eq!(
+            app.toasts.the_history().len(),
+            2,
+            "the list of the messages keeps them"
+        );
+    }
+
+    #[test]
+    fn the_quiet_mode_keeps_the_messages_off_the_screen() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.run_named_command("notifications.toggleDoNotDisturbMode");
+        assert!(app.toasts.do_not_disturb, "the quiet mode is on");
+        app.refuse("一件事");
+        assert!(
+            app.toasts.the_visible().is_empty(),
+            "the message does not float in the corner"
+        );
+        assert_eq!(app.toasts.the_history().len(), 1, "but it is written down");
+    }
+
+    #[test]
+    fn the_list_of_the_messages_is_opened_by_a_command() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        assert!(app.run_named_command("notifications.showList"));
+        assert!(app.toasts.center_open);
+        assert!(app.run_named_command("notifications.hideList"));
+        assert!(!app.toasts.center_open);
     }
 }
 

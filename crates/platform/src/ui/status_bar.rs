@@ -8,7 +8,7 @@
 //! text of the document is the thing the person looks at, and a bar above it
 //! pushes the text down.
 
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
 use codeweaver_ui::TextMeasurer;
 
 use crate::theme::Palette;
@@ -174,6 +174,7 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codeweaver_render::Point;
     use codeweaver_ui::MonospaceMeasurer;
 
     /// The colors of the window, as the default theme gives them.
@@ -268,7 +269,7 @@ mod tests {
             ..StatusBar::default()
         };
         let bell = bar.the_bell(rect).expect("the bar has a bell");
-        assert!(bell.contains(Point { x: 1270.0, y: 788.0 }));
+        assert!(bell.contains(Point { x: 1260.0, y: 788.0 }));
         assert!(!bell.contains(Point { x: 1200.0, y: 788.0 }));
     }
 }

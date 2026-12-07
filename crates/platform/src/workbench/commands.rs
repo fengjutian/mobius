@@ -722,6 +722,18 @@ pub fn default_registry() -> CommandRegistry {
         command("view.fullscreen", "切换全屏", "视图", "alt+f11", When::Always),
         command("view.problemsPanel", "底部面板：问题", "视图", "alt+shift+p", When::Always),
         command("view.outputPanel", "底部面板：输出", "视图", "alt+shift+u", When::Always),
+        // The commands of the messages. Their ids are the ones of VS Code, so
+        // that a key that is written for VS Code finds the same thing here.
+        plain_command("notifications.showList", "显示通知", "通知", When::Always),
+        plain_command("notifications.hideList", "隐藏通知", "通知", When::Always),
+        plain_command("notifications.toggleList", "显示或隐藏通知", "通知", When::Always),
+        plain_command("notifications.clearAll", "清除所有通知", "通知", When::Always),
+        plain_command(
+            "notifications.toggleDoNotDisturbMode",
+            "切换不打扰模式",
+            "通知",
+            When::Always,
+        ),
         command("terminal.runCommand", "运行命令…", "终端", "ctrl+shift+u", When::Always),
         command("task.build", "运行构建任务", "终端", "ctrl+shift+b", When::HasFile),
         plain_command("task.run", "运行任务…", "终端", When::HasFile),
@@ -1082,6 +1094,10 @@ mod tests {
         // The two commands of the tasks are the same: "run the task" and
         // "run the test task" open a list of what there is, and VS Code gives
         // them no key either.
+        //
+        // The five commands of the messages are the same: VS Code opens the
+        // list of the messages with the bell in the bar at the bottom, and
+        // gives the commands of it no key either.
         let without_a_key = [
             "workbench.openSettingsJson",
             "workbench.openWorkspaceSettingsJson",
@@ -1091,6 +1107,11 @@ mod tests {
             "task.test",
             "terminal.new",
             "terminal.selectProfile",
+            "notifications.showList",
+            "notifications.hideList",
+            "notifications.toggleList",
+            "notifications.clearAll",
+            "notifications.toggleDoNotDisturbMode",
         ];
         assert!(
             registry.all().iter().all(|command| {
