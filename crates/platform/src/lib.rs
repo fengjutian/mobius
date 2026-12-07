@@ -155,6 +155,8 @@ mod app_core;
 mod app_modal;
 #[path = "app/handler.rs"]
 mod app_handler;
+#[path = "app/window_events.rs"]
+mod app_window_events;
 
 use std::{
     collections::{BTreeMap, VecDeque},
