@@ -84,6 +84,7 @@ pub mod index_process;
 #[path = "services/shell.rs"] mod shell;
 #[path = "ui/sidebar.rs"] mod sidebar;
 #[path = "ui/status_bar.rs"] mod status_bar;
+#[path = "ui/toast.rs"] mod toast;
 #[path = "ui/symbol_panel.rs"] mod symbol_panel;
 #[path = "services/task.rs"] mod task;
 #[path = "services/problem_matcher.rs"] mod problem_matcher;
@@ -1518,6 +1519,12 @@ pub struct NativeApplication {
     workspace: Workspace,
     /// The last save or load error, shown in the status line.
     status: Option<String>,
+    /// The messages that float over the window.
+    ///
+    /// Everything the editor has to say goes through here: a message that is
+    /// only in the status bar is a message that is gone as soon as the next
+    /// one comes.
+    toasts: toast::Toasts,
     /// The theme the window is drawn with.
     ///
     /// The colors of the window come from it: a theme says what every
@@ -2373,6 +2380,7 @@ impl NativeApplication {
             modifiers: ModifiersState::default(),
             workspace,
             status,
+            toasts: toast::Toasts::default(),
             cursor: None,
             clicks: Clicks::default(),
             wheel_remainder: 0.0,
