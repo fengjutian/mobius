@@ -171,6 +171,29 @@
     ],
     "grammars": [
       { "language": "rust", "path": "./queries/rust.scm" }
+    ],
+    "keybindings": [
+      { "key": "ctrl+alt+f", "command": "rust-tools.format" }
+    ],
+    "configuration": {
+      "title": "Rust Tools",
+      "properties": {
+        "rust-tools.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "保存的时候检查"
+        }
+      }
+    },
+    "debuggers": [
+      { "type": "rust-tools", "label": "Rust Tools", "program": "./adapter.js", "runtime": "node" }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "rust-tools",
+        "properties": { "program": { "type": "string" } },
+        "required": [ "program" ]
+      }
     ]
   }
 }
@@ -212,6 +235,22 @@
 | `contributes.snippets[].path` | 字符串 | **是** | 片段文件，**扩展文件夹里的相对路径** | 整个清单不用 |
 | `contributes.grammars[].language` | 字符串 | **是** | 查询是给哪个语言的 | 整个清单不用 |
 | `contributes.grammars[].path` | 字符串 | **是** | 查询文件，**扩展文件夹里的相对路径** | 整个清单不用 |
+| `contributes.keybindings[].key` | 字符串 | **是** | 键，写法跟 VS Code 一样（`"ctrl+shift+p"`） | 整个清单不用 |
+| `contributes.keybindings[].command` | 字符串 | **是** | 这个键跑哪条命令 | 整个清单不用 |
+| `contributes.keybindings[].when` | 字符串 | 否 | 什么时候这个键才跑它的命令（VS Code 的条件写法） | 当作没写 |
+| `contributes.configuration.properties.<名字>.type` | 字符串 | 否 | 设置的种类：`boolean`、`string`、`number`、`array`、`object` | 当作没写（当成 `string`） |
+| `contributes.configuration.properties.<名字>.default` | 任何 JSON | 否 | 没人说话时它值多少 | 当作没写 |
+| `contributes.configuration.properties.<名字>.description` | 字符串 | 否 | 这个设置是干什么的 | 当作没写 |
+| `contributes.configuration.properties.<名字>.enum` | 数组 | 否 | 它能取哪几个值 | 当作没写 |
+| `contributes.debuggers[].type` | 字符串 | **是** | 调试器的名字，`launch.json` 里的 `"type"` 点名它 | 整个清单不用 |
+| `contributes.debuggers[].label` | 字符串 | 否 | 人读的名字（没有就用 `type`） | 当作没写 |
+| `contributes.debuggers[].program` | 字符串 | 否 | 适配器的程序，**扩展文件夹里的相对路径** | **没有程序就不算调试器**，说出来 |
+| `contributes.debuggers[].runtime` | 字符串 | 否 | 适配器跑在哪个程序里（`node`） | 当作没写 |
+| `contributes.debuggers[].runtimeArgs` | 字符串数组 | 否 | 那个程序的参数 | 当作没写 |
+| `contributes.debuggers[].initialConfigurations` | 数组 | 否 | 可以写进 `launch.json` 的配置 | 当作没写 |
+| `contributes.taskDefinitions[].type` | 字符串 | **是** | 任务类型的名字，`tasks.json` 里的 `"type"` 点名它 | 整个清单不用 |
+| `contributes.taskDefinitions[].properties` | 对象 | 否 | 这种任务可以有哪些字段 | 当作没写 |
+| `contributes.taskDefinitions[].required` | 字符串数组 | 否 | 这种任务**必须**有的字段 | 当作没写 |
 
 还有几条**容器和菜单的规矩**：
 
@@ -233,6 +272,59 @@
 | **语言** `languages` | 哪些文件是哪个语言 | 编辑器的 **tree-sitter 语法是编进二进制里的**，扩展不能临时加一门新语言。所以这里说的是**关联**：`.rsx` 是 Rust。**编辑器不认识的语言被拒**，并且说清楚为什么 |
 | **片段** `snippets` | 一批代码片段 | 片段文件是 **VS Code 片段 JSON** 的形状（`名字 → { prefix, body, description }`）。片段**并进补全列表**：语言服务器的建议和扩展的片段是**同一个列表**。没有语言服务器的时候，片段自己就是那个列表 |
 | **语法** `grammars` | 额外的着色规则 | 查询文件是 **tree-sitter 查询**（`.scm`）。它的 captures **加在**语言自己的查询**后面**：扩展给某种语言多上一点色，不动原来那些颜色 |
+
+### 四种新的贡献点：键位、设置、调试器、任务类型
+
+这四种写的是 VS Code 的形状，但**编辑器怎么用它们**，是这里说的。
+
+**键位 `keybindings`**
+
+- 键的写法跟 VS Code 一样（`"ctrl+shift+p"`），`when` 也是 VS Code 的条件写法；
+- 这个键**放在扩展自己的命令上**：命令已经在命令表里了，键也就在那儿；
+- **命令已经有键的时候，扩展的键不夺它**——编辑器自己的键不被扩展拿走；
+- **人自己写的键最大**：`keybindings.json` 里的键在扩展的键**之后**放上去，
+  所以人写的键赢；
+- 键读不出来、或者命令不在，**说出来**，不是悄悄丢掉。
+
+**设置 `configuration`**
+
+- 设置出现在**设置页**里自己的一个分类（**扩展**）下面，名字就是清单里的名字；
+- `type` 决定它怎么改：`boolean` 是开关，`number` 是数字，`string` 是文本，
+  有 `enum` 的是一张**选择的单子**；
+- 改它**写进用户的 `settings.json`**，键就是设置的名字；
+- `default` 是没人说话时它值多少；
+- **种类是编辑器改不了的（`array`、`object`）就说出来**，那个设置**不上页面**——
+  改了却没反应的设置比没有更坏；
+- **一个设置的名字属于一个扩展**：先来的赢，后来的被说出来。
+
+**调试器 `debuggers`**
+
+- `launch.json` 里的 `"type"` 点名的是**调试器的种类**：带来那种种类的扩展，
+  就是它来调试；
+- 适配器的程序是**扩展文件夹里的相对路径**；`runtime` 说它跑在哪个程序里
+  （`node`），那**适配器是那个程序的第一个参数**；
+- **没有 `program` 的调试器不算调试器**：没有东西可以启动，说出来；
+- 一种种类**属于一个扩展**：先来的赢；
+- 配置里点名的种类**没有扩展带来**，编辑器**说出来**并且不启动；
+- `type` **也会发给适配器**（DAP 的 `launch` 请求里有 `type`）。
+
+**任务类型 `taskDefinitions`**
+
+- `tasks.json` 里的 `"type"` 点名的是**任务的种类**；
+- 这种任务**可以没有 `command`**：跑它的是扩展，不是编辑器；
+- 任务里**不是编辑器自己的字段**（`script` 之类）**交给扩展**：它们是
+  扩展要的东西；
+- `required` 里的字段**必须有**，少了就说出来——扩展跑不了它；
+- 任务的 `command` 说**扩展的哪条命令**来跑它；
+- 一种种类**属于一个扩展**：先来的赢。
+
+**和 VS Code 不一样的地方**
+
+- VS Code 用「任务提供者」跑自定义任务（`Tasks.registerTaskProvider`），
+  编辑器**还没有那个 API**：这里的做法是**任务里的 `command` 点名扩展的命令**，
+  任务自己的字段作为**参数**交给它；
+- 扩展的**设置**编辑器自己**改得了**（在设置页里），扩展自己**读不到**
+  （还没有 `workspace/configuration` 这个方法）。
 
 ### 清单是严格的：错一处，整个清单不用
 
@@ -677,7 +769,7 @@ upgrade_from_registry(市场地址, 扩展 id, 扩展目录, 已装的那一个,
 | # | 没做的 | 今天是什么样 |
 |---|---|---|
 | 1 | **降级已装的扩展** | 升级只往新的走。市场里的版本不比装着的新的，就**不升** |
-| 2 | **语言服务器、调试适配器** | 这两样不在 v0.3 契约里：扩展不能替编辑器起语言服务器或调试适配器 |
+| 2 | **语言服务器** | 语言服务器不在 v0.3 契约里：扩展不能替编辑器起语言服务器。**调试适配器现在可以了**：扩展用 `contributes.debuggers` 带来一个，`launch.json` 里的 `"type"` 点名它 |
 | 3 | **扩展带一门新语言** | 编辑器的 tree-sitter 语法是**编进二进制里**的。扩展能说「`.rsx` 是 Rust」，但不能加一门编辑器不认识的语言 |
 | 4 | **扩展带一个新语法** | 扩展加的是**查询**（着色规则），不是语法本身 |
 | 5 | **Wasm 模块的 CPU 与内存限额** | 模块能空转占 CPU，也能在关停时被 epoch 中断。限额还没做 |

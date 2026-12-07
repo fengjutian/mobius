@@ -68,7 +68,8 @@
 | 第 15 批 | P2-11 任务系统：tasks.json + dependsOn + problemMatcher | ✅ 已补 |
 | 第 16 批 | P2-12 终端：profile · 多实例 · shell integration | ✅ 已补 |
 | 第 17 批 | P2-13 DAP：异常断点 · 日志点 · restart · watch 面板 | ✅ 已补 |
-| 未动 | P2-14 ～ P2-23 | ⬜ 未做 |
+| 第 18 批 | P2-14 扩展贡献点：keybindings · configuration · debuggers · taskDefinitions | ✅ 已补 |
+| 未动 | P2-15 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -107,7 +108,7 @@
 
 做了六条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、P2-2（context key 与 when 表达式）、
 P2-8（设置作用域：Folder 层 + settings.json 原文入口）、P2-5（文件树）与 P2-4（快速打开的前缀）。
-P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-13 也已补上，剩下的 P2-14 ～ P2-23 一条未动。
+P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-14 也已补上，剩下的 P2-15 ～ P2-23 一条未动。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
@@ -124,7 +125,7 @@ P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-13 也已补上，剩下的 P2-14 ～
 | P2-11 | **任务系统只有一个「构建」按钮** | 原来：`crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | ✅ 读 `<工程>/.vscode/tasks.json`（VS Code 的字段：`label`/`type`/`command`/`args`/`options.cwd`/`group`/`dependsOn`/`dependsOrder`/`problemMatcher`/`presentation`）；命令「**运行任务…**」列出它们，**`dependsOn` 的任务先跑**（递归），**`problemMatcher` 把任务输出里的问题读出来**放进「问题」面板（内置 `$rustc`/`$gcc`/`$tsc`/`$eslint-compact`/`$eslint-stylish`/`$go`/`$msCompile`，也能在文件里自己写正则）；`group.isDefault` 的那个是 Ctrl+Shift+B 跑的，没有文件时仍按 manifest 猜 cargo/npm/go | `vs/workbench/contrib/tasks/browser/taskService.ts` |
 | P2-12 | **终端单实例、无 profile、无 shell integration** | 原来：`lib.rs` 的 `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:288` 硬编码 `cmd.exe`/`sh` | ✅ **profile**：读 `terminal.integrated.profiles.<平台>` 与 `terminal.integrated.defaultProfile.<平台>`（键名与 VS Code 一样），命令「**选择默认终端…**」把选中的名字写进用户的 `settings.json`；编辑器自己也会**找到机器上的 shell**（Windows 上是 PowerShell / 命令提示符 / Git Bash / WSL）并标成「自动找到的」；**多实例**：终端可以开好几个，面板上方一行标签写着各自是哪一个，点一下就换过去，命令「**新建终端**」再开一个；**shell integration**：按 VS Code 的 `OSC 633` 序列与 shell 对话，认得出**一条命令什么时候结束、退出码是几、当前在哪个目录**（bash 与 PowerShell 注入脚本，脚本被 Windows 的执行策略拒绝时照样能开终端，只是没有集成） | `vs/platform/terminal/common/terminalProfiles.ts` |
 | P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | ✅ **异常断点**：适配器在握手里说它能抓哪些异常（`capabilities.exceptionBreakpointFilters`），调试侧栏**照它说的列**（`☑`/`☐`，点一下开关），开哪些会发给适配器，**它不认的名字说出来**；**日志点**：断点上按 **Ctrl+Alt+F9** 写一句「记什么」，程序**不停**在那儿、只把这句话写下来（侧栏断点行写着「记「…」」）；**函数断点**：侧栏「函数断点 · 点这里加」写函数名；**监视**：侧栏「监视 · 点这里加」写表达式，程序**每停一次**就把值算出来显示在旁边；**restart**：命令「**重新启动调试**」（Ctrl+Shift+F5），能不能重启是适配器说了算，说不行就把原因说出来；`source` 协议层本来就有（栈帧与断点都带文件） | `vs/workbench/contrib/debug/browser/debugService.ts:1235` |
-| P2-14 | **扩展贡献点窄** | `crates/extensions/src/compat.rs:371` 只有 commands/views/menus/themes/languages/snippets/grammars；没有 keybindings/configuration/debuggers/taskDefinitions | — | `vs/workbench/api/common/extHostLanguageFeatures.ts` |
+| P2-14 | **扩展贡献点窄** | `crates/extensions/src/compat.rs:371` 只有 commands/views/menus/themes/languages/snippets/grammars；没有 keybindings/configuration/debuggers/taskDefinitions | ✅ **四种新贡献点都读了**（清单的字段名跟 VS Code 一样）：**键位**（`contributes.keybindings`）放在扩展自己的命令上，**人自己写的键最大**；**设置**（`contributes.configuration`）进设置页自己的「扩展」分类里，改了写进用户的 `settings.json`，种类改不了的**说出来**；**调试器**（`contributes.debuggers`）由 `launch.json` 里的 `"type"` 点名，谁带来那种种类谁来调，`type` 也发给适配器；**任务类型**（`contributes.taskDefinitions`）由 `tasks.json` 里的 `"type"` 点名，任务自己的字段**交给扩展**，`required` 里的字段少了就说出来 | `vs/workbench/services/extensions/common/extensionsRegistry.ts` |
 | P2-15 | **无 Toast / 通知中心** | 所有反馈都走状态栏单行 `self.status`（`lib.rs:2002` `refuse`）；`toast`/`notification` 在 `crates/platform/src` 零命中 | — | `vs/workbench/browser/parts/notifications/notificationsToasts.ts` |
 | P2-16 | **面包屑只有路径，没有符号层级** | `crates/platform/src/editor/breadcrumbs.rs:1` 的 `Crumb` 只有 label/path/file | — | `vs/workbench/browser/parts/editor/breadcrumbsModel.ts` |
 | P2-17 | **没有可访问性层** | `crates/platform/src` 搜 `accessibility`/`aria-label` 零命中；渲染是自绘 `FrameScene`，无语义树 | — | `vs/platform/accessibility/browser/accessibleView.ts` |
@@ -149,13 +150,14 @@ P2-5 文件树多选与角标：**已全部补完**——多选与键盘导航�
 「fuzzy 搜索与最近使用」「改键落盘」「context key 与 when 表达式」与「设置作用域」。）
 
 **第 3 批（生态与工程化）**
-P2-9 Git hunk 级 · P2-10 提交信息框 · P2-11 任务系统 · P2-12 终端 · P2-13 DAP：**这五条已补**——hunk 级暂存、
+P2-9 Git hunk 级 · P2-10 提交信息框 · P2-11 任务系统 · P2-12 终端 · P2-13 DAP · P2-14 扩展贡献点：**这六条已补**——hunk 级暂存、
 三方 diff、amend/merge/rebase/stash 见上面「Git：一处一处地暂存」与「Git：分支之间的事」，
 提交说明的生成与复用见上面「提交说明：生成与复用」，任务文件、依赖与问题匹配器
 见下面「任务：文件里写的任务」，终端的 profile、多实例与 shell integration
 见下面「终端：选哪个 shell、开几个、命令到哪儿了」，调试的异常断点、日志点、监视与重新启动
-见下面「调试：异常断点、日志点、监视与重新启动」。
-剩下：P2-14 扩展贡献点。
+见下面「调试：异常断点、日志点、监视与重新启动」，扩展的四种新贡献点
+见下面「扩展：键位、设置、调试器与任务类型」。
+剩下：P2-15～P2-23（Toast · 面包屑 · 可访问性 · 文件监听 · 热退出隔离 · save participant）。
 
 ---
 
@@ -724,6 +726,56 @@ VS Code 的提交框（`scmService.ts` 的 `SCMInput`）有两件我们原来一
 - **数据断点目前只有协议层**（`setDataBreakpoints` 与请求方法），
   **没有「右键一个变量加断点」的完整链路**——这是还没做的部分，别当成已有。
 
+### 扩展：键位、设置、调试器与任务类型
+
+原来扩展只能加**命令、视图、菜单、主题、语言、片段、语法**七种东西。
+现在多了四种，每一种都**真的用上了**。
+
+**键位（`contributes.keybindings`）**
+
+- 键的写法跟 VS Code 一样（`"ctrl+shift+p"`），`when` 也是 VS Code 的条件写法；
+- 这个键**放在扩展自己的命令上**：命令已经在命令表里了，键也就在那儿；
+- **命令已经有键的时候，扩展的键不夺它**——编辑器自己的键不被扩展拿走；
+- **人自己写的键最大**：`keybindings.json` 里的键在扩展的键**之后**放上去；
+- 键读不出来、或者命令不在，**说出来**，不是悄悄丢掉。
+
+**设置（`contributes.configuration`）**
+
+- 设置页里多了一个分类：**扩展**；
+- `type` 决定它怎么改：`boolean` 是开关、`number` 是数字、`string` 是文本，
+  有 `enum` 的是一张**选择的单子**；
+- 改它**写进用户的 `settings.json`**，键就是设置的名字；
+- **种类是编辑器改不了的（`array`、`object`）就说出来**，那个设置**不上页面**
+  ——改了却没反应的设置比没有更坏；
+- **一个设置的名字属于一个扩展**：先来的赢，后来的被说出来。
+
+**调试器（`contributes.debuggers`）**
+
+- `launch.json` 里的 `"type"` 点名的是**调试器的种类**：带来那种种类的扩展，
+  就是它来调试；
+- 适配器的程序在**扩展自己的文件夹里**；`runtime` 说它跑在哪个程序里（`node`），
+  **适配器是那个程序的第一个参数**；
+- **没有 `program` 的调试器不算调试器**：没有东西可以启动，说出来；
+- 一种种类**属于一个扩展**：先来的赢；
+- 配置里点名的种类**没有扩展带来**，编辑器**说出来**并且**不启动**；
+- `type` **也发给适配器**（DAP 的 `launch` 请求里有 `type`）。
+
+**任务类型（`contributes.taskDefinitions`）**
+
+- `tasks.json` 里的 `"type"` 点名的是**任务的种类**；
+- 这种任务**可以没有 `command`**：跑它的是扩展，不是编辑器；
+- 任务里**不是编辑器自己的字段**（`script` 之类）**交给扩展**——它们是扩展要的；
+- `required` 里的字段**必须有**，少了就说出来——扩展跑不了它；
+- 任务的 `command` 说**扩展的哪条命令**来跑它。
+
+**和 VS Code 不一样的地方**
+
+- VS Code 跑自定义任务靠「任务提供者」（`Tasks.registerTaskProvider`），
+  我们**还没有那个 API**：这里是**任务里的 `command` 点名扩展的命令**，
+  任务自己的字段作为**参数**交给它；
+- 扩展的设置**编辑器改得了**（在设置页里），扩展自己**还读不到**
+  （还没有 `workspace/configuration` 这个方法）。
+
 ### 片段：同编号的占位符一起填
 
 VS Code 的 `OneSnippet` 把占位符**按编号分组**
@@ -802,6 +854,11 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
   `crates/platform/src/workbench/recent.rs` 的 `recent.json`）。命令面板、快速打开、
   补全三处都按 fuzzy 分数排；空查询时最近用过的置顶。见上面「fuzzy 搜索与最近使用」。
   快速打开的 `>`/`:` 前缀**也已经补上了**，见上面「快速打开的前缀」。
+- **扩展的贡献点**：`crates/extensions/src/manifest.rs` 现在读 commands / views / menus /
+  themes / languages / snippets / grammars **和** keybindings / configuration / debuggers /
+  taskDefinitions；编辑器那一侧在 `crates/platform/src/services/extension_host.rs`
+  （`keybindings_of` / `settings_of` / `debuggers_of` / `task_definitions_of`）。
+  见上面「扩展：键位、设置、调试器与任务类型」。
 
 ### 资源管理器：键盘、多选、菜单、撤销删除
 
