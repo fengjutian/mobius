@@ -799,6 +799,163 @@ pub fn commit(root: &Path, message: &str) -> Result<String, String> {
     )
 }
 
+/// Changes the message of the last commit.
+///
+/// The commit is made again with the new message: what it changed stays the
+/// same, only what it says about it is different.
+pub fn amend(root: &Path, message: &str) -> Result<String, String> {
+    run(
+        root,
+        &[
+            "commit".to_owned(),
+            "--amend".to_owned(),
+            "-m".to_owned(),
+            message.to_owned(),
+        ],
+    )
+}
+
+/// Puts the changes that are not committed away.
+///
+/// The changes go into a place of their own and the working copy goes back to
+/// what the last commit says. The name of the place is given, so that it can
+/// be found again later.
+pub fn stash(root: &Path, message: Option<&str>) -> Result<String, String> {
+    match message {
+        Some(message) => run(
+            root,
+            &[
+                "stash".to_owned(),
+                "push".to_owned(),
+                "-m".to_owned(),
+                message.to_owned(),
+            ],
+        ),
+        None => run(root, &["stash".to_owned(), "push".to_owned()]),
+    }
+}
+
+/// Takes the changes that were put away back.
+pub fn stash_pop(root: &Path) -> Result<String, String> {
+    run(root, &["stash".to_owned(), "pop".to_owned()])
+}
+
+/// What was put away.
+pub fn stashes(root: &Path) -> Result<Vec<GitStash>, String> {
+    let output = run(root, &["stash".to_owned(), "list".to_owned()])?;
+    Ok(parse_stashes(&output))
+}
+
+/// One thing that was put away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitStash {
+    /// The name of it: `stash@{0}` is the newest one.
+    pub reference: String,
+    /// What it says.
+    pub message: String,
+}
+
+/// Reads what was put away out of what git said.
+///
+/// Git writes one line for each thing: the name of it, then what it says
+/// about it.
+pub fn parse_stashes(output: &str) -> Vec<GitStash> {
+    let mut stashes = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        let Some((reference, message)) = line.split_once(": ") else {
+            continue;
+        };
+        stashes.push(GitStash {
+            reference: reference.to_owned(),
+            message: message.to_owned(),
+        });
+    }
+    stashes
+}
+
+/// Merges a branch into the branch that is checked out.
+///
+/// A merge that cannot be done is said so: the files that are in the way are
+/// left with the marks of the conflict in them, and the merge can be taken
+/// back with [`abort_the_merge`].
+pub fn merge(root: &Path, branch: &str) -> Result<String, String> {
+    run(
+        root,
+        &[
+            "merge".to_owned(),
+            "--no-edit".to_owned(),
+            branch.to_owned(),
+        ],
+    )
+}
+
+/// Takes back a merge that did not finish.
+pub fn abort_the_merge(root: &Path) -> Result<String, String> {
+    run(root, &["merge".to_owned(), "--abort".to_owned()])
+}
+
+/// Puts the branch that is checked out on top of another branch.
+///
+/// The commits of the branch that is checked out are taken off and put on top
+/// of the other branch, one by one. A rebase that cannot be done is said so,
+/// and it can be taken back with [`abort_the_rebase`].
+pub fn rebase(root: &Path, onto: &str) -> Result<String, String> {
+    run(root, &["rebase".to_owned(), onto.to_owned()])
+}
+
+/// Takes back a rebase that did not finish.
+pub fn abort_the_rebase(root: &Path) -> Result<String, String> {
+    run(root, &["rebase".to_owned(), "--abort".to_owned()])
+}
+
+/// The commit that two branches have in common.
+///
+/// It is the point where they parted: what each of them did since is on top
+/// of it.
+pub fn merge_base(root: &Path, ours: &str, theirs: &str) -> Result<String, String> {
+    let said = run(
+        root,
+        &[
+            "merge-base".to_owned(),
+            ours.to_owned(),
+            theirs.to_owned(),
+        ],
+    )?;
+    Ok(said.trim().to_owned())
+}
+
+/// The three sides of the change between two branches.
+///
+/// The three are told apart: what our branch did and what theirs did are two
+/// different changes, and the commit they parted at is what both of them
+/// started from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreeWays {
+    /// The commit the two branches have in common.
+    pub base: String,
+    /// What our branch changed since that commit.
+    pub ours: String,
+    /// What their branch changed since that commit.
+    pub theirs: String,
+}
+
+/// The three sides of the change between two branches.
+///
+/// What our branch did since the two parted and what their branch did are
+/// two separate diffs, and the commit they parted at is what both of them
+/// started from.
+pub fn the_three_ways(root: &Path, ours: &str, theirs: &str) -> Result<ThreeWays, String> {
+    let base = merge_base(root, ours, theirs)?;
+    let our_changes = run(root, &["diff".to_owned(), base.clone(), ours.to_owned()])?;
+    let their_changes = run(root, &["diff".to_owned(), base.clone(), theirs.to_owned()])?;
+    Ok(ThreeWays {
+        base,
+        ours: our_changes,
+        theirs: their_changes,
+    })
+}
+
 /// The branches of the repository: the ones that are here and the ones that
 /// are on the remotes.
 pub fn branches(root: &Path) -> Result<Vec<Branch>, String> {
@@ -1166,6 +1323,21 @@ pub struct GitPanel {
     pub hunks: Vec<HunkItem>,
     /// Which piece is picked, counted from the first.
     pub hunk_selected: usize,
+    /// The three sides of the change between the branch that is checked out
+    /// and the branch it is compared with.
+    ///
+    /// It is there when the two branches are compared: what our branch did
+    /// and what their branch did are two different changes, and the commit
+    /// they parted at is what both of them started from.
+    pub three_ways: Option<ThreeWays>,
+    /// The branch the three sides are the change between.
+    pub compared_with: Option<String>,
+    /// What was put away.
+    ///
+    /// The changes that are not committed can be put away and taken back
+    /// later; what is put away is kept here, so that the panel can say that
+    /// something is waiting.
+    pub stashes: Vec<GitStash>,
 }
 
 /// One piece of a change, as the panel shows it.
@@ -1202,7 +1374,36 @@ impl GitPanel {
             selected_changes: LineChanges { hunks: Vec::new() },
             hunks: Vec::new(),
             hunk_selected: 0,
+            three_ways: None,
+            compared_with: None,
+            stashes: Vec::new(),
         }
+    }
+
+    /// Reads what was put away.
+    ///
+    /// The panel says that something is waiting: the changes that are not
+    /// committed can be put away, and then they are not on the disk any more.
+    pub fn load_the_stashes(&mut self) {
+        self.stashes = stashes(&self.root).unwrap_or_default();
+    }
+
+    /// Works out the three sides of the change between the branch that is
+    /// checked out and another branch.
+    ///
+    /// What our branch did since the two parted and what their branch did
+    /// are two separate changes, and the commit they parted at is what both
+    /// of them started from.
+    pub fn compare_with(&mut self, branch: &str) -> Result<(), String> {
+        let ours = self.current_branch.clone();
+        let ours = if ours.is_empty() {
+            "HEAD".to_owned()
+        } else {
+            ours
+        };
+        self.three_ways = Some(the_three_ways(&self.root, &ours, branch)?);
+        self.compared_with = Some(branch.to_owned());
+        Ok(())
     }
 
     /// Works out the pieces of the change of the file that is picked.
@@ -1489,7 +1690,14 @@ pub fn draw_panel(
     let list = Rect::new(16.0, 16.0, LIST_WIDTH, size.height - 60.0);
     let (title, empty) = match panel.view() {
         GitView::Files => (
-            "改过的文件",
+            // What was put away is said in the title: the changes that are
+            // not on the disk any more are somewhere else, and the person
+            // has to know that they are there.
+            if panel.stashes.is_empty() {
+                "改过的文件".to_owned()
+            } else {
+                format!("改过的文件 · 放着 {} 处", panel.stashes.len())
+            },
             if panel.entries.is_empty() {
                 Some("没有改动")
             } else {
@@ -1497,7 +1705,7 @@ pub fn draw_panel(
             },
         ),
         GitView::Commits => (
-            "最近的提交",
+            "最近的提交".to_owned(),
             if panel.commits.is_empty() {
                 Some("还没有提交")
             } else {
@@ -1505,7 +1713,7 @@ pub fn draw_panel(
             },
         ),
         GitView::Branches => (
-            "分支与远端",
+            "分支与远端".to_owned(),
             if panel.branch_items.is_empty() {
                 Some("没有分支")
             } else {
@@ -1513,7 +1721,7 @@ pub fn draw_panel(
             },
         ),
         GitView::Hunks => (
-            "一处一处的改动",
+            "一处一处的改动".to_owned(),
             if panel.hunks.is_empty() {
                 Some("这个文件没有改动")
             } else {
@@ -1522,7 +1730,7 @@ pub fn draw_panel(
         ),
     };
     scene.push_text(
-        title.to_owned(),
+        title,
         Rect::new(list.origin.x, list.origin.y, list.size.width, 20.0),
         TextStyle {
             clip: viewport,
@@ -1756,33 +1964,50 @@ pub fn draw_panel(
         (size.width - LIST_WIDTH - 48.0).max(1.0),
         size.height - 60.0,
     );
-    let details = match panel.view() {
-        GitView::Branches => match (panel.selected_branch(), panel.selected_remote()) {
-            (Some(branch), _) => {
-                let mut lines = vec![format!("分支：{}", branch.name)];
-                lines.push(match branch.upstream.as_deref() {
-                    Some(upstream) => format!("跟着：{upstream}"),
-                    None => "没有跟着哪个分支".to_owned(),
-                });
-                lines.push(if branch.remote {
-                    "在远端上".to_owned()
-                } else {
-                    "在这个仓库里".to_owned()
-                });
+    let details: Vec<String> = match panel.view() {
+        GitView::Branches => {
+            // The three sides of the change are shown when the two branches
+            // are compared: they say more than the details of a branch do.
+            if let Some(three) = &panel.three_ways {
+                let mut lines = vec![format!("共同点：{}", three.base)];
+                lines.push("我们这边：".to_owned());
+                lines.extend(three.ours.lines().map(str::to_owned));
+                lines.push("他们那边：".to_owned());
+                lines.extend(three.theirs.lines().map(str::to_owned));
                 lines
+            } else {
+                match (panel.selected_branch(), panel.selected_remote()) {
+                    (Some(branch), _) => {
+                        let mut lines = vec![format!("分支：{}", branch.name)];
+                        lines.push(match branch.upstream.as_deref() {
+                            Some(upstream) => format!("跟着：{upstream}"),
+                            None => "没有跟着哪个分支".to_owned(),
+                        });
+                        lines.push(if branch.remote {
+                            "在远端上".to_owned()
+                        } else {
+                            "在这个仓库里".to_owned()
+                        });
+                        lines
+                    }
+                    (_, Some(remote)) => vec![
+                        format!("远端：{}", remote.name),
+                        format!("取回：{}", remote.fetch_url),
+                        format!("推送：{}", remote.address_to_write_to()),
+                    ],
+                    _ => Vec::new(),
+                }
             }
-            (_, Some(remote)) => vec![
-                format!("远端：{}", remote.name),
-                format!("取回：{}", remote.fetch_url),
-                format!("推送：{}", remote.address_to_write_to()),
-            ],
-            _ => Vec::new(),
-        },
+        }
         _ => Vec::new(),
     };
     scene.push_text(
         if panel.view() == GitView::Branches {
-            "详情".to_owned()
+            if panel.three_ways.is_some() {
+                "三方".to_owned()
+            } else {
+                "详情".to_owned()
+            }
         } else {
             "差别".to_owned()
         },
@@ -1876,14 +2101,13 @@ pub fn draw_panel(
 }
 
 /// The keys the panel of the changes takes.
-pub const HINT: &str = "↑↓ 挑文件 · S 暂存 · U 取消暂存 · C 提交 · L 提交记录 · Esc 关掉";
+pub const HINT: &str = "↑↓ 挑文件 · Enter 一处一处 · S 暂存 · U 取消暂存 · C 提交 · A 改上次的提交 · Z 放起来 · X 取回来 · L 提交记录 · Esc 关掉";
 
 /// The keys the panel takes when it is showing the commits.
 pub const COMMIT_HINT: &str = "↑↓ 挑提交 · Esc 回到改过的文件";
 
 /// The keys the panel takes when it is showing the branches and the remotes.
-pub const BRANCH_HINT: &str =
-    "↑↓ 挑分支 · Enter 切过去 · N 新建分支 · F 取回 · U 更新 · P 推送 · B 回到改过的文件";
+pub const BRANCH_HINT: &str = "↑↓ 挑分支 · Enter 切过去 · N 新建分支 · F 取回 · U 更新 · P 推送 · M 合并 · R 变基 · D 三方 · K 放弃 · B 回到改过的文件";
 
 /// The keys the panel takes when it is showing the pieces of a change.
 pub const HUNK_HINT: &str = "↑↓ 挑一处 · S 暂存这一处 · U 取消暂存这一处 · Esc 回到文件";
@@ -2117,6 +2341,146 @@ index f384549..67ca403 100644
         // The title says what the piece is about.
         assert_eq!(patches[0].title, "ONE");
         assert_eq!(patches[1].title, "THREE");
+    }
+
+    /// A repository with two branches that went their own ways.
+    ///
+    /// The two branches changed the same line in different ways, so that a
+    /// merge of the two cannot be done.
+    fn repository_with_two_branches(name: &str) -> Option<PathBuf> {
+        let directory = repository_with_a_commit(name)?;
+        write(&directory, "notes.txt", "one\ntwo\n");
+        run(&directory, &["add", "notes.txt"]).expect("the file is added");
+        run(&directory, &["commit", "-m", "the second one"]).expect("the commit is made");
+        let main = current_branch(&directory).expect("the branch is known");
+        // The other branch is made first: the two branches part here.
+        run(&directory, &["branch", "other"]).expect("the branch is made");
+        // The branch that is checked out changes the first line.
+        write(&directory, "notes.txt", "OURS\ntwo\n");
+        run(&directory, &["commit", "-am", "ours"]).expect("the commit is made");
+        // The other branch changes the same line in another way.
+        run(&directory, &["checkout", "other"]).expect("the branch is gone to");
+        write(&directory, "notes.txt", "THEIRS\ntwo\n");
+        run(&directory, &["commit", "-am", "theirs"]).expect("the commit is made");
+        run(&directory, &["checkout", &main]).expect("the branch is gone back to");
+        Some(directory)
+    }
+
+    /// The text of a file, with the ends of its lines made the same.
+    ///
+    /// Git writes the lines of a file the way the machine wants them: on
+    /// Windows they end with a carriage return. The checks are about what the
+    /// file says, not about how the ends of its lines are written.
+    fn the_text_of(directory: &Path, name: &str) -> String {
+        let text = std::fs::read_to_string(directory.join(name)).expect("the file is read");
+        text.replace("\r\n", "\n")
+    }
+
+    #[test]
+    fn the_message_of_the_last_commit_can_be_changed() {
+        let Some(directory) = repository_with_a_commit("git-amend") else {
+            return;
+        };
+
+        amend(&directory, "the better message").expect("the commit is made again");
+
+        let commits = commits(&directory, 1).expect("the commits are read");
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].message, "the better message");
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_changes_that_are_not_committed_can_be_put_away_and_taken_back() {
+        let Some(directory) = repository_with_a_commit("git-stash") else {
+            return;
+        };
+        write(&directory, "notes.txt", "the first line\nthe second line\n");
+
+        stash(&directory, Some("wip")).expect("the changes are put away");
+
+        // The working copy is back to what the commit says.
+        let text = the_text_of(&directory, "notes.txt");
+        assert_eq!(text, "the first line\n");
+
+        // What was put away is known.
+        let put_away = stashes(&directory).expect("what was put away is read");
+        assert_eq!(put_away.len(), 1);
+        assert_eq!(put_away[0].reference, "stash@{0}");
+        assert!(put_away[0].message.contains("wip"), "got {}", put_away[0].message);
+
+        // The changes come back.
+        stash_pop(&directory).expect("the changes are taken back");
+        let text = the_text_of(&directory, "notes.txt");
+        assert_eq!(text, "the first line\nthe second line\n");
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn what_was_put_away_is_read_out_of_what_git_said() {
+        let put_away = parse_stashes(
+            "stash@{0}: On master: wip one\nstash@{1}: On master: wip two\n",
+        );
+
+        assert_eq!(put_away.len(), 2);
+        assert_eq!(put_away[0].reference, "stash@{0}");
+        assert_eq!(put_away[0].message, "On master: wip one");
+        assert_eq!(put_away[1].reference, "stash@{1}");
+        assert_eq!(put_away[1].message, "On master: wip two");
+    }
+
+    #[test]
+    fn a_branch_can_be_merged_into_the_branch_that_is_checked_out() {
+        let Some(directory) = repository_with_two_branches("git-merge") else {
+            return;
+        };
+
+        // The two branches changed the same line: the merge cannot be done.
+        let said = merge(&directory, "other");
+        assert!(said.is_err(), "the merge is refused: {said:?}");
+
+        // The merge can be taken back.
+        abort_the_merge(&directory).expect("the merge is taken back");
+        let text = the_text_of(&directory, "notes.txt");
+        assert_eq!(text, "OURS\ntwo\n");
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_branch_that_is_checked_out_can_be_put_on_top_of_another_one() {
+        let Some(directory) = repository_with_two_branches("git-rebase") else {
+            return;
+        };
+
+        let said = rebase(&directory, "other");
+        assert!(said.is_err(), "the rebase is refused: {said:?}");
+
+        abort_the_rebase(&directory).expect("the rebase is taken back");
+        let text = the_text_of(&directory, "notes.txt");
+        assert_eq!(text, "OURS\ntwo\n");
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_three_sides_of_a_change_between_two_branches_are_told_apart() {
+        let Some(directory) = repository_with_two_branches("git-three-ways") else {
+            return;
+        };
+        let main = current_branch(&directory).expect("the branch is known");
+
+        let three = the_three_ways(&directory, &main, "other").expect("the three sides are read");
+
+        assert!(!three.base.is_empty(), "the two branches have a commit in common");
+        assert!(three.ours.contains("OURS"), "got {}", three.ours);
+        assert!(!three.ours.contains("THEIRS"), "got {}", three.ours);
+        assert!(three.theirs.contains("THEIRS"), "got {}", three.theirs);
+        assert!(!three.theirs.contains("OURS"), "got {}", three.theirs);
+
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

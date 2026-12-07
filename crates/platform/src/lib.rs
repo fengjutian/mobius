@@ -720,6 +720,12 @@ pub struct GitState {
     source_control: Option<GitStatus>,
     /// The box that asks for the message of a commit, when it is open.
     commit_box: Option<RenameBox>,
+    /// Whether the message in the box is the message of a new commit or the
+    /// new message of the last one.
+    ///
+    /// Changing the message of the last commit is a different thing from
+    /// making a commit, and the box has to know which one it is for.
+    commit_box_is_an_amend: bool,
 }
 
 /// 调试：适配器、断点、变量与调用栈、控制台与启动配置。
@@ -2192,6 +2198,7 @@ impl NativeApplication {
                 current_branch: None,
                 source_control: None,
                 commit_box: None,
+                commit_box_is_an_amend: false,
             },
 
             explorer_state: ExplorerState {
@@ -13481,6 +13488,9 @@ impl NativeApplication {
             // the file that is picked.
             panel.load_the_hunks();
         }
+        // What was put away is read here too: the panel says that something
+        // is waiting.
+        panel.load_the_stashes();
         self.load_git_diff(&mut panel)?;
         // The marks in the gutter are worked out here: git is asked about
         // every changed file once, and the answer is kept, because the marks
@@ -14650,7 +14660,34 @@ impl NativeApplication {
                             break 'keys;
                         }
                         self.git_state.commit_box = Some(RenameBox::message("提交说明"));
+                        self.git_state.commit_box_is_an_amend = false;
                         self.status = Some("写提交说明，回车确认，Esc 取消".to_owned());
+                    }
+                    Some('a') => {
+                        // The message of the last commit is changed: the
+                        // commit is made again with the new message.
+                        if view != GitView::Files {
+                            break 'keys;
+                        }
+                        self.git_state.commit_box = Some(RenameBox::message("改提交说明"));
+                        self.git_state.commit_box_is_an_amend = true;
+                        self.status = Some("写上一次提交的新说明，回车确认，Esc 取消".to_owned());
+                    }
+                    Some('z') => {
+                        // The changes that are not committed are put away.
+                        if view != GitView::Files {
+                            break 'keys;
+                        }
+                        self.stash_the_changes(&mut panel);
+                        reread = false;
+                    }
+                    Some('x') => {
+                        // What was put away is taken back.
+                        if view != GitView::Files {
+                            break 'keys;
+                        }
+                        self.take_back_the_stash(&mut panel);
+                        reread = false;
                     }
                     Some('u') => {
                         // On the branch page the key means something else:
@@ -14739,6 +14776,43 @@ impl NativeApplication {
                                 }
                             }
                         }
+                    }
+                    Some('m') => {
+                        // The branch that is picked is merged into the branch
+                        // that is checked out.
+                        if view != GitView::Branches {
+                            break 'keys;
+                        }
+                        self.merge_the_picked_branch(&mut panel);
+                        reread = false;
+                    }
+                    Some('r') => {
+                        // The branch that is checked out is put on top of the
+                        // branch that is picked.
+                        if view != GitView::Branches {
+                            break 'keys;
+                        }
+                        self.rebase_onto_the_picked_branch(&mut panel);
+                        reread = false;
+                    }
+                    Some('d') => {
+                        // The three sides of the change between the two
+                        // branches: where they parted, what ours did and what
+                        // theirs did.
+                        if view != GitView::Branches {
+                            break 'keys;
+                        }
+                        self.show_the_three_ways(&mut panel);
+                        reread = false;
+                    }
+                    Some('k') => {
+                        // A merge or a rebase that did not finish is taken
+                        // back.
+                        if view != GitView::Branches {
+                            break 'keys;
+                        }
+                        self.take_back_the_merge(&mut panel);
+                        reread = false;
                     }
                     Some('n') => {
                         // A new branch: the box asks for its name.
@@ -14867,6 +14941,147 @@ impl NativeApplication {
             }
             Err(error) => self.status = Some(format!("改动读不了：{error}")),
         }
+    }
+
+    /// Reads the panel again and puts it back.
+    ///
+    /// The file that is picked stays picked: the person is in the middle of
+    /// something and should not lose their place.
+    fn read_the_panel_again(
+        &mut self,
+        panel: &mut GitPanel,
+        root: &Path,
+        view: GitView,
+        file: usize,
+    ) {
+        if let Ok(fresh) = self.load_the_git_panel(root, view, file) {
+            *panel = fresh;
+        }
+    }
+
+    /// Puts the changes that are not committed away.
+    ///
+    /// The working copy goes back to what the last commit says, and the
+    /// changes go into a place of their own.
+    fn stash_the_changes(&mut self, panel: &mut GitPanel) {
+        let root = panel.root.clone();
+        let file = panel.selected;
+        match git::stash(&root, Some("放起来的改动")) {
+            Ok(said) => {
+                let said = said.trim();
+                if said.contains("No local changes to save") {
+                    self.status = Some("没有改动可以放起来".to_owned());
+                    return;
+                }
+                self.read_the_panel_again(panel, &root, GitView::Files, file);
+                self.status = Some(format!("放起来了：{said}"));
+            }
+            Err(error) => self.status = Some(format!("放不起来：{error}")),
+        }
+    }
+
+    /// Takes the changes that were put away back.
+    fn take_back_the_stash(&mut self, panel: &mut GitPanel) {
+        let root = panel.root.clone();
+        let file = panel.selected;
+        match git::stash_pop(&root) {
+            Ok(_) => {
+                self.read_the_panel_again(panel, &root, GitView::Files, file);
+                self.status = Some("改动取回来了".to_owned());
+            }
+            Err(error) => self.status = Some(format!("取不回来：{error}")),
+        }
+    }
+
+    /// Merges the branch that is picked into the branch that is checked out.
+    ///
+    /// A merge that cannot be done leaves the files that are in the way with
+    /// the marks of the conflict in them; the panel shows them, and the merge
+    /// can be taken back with [`take_back_the_merge`].
+    fn merge_the_picked_branch(&mut self, panel: &mut GitPanel) {
+        let Some(branch) = panel.selected_branch().cloned() else {
+            self.status = Some("挑的是远端，不是分支".to_owned());
+            return;
+        };
+        let root = panel.root.clone();
+        match git::merge(&root, &branch.name) {
+            Ok(_) => {
+                if let Err(error) = panel.load_branches() {
+                    self.status = Some(format!("合并了 {}，但分支读不了：{error}", branch.name));
+                    return;
+                }
+                self.status = Some(format!("合并了 {}", branch.name));
+            }
+            Err(error) => {
+                // The merge did not finish: the files that are in the way are
+                // shown, with the marks of the conflict in them.
+                self.read_the_panel_again(panel, &root, GitView::Files, 0);
+                self.status = Some(format!("合并不了 {}：{error}", branch.name));
+            }
+        }
+    }
+
+    /// Puts the branch that is checked out on top of the branch that is
+    /// picked.
+    ///
+    /// A rebase that cannot be done leaves the commits that are in the way
+    /// alone; the rebase can be taken back with [`take_back_the_merge`].
+    fn rebase_onto_the_picked_branch(&mut self, panel: &mut GitPanel) {
+        let Some(branch) = panel.selected_branch().cloned() else {
+            self.status = Some("挑的是远端，不是分支".to_owned());
+            return;
+        };
+        let root = panel.root.clone();
+        match git::rebase(&root, &branch.name) {
+            Ok(_) => {
+                if let Err(error) = panel.load_branches() {
+                    self.status = Some(format!("变基了 {}，但分支读不了：{error}", branch.name));
+                    return;
+                }
+                self.status = Some(format!("变基到了 {}", branch.name));
+            }
+            Err(error) => {
+                self.read_the_panel_again(panel, &root, GitView::Files, 0);
+                self.status = Some(format!("变基不了 {}：{error}", branch.name));
+            }
+        }
+    }
+
+    /// Shows the three sides of the change between the two branches.
+    ///
+    /// Where the two branches parted, what our branch did since and what
+    /// their branch did since: the three are what a merge is made of.
+    fn show_the_three_ways(&mut self, panel: &mut GitPanel) {
+        let Some(branch) = panel.selected_branch().cloned() else {
+            self.status = Some("挑的是远端，不是分支".to_owned());
+            return;
+        };
+        match panel.compare_with(&branch.name) {
+            Ok(()) => {
+                let base = panel
+                    .three_ways
+                    .as_ref()
+                    .map(|three| three.base.clone())
+                    .unwrap_or_default();
+                self.status = Some(format!("跟 {} 三方比，共同点是 {base}", branch.name));
+            }
+            Err(error) => self.status = Some(format!("比不了：{error}")),
+        }
+    }
+
+    /// Takes back a merge or a rebase that did not finish.
+    fn take_back_the_merge(&mut self, panel: &mut GitPanel) {
+        let root = panel.root.clone();
+        // A merge and a rebase are taken back the same way: the files that
+        // are in the way go back to what they were.
+        let taken_back =
+            git::abort_the_merge(&root).is_ok() || git::abort_the_rebase(&root).is_ok();
+        if !taken_back {
+            self.status = Some("没有放弃得了的合并".to_owned());
+            return;
+        }
+        self.read_the_panel_again(panel, &root, GitView::Files, 0);
+        self.status = Some("合并放回来了".to_owned());
     }
 
     /// Goes to the branch that is picked.
@@ -15255,6 +15470,10 @@ impl NativeApplication {
     }
 
     /// Commits what is in the staging area.
+    ///
+    /// The message in the box may also be the new message of the last
+    /// commit: then the commit is made again with that message, and what it
+    /// changed stays the same.
     fn commit_staged(&mut self, message: &str) {
         let message = message.trim();
         if message.is_empty() {
@@ -15265,16 +15484,30 @@ impl NativeApplication {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
         };
-        match git::commit(&root, message) {
+        let amending = self.git_state.commit_box_is_an_amend;
+        let said = if amending {
+            git::amend(&root, message)
+        } else {
+            git::commit(&root, message)
+        };
+        match said {
             Ok(said) => {
                 if self.git_state.git.is_some() {
                     self.git_state.git = self.load_git_panel(&root, GitView::Files).ok();
                 } else if let Ok(status) = git::status(&root) {
                     self.git_state.source_control = Some(status);
                 }
-                self.status = Some(format!("提交了：{said}"));
+                self.status = Some(if amending {
+                    format!("改完了：{said}")
+                } else {
+                    format!("提交了：{said}")
+                });
             }
-            Err(error) => self.status = Some(format!("提交没成：{error}")),
+            Err(error) => self.status = Some(if amending {
+                format!("改不了：{error}")
+            } else {
+                format!("提交没成：{error}")
+            }),
         }
     }
 
@@ -27391,6 +27624,137 @@ mod tests {
             .expect("the commit is made");
         fs::write(&file, "ONE\ntwo\nTHREE\nfour\n").expect("the file is changed");
         Some((directory, file))
+    }
+
+    /// A repository with two branches that went their own ways.
+    ///
+    /// The two branches changed the same file in different ways, so that a
+    /// merge of the two cannot be done.
+    fn git_project_with_two_branches(name: &str) -> Option<(PathBuf, PathBuf)> {
+        let (directory, file) = git_project(name)?;
+        // The other branch is made first: the two branches part here.
+        git::run(&directory, &["branch", "other"]).expect("the branch is made");
+        // The branch that is checked out changes the file.
+        fs::write(&file, "our line\n").expect("the file is changed");
+        git::run(&directory, &["commit", "-am", "ours"]).expect("the commit is made");
+        // The other branch changes it in another way.
+        git::run(&directory, &["checkout", "other"]).expect("the branch is gone to");
+        fs::write(&file, "their line\n").expect("the file is changed");
+        git::run(&directory, &["commit", "-am", "theirs"]).expect("the commit is made");
+        git::run(&directory, &["checkout", "-"]).expect("the branch is gone back to");
+        Some((directory, file))
+    }
+
+    /// The place of the branch that is called `other` in the panel.
+    fn the_place_of_the_branch(panel: &GitPanel, name: &str) -> Option<usize> {
+        panel.branch_items.iter().position(|item| {
+            matches!(item, git::BranchItem::Branch(branch) if branch.name == name)
+        })
+    }
+
+    #[test]
+    fn the_letter_a_changes_the_message_of_the_last_commit() {
+        let Some((directory, file)) = git_project("git-amend-panel") else {
+            return;
+        };
+
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        app.open_git_panel();
+        // The letter a asks for the new message of the last commit.
+        app.handle_git_key(&character("a"), None);
+        assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
+        app.handle_git_key(&character("n"), None);
+        app.handle_git_key(&character("e"), None);
+        app.handle_git_key(&named(NamedKey::Enter), None);
+
+        let commits = git::commits(&directory, 1).expect("the commits are read");
+        assert_eq!(commits[0].message, "ne", "the message of the last commit changed");
+        // There is still only one commit: it was made again, not made twice.
+        assert_eq!(git::commits(&directory, 10).expect("the commits are read").len(), 1);
+    }
+
+    #[test]
+    fn the_letter_z_puts_the_changes_away_and_x_takes_them_back() {
+        let Some((_, file)) = git_project("git-stash-panel") else {
+            return;
+        };
+        fs::write(&file, "the second line\n").expect("the file is changed");
+
+        let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+        app.open_git_panel();
+        app.handle_git_key(&character("z"), None);
+
+        // The changes are not on the disk any more.
+        let text = fs::read_to_string(&file).expect("the file is read");
+        assert_eq!(text.replace("\r\n", "\n"), "the first line\n");
+        // The panel says that something is waiting.
+        let put_away = {
+            let panel = app.git_state.git.as_ref().expect("the panel is open");
+            panel.stashes.len()
+        };
+        assert_eq!(put_away, 1, "one thing is put away");
+
+        // The changes come back.
+        app.handle_git_key(&character("x"), None);
+        let text = fs::read_to_string(&file).expect("the file is read");
+        assert_eq!(text.replace("\r\n", "\n"), "the second line\n");
+    }
+
+    #[test]
+    fn a_branch_can_be_merged_from_the_panel() {
+        let Some((_, file)) = git_project_with_two_branches("git-merge-panel") else {
+            return;
+        };
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.open_git_panel();
+        // The letter b opens the page of the branches.
+        app.handle_git_key(&character("b"), None);
+        let place = {
+            let panel = app.git_state.git.as_ref().expect("the panel is open");
+            the_place_of_the_branch(panel, "other").expect("the branch is there")
+        };
+        for _ in 0..place {
+            app.handle_git_key(&named(NamedKey::ArrowDown), None);
+        }
+        // The letter m merges the branch that is picked.
+        app.handle_git_key(&character("m"), None);
+        let status = app.status.clone().unwrap_or_default();
+        assert!(status.contains("合并不了"), "got {status}");
+
+        // The merge that did not finish can be taken back.
+        app.handle_git_key(&character("b"), None);
+        app.handle_git_key(&character("k"), None);
+        let status = app.status.clone().unwrap_or_default();
+        assert!(status.contains("放回来了"), "got {status}");
+    }
+
+    #[test]
+    fn the_three_sides_are_shown_when_two_branches_are_compared() {
+        let Some((_, file)) = git_project_with_two_branches("git-three-ways-panel") else {
+            return;
+        };
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        app.open_git_panel();
+        app.handle_git_key(&character("b"), None);
+        let place = {
+            let panel = app.git_state.git.as_ref().expect("the panel is open");
+            the_place_of_the_branch(panel, "other").expect("the branch is there")
+        };
+        for _ in 0..place {
+            app.handle_git_key(&named(NamedKey::ArrowDown), None);
+        }
+        // The letter d shows the three sides of the change.
+        app.handle_git_key(&character("d"), None);
+
+        let panel = app.git_state.git.as_ref().expect("the panel is open");
+        let three = panel.three_ways.as_ref().expect("the three sides are there");
+        assert!(!three.base.is_empty(), "the two branches have a commit in common");
+        assert!(three.ours.contains("our line"), "got {}", three.ours);
+        assert!(!three.ours.contains("their line"), "got {}", three.ours);
+        assert!(three.theirs.contains("their line"), "got {}", three.theirs);
+        assert!(!three.theirs.contains("our line"), "got {}", three.theirs);
     }
 
     #[test]
