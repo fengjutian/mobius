@@ -776,6 +776,11 @@ pub struct DebugSessionState {
     breakpoint_box_line: Option<u32>,
     /// The box that asks for an expression to be worked out, when it is open.
     debug_expression: Option<CommandBox>,
+    /// The box that asks for the name of a function to stop in, when it is
+    /// open.
+    function_box: Option<CommandBox>,
+    /// The box that asks for an expression to watch, when it is open.
+    watch_box: Option<CommandBox>,
     /// The console of the debugger, when it is open.
     ///
     /// The console is the expression box kept open: the transcript of the
@@ -1138,6 +1143,12 @@ pub struct SettingsState {
     shortcuts_page: Option<ShortcutsPage>,
     /// The settings of the user, as the file of the user writes them.
     user_settings: UserSettings,
+    /// The keys of the person and of the project.
+    ///
+    /// They are kept so that they can be put on the commands of the
+    /// extensions when the extensions come: a key that is written down by
+    /// hand is the key that counts, also on a command of an extension.
+    user_keybindings: Vec<keybindings::Binding>,
     /// The secrets of the person: the values that must not leave the machine.
     ///
     /// The values are sealed with the account of the person, and they are
@@ -1627,6 +1638,11 @@ enum BreakpointQuestion {
     Condition,
     /// How many times the line has to be reached before the program stops there.
     HitCondition,
+    /// The message that is written down when the program comes to that line.
+    ///
+    /// A breakpoint with a message is a **log point**: the program does not
+    /// stop there, the adapter writes the message down and goes on.
+    LogMessage,
 }
 
 impl BreakpointQuestion {
@@ -1635,6 +1651,7 @@ impl BreakpointQuestion {
         match self {
             BreakpointQuestion::Condition => "断点条件",
             BreakpointQuestion::HitCondition => "第几次命中才停",
+            BreakpointQuestion::LogMessage => "记什么",
         }
     }
 
@@ -1646,6 +1663,9 @@ impl BreakpointQuestion {
             }
             BreakpointQuestion::HitCondition => {
                 "写第几次命中才停（比如 3），回车记住；空的表示每次都停；Esc 取消"
+            }
+            BreakpointQuestion::LogMessage => {
+                "写要记的话（比如 \"到了 {value}\"），回车记住；空的表示不记，还是每次都停；Esc 取消"
             }
         }
     }
@@ -2146,6 +2166,7 @@ impl NativeApplication {
                 settings_page: None,
                 shortcuts_page: None,
                 user_settings,
+                user_keybindings: changes.bindings.clone(),
                 secrets,
                 policy: HighlightPolicy::default(),
                 trim_trailing_whitespace,
@@ -2276,6 +2297,8 @@ impl NativeApplication {
                 breakpoint_question: BreakpointQuestion::Condition,
                 breakpoint_box_line: None,
                 debug_expression: None,
+                function_box: None,
+                watch_box: None,
                 console: None,
                 completions_asked: None,
                 launch_picker: None,
@@ -4376,11 +4399,63 @@ impl NativeApplication {
             }
         }
         self.extensions_state.extension_commands = accepted;
+        // The keys the extensions bind are put on their commands: a key that
+        // an extension writes down is a key that runs that command.
+        //
+        // The keys of the person are put on afterwards: a key that is written
+        // down by hand is the key that counts, also on a command of an
+        // extension.
+        self.put_the_keys_of_the_extensions();
         if let Some(refusal) = refusals.first() {
             self.status = Some(format!("扩展的命令没有进命令表：{refusal}"));
             self.note(refusal);
         }
         self.refresh_extension_views();
+    }
+
+    /// Puts the keys the extensions bind on the commands they name.
+    ///
+    /// Two rules, and both are the way VS Code has it:
+    ///
+    /// * **A key of an extension does not take a key that is already there.**
+    ///   The command of the editor keeps the key it was born with.
+    /// * **The key of the person is the one that counts.** The keys that are
+    ///   written down by hand are put on after the keys of the extensions, so
+    ///   that they win.
+    ///
+    /// A key that cannot be put on is **named**: the command it names is not
+    /// there, or the key itself cannot be read.
+    fn put_the_keys_of_the_extensions(&mut self) {
+        let bindings: Vec<keybindings::Binding> =
+            extension_host::keybindings_of(&self.extensions_state.extensions)
+                .into_iter()
+                .map(|binding| keybindings::Binding {
+                    key: binding.key,
+                    command: binding.command,
+                    when: binding.when,
+                })
+                .collect();
+        let mut refusals = Vec::new();
+        for binding in &bindings {
+            // A command that already has a key keeps it: the key of the
+            // editor is not taken away by an extension.
+            if let Some(command) = self.commands.get(&binding.command)
+                && command.keybinding.is_some()
+            {
+                continue;
+            }
+            let one = [binding.clone()];
+            refusals.extend(keybindings::apply(&mut self.commands, &one));
+        }
+        // The keys of the person are put on last: they are the ones that are
+        // in force.
+        refusals.extend(keybindings::apply(
+            &mut self.commands,
+            &self.settings_state.user_keybindings,
+        ));
+        for refusal in refusals {
+            self.note(&refusal);
+        }
     }
 
     /// Puts the views of the extensions into the side bar.
@@ -4474,6 +4549,10 @@ impl NativeApplication {
                 sidebar::TitleAction {
                     title: "控制台".to_owned(),
                     command: "debug.console".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "重新开始".to_owned(),
+                    command: "debug.restart".to_owned(),
                 },
             ],
             Section::Builtin(Activity::Extensions) => vec![
@@ -6121,11 +6200,21 @@ impl NativeApplication {
                     .into_iter()
                     .map(|name| (name.to_owned(), true))
                     .collect();
-                self.settings_state.settings_page = Some(SettingsPage::new(settings::catalog_with_secrets(
+                let mut catalog = settings::catalog_with_secrets(
                     &values,
                     &self.extensions_state.theme_registry,
                     &secrets,
-                )));
+                );
+                // The settings the extensions bring are on the page too, in
+                // their own kind. A setting the editor cannot change is said
+                // out loud and is not put on the page.
+                let brought = extension_host::settings_of(&self.extensions_state.extensions);
+                let (rows, refusals) = settings::extension_settings(&brought.settings);
+                catalog.extend(rows);
+                for refusal in brought.refusals.iter().chain(refusals.iter()) {
+                    self.note(refusal);
+                }
+                self.settings_state.settings_page = Some(SettingsPage::new(catalog));
             }
             TabKind::Shortcuts => {
                 self.settings_state.shortcuts_page = Some(ShortcutsPage::new(self.command_rows()));
@@ -6273,7 +6362,7 @@ impl NativeApplication {
                     if let Some((name, value)) = page.keep_what_is_written_in_a_secret() {
                         self.put_a_secret(&name, &value);
                     } else if let Some((id, value)) = page.keep_what_is_written() {
-                        self.put_the_setting(id, &value);
+                        self.put_the_setting(&id, &value);
                     }
                 }
                 _ => {
@@ -6295,7 +6384,7 @@ impl NativeApplication {
                 Key::Named(NamedKey::ArrowDown) => page.move_in_choices(1),
                 Key::Named(NamedKey::Enter) => {
                     if let Some((id, value)) = page.pick_choice() {
-                        self.put_the_setting(id, &value);
+                        self.put_the_setting(&id, &value);
                     }
                 }
                 _ => {}
@@ -6310,12 +6399,12 @@ impl NativeApplication {
             Key::Named(NamedKey::ArrowDown) => page.move_selection(1),
             Key::Named(NamedKey::ArrowLeft) => {
                 if let Some((id, value)) = page.change_number(-1) {
-                    self.put_the_setting(id, &value);
+                    self.put_the_setting(&id, &value);
                 }
             }
             Key::Named(NamedKey::ArrowRight) => {
                 if let Some((id, value)) = page.change_number(1) {
-                    self.put_the_setting(id, &value);
+                    self.put_the_setting(&id, &value);
                 }
             }
             Key::Named(NamedKey::Enter) => {
@@ -6327,7 +6416,7 @@ impl NativeApplication {
             }
             Key::Named(NamedKey::Space) => {
                 if let Some((id, value)) = page.toggle_selected() {
-                    self.put_the_setting(id, &value);
+                    self.put_the_setting(&id, &value);
                 }
             }
             _ => {
@@ -6696,18 +6785,22 @@ impl NativeApplication {
         let Some(page) = self.settings_state.settings_page.as_mut() else {
             return;
         };
-        let ids: Vec<&'static str> = page.settings().iter().map(|setting| setting.id).collect();
+        let ids: Vec<String> = page
+            .settings()
+            .iter()
+            .map(|setting| setting.id.clone())
+            .collect();
         for id in ids {
             let written = match scope {
-                SettingScope::User => self.settings_state.user_settings.get(id).cloned(),
+                SettingScope::User => self.settings_state.user_settings.get(&id).cloned(),
                 SettingScope::Folder => folder.as_ref().and_then(|folder| {
                     folder
-                        .get(id)
+                        .get(&id)
                         .map(workspace_settings::the_value_with_its_kind)
                 }),
                 SettingScope::Workspace => self.session_state.open_workspace
                     .as_ref()
-                    .and_then(|workspace| workspace.settings.get(id))
+                    .and_then(|workspace| workspace.settings.get(&id))
                     // The values of a workspace file are all texts, so the
                     // kind is put back here: a number that is written down
                     // as a text is still a number.
@@ -6726,7 +6819,7 @@ impl NativeApplication {
             };
             // A value the setting cannot take is not taken: the setting keeps
             // the value it has.
-            let takes = match page.setting(id) {
+            let takes = match page.setting(&id) {
                 Some(setting) => matches!(
                     (setting.control.value(), &value),
                     (SettingValue::Flag(_), SettingValue::Flag(_))
@@ -6738,7 +6831,7 @@ impl NativeApplication {
             if !takes {
                 continue;
             }
-            page.set_value(id, &value);
+            page.set_value(&id, &value);
         }
     }
 
@@ -7179,6 +7272,20 @@ impl NativeApplication {
                     self.jump_to_the_frame(*index);
                 }
                 SideBarAction::ToggleBreakpoint(line) => self.toggle_breakpoint_at(*line),
+                SideBarAction::ToggleExceptionBreak(filter) => {
+                    let filter = filter.clone();
+                    self.toggle_the_exception(&filter);
+                }
+                SideBarAction::AddFunctionBreakpoint => self.ask_for_a_function(),
+                SideBarAction::ForgetFunctionBreakpoint(name) => {
+                    let name = name.clone();
+                    self.forget_the_function(&name);
+                }
+                SideBarAction::AddWatchExpression => self.ask_for_a_watch(),
+                SideBarAction::ForgetWatchExpression(expression) => {
+                    let expression = expression.clone();
+                    self.forget_the_watch(&expression);
+                }
                 SideBarAction::StageGitPath(path) => self.stage_one_from_source_control_sidebar(path),
                 SideBarAction::UnstageGitPath(path) => self.unstage_one_from_source_control_sidebar(path),
                 SideBarAction::ToggleDirectory(path) => {
@@ -8782,7 +8889,7 @@ impl NativeApplication {
                         );
                         if is_a_switch {
                             if let Some((id, value)) = page.toggle_selected() {
-                                self.put_the_setting(id, &value);
+                                self.put_the_setting(&id, &value);
                             }
                         } else {
                             page.open_choices();
@@ -8792,7 +8899,7 @@ impl NativeApplication {
                         if let Some(open) = page.open() {
                             page.move_in_choices(choice as isize - open.choice as isize);
                             if let Some((id, value)) = page.pick_choice() {
-                                self.put_the_setting(id, &value);
+                                self.put_the_setting(&id, &value);
                             }
                         }
                     }
@@ -12814,6 +12921,83 @@ impl NativeApplication {
                             }
                         }));
                     }
+                    // The exceptions the program is to stop on: the
+                    // adapter says which ones it can catch, and the person
+                    // picks the ones to pick.
+                    if !debug.exception_breaks.filters.is_empty() {
+                        rows.push(sidebar::Row::text(
+                            "异常断点",
+                            debug.exception_breaks.on.len().to_string(),
+                        ));
+                        for filter in &debug.exception_breaks.filters {
+                            let on = debug.exception_breaks.is_on(&filter.filter);
+                            rows.push(sidebar::Row {
+                                title: format!(
+                                    "{} {}",
+                                    if on { "☑" } else { "☐" },
+                                    filter.label
+                                ),
+                                detail: filter.filter.clone(),
+                                depth: 1,
+                                directory: false,
+                                expanded: false,
+                                action: SideBarAction::ToggleExceptionBreak(filter.filter.clone()),
+                                selected: false,
+                                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                            });
+                        }
+                    }
+                    // The functions the program is to stop in.
+                    rows.push(sidebar::Row {
+                        title: "函数断点".to_owned(),
+                        detail: format!("{} · 点这里加", debug.function_breaks.len()),
+                        depth: 0,
+                        directory: false,
+                        expanded: false,
+                        action: SideBarAction::AddFunctionBreakpoint,
+                        selected: false,
+                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    });
+                    for function in &debug.function_breaks {
+                        rows.push(sidebar::Row {
+                            title: function.name.clone(),
+                            detail: "点一下拿掉".to_owned(),
+                            depth: 1,
+                            directory: false,
+                            expanded: false,
+                            action: SideBarAction::ForgetFunctionBreakpoint(function.name.clone()),
+                            selected: false,
+                            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                        });
+                    }
+                    // The expressions that are watched: their worth is
+                    // asked for every time the program stops.
+                    rows.push(sidebar::Row {
+                        title: "监视".to_owned(),
+                        detail: format!("{} · 点这里加", debug.watches.len()),
+                        depth: 0,
+                        directory: false,
+                        expanded: false,
+                        action: SideBarAction::AddWatchExpression,
+                        selected: false,
+                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                    });
+                    for expression in &debug.watches {
+                        rows.push(sidebar::Row {
+                            title: expression.clone(),
+                            detail: debug
+                                .watch_values
+                                .get(expression)
+                                .cloned()
+                                .unwrap_or_else(|| "点一下拿掉".to_owned()),
+                            depth: 1,
+                            directory: false,
+                            expanded: false,
+                            action: SideBarAction::ForgetWatchExpression(expression.clone()),
+                            selected: false,
+                            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                        });
+                    }
                 }
                 if let Some(uri) = self.uri_of_the_open_file() {
                     let lines = self.debug_state.breakpoints.lines_of(&uri);
@@ -12830,6 +13014,12 @@ impl NativeApplication {
                         }
                         if let Some(hit_condition) = self.debug_state.breakpoints.hit_condition_of(&uri, line) {
                             detail.push(format!("第 {hit_condition} 次才停"));
+                        }
+                        // A breakpoint with a message is a log point: the
+                        // program does not stop there, the message is
+                        // written down.
+                        if let Some(message) = self.debug_state.breakpoints.log_message_of(&uri, line) {
+                            detail.push(format!("记「{message}」"));
                         }
                         if let Some(count) = self.debug_state.breakpoints.hit_count_of(&uri, line) {
                             detail.push(format!("命中 {count} 次"));
@@ -16442,6 +16632,205 @@ impl NativeApplication {
         self.status = Some(format!("求值：{expression}"));
     }
 
+    /// Starts the program over.
+    ///
+    /// The adapter decides what that means: some of them start the program
+    /// again, some of them say that they cannot, and that is said out
+    /// loud.
+    fn restart_the_debug_session(&mut self) {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
+            self.status = Some("没有调试会话，没法重新开始".to_owned());
+            return;
+        };
+        match debug.restart() {
+            Ok(()) => self.status = Some("重新开始".to_owned()),
+            Err(error) => {
+                let error = error.to_string();
+                if let Some(debug) = self.debug_state.debug.as_mut() {
+                    debug.push_output(&format!("重新开始不了：{error}"));
+                }
+                self.status = Some(format!("重新开始不了：{error}"));
+            }
+        }
+    }
+
+    /// Handles the keys of the boxes of the debugger.
+    ///
+    /// There are three of them: the one that asks for an expression to be
+    /// worked out, the one that asks for a function to stop in, and the one
+    /// that asks for an expression to watch. Each of them takes every key
+    /// while it is open: a word that is typed into the document behind a
+    /// box is not a word for the box.
+    fn handle_debug_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+        if self.debug_state.function_box.is_some() {
+            return self.handle_the_function_box_key(key, text);
+        }
+        if self.debug_state.watch_box.is_some() {
+            return self.handle_the_watch_box_key(key, text);
+        }
+        self.handle_debug_expression_key(key, text)
+    }
+
+    /// Handles the keys of the box that asks for a function to stop in.
+    fn handle_the_function_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
+        let Some(mut box_) = self.debug_state.function_box.take() else {
+            return false;
+        };
+        let mut keep = true;
+        match key {
+            Key::Named(NamedKey::Escape) => {
+                self.status = Some("没放函数断点".to_owned());
+                keep = false;
+            }
+            Key::Named(NamedKey::Enter) => {
+                keep = false;
+                let name = box_.text().to_owned();
+                self.add_the_function(&name);
+            }
+            _ => {
+                box_.handle_key(key, text, self.modifiers.control_key());
+            }
+        }
+        if keep {
+            self.debug_state.function_box = Some(box_);
+        }
+        true
+    }
+
+    /// Handles the keys of the box that asks for an expression to watch.
+    fn handle_the_watch_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+        let Some(mut box_) = self.debug_state.watch_box.take() else {
+            return false;
+        };
+        let mut keep = true;
+        match key {
+            Key::Named(NamedKey::Escape) => {
+                self.status = Some("没监视".to_owned());
+                keep = false;
+            }
+            Key::Named(NamedKey::Enter) => {
+                keep = false;
+                let expression = box_.text().to_owned();
+                self.add_the_watch(&expression);
+            }
+            _ => {
+                box_.handle_key(key, text, self.modifiers.control_key());
+            }
+        }
+        if keep {
+            self.debug_state.watch_box = Some(box_);
+        }
+        true
+    }
+
+    /// Turns one of the exceptions on or off.
+    ///
+    /// The name is the one the adapter gave: the editor does not make them
+    /// up, and a name the adapter does not know is said out loud.
+    fn toggle_the_exception(&mut self, filter: &str) {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
+            self.status = Some("没有调试会话".to_owned());
+            return;
+        };
+        if !debug.toggle_the_exception(filter) {
+            self.status = Some(format!("适配器不认识这个异常：{filter}"));
+            return;
+        }
+        self.status = Some(if debug.the_exception_is_on(filter) {
+            format!("碰到 {filter} 就停")
+        } else {
+            format!("碰到 {filter} 不停")
+        });
+    }
+
+    /// Asks for the name of a function the program is to stop in.
+    fn ask_for_a_function(&mut self) {
+        if self.debug_state.debug.is_none() {
+            self.status = Some("没有调试会话，没法放函数断点".to_owned());
+            return;
+        }
+        if self.a_modal_is_open() {
+            self.status = Some("有个面板开着，先把它关掉".to_owned());
+            return;
+        }
+        self.take_the_keyboard_from_the_terminal();
+        self.debug_state.function_box = Some(CommandBox::titled("函数断点"));
+        self.status = Some("写函数名，回车放上，Esc 取消".to_owned());
+    }
+
+    /// Puts the function the person named on the list.
+    fn add_the_function(&mut self, name: &str) {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
+            self.status = Some("没有调试会话，没法放函数断点".to_owned());
+            return;
+        };
+        if debug.add_the_function(name) {
+            self.status = Some(format!("在 {name} 停下来"));
+        } else {
+            self.status = Some(format!("{name} 已经放上了"));
+        }
+    }
+
+    /// Takes a function the program was to stop in away.
+    fn forget_the_function(&mut self, name: &str) {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
+            return;
+        };
+        if debug.forget_the_function(name) {
+            self.status = Some(format!("{name} 不再停了"));
+        }
+    }
+
+    /// Asks for an expression to watch.
+    fn ask_for_a_watch(&mut self) {
+        if self.debug_state.debug.is_none() {
+            self.status = Some("没有调试会话，没法监视".to_owned());
+            return;
+        }
+        if self.a_modal_is_open() {
+            self.status = Some("有个面板开着，先把它关掉".to_owned());
+            return;
+        }
+        self.take_the_keyboard_from_the_terminal();
+        self.debug_state.watch_box = Some(CommandBox::titled("监视"));
+        self.status = Some("写表达式，回车看着它，Esc 取消".to_owned());
+    }
+
+    /// Starts watching the expression the person named.
+    fn add_the_watch(&mut self, expression: &str) {
+        let expression = expression.trim();
+        if expression.is_empty() {
+            self.status = Some("表达式不能是空的".to_owned());
+            return;
+        }
+        let Some(debug) = self.debug_state.debug.as_mut() else {
+            self.status = Some("没有调试会话，没法监视".to_owned());
+            return;
+        };
+        if !debug.watch(expression) {
+            self.status = Some(format!("{expression} 已经在看了"));
+            return;
+        }
+        // The worth of the expression is asked for right away: a person
+        // who watches an expression wants to see what it is worth.
+        debug.ask_the_watches();
+        self.status = Some(format!("监视 {expression}"));
+    }
+
+    /// Stops watching an expression.
+    fn forget_the_watch(&mut self, expression: &str) {
+        let Some(debug) = self.debug_state.debug.as_mut() else {
+            return;
+        };
+        if debug.forget_the_watch(expression) {
+            self.status = Some(format!("不再监视 {expression}"));
+        }
+    }
+
     /// Handles the keys of the debugger.
     ///
     /// F9 puts a breakpoint on the line of the caret, F5 starts the
@@ -16642,6 +17031,7 @@ impl NativeApplication {
         let there = match question {
             BreakpointQuestion::Condition => self.debug_state.breakpoints.condition_of(&uri, line),
             BreakpointQuestion::HitCondition => self.debug_state.breakpoints.hit_condition_of(&uri, line),
+            BreakpointQuestion::LogMessage => self.debug_state.breakpoints.log_message_of(&uri, line),
         };
         if let Some(text) = there {
             box_.set_text(text);
@@ -16683,8 +17073,11 @@ impl NativeApplication {
                 return false;
             }
             // Ctrl+F9 asks for the condition, Ctrl+Shift+F9 for the hit
-            // condition: the shift is another question.
-            let question = if self.modifiers.shift_key() {
+            // condition, Ctrl+Alt+F9 for the message: the shift and the
+            // alt are other questions.
+            let question = if self.modifiers.alt_key() {
+                BreakpointQuestion::LogMessage
+            } else if self.modifiers.shift_key() {
                 BreakpointQuestion::HitCondition
             } else {
                 BreakpointQuestion::Condition
@@ -16748,6 +17141,15 @@ impl NativeApplication {
                 } else {
                     self.debug_state.breakpoints.set_hit_condition(&uri, line, Some(answer));
                     self.status = Some(format!("第 {line} 行第 {answer} 次命中才停"));
+                }
+            }
+            BreakpointQuestion::LogMessage => {
+                if answer.is_empty() {
+                    self.debug_state.breakpoints.set_log_message(&uri, line, None);
+                    self.status = Some(format!("第 {line} 行不再记日志，每次都停"));
+                } else {
+                    self.debug_state.breakpoints.set_log_message(&uri, line, Some(answer));
+                    self.status = Some(format!("第 {line} 行记日志：{answer}"));
                 }
             }
         }
@@ -17895,6 +18297,7 @@ impl NativeApplication {
             "debug.evaluate" => self.ask_for_an_expression(),
             "debug.console" => self.open_console(),
             "debug.pick" => self.open_launch_picker(),
+            "debug.restart" => self.restart_the_debug_session(),
             "agent.startTurn" => self.focus_agent_input(),
             "agent.showHistory" => self.show_the_agent_history(),
             "view.agentPanel" => self.toggle_agent_panel(),
@@ -20892,7 +21295,7 @@ impl ApplicationHandler for NativeApplication {
                 }
                 // Ctrl+Shift+E asks for an expression to be worked out. While
                 // the box is open it takes every key.
-                if self.handle_debug_expression_key(&event.logical_key.as_ref(), event.text.as_deref())
+                if self.handle_debug_box_key(&event.logical_key.as_ref(), event.text.as_deref())
                 {
                     window.request_redraw();
                     return;
@@ -23567,7 +23970,7 @@ mod tests {
         let page = app.settings_state.settings_page.as_ref().expect("the page is open");
         assert_eq!(page.visible().len(), 1, "only that setting is left");
         assert_eq!(
-            page.selected_setting().map(|setting| setting.id),
+            page.selected_setting().map(|setting| setting.id.as_str()),
             Some("editor.maxTokenizationFileSize"),
             "the setting that is left is the one that is picked"
         );

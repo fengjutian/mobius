@@ -155,7 +155,6 @@ fn a_field_that_is_not_known_is_ignored() {
             "iconPath": "./icon.png",
             "contributes": {
                 "commands": [ { "command": "one.go", "title": "go" } ],
-                "keybindings": [ { "key": "ctrl+shift+p" } ],
                 "walkthroughs": [ { "id": "one" } ]
             }
         }"#,

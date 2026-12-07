@@ -550,16 +550,12 @@ pub struct Debugger {
     /// The variables that are shown are the ones of the frame that is
     /// picked, and an expression is asked about in it.
     pub selected_frame: usize,
-    /// The ways of catching exceptions that the adapter offers.
-    ///
-    /// The adapter says them in its answer to the hello: it is the one that
-    /// knows which exceptions it can catch.
-    pub exception_filters: Vec<ExceptionFilter>,
     /// The exceptions the program is to stop on.
     ///
-    /// The names are the ones the adapter gave: the editor does not make
-    /// them up.
-    pub exception_breaks: Vec<String>,
+    /// The ways of catching exceptions are the ones the adapter offers: it
+    /// says them in its answer to the hello, and it is the one that knows
+    /// which exceptions it can catch.
+    pub exception_breaks: ExceptionBreaks,
     /// The functions the program is to stop in.
     pub function_breaks: Vec<FunctionBreakpoint>,
     /// The variables the program is to stop at when they change.
@@ -598,6 +594,67 @@ pub struct Debugger {
     /// Which file that is, the answer says it when the adapter says it; when
     /// it does not, this list says it.
     asked_files: VecDeque<String>,
+}
+
+/// The exceptions the program is to stop on.
+///
+/// The ways of catching exceptions are the ones the adapter offers: it
+/// says them in its answer to the hello, and it is the only one that
+/// knows which exceptions it can catch. The editor does not make the
+/// names up.
+#[derive(Clone, Debug, Default)]
+pub struct ExceptionBreaks {
+    /// The ways the adapter offers.
+    pub filters: Vec<ExceptionFilter>,
+    /// The ones the program is to stop on.
+    pub on: Vec<String>,
+}
+
+impl ExceptionBreaks {
+    /// The exceptions the adapter offers, with the ones that are on to
+    /// begin with turned on.
+    ///
+    /// The adapter says which ones are on to begin with: that is the
+    /// `default` of the filter.
+    pub fn from_the_filters(filters: Vec<ExceptionFilter>) -> Self {
+        let on = filters
+            .iter()
+            .filter(|filter| filter.default)
+            .map(|filter| filter.filter.clone())
+            .collect();
+        Self { filters, on }
+    }
+
+    /// Whether the program is to stop on that exception.
+    pub fn is_on(&self, filter: &str) -> bool {
+        self.on.iter().any(|one| one == filter)
+    }
+
+    /// Turns one of the exceptions on or off.
+    ///
+    /// A filter that is not among the ones the adapter offers is a filter
+    /// the person cannot pick: nothing changes, and it says so.
+    pub fn toggle(&mut self, filter: &str) -> bool {
+        if !self.filters.iter().any(|one| one.filter == filter) {
+            return false;
+        }
+        match self.on.iter().position(|one| one == filter) {
+            Some(place) => {
+                self.on.remove(place);
+            }
+            None => self.on.push(filter.to_owned()),
+        }
+        true
+    }
+
+    /// The names that are not among the ones the adapter offers.
+    pub fn the_unknown_ones(&self) -> Vec<String> {
+        self.on
+            .iter()
+            .filter(|name| !self.filters.iter().any(|filter| filter.filter == **name))
+            .cloned()
+            .collect()
+    }
 }
 
 impl Debugger {
@@ -648,8 +705,7 @@ impl Debugger {
             breakpoint_ids: HashMap::new(),
             hit_counts: HashMap::new(),
             asked_files: VecDeque::new(),
-            exception_filters: Vec::new(),
-            exception_breaks: Vec::new(),
+            exception_breaks: ExceptionBreaks::default(),
             function_breaks: Vec::new(),
             data_breaks: Vec::new(),
             watches: Vec::new(),
@@ -704,16 +760,7 @@ impl Debugger {
                     // to stop on.
                     let filters = codeweaver_dap::protocol::the_exception_filters_of(&hello);
                     if !filters.is_empty() {
-                        self.exception_filters = filters;
-                        // The ones that are on to begin with are the ones
-                        // that are on: the adapter says so itself.
-                        let on: Vec<String> = self
-                            .exception_filters
-                            .iter()
-                            .filter(|filter| filter.default)
-                            .map(|filter| filter.filter.clone())
-                            .collect();
-                        self.exception_breaks = on;
+                        self.exception_breaks = ExceptionBreaks::from_the_filters(filters);
                         let _ = self.tell_about_the_exceptions();
                     }
                     let steps = self.handshake.after_the_hello(&self.launch, &files);
@@ -928,6 +975,10 @@ impl Debugger {
             }
         }
 
+        // The answers of the watched expressions: the person sees the worth
+        // of the expression next to it, and not in the transcript.
+        self.take_the_watch_answers();
+
         // The frames of the stack, and then the variables of the frame that
         // is picked.
         for answer in self.client.drain_stack_traces() {
@@ -944,6 +995,9 @@ impl Debugger {
                             if let Err(error) = self.client.scopes(frame.id) {
                                 self.push_output(&format!("变量读不到：{error}"));
                             }
+                            // The program has stopped in a frame: the
+                            // watched expressions are asked about now.
+                            self.ask_the_watches();
                         }
                         None => {
                             self.frame = None;
@@ -1042,31 +1096,17 @@ impl Debugger {
         }
     }
 
-    /// Picks a frame of the stack.
-    ///
-    /// The variables of the frame are asked for again: the variables of one
-    /// frame are not the variables of another, and the ones that are on
-    /// screen belong to the frame that was picked before.
-    ///
-    /// Returns whether the frame was picked: a frame that is already the one
-    /// that is shown is not picked again.
     /// Tells the adapter which exceptions the program is to stop on.
     ///
     /// The names are the ones the adapter gave: the editor does not make
     /// them up, and a name the adapter does not know is a name that is
     /// said out loud.
     pub fn tell_about_the_exceptions(&mut self) -> Result<(), DapError> {
-        let known: Vec<&str> = self
-            .exception_filters
-            .iter()
-            .map(|filter| filter.filter.as_str())
-            .collect();
-        for name in &self.exception_breaks {
-            if !known.contains(&name.as_str()) {
-                self.push_output(&format!("适配器不认识这个异常：{name}"));
-            }
+        for name in self.exception_breaks.the_unknown_ones() {
+            self.push_output(&format!("适配器不认识这个异常：{name}"));
         }
-        self.client.set_exception_breakpoints(&self.exception_breaks)
+        self.client
+            .set_exception_breakpoints(&self.exception_breaks.on)
     }
 
     /// Turns one of the exceptions on or off.
@@ -1074,17 +1114,8 @@ impl Debugger {
     /// It says what the adapter can catch: a filter that is not there is a
     /// filter the person cannot pick.
     pub fn toggle_the_exception(&mut self, filter: &str) -> bool {
-        if !self
-            .exception_filters
-            .iter()
-            .any(|one| one.filter == filter)
-        {
+        if !self.exception_breaks.toggle(filter) {
             return false;
-        }
-        if let Some(place) = self.exception_breaks.iter().position(|one| one == filter) {
-            self.exception_breaks.remove(place);
-        } else {
-            self.exception_breaks.push(filter.to_owned());
         }
         if let Err(error) = self.tell_about_the_exceptions() {
             self.push_output(&format!("异常断点说不到：{error}"));
@@ -1094,7 +1125,7 @@ impl Debugger {
 
     /// Whether the program is to stop on that exception.
     pub fn the_exception_is_on(&self, filter: &str) -> bool {
-        self.exception_breaks.iter().any(|one| one == filter)
+        self.exception_breaks.is_on(filter)
     }
 
     /// Tells the adapter which functions the program is to stop in.
@@ -1225,6 +1256,14 @@ impl Debugger {
         }
     }
 
+    /// Picks a frame of the stack.
+    ///
+    /// The variables of the frame are asked for again: the variables of one
+    /// frame are not the variables of another, and the ones that are on
+    /// screen belong to the frame that was picked before.
+    ///
+    /// Returns whether the frame was picked: a frame that is already the one
+    /// that is shown is not picked again.
     pub fn select_frame(&mut self, index: usize) -> bool {
         let Some((id, name)) = pick_frame(&self.frames, index) else {
             return false;
@@ -1782,6 +1821,103 @@ mod tests {
                 vec![TextEdit::new(TextOffset(0)..TextOffset(0), text)],
             ))
             .expect("the edit fits");
+    }
+
+    #[test]
+    fn the_message_of_a_breakpoint_is_remembered() {
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("file:///main.rs", 3);
+        breakpoints.set_log_message("file:///main.rs", 3, Some("到了 {value}"));
+
+        assert_eq!(
+            breakpoints.log_message_of("file:///main.rs", 3),
+            Some("到了 {value}")
+        );
+        // The message goes to the adapter with the breakpoint.
+        let asked = breakpoints.with_conditions_of("file:///main.rs");
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].log_message.as_deref(), Some("到了 {value}"));
+    }
+
+    #[test]
+    fn a_breakpoint_that_is_taken_away_takes_its_message_with_it() {
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("file:///main.rs", 3);
+        breakpoints.set_log_message("file:///main.rs", 3, Some("到了"));
+
+        breakpoints.toggle("file:///main.rs", 3);
+
+        assert_eq!(breakpoints.log_message_of("file:///main.rs", 3), None);
+    }
+
+    #[test]
+    fn an_empty_message_is_no_message() {
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("file:///main.rs", 3);
+        breakpoints.set_log_message("file:///main.rs", 3, Some("   "));
+
+        assert_eq!(breakpoints.log_message_of("file:///main.rs", 3), None);
+    }
+
+    #[test]
+    fn the_exceptions_that_are_on_to_begin_with_are_the_ones_the_adapter_says() {
+        let breaks = ExceptionBreaks::from_the_filters(vec![
+            ExceptionFilter {
+                filter: "uncaught".to_owned(),
+                label: "Uncaught".to_owned(),
+                description: None,
+                default: true,
+                supports_condition: false,
+            },
+            ExceptionFilter {
+                filter: "caught".to_owned(),
+                label: "Caught".to_owned(),
+                description: None,
+                default: false,
+                supports_condition: false,
+            },
+        ]);
+
+        assert!(breaks.is_on("uncaught"), "the one that is on to begin with");
+        assert!(!breaks.is_on("caught"));
+    }
+
+    #[test]
+    fn an_exception_is_turned_on_and_off() {
+        let mut breaks = ExceptionBreaks::from_the_filters(vec![ExceptionFilter {
+            filter: "uncaught".to_owned(),
+            label: "Uncaught".to_owned(),
+            description: None,
+            default: false,
+            supports_condition: false,
+        }]);
+
+        assert!(breaks.toggle("uncaught"));
+        assert!(breaks.is_on("uncaught"));
+        assert!(breaks.toggle("uncaught"));
+        assert!(!breaks.is_on("uncaught"));
+    }
+
+    #[test]
+    fn an_exception_the_adapter_does_not_know_is_not_turned_on() {
+        let mut breaks = ExceptionBreaks::default();
+
+        assert!(!breaks.toggle("never-heard-of-it"));
+        assert!(!breaks.is_on("never-heard-of-it"));
+    }
+
+    #[test]
+    fn the_exceptions_that_are_not_among_the_ones_of_the_adapter_are_said_out_loud() {
+        let mut breaks = ExceptionBreaks::from_the_filters(vec![ExceptionFilter {
+            filter: "uncaught".to_owned(),
+            label: "Uncaught".to_owned(),
+            description: None,
+            default: false,
+            supports_condition: false,
+        }]);
+        breaks.on.push("made-up".to_owned());
+
+        assert_eq!(breaks.the_unknown_ones(), vec!["made-up".to_owned()]);
     }
 
     #[test]

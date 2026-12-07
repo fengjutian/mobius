@@ -214,6 +214,7 @@ fn the_condition_of_a_breakpoint_reaches_the_adapter() {
                     line: 7,
                     condition: Some("count > 3".to_owned()),
                     hit_condition: None,
+                    log_message: None,
                 },
                 BreakpointRequest::every_time(9),
             ],
@@ -252,6 +253,7 @@ fn the_hit_condition_of_a_breakpoint_reaches_the_adapter() {
                 line: 7,
                 condition: None,
                 hit_condition: Some("3".to_owned()),
+                log_message: None,
             }],
         )
         .expect("the breakpoints go through");
@@ -269,6 +271,103 @@ fn the_hit_condition_of_a_breakpoint_reaches_the_adapter() {
             .is_some_and(|message| message.contains("第 3 次才停")),
         "the adapter was told the hit condition: {:?}",
         breakpoints[0].message
+    );
+}
+
+#[test]
+fn the_ways_of_catching_exceptions_come_with_the_hello() {
+    let client = client();
+    let answer = wait_for(|| {
+        let mut answers = client.drain_hello();
+        (!answers.is_empty()).then(|| answers.remove(0))
+    });
+    let hello = answer.expect("the adapter answered");
+    let filters = codeweaver_dap::protocol::the_exception_filters_of(&hello);
+    assert_eq!(filters.len(), 2, "the adapter says what it can catch");
+    assert_eq!(filters[0].filter, "uncaught");
+    assert!(filters[0].default, "the one that is on to begin with");
+}
+
+#[test]
+fn the_exceptions_the_program_is_to_stop_on_reach_the_adapter() {
+    let client = client();
+    client
+        .set_exception_breakpoints(&["uncaught".to_owned()])
+        .expect("the request goes through");
+
+    let events = events_until(&client, |event| {
+        matches!(event, DapEvent::Output { text, .. } if text.contains("异常断点"))
+    });
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            DapEvent::Output { text, .. } if text.contains("uncaught")
+        )),
+        "the adapter was told the name of the exception: {events:?}"
+    );
+}
+
+#[test]
+fn the_functions_the_program_is_to_stop_in_reach_the_adapter() {
+    let client = client();
+    client
+        .set_function_breakpoints(&[codeweaver_dap::protocol::FunctionBreakpoint {
+            name: "main".to_owned(),
+            condition: None,
+            hit_condition: None,
+        }])
+        .expect("the request goes through");
+
+    let events = events_until(&client, |event| {
+        matches!(event, DapEvent::Output { text, .. } if text.contains("函数断点"))
+    });
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            DapEvent::Output { text, .. } if text.contains("main")
+        )),
+        "the adapter was told the name of the function: {events:?}"
+    );
+}
+
+#[test]
+fn the_variables_the_program_is_to_stop_at_reach_the_adapter() {
+    let client = client();
+    client
+        .set_data_breakpoints(&[codeweaver_dap::protocol::DataBreakpoint {
+            data_id: "count".to_owned(),
+            access_type: Some("write".to_owned()),
+            condition: None,
+            hit_condition: None,
+        }])
+        .expect("the request goes through");
+
+    let events = events_until(&client, |event| {
+        matches!(event, DapEvent::Output { text, .. } if text.contains("数据断点"))
+    });
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            DapEvent::Output { text, .. } if text.contains("count")
+        )),
+        "the adapter was told the name of the variable: {events:?}"
+    );
+}
+
+#[test]
+fn the_restart_reaches_the_adapter() {
+    let client = client();
+    client.restart().expect("the request goes through");
+
+    let events = events_until(&client, |event| {
+        matches!(event, DapEvent::Output { text, .. } if text.contains("重新开始"))
+    });
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            DapEvent::Output { text, .. } if text.contains("重新开始")
+        )),
+        "the adapter was told to start over: {events:?}"
     );
 }
 

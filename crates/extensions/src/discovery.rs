@@ -20,7 +20,7 @@ use crate::manifest::{self, Manifest};
 pub const FILE_NAME: &str = "extension.json";
 
 /// One extension that was found on disk.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Installed {
     /// The folder the extension is in.
     pub folder: PathBuf,
@@ -31,7 +31,7 @@ pub struct Installed {
 }
 
 /// What was found, and what was wrong.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Discovery {
     /// The extensions, in the order their folders were read.
     pub extensions: Vec<Installed>,

@@ -238,6 +238,7 @@ fn the_program_stops_at_the_third_hit_when_the_breakpoint_says_so() {
             line: LINE,
             condition: None,
             hit_condition: Some("3".to_owned()),
+            log_message: None,
         }],
     )];
 

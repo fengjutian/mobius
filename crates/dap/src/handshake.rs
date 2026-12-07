@@ -152,6 +152,7 @@ mod tests {
                     line: 7,
                     condition: Some("count > 3".to_owned()),
                     hit_condition: None,
+                    log_message: None,
                 },
             ],
         )]

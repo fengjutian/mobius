@@ -96,10 +96,88 @@ impl Adapter {
                 self.answer(
                     output,
                     seq,
-                    json!({ "capabilities": { "supportsConfigurationDoneRequest": true } }),
+                    json!({
+                        "capabilities": {
+                            "supportsConfigurationDoneRequest": true,
+                            "exceptionBreakpointFilters": [
+                                { "filter": "uncaught", "label": "Uncaught Exceptions", "default": true },
+                                { "filter": "caught", "label": "Caught Exceptions" }
+                            ]
+                        }
+                    }),
                 );
                 // The adapter is ready for the breakpoints.
                 self.event(output, "initialized", json!({}));
+            }
+            "setExceptionBreakpoints" => {
+                // The adapter says back which exceptions it was told to
+                // stop on: the editor has to send the names it picked.
+                self.answer(output, seq, json!({}));
+                let filters = message
+                    .get("arguments")
+                    .and_then(|arguments| arguments.get("filters"))
+                    .and_then(Value::as_array)
+                    .map(|filters| {
+                        filters
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<&str>>()
+                            .join(",")
+                    })
+                    .unwrap_or_default();
+                self.event(
+                    output,
+                    "output",
+                    json!({ "category": "console", "output": format!("异常断点：{filters}") }),
+                );
+            }
+            "setFunctionBreakpoints" => {
+                self.answer(output, seq, json!({}));
+                let names = message
+                    .get("arguments")
+                    .and_then(|arguments| arguments.get("breakpoints"))
+                    .and_then(Value::as_array)
+                    .map(|breakpoints| {
+                        breakpoints
+                            .iter()
+                            .filter_map(|one| one.get("name").and_then(Value::as_str))
+                            .collect::<Vec<&str>>()
+                            .join(",")
+                    })
+                    .unwrap_or_default();
+                self.event(
+                    output,
+                    "output",
+                    json!({ "category": "console", "output": format!("函数断点：{names}") }),
+                );
+            }
+            "setDataBreakpoints" => {
+                self.answer(output, seq, json!({}));
+                let names = message
+                    .get("arguments")
+                    .and_then(|arguments| arguments.get("breakpoints"))
+                    .and_then(Value::as_array)
+                    .map(|breakpoints| {
+                        breakpoints
+                            .iter()
+                            .filter_map(|one| one.get("dataId").and_then(Value::as_str))
+                            .collect::<Vec<&str>>()
+                            .join(",")
+                    })
+                    .unwrap_or_default();
+                self.event(
+                    output,
+                    "output",
+                    json!({ "category": "console", "output": format!("数据断点：{names}") }),
+                );
+            }
+            "restart" => {
+                self.answer(output, seq, json!({}));
+                self.event(
+                    output,
+                    "output",
+                    json!({ "category": "console", "output": "重新开始" }),
+                );
             }
             "setBreakpoints" => {
                 // The adapter keeps the breakpoints, so that it knows where

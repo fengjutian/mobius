@@ -390,6 +390,224 @@ pub fn views_of(extensions: &[Installed]) -> Views {
     views
 }
 
+/// One key an extension binds to one of its commands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionKeybinding {
+    /// The key, written the way a person writes it: `ctrl+shift+p`.
+    pub key: String,
+    /// The id of the command that the key runs.
+    pub command: String,
+    /// When the key does its command, when the extension says so.
+    pub when: Option<String>,
+    /// The name of the extension it belongs to.
+    pub extension: String,
+}
+
+/// The keys the extensions bind to their commands.
+///
+/// An extension that is switched off has no keys: it is not in the list, so
+/// its keys are not in the command table either.
+pub fn keybindings_of(extensions: &[Installed]) -> Vec<ExtensionKeybinding> {
+    let mut keybindings = Vec::new();
+    for installed in extensions.iter().filter(|one| one.enabled) {
+        let extension = installed.manifest.display_name.clone();
+        for binding in &installed.manifest.keybindings {
+            keybindings.push(ExtensionKeybinding {
+                key: binding.key.clone(),
+                command: binding.command.clone(),
+                when: binding.when.clone(),
+                extension: extension.clone(),
+            });
+        }
+    }
+    keybindings
+}
+
+/// One setting an extension brings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtensionSetting {
+    /// The name of the setting, the way VS Code names it.
+    pub name: String,
+    /// The kind of the setting: `boolean`, `string`, `number`, `array`,
+    /// `object`.
+    pub kind: String,
+    /// The value the setting has when nothing says otherwise.
+    pub default: Option<Value>,
+    /// What the setting does, in the words of the extension.
+    pub description: Option<String>,
+    /// The values the setting may take, when the extension says so.
+    pub choices: Vec<Value>,
+    /// The name of the extension it belongs to.
+    pub extension: String,
+}
+
+/// The settings the extensions bring, and what was refused.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Settings {
+    /// The settings, in the order they are shown.
+    pub settings: Vec<ExtensionSetting>,
+    /// What was refused, one line per mistake.
+    pub refusals: Vec<String>,
+}
+
+/// The settings the extensions that are switched on bring.
+///
+/// A name of a setting belongs to **one** extension: the one that comes first
+/// wins, and the other one is told why it did not get one. Two extensions
+/// that write one name would fight over the value of one setting, and the
+/// person would not know whose value is in force.
+pub fn settings_of(extensions: &[Installed]) -> Settings {
+    let mut settings = Settings::default();
+    let mut taken: BTreeSet<String> = BTreeSet::new();
+    for installed in extensions.iter().filter(|one| one.enabled) {
+        let extension = installed.manifest.display_name.clone();
+        for group in &installed.manifest.configurations {
+            for setting in &group.settings {
+                if !taken.insert(setting.name.clone()) {
+                    settings.refusals.push(format!(
+                        "扩展 {extension} 的设置 {} 跟别人的重了，没装上",
+                        setting.name
+                    ));
+                    continue;
+                }
+                settings.settings.push(ExtensionSetting {
+                    name: setting.name.clone(),
+                    kind: setting.kind.clone(),
+                    default: setting.default.clone(),
+                    description: setting.description.clone(),
+                    choices: setting.choices.clone(),
+                    extension: extension.clone(),
+                });
+            }
+        }
+    }
+    settings
+}
+
+/// One debugger an extension brings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionDebugger {
+    /// The kind of the debugger: `node`, `python`. It is the `type` that a
+    /// configuration in `launch.json` names.
+    pub kind: String,
+    /// The name the person reads.
+    pub label: String,
+    /// The program of the adapter, relative to the folder of the extension.
+    pub program: Option<String>,
+    /// The program the adapter runs in, when it is not one that runs itself.
+    pub runtime: Option<String>,
+    /// The arguments of the runtime.
+    pub runtime_args: Vec<String>,
+    /// The folder of the extension: the program of the adapter is in it.
+    pub folder: PathBuf,
+    /// The name of the extension it belongs to.
+    pub extension: String,
+}
+
+/// The debuggers the extensions bring, and what was refused.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Debuggers {
+    /// The debuggers, in the order they are shown.
+    pub debuggers: Vec<ExtensionDebugger>,
+    /// What was refused, one line per mistake.
+    pub refusals: Vec<String>,
+}
+
+/// The debuggers the extensions that are switched on bring.
+///
+/// Two rules, and both are said out loud:
+///
+/// * **A debugger without a program is not one.** There is nothing to start:
+///   the adapter of the extension is a file in its folder.
+/// * **A kind of debugger belongs to one extension.** The one that comes
+///   first wins: a configuration in `launch.json` names the kind, and only
+///   one adapter may answer to that name.
+pub fn debuggers_of(extensions: &[Installed]) -> Debuggers {
+    let mut debuggers = Debuggers::default();
+    let mut taken: BTreeSet<String> = BTreeSet::new();
+    for installed in extensions.iter().filter(|one| one.enabled) {
+        let extension = installed.manifest.display_name.clone();
+        for debugger in &installed.manifest.debuggers {
+            if debugger.program.is_none() {
+                debuggers.refusals.push(format!(
+                    "扩展 {extension} 的调试器 {} 没有程序，启动不了",
+                    debugger.kind
+                ));
+                continue;
+            }
+            if !taken.insert(debugger.kind.clone()) {
+                debuggers.refusals.push(format!(
+                    "扩展 {extension} 的调试器 {} 跟别人的重了，没装上",
+                    debugger.kind
+                ));
+                continue;
+            }
+            debuggers.debuggers.push(ExtensionDebugger {
+                kind: debugger.kind.clone(),
+                label: debugger.label.clone(),
+                program: debugger.program.clone(),
+                runtime: debugger.runtime.clone(),
+                runtime_args: debugger.runtime_args.clone(),
+                folder: installed.folder.clone(),
+                extension: extension.clone(),
+            });
+        }
+    }
+    debuggers
+}
+
+/// One kind of task an extension brings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionTaskDefinition {
+    /// The kind of the task: `npm`, `cargo`. It is the `type` that a task in
+    /// `tasks.json` names.
+    pub kind: String,
+    /// The names of the properties a task of this kind may have.
+    pub properties: Vec<String>,
+    /// The names of the properties a task of this kind must have.
+    pub required: Vec<String>,
+    /// The name of the extension it belongs to.
+    pub extension: String,
+}
+
+/// The kinds of task the extensions bring, and what was refused.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TaskDefinitions {
+    /// The kinds of task, in the order they are shown.
+    pub definitions: Vec<ExtensionTaskDefinition>,
+    /// What was refused, one line per mistake.
+    pub refusals: Vec<String>,
+}
+
+/// The kinds of task the extensions that are switched on bring.
+///
+/// A kind of task belongs to one extension: the one that comes first wins,
+/// and the other one is told why it did not get one. A task in `tasks.json`
+/// names the kind, and only one extension may answer to that name.
+pub fn task_definitions_of(extensions: &[Installed]) -> TaskDefinitions {
+    let mut definitions = TaskDefinitions::default();
+    let mut taken: BTreeSet<String> = BTreeSet::new();
+    for installed in extensions.iter().filter(|one| one.enabled) {
+        let extension = installed.manifest.display_name.clone();
+        for definition in &installed.manifest.task_definitions {
+            if !taken.insert(definition.kind.clone()) {
+                definitions.refusals.push(format!(
+                    "扩展 {extension} 的任务类型 {} 跟别人的重了，没装上",
+                    definition.kind
+                ));
+                continue;
+            }
+            definitions.definitions.push(ExtensionTaskDefinition {
+                kind: definition.kind.clone(),
+                properties: definition.properties.clone(),
+                required: definition.required.clone(),
+                extension: extension.clone(),
+            });
+        }
+    }
+    definitions
+}
+
 /// One button an extension puts in the title bar of a view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuButton {
@@ -720,6 +938,10 @@ mod tests {
                 languages: Vec::new(),
                 snippets: Vec::new(),
                 grammars: Vec::new(),
+                keybindings: Vec::new(),
+                configurations: Vec::new(),
+                debuggers: Vec::new(),
+                task_definitions: Vec::new(),
             },
             enabled,
         }

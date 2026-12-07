@@ -215,6 +215,7 @@ pub struct FunctionBreakpoint {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct DataBreakpoint {
     /// The name the adapter gave the variable.
+    #[serde(rename = "dataId")]
     pub data_id: String,
     /// When the program stops there: when it is read, when it is written,
     /// or both.
@@ -644,6 +645,7 @@ mod tests {
             source: None,
             condition: Some("count > 3".to_owned()),
             hit_condition: None,
+            log_message: None,
         };
         let json = serde_json::to_value(&breakpoint).expect("the breakpoint is written");
         assert_eq!(json["line"], 9);
@@ -657,6 +659,7 @@ mod tests {
             source: None,
             condition: None,
             hit_condition: Some("3".to_owned()),
+            log_message: None,
         };
         let json = serde_json::to_value(&breakpoint).expect("the breakpoint is written");
         assert_eq!(
@@ -672,6 +675,7 @@ mod tests {
             source: None,
             condition: None,
             hit_condition: None,
+            log_message: None,
         };
         let json = serde_json::to_value(&breakpoint).expect("the breakpoint is written");
         assert!(
@@ -700,6 +704,69 @@ mod tests {
             serde_json::from_str(r#"{"id":3,"verified":true,"line":9}"#)
                 .expect("the breakpoint is read");
         assert_eq!(breakpoint.hit_count, None);
+    }
+
+    #[test]
+    fn the_ways_of_catching_exceptions_are_read_out_of_the_hello() {
+        let hello: Value = serde_json::from_str(
+            r#"{
+              "capabilities": {
+                "exceptionBreakpointFilters": [
+                  { "filter": "uncaught", "label": "Uncaught Exceptions", "default": true },
+                  { "filter": "caught", "label": "Caught Exceptions" }
+                ]
+              }
+            }"#,
+        )
+        .expect("the hello is read");
+        let filters = the_exception_filters_of(&hello);
+        assert_eq!(filters.len(), 2);
+        assert_eq!(filters[0].filter, "uncaught");
+        assert_eq!(filters[0].label, "Uncaught Exceptions");
+        assert!(filters[0].default);
+        assert!(!filters[1].default);
+    }
+
+    #[test]
+    fn an_adapter_that_says_nothing_about_exceptions_has_none() {
+        let hello: Value = serde_json::from_str(r#"{"capabilities": {}}"#).expect("the hello is read");
+        assert!(the_exception_filters_of(&hello).is_empty());
+    }
+
+    #[test]
+    fn a_breakpoint_with_a_message_is_a_log_point() {
+        let mut request = BreakpointRequest::every_time(12);
+        request.log_message = Some("到了 {value}".to_owned());
+        let text = serde_json::to_string(&request).expect("the request is written");
+        assert!(text.contains("到了 {value}"), "{text}");
+        // The one that goes to the adapter is the one the protocol names
+        // the way it does.
+        let breakpoint = SourceBreakpoint {
+            line: 12,
+            source: None,
+            condition: None,
+            hit_condition: None,
+            log_message: request.log_message.clone(),
+        };
+        let json = serde_json::to_value(&breakpoint).expect("the breakpoint is written");
+        assert_eq!(json["logMessage"], "到了 {value}");
+    }
+
+    #[test]
+    fn a_breakpoint_without_a_message_says_nothing_about_one() {
+        let request = BreakpointRequest::every_time(12);
+        let breakpoint = SourceBreakpoint {
+            line: 12,
+            source: None,
+            condition: None,
+            hit_condition: None,
+            log_message: request.log_message.clone(),
+        };
+        let json = serde_json::to_value(&breakpoint).expect("the breakpoint is written");
+        assert!(
+            json.get("logMessage").is_none(),
+            "the adapter does not have to read a message that is not there: {json}"
+        );
     }
 
     #[test]

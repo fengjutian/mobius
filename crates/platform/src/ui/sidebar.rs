@@ -55,6 +55,19 @@ pub enum Action {
     SelectDebugFrame(usize),
     /// The breakpoint of a line is put in, or taken out.
     ToggleBreakpoint(u32),
+    /// An exception is caught, or not caught any more.
+    ///
+    /// The name is the one the adapter gave: the editor does not make them
+    /// up.
+    ToggleExceptionBreak(String),
+    /// A function the program is to stop in is asked for.
+    AddFunctionBreakpoint,
+    /// A function the program was to stop in is taken away.
+    ForgetFunctionBreakpoint(String),
+    /// An expression to watch is asked for.
+    AddWatchExpression,
+    /// An expression that was watched is not watched any more.
+    ForgetWatchExpression(String),
     /// One changed path is put in the Git staging area.
     StageGitPath(String),
     /// One changed path is taken out of the Git staging area.
@@ -312,6 +325,11 @@ fn file_path(action: &Action) -> Option<&Path> {
         | Action::ToggleSearchGroup(_)
         | Action::SelectDebugFrame(_)
         | Action::ToggleBreakpoint(_)
+        | Action::ToggleExceptionBreak(_)
+        | Action::AddFunctionBreakpoint
+        | Action::ForgetFunctionBreakpoint(_)
+        | Action::AddWatchExpression
+        | Action::ForgetWatchExpression(_)
         | Action::StageGitPath(_)
         | Action::UnstageGitPath(_)
         | Action::ToggleDirectory(_)

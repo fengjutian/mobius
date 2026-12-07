@@ -209,8 +209,93 @@ pub struct GrammarContribution {
     pub path: String,
 }
 
-/// What an extension says about itself.
+/// One key an extension binds to one of its commands.
+///
+/// The shape is the one VS Code uses:
+///
+/// ```json
+/// { "key": "ctrl+shift+p", "command": "publisher.name.something", "when": "editorTextFocus" }
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeybindingContribution {
+    /// The key, written the way a person writes it: `ctrl+shift+p`.
+    pub key: String,
+    /// The id of the command that the key runs.
+    pub command: String,
+    /// When the key does its command, when the extension says so.
+    pub when: Option<String>,
+}
+
+/// One setting an extension adds.
+///
+/// The shape is the one VS Code uses: the name of the setting, the kind of
+/// it, and what it is worth when nobody says otherwise.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SettingContribution {
+    /// The name of the setting, the way VS Code names it:
+    /// `publisher.name.something`.
+    pub name: String,
+    /// The kind of the setting: `boolean`, `string`, `number`, `array`,
+    /// `object`. A kind the editor does not know is said out loud.
+    pub kind: String,
+    /// The value the setting has when nothing says otherwise.
+    pub default: Option<Value>,
+    /// What the setting does, in the words of the extension.
+    pub description: Option<String>,
+    /// The values the setting may take, when the extension says so.
+    pub choices: Vec<Value>,
+}
+
+/// The settings an extension adds, in one group.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfigurationContribution {
+    /// The name of the group, for the person.
+    pub title: Option<String>,
+    /// The settings of the group.
+    pub settings: Vec<SettingContribution>,
+}
+
+/// One debugger an extension adds.
+///
+/// The shape is the one VS Code uses: the kind of the debugger, the program
+/// of the adapter, and the configurations the editor may offer to write.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DebuggerContribution {
+    /// The kind of the debugger: `node`, `python`. It is the `type` that a
+    /// configuration in `launch.json` names.
+    pub kind: String,
+    /// The name the person reads.
+    pub label: String,
+    /// The program of the adapter, relative to the folder of the extension.
+    pub program: Option<String>,
+    /// The program the adapter runs in, when it is not one that runs itself.
+    pub runtime: Option<String>,
+    /// The arguments of the runtime.
+    pub runtime_args: Vec<String>,
+    /// The configurations the editor may offer to write in `launch.json`.
+    pub initial_configurations: Vec<Value>,
+    /// The file the configurations are in, when they are not written in the
+    /// manifest itself.
+    pub initial_configurations_file: Option<String>,
+}
+
+/// One kind of task an extension adds.
+///
+/// The shape is the one VS Code uses: the kind of the task, the properties a
+/// task of that kind may have, and the ones it must have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskDefinitionContribution {
+    /// The kind of the task: `npm`, `cargo`. It is the `type` that a task in
+    /// `tasks.json` names.
+    pub kind: String,
+    /// The names of the properties a task of this kind may have.
+    pub properties: Vec<String>,
+    /// The names of the properties a task of this kind must have.
+    pub required: Vec<String>,
+}
+
+/// What an extension says about itself.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
     /// The name of the extension inside its publisher: `rust-tools`.
     pub name: String,
@@ -269,6 +354,14 @@ pub struct Manifest {
     pub snippets: Vec<SnippetContribution>,
     /// The grammars it adds.
     pub grammars: Vec<GrammarContribution>,
+    /// The keys it binds to its commands.
+    pub keybindings: Vec<KeybindingContribution>,
+    /// The settings it adds.
+    pub configurations: Vec<ConfigurationContribution>,
+    /// The debuggers it adds.
+    pub debuggers: Vec<DebuggerContribution>,
+    /// The kinds of task it adds.
+    pub task_definitions: Vec<TaskDefinitionContribution>,
 }
 
 impl Manifest {
@@ -287,7 +380,7 @@ impl Manifest {
 }
 
 /// What the file says, and what was wrong with it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loaded {
     /// The manifest, when the file was whole enough to read.
     pub manifest: Option<Manifest>,
@@ -500,6 +593,10 @@ pub fn parse(text: &str) -> Loaded {
     let mut languages: Vec<LanguageContribution> = Vec::new();
     let mut snippets: Vec<SnippetContribution> = Vec::new();
     let mut grammars: Vec<GrammarContribution> = Vec::new();
+    let mut keybindings: Vec<KeybindingContribution> = Vec::new();
+    let mut configurations: Vec<ConfigurationContribution> = Vec::new();
+    let mut debuggers: Vec<DebuggerContribution> = Vec::new();
+    let mut task_definitions: Vec<TaskDefinitionContribution> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut seen_views: BTreeSet<String> = BTreeSet::new();
     if let Some(contributes) = object.get("contributes") {
@@ -816,6 +913,216 @@ pub fn parse(text: &str) -> Loaded {
                         errors.push(format!("扩展 {name} 的 contributes.grammars 不是一个列表"))
                     }
                 }
+                match contributes.get("keybindings") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Array(items)) => {
+                        for (index, item) in items.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(entry) = item.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条 contributes.keybindings 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            let key = entry.get("key").and_then(Value::as_str).map(str::trim);
+                            let command = entry.get("command").and_then(Value::as_str).map(str::trim);
+                            match (key, command) {
+                                (Some(key), Some(command))
+                                    if !key.is_empty() && !command.is_empty() =>
+                                {
+                                    // The condition of a key is read here, so
+                                    // that a condition that cannot be read is
+                                    // named while the key is still numbered.
+                                    // The key itself is kept: a condition that
+                                    // cannot be read must not take the key
+                                    // with it.
+                                    let when = entry
+                                        .get("when")
+                                        .and_then(Value::as_str)
+                                        .map(str::trim)
+                                        .filter(|when| !when.is_empty())
+                                        .map(str::to_owned);
+                                    keybindings.push(KeybindingContribution {
+                                        key: key.to_owned(),
+                                        command: command.to_owned(),
+                                        when,
+                                    });
+                                }
+                                _ => errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条键位要有 key 和 command"
+                                )),
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!(
+                            "扩展 {name} 的 contributes.keybindings 不是一个列表"
+                        ))
+                    }
+                }
+                match contributes.get("configuration") {
+                    None | Some(Value::Null) => {}
+                    // VS Code writes a list of groups; one group on its own
+                    // is read too, because some manifests write it that way.
+                    Some(Value::Object(group)) => {
+                        read_the_settings_of_the_group(
+                            &name,
+                            group,
+                            &mut configurations,
+                            &mut errors,
+                        );
+                    }
+                    Some(Value::Array(groups)) => {
+                        for (index, group) in groups.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(group) = group.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 组 contributes.configuration 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            read_the_settings_of_the_group(
+                                &name,
+                                group,
+                                &mut configurations,
+                                &mut errors,
+                            );
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!(
+                            "扩展 {name} 的 contributes.configuration 不是一个对象，也不是一个列表"
+                        ))
+                    }
+                }
+                match contributes.get("debuggers") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Array(items)) => {
+                        for (index, item) in items.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(entry) = item.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条 contributes.debuggers 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            let kind = entry.get("type").and_then(Value::as_str).map(str::trim);
+                            let Some(kind) = kind.filter(|kind| !kind.is_empty()) else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 个调试器要有 type"
+                                ));
+                                continue;
+                            };
+                            let label = entry
+                                .get("label")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|label| !label.is_empty())
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| kind.to_owned());
+                            let program = entry
+                                .get("program")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|program| !program.is_empty())
+                                .map(str::to_owned);
+                            let runtime = entry
+                                .get("runtime")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|runtime| !runtime.is_empty())
+                                .map(str::to_owned);
+                            let runtime_args = entry
+                                .get("runtimeArgs")
+                                .and_then(Value::as_array)
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::trim)
+                                        .filter(|argument| !argument.is_empty())
+                                        .map(str::to_owned)
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            // The configurations may be written in the
+                            // manifest or in a file of their own: both are
+                            // kept, and the editor says which one it has.
+                            let initial_configurations = match entry.get("initialConfigurations")
+                            {
+                                Some(Value::Array(items)) => items.clone(),
+                                _ => Vec::new(),
+                            };
+                            let initial_configurations_file = entry
+                                .get("initialConfigurations")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|path| !path.is_empty())
+                                .map(str::to_owned);
+                            debuggers.push(DebuggerContribution {
+                                kind: kind.to_owned(),
+                                label,
+                                program,
+                                runtime,
+                                runtime_args,
+                                initial_configurations,
+                                initial_configurations_file,
+                            });
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!("扩展 {name} 的 contributes.debuggers 不是一个列表"))
+                    }
+                }
+                match contributes.get("taskDefinitions") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Array(items)) => {
+                        for (index, item) in items.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(entry) = item.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条 contributes.taskDefinitions 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            let kind = entry.get("type").and_then(Value::as_str).map(str::trim);
+                            let Some(kind) = kind.filter(|kind| !kind.is_empty()) else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 个任务类型要有 type"
+                                ));
+                                continue;
+                            };
+                            let properties = entry
+                                .get("properties")
+                                .and_then(Value::as_object)
+                                .map(|table| table.keys().cloned().collect())
+                                .unwrap_or_default();
+                            let required = entry
+                                .get("required")
+                                .and_then(Value::as_array)
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::trim)
+                                        .filter(|name| !name.is_empty())
+                                        .map(str::to_owned)
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            task_definitions.push(TaskDefinitionContribution {
+                                kind: kind.to_owned(),
+                                properties,
+                                required,
+                            });
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!(
+                            "扩展 {name} 的 contributes.taskDefinitions 不是一个列表"
+                        ))
+                    }
+                }
             }
         }
     }
@@ -846,9 +1153,74 @@ pub fn parse(text: &str) -> Loaded {
             languages,
             snippets,
             grammars,
+            keybindings,
+            configurations,
+            debuggers,
+            task_definitions,
         }),
         errors,
     }
+}
+
+/// Reads the settings of one group of an extension.
+///
+/// The shape is the one VS Code uses: the group has a title and a table of
+/// settings, and the names of the settings are the keys of that table.
+///
+/// A group without a table of settings is a group that brings nothing: it is
+/// named, and the rest of the groups are still read.
+fn read_the_settings_of_the_group(
+    name: &str,
+    group: &serde_json::Map<String, Value>,
+    configurations: &mut Vec<ConfigurationContribution>,
+    errors: &mut Vec<String>,
+) {
+    let title = group
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_owned);
+    let Some(properties) = group.get("properties").and_then(Value::as_object) else {
+        errors.push(format!("扩展 {name} 的一组设置没有 properties"));
+        return;
+    };
+    let mut settings = Vec::new();
+    for (setting_name, schema) in properties {
+        let Some(schema) = schema.as_object() else {
+            errors.push(format!("扩展 {name} 的设置 {setting_name} 不是一个对象"));
+            continue;
+        };
+        // The kind of a setting that does not say it is a text: that is the
+        // kind a person would read it as.
+        let kind = schema
+            .get("type")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|kind| !kind.is_empty())
+            .unwrap_or("string")
+            .to_owned();
+        let default = schema.get("default").cloned();
+        let description = schema
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|description| !description.is_empty())
+            .map(str::to_owned);
+        let choices = schema
+            .get("enum")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        settings.push(SettingContribution {
+            name: setting_name.clone(),
+            kind,
+            default,
+            description,
+            choices,
+        });
+    }
+    configurations.push(ConfigurationContribution { title, settings });
 }
 
 /// Whether a name is the name of a picture file.
@@ -1118,6 +1490,184 @@ mod tests {
         assert_eq!(manifest.grammars.len(), 1);
         assert_eq!(manifest.grammars[0].language, "rust");
         assert_eq!(manifest.grammars[0].path, "./grammars/rust.scm");
+    }
+
+    #[test]
+    fn the_keys_the_extension_binds_are_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "keybindings": [
+                        { "key": "ctrl+shift+p", "command": "rust-tools.format" },
+                        { "key": "f8", "command": "rust-tools.step", "when": "editorTextFocus" }
+                    ]
+                }
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.keybindings.len(), 2);
+        assert_eq!(manifest.keybindings[0].key, "ctrl+shift+p");
+        assert_eq!(manifest.keybindings[0].command, "rust-tools.format");
+        assert_eq!(manifest.keybindings[0].when, None);
+        assert_eq!(manifest.keybindings[1].key, "f8");
+        assert_eq!(
+            manifest.keybindings[1].when.as_deref(),
+            Some("editorTextFocus")
+        );
+    }
+
+    #[test]
+    fn the_settings_the_extension_adds_are_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "configuration": {
+                        "title": "Rust Tools",
+                        "properties": {
+                            "rust-tools.checkOnSave": {
+                                "type": "boolean",
+                                "default": true,
+                                "description": "保存的时候检查"
+                            },
+                            "rust-tools.mode": {
+                                "type": "string",
+                                "default": "fast",
+                                "enum": [ "fast", "slow" ]
+                            }
+                        }
+                    }
+                }
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.configurations.len(), 1);
+        let group = &manifest.configurations[0];
+        assert_eq!(group.title.as_deref(), Some("Rust Tools"));
+        assert_eq!(group.settings.len(), 2);
+        assert_eq!(group.settings[0].name, "rust-tools.checkOnSave");
+        assert_eq!(group.settings[0].kind, "boolean");
+        assert_eq!(group.settings[0].default, Some(Value::Bool(true)));
+        assert_eq!(
+            group.settings[0].description.as_deref(),
+            Some("保存的时候检查")
+        );
+        assert_eq!(group.settings[1].kind, "string");
+        assert_eq!(group.settings[1].choices.len(), 2);
+    }
+
+    #[test]
+    fn the_debuggers_the_extension_adds_are_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "debuggers": [
+                        {
+                            "type": "rust-tools",
+                            "label": "Rust Tools",
+                            "program": "./adapter.js",
+                            "runtime": "node",
+                            "runtimeArgs": [ "--nolazy" ],
+                            "initialConfigurations": [ { "name": "跑起来" } ]
+                        }
+                    ]
+                }
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.debuggers.len(), 1);
+        let debugger = &manifest.debuggers[0];
+        assert_eq!(debugger.kind, "rust-tools");
+        assert_eq!(debugger.label, "Rust Tools");
+        assert_eq!(debugger.program.as_deref(), Some("./adapter.js"));
+        assert_eq!(debugger.runtime.as_deref(), Some("node"));
+        assert_eq!(debugger.runtime_args, vec!["--nolazy".to_owned()]);
+        assert_eq!(debugger.initial_configurations.len(), 1);
+    }
+
+    #[test]
+    fn the_kinds_of_task_the_extension_adds_are_read() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "taskDefinitions": [
+                        {
+                            "type": "rust-tools",
+                            "properties": { "program": { "type": "string" } },
+                            "required": [ "program" ]
+                        }
+                    ]
+                }
+            }"#,
+        );
+        assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
+        let manifest = loaded.manifest.expect("the manifest is whole");
+        assert_eq!(manifest.task_definitions.len(), 1);
+        assert_eq!(manifest.task_definitions[0].kind, "rust-tools");
+        assert_eq!(
+            manifest.task_definitions[0].properties,
+            vec!["program".to_owned()]
+        );
+        assert_eq!(
+            manifest.task_definitions[0].required,
+            vec!["program".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_contribution_that_is_written_wrong_is_named() {
+        // A key without a command is a key that runs nothing: it is named,
+        // and the manifest is not whole.
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "keybindings": [ { "key": "ctrl+shift+p" } ]
+                }
+            }"#,
+        );
+        assert!(loaded.manifest.is_none());
+        assert!(
+            loaded.errors.iter().any(|error| error.contains("key 和 command")),
+            "got {:?}",
+            loaded.errors
+        );
+    }
+
+    #[test]
+    fn a_debugger_without_a_kind_is_named() {
+        let loaded = parse(
+            r#"{
+                "name": "rust-tools",
+                "version": "1.2.0",
+                "engines": { "codeweaver": ">=0.10.0" },
+                "contributes": {
+                    "debuggers": [ { "label": "Rust Tools" } ]
+                }
+            }"#,
+        );
+        assert!(loaded.manifest.is_none());
+        assert!(
+            loaded.errors.iter().any(|error| error.contains("type")),
+            "got {:?}",
+            loaded.errors
+        );
     }
 
     #[test]

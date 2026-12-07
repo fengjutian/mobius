@@ -38,9 +38,10 @@ pub use discovery::{
 pub use download::install_from_url;
 pub use install::{install, is_in, uninstall};
 pub use manifest::{
-    Contribution, GrammarContribution, Icon, LanguageContribution, Loaded as LoadedManifest,
-    Manifest, MenuContribution, Runtime, SIDEBAR_CONTAINER, SnippetContribution, ThemeContribution,
-    VIEW_TITLE_MENU, ViewContribution, parse, read,
+    ConfigurationContribution, Contribution, DebuggerContribution, GrammarContribution, Icon,
+    KeybindingContribution, LanguageContribution, Loaded as LoadedManifest, Manifest,
+    MenuContribution, Runtime, SIDEBAR_CONTAINER, SettingContribution, SnippetContribution,
+    TaskDefinitionContribution, ThemeContribution, VIEW_TITLE_MENU, ViewContribution, parse, read,
 };
 pub use package::{install_from_zip, unpack_into};
 pub use registry::{

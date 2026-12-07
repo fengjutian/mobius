@@ -67,7 +67,8 @@
 | 第 14 批 | P2-10 提交信息框：生成 + 历史复用 | ✅ 已补 |
 | 第 15 批 | P2-11 任务系统：tasks.json + dependsOn + problemMatcher | ✅ 已补 |
 | 第 16 批 | P2-12 终端：profile · 多实例 · shell integration | ✅ 已补 |
-| 未动 | P2-13 ～ P2-23 | ⬜ 未做 |
+| 第 17 批 | P2-13 DAP：异常断点 · 日志点 · restart · watch 面板 | ✅ 已补 |
+| 未动 | P2-14 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -106,7 +107,7 @@
 
 做了六条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、P2-2（context key 与 when 表达式）、
 P2-8（设置作用域：Folder 层 + settings.json 原文入口）、P2-5（文件树）与 P2-4（快速打开的前缀）。
-P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-12 也已补上，剩下的 P2-13 ～ P2-23 一条未动。
+P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-13 也已补上，剩下的 P2-14 ～ P2-23 一条未动。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
@@ -122,7 +123,7 @@ P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-12 也已补上，剩下的 P2-13 ～
 | P2-10 | **提交信息框是空的** | 原来：`lib.rs` 的 `open_source_control_commit_input` 只弹一个空输入框，无生成、无历史复用 | ✅ 提交框能**生成**（`git.generateCommitMessage` 的答案落进框里，可以改完再提交），也能**复用**：↑/↓ 在这个仓库写过的提交说明之间走（像 shell 走命令历史），说明存在会话旁的 `commit-messages.json`，**按仓库分开** | `vs/workbench/contrib/scm/common/scmService.ts`（`SCMInput` 的 `HistoryNavigator2`） |
 | P2-11 | **任务系统只有一个「构建」按钮** | 原来：`crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | ✅ 读 `<工程>/.vscode/tasks.json`（VS Code 的字段：`label`/`type`/`command`/`args`/`options.cwd`/`group`/`dependsOn`/`dependsOrder`/`problemMatcher`/`presentation`）；命令「**运行任务…**」列出它们，**`dependsOn` 的任务先跑**（递归），**`problemMatcher` 把任务输出里的问题读出来**放进「问题」面板（内置 `$rustc`/`$gcc`/`$tsc`/`$eslint-compact`/`$eslint-stylish`/`$go`/`$msCompile`，也能在文件里自己写正则）；`group.isDefault` 的那个是 Ctrl+Shift+B 跑的，没有文件时仍按 manifest 猜 cargo/npm/go | `vs/workbench/contrib/tasks/browser/taskService.ts` |
 | P2-12 | **终端单实例、无 profile、无 shell integration** | 原来：`lib.rs` 的 `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:288` 硬编码 `cmd.exe`/`sh` | ✅ **profile**：读 `terminal.integrated.profiles.<平台>` 与 `terminal.integrated.defaultProfile.<平台>`（键名与 VS Code 一样），命令「**选择默认终端…**」把选中的名字写进用户的 `settings.json`；编辑器自己也会**找到机器上的 shell**（Windows 上是 PowerShell / 命令提示符 / Git Bash / WSL）并标成「自动找到的」；**多实例**：终端可以开好几个，面板上方一行标签写着各自是哪一个，点一下就换过去，命令「**新建终端**」再开一个；**shell integration**：按 VS Code 的 `OSC 633` 序列与 shell 对话，认得出**一条命令什么时候结束、退出码是几、当前在哪个目录**（bash 与 PowerShell 注入脚本，脚本被 Windows 的执行策略拒绝时照样能开终端，只是没有集成） | `vs/platform/terminal/common/terminalProfiles.ts` |
-| P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | — | `vs/workbench/contrib/debug/browser/debugAdapterManager.ts` |
+| P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | ✅ **异常断点**：适配器在握手里说它能抓哪些异常（`capabilities.exceptionBreakpointFilters`），调试侧栏**照它说的列**（`☑`/`☐`，点一下开关），开哪些会发给适配器，**它不认的名字说出来**；**日志点**：断点上按 **Ctrl+Alt+F9** 写一句「记什么」，程序**不停**在那儿、只把这句话写下来（侧栏断点行写着「记「…」」）；**函数断点**：侧栏「函数断点 · 点这里加」写函数名；**监视**：侧栏「监视 · 点这里加」写表达式，程序**每停一次**就把值算出来显示在旁边；**restart**：命令「**重新启动调试**」（Ctrl+Shift+F5），能不能重启是适配器说了算，说不行就把原因说出来；`source` 协议层本来就有（栈帧与断点都带文件） | `vs/workbench/contrib/debug/browser/debugService.ts:1235` |
 | P2-14 | **扩展贡献点窄** | `crates/extensions/src/compat.rs:371` 只有 commands/views/menus/themes/languages/snippets/grammars；没有 keybindings/configuration/debuggers/taskDefinitions | — | `vs/workbench/api/common/extHostLanguageFeatures.ts` |
 | P2-15 | **无 Toast / 通知中心** | 所有反馈都走状态栏单行 `self.status`（`lib.rs:2002` `refuse`）；`toast`/`notification` 在 `crates/platform/src` 零命中 | — | `vs/workbench/browser/parts/notifications/notificationsToasts.ts` |
 | P2-16 | **面包屑只有路径，没有符号层级** | `crates/platform/src/editor/breadcrumbs.rs:1` 的 `Crumb` 只有 label/path/file | — | `vs/workbench/browser/parts/editor/breadcrumbsModel.ts` |
@@ -148,12 +149,13 @@ P2-5 文件树多选与角标：**已全部补完**——多选与键盘导航�
 「fuzzy 搜索与最近使用」「改键落盘」「context key 与 when 表达式」与「设置作用域」。）
 
 **第 3 批（生态与工程化）**
-P2-9 Git hunk 级 · P2-10 提交信息框 · P2-11 任务系统 · P2-12 终端：**这四条已补**——hunk 级暂存、
+P2-9 Git hunk 级 · P2-10 提交信息框 · P2-11 任务系统 · P2-12 终端 · P2-13 DAP：**这五条已补**——hunk 级暂存、
 三方 diff、amend/merge/rebase/stash 见上面「Git：一处一处地暂存」与「Git：分支之间的事」，
 提交说明的生成与复用见上面「提交说明：生成与复用」，任务文件、依赖与问题匹配器
 见下面「任务：文件里写的任务」，终端的 profile、多实例与 shell integration
-见下面「终端：选哪个 shell、开几个、命令到哪儿了」。
-剩下：P2-13 DAP 异常断点 · P2-14 扩展贡献点。
+见下面「终端：选哪个 shell、开几个、命令到哪儿了」，调试的异常断点、日志点、监视与重新启动
+见下面「调试：异常断点、日志点、监视与重新启动」。
+剩下：P2-14 扩展贡献点。
 
 ---
 
@@ -670,6 +672,57 @@ VS Code 的提交框（`scmService.ts` 的 `SCMInput`）有两件我们原来一
   字符串，放不下对象；
 - 终端标签是**底部面板里的一行**，不是独立的标签页；
 - 退出码与当前目录**画在面板的标题旁边**：「上一条命令退出码 1 · 在 C:\work」。
+
+### 调试：异常断点、日志点、监视与重新启动
+
+原来调试只有「行断点」，异常断点、日志点、函数断点、监视表达式、重新启动
+**一个都没有**。现在这几样都做了。
+
+**异常断点（程序自己出岔子时停下来）**
+
+- 适配器在握手里说它能抓哪些异常（`capabilities.exceptionBreakpointFilters`），
+  编辑器**照它说的列**，**不自己造**——编辑器不知道适配器认哪些异常；
+- 每个异常一行，前面是 `☑` / `☐`，**点一下开关**；
+- 开了哪些会发给适配器（`setExceptionBreakpoints`），用的就是适配器给的那个名字；
+- 适配器**不认识**的名字**说出来**（「适配器不认识这个异常：…」），
+  不当成已经开了。
+
+**日志点（不停在那儿，只记一句）**
+
+- 断点上按 **Ctrl+Alt+F9**，写一句要记的话（框上写着「记什么」）；
+- 这句话**跟着断点一起发给适配器**（`setBreakpoints` 里的 `logMessage`）——
+  **VS Code 的 logpoint 就是这个**，不是另立的一套机制；
+- 侧栏的断点行写着「记「…」」，一眼能看出这是日志点而不是普通断点；
+- 断点被拿掉时这句话**一起走**；写成空的等于没写。
+
+**函数断点**
+
+- 侧栏「函数断点 · 点这里加」写函数名，回车放上；
+- 放上去走的是 `setFunctionBreakpoints`（VS Code 用的同一个请求）；
+- 同一个函数**不放两遍**；点一下列表里的函数名就拿掉。
+
+**监视表达式**
+
+- 侧栏「监视 · 点这里加」写一个表达式；
+- 程序**每停一次**，编辑器就把这些表达式在当前栈帧里求值，值显示在表达式右边；
+- 求值走**自己的一条通道**（`context` 是 `watch`），**不进适配器的记录**——
+  监视是编辑器自己的事，不该混进调试控制台的流水；
+- 表达式求不出来时，**把原因说出来**（「… 求不了：…」）。
+
+**重新启动**
+
+- 命令「**重新启动调试**」，键位 **Ctrl+Shift+F5**（VS Code 一样）；
+  调试侧栏的标题上还有一个「重新开始」按钮；
+- **能不能重启是适配器说了算**：它说不行，编辑器就**把原因说出来**
+  （状态栏一句、调试输出里一句），不会假装重启过了。
+
+**和 VS Code 不一样的地方**
+
+- 异常过滤器的名字**只认适配器给的**，编辑器不自造；
+- watch 的求值走独立通道，答案不进适配器的 transcript；
+- `restart` 的语义由适配器决定，失败要**说出口**；
+- **数据断点目前只有协议层**（`setDataBreakpoints` 与请求方法），
+  **没有「右键一个变量加断点」的完整链路**——这是还没做的部分，别当成已有。
 
 ### 片段：同编号的占位符一起填
 

@@ -18,6 +18,7 @@
 use codeweaver_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
 use codeweaver_ui::TextMeasurer;
 
+use crate::extension_host::ExtensionSetting;
 use crate::icons::{self, Icon};
 use crate::rename::RenameBox;
 
@@ -34,7 +35,11 @@ const CATEGORY_TITLES: &[(&str, &str)] = &[
     ("telemetry", "遥测"),
     ("ai", "AI"),
     ("secrets", "机密"),
+    (EXTENSIONS, "扩展"),
 ];
+
+/// The kind of settings that the extensions bring.
+pub const EXTENSIONS: &str = "extensions";
 
 /// The name of the setting that says how big the text is.
 pub const FONT_SIZE: &str = "editor.fontSize";
@@ -274,19 +279,23 @@ impl Control {
 }
 
 /// One setting the person can change.
+///
+/// The names are **owned**: a setting that an extension brings has a name
+/// that is not known when the editor is written, and it has to be written
+/// down somewhere.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setting {
     /// The name of the setting, the way VS Code names it.
     ///
     /// The name is what the file of the settings uses, so it is the one the
     /// person sees when they open the file by hand.
-    pub id: &'static str,
+    pub id: String,
     /// The name of the setting, for the person.
-    pub title: &'static str,
+    pub title: String,
     /// What the setting does, in one sentence.
-    pub description: &'static str,
+    pub description: String,
     /// The kind of setting it is.
-    pub category: &'static str,
+    pub category: String,
     /// How the setting is changed.
     pub control: Control,
     /// The value the editor has when nothing says otherwise.
@@ -388,10 +397,10 @@ pub fn catalog_with_secrets(
 ) -> Vec<Setting> {
     let mut settings = vec![
         Setting {
-            id: COLOR_THEME,
-            title: "颜色主题",
-            description: "编辑器窗口和文档文字的颜色。",
-            category: "general",
+            id: COLOR_THEME.to_owned(),
+            title: "颜色主题".to_owned(),
+            description: "编辑器窗口和文档文字的颜色。".to_owned(),
+            category: "general".to_owned(),
             control: Control::Choice {
                 options: themes
                     .all()
@@ -406,40 +415,40 @@ pub fn catalog_with_secrets(
             default: Value::Text(themes.default_theme().id.clone()),
         },
         Setting {
-            id: TRIM_TRAILING_WHITESPACE,
-            title: "保存时删除行尾空格",
-            description: "保存文件时，每一行末尾的空格和制表符都被删去。",
-            category: "general",
+            id: TRIM_TRAILING_WHITESPACE.to_owned(),
+            title: "保存时删除行尾空格".to_owned(),
+            description: "保存文件时，每一行末尾的空格和制表符都被删去。".to_owned(),
+            category: "general".to_owned(),
             control: Control::Toggle {
                 value: values.trim_trailing_whitespace,
             },
             default: Value::Flag(false),
         },
         Setting {
-            id: FORMAT_ON_SAVE,
-            title: "保存时格式化",
-            description: "文件写进磁盘之后，语言服务器会把它排好版，排好的样子再写回去。",
-            category: "general",
+            id: FORMAT_ON_SAVE.to_owned(),
+            title: "保存时格式化".to_owned(),
+            description: "文件写进磁盘之后，语言服务器会把它排好版，排好的样子再写回去。".to_owned(),
+            category: "general".to_owned(),
             control: Control::Toggle {
                 value: values.format_on_save,
             },
             default: Value::Flag(false),
         },
         Setting {
-            id: FORMAT_ON_TYPE,
-            title: "打完就格式化",
-            description: "打字的时候，语言服务器会把这行排好版。服务器没有这个本事时，编辑器一次也不会问。",
-            category: "general",
+            id: FORMAT_ON_TYPE.to_owned(),
+            title: "打完就格式化".to_owned(),
+            description: "打字的时候，语言服务器会把这行排好版。服务器没有这个本事时，编辑器一次也不会问。".to_owned(),
+            category: "general".to_owned(),
             control: Control::Toggle {
                 value: values.format_on_type,
             },
             default: Value::Flag(true),
         },
         Setting {
-            id: FONT_SIZE,
-            title: "字号",
-            description: "编辑器字体的大小，以像素为单位。",
-            category: "text",
+            id: FONT_SIZE.to_owned(),
+            title: "字号".to_owned(),
+            description: "编辑器字体的大小，以像素为单位。".to_owned(),
+            category: "text".to_owned(),
             control: Control::Number {
                 value: values.font_size,
                 min: 8.0,
@@ -449,10 +458,10 @@ pub fn catalog_with_secrets(
             default: Value::Number(14.0),
         },
         Setting {
-            id: MAX_LINES,
-            title: "语法高亮的行数上限",
-            description: "超过这个行数的文件不再做语法高亮。",
-            category: "text",
+            id: MAX_LINES.to_owned(),
+            title: "语法高亮的行数上限".to_owned(),
+            description: "超过这个行数的文件不再做语法高亮。".to_owned(),
+            category: "text".to_owned(),
             control: Control::Number {
                 value: values.max_lines as f64,
                 min: 1_000.0,
@@ -462,10 +471,10 @@ pub fn catalog_with_secrets(
             default: Value::Number(50_000.0),
         },
         Setting {
-            id: MAX_BYTES,
-            title: "语法高亮的大小上限",
-            description: "超过这个大小的文件不再做语法高亮。",
-            category: "text",
+            id: MAX_BYTES.to_owned(),
+            title: "语法高亮的大小上限".to_owned(),
+            description: "超过这个大小的文件不再做语法高亮。".to_owned(),
+            category: "text".to_owned(),
             control: Control::Number {
                 value: values.max_bytes as f64,
                 min: 100_000.0,
@@ -475,10 +484,10 @@ pub fn catalog_with_secrets(
             default: Value::Number(1_000_000.0),
         },
         Setting {
-            id: AUTO_SAVE,
-            title: "自动保存",
-            description: "编辑器在什么时候替人把文件写回磁盘。",
-            category: "files",
+            id: AUTO_SAVE.to_owned(),
+            title: "自动保存".to_owned(),
+            description: "编辑器在什么时候替人把文件写回磁盘。".to_owned(),
+            category: "files".to_owned(),
             control: Control::Choice {
                 options: crate::auto_save::Mode::all()
                     .iter()
@@ -492,10 +501,10 @@ pub fn catalog_with_secrets(
             default: Value::Text(crate::auto_save::Mode::Off.id().to_owned()),
         },
         Setting {
-            id: AUTO_SAVE_DELAY,
-            title: "自动保存的等待时间",
-            description: "停手多久之后，编辑器把文件写回磁盘，单位是毫秒。",
-            category: "files",
+            id: AUTO_SAVE_DELAY.to_owned(),
+            title: "自动保存的等待时间".to_owned(),
+            description: "停手多久之后，编辑器把文件写回磁盘，单位是毫秒。".to_owned(),
+            category: "files".to_owned(),
             control: Control::Number {
                 value: values.auto_save_delay,
                 min: 100.0,
@@ -505,10 +514,10 @@ pub fn catalog_with_secrets(
             default: Value::Number(crate::auto_save::DEFAULT_DELAY as f64),
         },
         Setting {
-            id: HOT_EXIT,
-            title: "退出时保留未保存的改动",
-            description: "编辑器退出或崩溃后，没有保存的文件在下次启动时被放回编辑器。",
-            category: "files",
+            id: HOT_EXIT.to_owned(),
+            title: "退出时保留未保存的改动".to_owned(),
+            description: "编辑器退出或崩溃后，没有保存的文件在下次启动时被放回编辑器。".to_owned(),
+            category: "files".to_owned(),
             control: Control::Choice {
                 options: crate::hot_exit::Mode::all()
                     .iter()
@@ -522,10 +531,10 @@ pub fn catalog_with_secrets(
             default: Value::Text(crate::hot_exit::Mode::OnExit.id().to_owned()),
         },
         Setting {
-            id: TELEMETRY_LEVEL,
-            title: "遥测级别",
-            description: "编辑器把自己用得怎么样写下来。关掉就什么都不写；写下来的东西只留在本机，不会自己发出去。",
-            category: "telemetry",
+            id: TELEMETRY_LEVEL.to_owned(),
+            title: "遥测级别".to_owned(),
+            description: "编辑器把自己用得怎么样写下来。关掉就什么都不写；写下来的东西只留在本机，不会自己发出去。".to_owned(),
+            category: "telemetry".to_owned(),
             control: Control::Choice {
                 options: vec![
                     Choice {
@@ -546,60 +555,60 @@ pub fn catalog_with_secrets(
             default: Value::Text(crate::telemetry::Level::Off.id().to_owned()),
         },
         Setting {
-            id: crate::ai_endpoints::COMPLETION_URL,
-            title: "行内补全的端点",
-            description: "写代码的模型在哪里。留空就没有行内补全：编辑器不自己写代码。地址在本机就写本机地址，模型跑在别处就写那个地址。",
-            category: "ai",
+            id: crate::ai_endpoints::COMPLETION_URL.to_owned(),
+            title: "行内补全的端点".to_owned(),
+            description: "写代码的模型在哪里。留空就没有行内补全：编辑器不自己写代码。地址在本机就写本机地址，模型跑在别处就写那个地址。".to_owned(),
+            category: "ai".to_owned(),
             control: Control::Text {
                 value: values.completion_url.clone(),
             },
             default: Value::Text(String::new()),
         },
         Setting {
-            id: crate::ai_endpoints::COMPLETION_MODEL,
-            title: "行内补全的模型",
-            description: "端点上用哪个模型。留空就用端点自己说的那个。",
-            category: "ai",
+            id: crate::ai_endpoints::COMPLETION_MODEL.to_owned(),
+            title: "行内补全的模型".to_owned(),
+            description: "端点上用哪个模型。留空就用端点自己说的那个。".to_owned(),
+            category: "ai".to_owned(),
             control: Control::Text {
                 value: values.completion_model.clone(),
             },
             default: Value::Text(String::new()),
         },
         Setting {
-            id: crate::ai_endpoints::EMBEDDING_URL,
-            title: "语义索引的端点",
-            description: "算向量的模型在哪里。留空就用编辑器自己算的词法向量：它在本机，没有模型。",
-            category: "ai",
+            id: crate::ai_endpoints::EMBEDDING_URL.to_owned(),
+            title: "语义索引的端点".to_owned(),
+            description: "算向量的模型在哪里。留空就用编辑器自己算的词法向量：它在本机，没有模型。".to_owned(),
+            category: "ai".to_owned(),
             control: Control::Text {
                 value: values.embedding_url.clone(),
             },
             default: Value::Text(String::new()),
         },
         Setting {
-            id: crate::ai_endpoints::EMBEDDING_MODEL,
-            title: "语义索引的模型",
-            description: "端点上用哪个模型。留空就用端点自己说的那个。",
-            category: "ai",
+            id: crate::ai_endpoints::EMBEDDING_MODEL.to_owned(),
+            title: "语义索引的模型".to_owned(),
+            description: "端点上用哪个模型。留空就用端点自己说的那个。".to_owned(),
+            category: "ai".to_owned(),
             control: Control::Text {
                 value: values.embedding_model.clone(),
             },
             default: Value::Text(String::new()),
         },
         Setting {
-            id: LARGE_FILE_OPTIMIZATIONS,
-            title: "大文件优化",
-            description: "太大的文件不再交给语言服务器，也不再能改：编辑器跟不上这么大的文件。",
-            category: "files",
+            id: LARGE_FILE_OPTIMIZATIONS.to_owned(),
+            title: "大文件优化".to_owned(),
+            description: "太大的文件不再交给语言服务器，也不再能改：编辑器跟不上这么大的文件。".to_owned(),
+            category: "files".to_owned(),
             control: Control::Toggle {
                 value: values.large_file_optimizations,
             },
             default: Value::Flag(true),
         },
         Setting {
-            id: LARGE_FILE_MB,
-            title: "大文件的大小上限",
-            description: "超过这个大小的文件不再交给语言服务器，也不再能改，单位是 MB。",
-            category: "files",
+            id: LARGE_FILE_MB.to_owned(),
+            title: "大文件的大小上限".to_owned(),
+            description: "超过这个大小的文件不再交给语言服务器，也不再能改，单位是 MB。".to_owned(),
+            category: "files".to_owned(),
             control: Control::Number {
                 value: values.large_file_mb,
                 min: 1.0,
@@ -609,10 +618,10 @@ pub fn catalog_with_secrets(
             default: Value::Number((crate::large_file::DEFAULT_MAX_BYTES / (1024 * 1024)) as f64),
         },
         Setting {
-            id: LARGE_FILE_LINES,
-            title: "大文件的行数上限",
-            description: "超过这个行数的文件不再交给语言服务器，也不再能改。",
-            category: "files",
+            id: LARGE_FILE_LINES.to_owned(),
+            title: "大文件的行数上限".to_owned(),
+            description: "超过这个行数的文件不再交给语言服务器，也不再能改。".to_owned(),
+            category: "files".to_owned(),
             control: Control::Number {
                 value: values.large_file_lines,
                 min: 1_000.0,
@@ -622,10 +631,10 @@ pub fn catalog_with_secrets(
             default: Value::Number(crate::large_file::DEFAULT_MAX_LINES as f64),
         },
         Setting {
-            id: UI_LANGUAGE,
-            title: "界面语言",
-            description: "编辑器用哪一种语言说话。改完要重新启动编辑器。",
-            category: "general",
+            id: UI_LANGUAGE.to_owned(),
+            title: "界面语言".to_owned(),
+            description: "编辑器用哪一种语言说话。改完要重新启动编辑器。".to_owned(),
+            category: "general".to_owned(),
             control: Control::Choice {
                 options: vec![
                     Choice {
@@ -649,10 +658,10 @@ pub fn catalog_with_secrets(
     // box shows dots, and the name of the secret is what is written.
     for (name, is_set) in secrets {
         settings.push(Setting {
-            id: SECRETS,
-            title: "机密",
-            description: "编辑器的机密：值不显示，也不写进设置文件。它用 Windows 的账号加密。",
-            category: "secrets",
+            id: SECRETS.to_owned(),
+            title: "机密".to_owned(),
+            description: "编辑器的机密：值不显示，也不写进设置文件。它用 Windows 的账号加密。".to_owned(),
+            category: "secrets".to_owned(),
             control: Control::Secret {
                 name: name.clone(),
                 is_set: *is_set,
@@ -661,6 +670,106 @@ pub fn catalog_with_secrets(
         });
     }
     settings
+}
+
+/// The settings the extensions bring, as the page shows them, and what could
+/// not be shown.
+///
+/// The kind of the setting says how it is changed:
+///
+/// - `boolean` is a switch;
+/// - `number` and `integer` are numbers;
+/// - `string` is a text;
+/// - a setting with a list of choices is a list of choices, whatever its
+///   kind is: the person picks one of them.
+///
+/// A kind the editor cannot change is **said out loud**: the setting is not
+/// put on the page, because a setting that cannot be changed is worse than no
+/// setting at all.
+pub fn extension_settings(settings: &[ExtensionSetting]) -> (Vec<Setting>, Vec<String>) {
+    let mut page = Vec::new();
+    let mut refusals = Vec::new();
+    for setting in settings {
+        let default = the_default_of(setting);
+        let Some(control) = the_control_of(setting, &default) else {
+            refusals.push(format!(
+                "扩展 {} 的设置 {} 的种类是 {}，编辑器还改不了",
+                setting.extension, setting.name, setting.kind
+            ));
+            continue;
+        };
+        page.push(Setting {
+            id: setting.name.clone(),
+            title: setting.name.clone(),
+            description: setting.description.clone().unwrap_or_else(|| {
+                format!("扩展 {} 带来的设置。", setting.extension)
+            }),
+            category: EXTENSIONS.to_owned(),
+            control,
+            default,
+        });
+    }
+    (page, refusals)
+}
+
+/// The value a setting of an extension has when nothing says otherwise.
+///
+/// The extension says what it is; when it says nothing, the kind says what it
+/// is: a switch is off, a number is zero, a text is empty.
+fn the_default_of(setting: &ExtensionSetting) -> Value {
+    match setting.default.as_ref() {
+        Some(serde_json::Value::Bool(flag)) => Value::Flag(*flag),
+        Some(serde_json::Value::Number(number)) => {
+            Value::Number(number.as_f64().unwrap_or_default())
+        }
+        Some(serde_json::Value::String(text)) => Value::Text(text.clone()),
+        _ => match setting.kind.as_str() {
+            "boolean" => Value::Flag(false),
+            "number" | "integer" => Value::Number(0.0),
+            _ => Value::Text(String::new()),
+        },
+    }
+}
+
+/// The control that changes a setting of an extension.
+///
+/// A number of an extension has no bounds that the editor knows: the bounds
+/// are wide, so that the arrow keys do not stop at a number the setting may
+/// well want.
+fn the_control_of(setting: &ExtensionSetting, default: &Value) -> Option<Control> {
+    if !setting.choices.is_empty() {
+        let options: Vec<Choice> = setting
+            .choices
+            .iter()
+            .filter_map(|choice| choice.as_str())
+            .map(str::to_owned)
+            .map(|value| Choice {
+                title: value.clone(),
+                value,
+            })
+            .collect();
+        if options.is_empty() {
+            return None;
+        }
+        let value = match default {
+            Value::Text(text) if options.iter().any(|choice| choice.value == *text) => {
+                text.clone()
+            }
+            _ => options[0].value.clone(),
+        };
+        return Some(Control::Choice { value, options });
+    }
+    match (setting.kind.as_str(), default) {
+        ("boolean", Value::Flag(flag)) => Some(Control::Toggle { value: *flag }),
+        ("number" | "integer", Value::Number(number)) => Some(Control::Number {
+            value: *number,
+            min: -1_000_000.0,
+            max: 1_000_000.0,
+            step: 1.0,
+        }),
+        ("string", Value::Text(text)) => Some(Control::Text { value: text.clone() }),
+        _ => None,
+    }
 }
 
 /// The list of choices that is open, and the one that is picked in it.
@@ -721,12 +830,12 @@ impl Page {
     /// The kinds of settings that are shown, and the titles of them.
     ///
     /// A kind that has no settings is not in the list.
-    pub fn categories(&self) -> Vec<(&'static str, &'static str)> {
+    pub fn categories(&self) -> Vec<(String, &'static str)> {
         let mut titles = Vec::new();
         for setting in &self.settings {
             let title = setting.category_title();
             if !titles.iter().any(|(_, name)| *name == title) {
-                titles.push((setting.category, title));
+                titles.push((setting.category.clone(), title));
             }
         }
         titles
@@ -904,9 +1013,9 @@ impl Page {
     /// Takes the choice that is picked.
     ///
     /// Returns the setting that changed and the value it has now.
-    pub fn pick_choice(&mut self) -> Option<(&'static str, Value)> {
+    pub fn pick_choice(&mut self) -> Option<(String, Value)> {
         let open = self.open?;
-        let id = self.settings.get(open.setting)?.id;
+        let id = self.settings.get(open.setting)?.id.clone();
         let Control::Choice { options, .. } = &self.settings.get(open.setting)?.control else {
             return None;
         };
@@ -920,18 +1029,18 @@ impl Page {
     }
 
     /// Flips the switch of the setting that is picked.
-    pub fn toggle_selected(&mut self) -> Option<(&'static str, Value)> {
+    pub fn toggle_selected(&mut self) -> Option<(String, Value)> {
         let index = self.selected_index()?;
         let setting = self.settings.get_mut(index)?;
         let Control::Toggle { value } = &mut setting.control else {
             return None;
         };
         *value = !*value;
-        Some((setting.id, Value::Flag(*value)))
+        Some((setting.id.clone(), Value::Flag(*value)))
     }
 
     /// Makes the number of the setting that is picked bigger or smaller.
-    pub fn change_number(&mut self, delta: isize) -> Option<(&'static str, Value)> {
+    pub fn change_number(&mut self, delta: isize) -> Option<(String, Value)> {
         let index = self.selected_index()?;
         let setting = self.settings.get_mut(index)?;
         let Control::Number {
@@ -948,7 +1057,7 @@ impl Page {
             return None;
         }
         *value = next;
-        Some((setting.id, Value::Number(*value)))
+        Some((setting.id.clone(), Value::Number(*value)))
     }
 
     /// Puts a value into a setting.
@@ -1036,7 +1145,7 @@ impl Page {
     /// Keeps what is written in the box of the setting.
     ///
     /// Returns the setting that changed and the value it has now.
-    pub fn keep_what_is_written(&mut self) -> Option<(&'static str, Value)> {
+    pub fn keep_what_is_written(&mut self) -> Option<(String, Value)> {
         let index = self.editing?;
         let text = self.box_.text().to_owned();
         self.editing = None;
@@ -1044,7 +1153,7 @@ impl Page {
         if !setting.control.set(&Value::Text(text.clone())) {
             return None;
         }
-        Some((setting.id, Value::Text(text)))
+        Some((setting.id.clone(), Value::Text(text)))
     }
 
     /// Keeps what is written in the box of a **secret**.
@@ -1979,11 +2088,11 @@ mod tests {
         let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         let categories = page.categories();
         assert_eq!(categories.len(), 5);
-        assert_eq!(categories[0], ("general", "常规"));
-        assert_eq!(categories[1], ("text", "文本编辑器"));
-        assert_eq!(categories[2], ("files", "文件"));
-        assert_eq!(categories[3], ("telemetry", "遥测"));
-        assert_eq!(categories[4], ("ai", "AI"));
+        assert_eq!(categories[0], ("general".to_owned(), "常规"));
+        assert_eq!(categories[1], ("text".to_owned(), "文本编辑器"));
+        assert_eq!(categories[2], ("files".to_owned(), "文件"));
+        assert_eq!(categories[3], ("telemetry".to_owned(), "遥测"));
+        assert_eq!(categories[4], ("ai".to_owned(), "AI"));
     }
 
     #[test]

@@ -142,6 +142,10 @@ fn the_extension(folder: &Path) -> Installed {
             languages: Vec::new(),
             snippets: Vec::new(),
             grammars: Vec::new(),
+            keybindings: Vec::new(),
+            configurations: Vec::new(),
+            debuggers: Vec::new(),
+            task_definitions: Vec::new(),
         },
         enabled: true,
     }
