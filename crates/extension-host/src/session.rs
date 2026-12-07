@@ -148,7 +148,7 @@ pub struct HostSession {
     /// asks for it.
     activating: BTreeMap<String, (u64, LoadedExtension)>,
     /// The commands that wait for their extension to be loaded.
-    queued: BTreeMap<String, Vec<String>>,
+    queued: BTreeMap<String, Vec<(String, Value)>>,
 }
 
 impl HostSession {
@@ -200,6 +200,7 @@ impl HostSession {
         &mut self,
         command: &str,
         extension: &LoadedExtension,
+        arguments: Value,
     ) -> Result<(), String> {
         if extension.id != self.extension {
             return Err(format!(
@@ -208,7 +209,7 @@ impl HostSession {
             ));
         }
         if self.activated.contains_key(&extension.id) {
-            self.send_execute(command)?;
+            self.send_execute(command, arguments.clone())?;
             return Ok(());
         }
         if self.activating.contains_key(&extension.id) {
@@ -216,7 +217,7 @@ impl HostSession {
             self.queued
                 .entry(extension.id.clone())
                 .or_default()
-                .push(command.to_owned());
+                .push((command.to_owned(), arguments.clone()));
             return Ok(());
         }
         let id = self
@@ -233,7 +234,7 @@ impl HostSession {
         self.queued
             .entry(extension.id.clone())
             .or_default()
-            .push(command.to_owned());
+            .push((command.to_owned(), arguments.clone()));
         Ok(())
     }
 
@@ -263,12 +264,12 @@ impl HostSession {
     }
 
     /// Asks the host to run a command.
-    fn send_execute(&mut self, command: &str) -> Result<(), String> {
+    fn send_execute(&mut self, command: &str, arguments: Value) -> Result<(), String> {
         let id = self
             .client
             .request(
                 protocol::EXECUTE_COMMAND,
-                protocol::execute_params(command, Value::Null),
+                protocol::execute_params(command, arguments),
             )
             .map_err(|error| format!("命令 {command} 发不出去：{error}"))?;
         self.waiting
@@ -356,7 +357,7 @@ impl HostSession {
         let Some(commands) = self.queued.remove(extension) else {
             return;
         };
-        for command in commands {
+        for (command, arguments) in commands {
             match error {
                 Some(error) => events.push(HostEvent::Answer {
                     subject: Subject::Command(command),
@@ -364,7 +365,7 @@ impl HostSession {
                     error: Some(format!("扩展 {extension} 没有加载起来：{error}")),
                 }),
                 None => {
-                    if let Err(error) = self.send_execute(&command) {
+                    if let Err(error) = self.send_execute(&command, arguments) {
                         events.push(HostEvent::Answer {
                             subject: Subject::Command(command),
                             result: None,

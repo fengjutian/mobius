@@ -30,6 +30,7 @@ use std::collections::BTreeSet;
 use std::env;
 use std::path::{Path, PathBuf};
 
+use codeweaver_dap::AdapterConfig;
 use codeweaver_editor_core::Editor;
 use codeweaver_extension_host::protocol::ExtensionSpec;
 use codeweaver_extensions::Installed;
@@ -502,6 +503,32 @@ pub struct ExtensionDebugger {
     pub folder: PathBuf,
     /// The name of the extension it belongs to.
     pub extension: String,
+}
+
+impl ExtensionDebugger {
+    /// The adapter of the debugger: the program to run, and its arguments.
+    ///
+    /// The program of the adapter is in the folder of the extension. When the
+    /// extension says that the adapter runs in another program (node, for
+    /// instance), that program is the one that is started and the adapter is
+    /// its first argument — the way VS Code starts it too.
+    pub fn the_adapter(&self) -> AdapterConfig {
+        let program = match self.program.as_deref() {
+            Some(program) => self.folder.join(program),
+            None => self.folder.clone(),
+        };
+        match self.runtime.as_deref() {
+            Some(runtime) => {
+                let mut args = self.runtime_args.clone();
+                args.push(program.to_string_lossy().to_string());
+                AdapterConfig::new(runtime.to_owned(), args)
+            }
+            None => AdapterConfig::new(
+                program.to_string_lossy().to_string(),
+                self.runtime_args.clone(),
+            ),
+        }
+    }
 }
 
 /// The debuggers the extensions bring, and what was refused.

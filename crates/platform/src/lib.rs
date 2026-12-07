@@ -17256,9 +17256,12 @@ impl NativeApplication {
         name: &str,
         notes: Vec<String>,
     ) {
-        let Some(config) = self.debug_state.debug_adapter.clone() else {
-            self.status = Some("没有调试适配器（用 --dap <program> 点名）".to_owned());
-            return;
+        let config = match self.the_adapter_of(&request) {
+            Ok(config) => config,
+            Err(said) => {
+                self.status = Some(said);
+                return;
+            }
         };
         let mut warning = Vec::new();
         if self.debug_state.breakpoints.is_empty() {
@@ -17285,6 +17288,37 @@ impl NativeApplication {
                 self.status = Some(format!("调试会话起不来：{error}"));
             }
         }
+    }
+
+    /// The adapter that is to debug the program.
+    ///
+    /// A configuration that names a kind (`type`) is debugged by the
+    /// extension that brings a debugger of that kind — that is the way VS
+    /// Code has it: the name in `launch.json` is the name of the debugger.
+    /// A configuration that names no kind is debugged by the adapter the
+    /// editor was given (`--dap`).
+    ///
+    /// A kind that no extension brings is **said out loud**: the program is
+    /// not debugged by an adapter that is not there.
+    fn the_adapter_of(
+        &self,
+        request: &codeweaver_dap::protocol::LaunchRequest,
+    ) -> Result<AdapterConfig, String> {
+        let Some(kind) = request.kind.as_deref() else {
+            let Some(config) = self.debug_state.debug_adapter.clone() else {
+                return Err("没有调试适配器（用 --dap <program> 点名）".to_owned());
+            };
+            return Ok(config);
+        };
+        let debuggers = extension_host::debuggers_of(&self.extensions_state.extensions);
+        let Some(debugger) = debuggers
+            .debuggers
+            .iter()
+            .find(|debugger| debugger.kind == kind)
+        else {
+            return Err(format!("没有扩展带来 type 是 {kind} 的调试器"));
+        };
+        Ok(debugger.the_adapter())
     }
 
     /// What the adapter is to be told when the program starts.

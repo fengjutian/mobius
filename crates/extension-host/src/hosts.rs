@@ -77,16 +77,20 @@ impl Host {
     }
 
     /// Runs a command of the extension.
+    ///
+    /// The arguments are the ones the command is run with: they are handed
+    /// to the extension as they are.
     pub fn run_command(
         &mut self,
         command: &str,
         extension: &LoadedExtension,
+        arguments: serde_json::Value,
     ) -> Result<(), String> {
         match self {
             Host::Process(session) => session
-                .run_command(command, extension)
+                .run_command(command, extension, arguments)
                 .map_err(|error| error.to_string()),
-            Host::Wasm(session) => session.run_command(command, extension),
+            Host::Wasm(session) => session.run_command(command, extension, arguments),
         }
     }
 

@@ -480,6 +480,7 @@ mod tests {
     fn a_configuration() -> Configuration {
         Configuration {
             name: "跑测试".to_owned(),
+            kind: None,
             program: "${file}".to_owned(),
             args: vec!["--fast".to_owned(), "${workspaceFolder}/data".to_owned()],
             cwd: Some("${workspaceFolder}".to_owned()),
