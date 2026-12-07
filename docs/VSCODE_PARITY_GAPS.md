@@ -8,8 +8,9 @@
 - 判定原则：**只报能证实的**。没有在源码里找到实现，就写「零命中 + 搜过什么」。
 - 时间：2026-12-06，对应仓库 HEAD `e3fa15f`。
 - **状态**：P0 与 P1 里的大部分条目已经补上；补法、边界与已知取舍见文末
-  「这次是怎么做的」。P2 里补了四条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、
-  P2-2（context key 与 when 表达式）、P2-8（设置作用域）。
+  「这次是怎么做的」。P2 里补了六条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、
+  P2-2（context key 与 when 表达式）、P2-8（设置作用域）、P2-5（文件树）、
+  P2-4（快速打开的前缀）。
 
 ## 怎么读这份清单
 
@@ -60,7 +61,8 @@
 | 第 8 批 | P2-8 设置作用域（Folder 层 + settings.json 原文入口） | ✅ 已补 |
 | 第 9 批 | P2-5 文件树：展开态持久化（session.json）+ Git 角标 | ✅ 已补 |
 | 第 10 批 | P2-5 文件树：筛选框 + 拖拽的复制与落点高亮 | ✅ 已补 |
-| 未动 | P2-4 · P2-9 ～ P2-23 | ⬜ 未做 |
+| 第 11 批 | P2-4 快速打开的 `>`/`:` 前缀 | ✅ 已补 |
+| 未动 | P2-9 ～ P2-23 | ⬜ 未做 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -97,15 +99,16 @@
 
 ## P2：工作台与生态
 
-做了四条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、P2-2（context key 与 when 表达式）
-与 P2-8（设置作用域：Folder 层 + settings.json 原文入口）。其余一条未动。
+做了六条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、P2-2（context key 与 when 表达式）、
+P2-8（设置作用域：Folder 层 + settings.json 原文入口）、P2-5（文件树）与 P2-4（快速打开的前缀）。
+P2-6、P2-7 本来就是 ✅，剩下的 P2-9 ～ P2-23 一条未动。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
 | P2-1 | **改键不落盘** | 原来：`lib.rs:5661` 只调 `commands.rebind(...)`（内存）；`crates/platform/src/config/keybindings.rs` 全文只有 `parse/read/load/apply`，**没有写盘函数** | ✅ 改键写进**用户的** `keybindings.json`（`config/keybindings.rs` 的 `write_a_change`）：该命令的旧条目删掉、新条目追加到最后；文件坏了不覆盖，写不进去如实说 | `vs/workbench/contrib/preferences/browser/keybindingsEditor.ts:264` |
 | P2-2 | **context key 只有 6 个** | 原来：`lib.rs:14345-14368` 只设 `hasFile/editorTextFocus/editorReadonly/editorHasSelection/hasWorkspace/resourceLangId`；`when` 表达式解析器（`crates/platform/src/config/when.rs`）其实早写好了，等于半空转 | ✅ 42 个 context key（焦点 / 编辑器状态 / 文件 / 工作区 / 仓库 / 机器），名字跟 VS Code 一样；`when` 表达式补上 `=~` 正则比较 | `vs/editor/common/editorContextKeys.ts`（61 处） |
 | P2-3 | **命令面板与快速打开是子串匹配，没有 fuzzy、没有最近使用** | 原来：`crates/platform/src/ui/command_palette.rs:211` 与 `crates/platform/src/ui/quick_open.rs:135` 都用 `contains`；命令顺序是 id 字典序 | ✅ 三个面板共用一个 fuzzy 评分器（`crates/platform/src/fuzzy.rs`，照 VS Code 的逐字加分）；命令面板与快速打开按分数排序，最近用过的命令与文件存进 `recent.json`，空查询时置顶 | `vs/base/common/fuzzyScorer.ts` |
-| P2-4 | **快速打开没有 `>`/`:` 前缀** | `Ctrl+P` 与命令面板是两个独立面板（`lib.rs:15272` vs `14430`），没有「`>` 切命令」「`:` 跳行」 | — | `vs/workbench/browser/parts/editor/editorQuickAccess.ts:16` |
+| P2-4 | **快速打开没有 `>`/`:` 前缀** | `Ctrl+P` 与命令面板是两个独立面板（`lib.rs:15272` vs `14430`），没有「`>` 切命令」「`:` 跳行」 | ✅ 快速打开的框里打头一个字符说了算：`>` 列出命令（用的是命令面板同一份列表），`:` 跳到当前文件的某一行（`12` 是第 12 行，`12:5` 是第 5 列），别的还是文件；前缀留在框里，删掉它就回到文件 | `vs/workbench/browser/parts/editor/editorQuickAccess.ts:16` |
 | P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | ✅ 多选（Ctrl/Shift+单击）、树键盘导航、**展开态持久化**（`session.json` 的 `expanded` 存绝对路径，重开窗口按层展开）、**Git 角标**（M/A/D/R/C/U/! 写进行右侧，目录继承子项里最重要的那个，git 查询放后台线程每 5 秒一次）、**筛选框**（树顶上输入文件名的一部分，只剩这些文件；树上直接打字就进筛选框）、**拖拽的复制与落点高亮**（Windows/Linux 按 Ctrl、macOS 按 Alt 拖是复制不是移动；落点那一行有高亮底色） | `vs/workbench/contrib/files/common/explorerModel.ts` |
 | P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | ✅ 树有键盘时 Ctrl+Z 从系统回收站拿回来（只记本次会话） | `vs/workbench/contrib/files/browser/fileActions.ts` |
 | P2-7 | **工作区设置只有字号生效** | 原来：`crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | ✅ 认 10 个键：`editor.fontSize`/`formatOnSave`/`formatOnType`/`files.trimTrailingWhitespace`/`files.autoSave`/`files.autoSaveDelay`/`workbench.colorTheme`/`editor.tabSize`/`editor.insertSpaces`/`editor.detectIndentation`，全部生效 | `vs/workbench/services/configuration/common/configurationModels.ts` |
@@ -417,6 +420,40 @@ VS Code 里没有同名的键：`editorUndo` / `editorRedo`（VS Code 叫 `canUn
 - **命令面板的空查询**：VS Code 会分组画「最近使用 / 常用命令 / 其他命令」；
   本编辑器只有一列，最近使用的排在最上面。
 
+### 快速打开的前缀
+
+`Ctrl+P` 那个框现在**看头一个字符**决定自己要什么：
+
+- `>` = 列命令；
+- `:` = 跳到当前文件的某一行；
+- 别的字符 = 还是找文件。
+
+**模式不是另存的状态**，就是框里的第一个字（`ui/quick_open.rs` 的 `Mode` 与
+`mode()`）。所以前缀被删掉，模式自己就变回文件，不用按什么键切换。
+
+**前缀留在框里**。照 VS Code 的做法（`vs/platform/quickinput/browser/quickAccess.ts:121`
+的过滤器取的是前缀**之后**的那段文字），框里写着 `>for`，过滤器看到的只是 `for`；
+用户看得见自己要的是什么，删掉 `>` 就回到文件。
+
+**`>` 用的是命令面板同一份列表**，不是另抄一份命令表：`QuickOpen` 里放着一个
+`CommandPalette`（`ui/command_palette.rs`），它按前缀之后的字过滤，回车就跑那条命令。
+两处画行的是同一个函数（`command_palette::draw_rows`），所以两边列出来的命令
+长得一样。
+
+**`:` 的行号是前缀匹配**：`:1` 列出第 1 行，也列出 10～19 行、100～199 行——
+不是「只有第 1 行」。跟 VS Code 的 `gotoLineQuickAccess.ts`（`PREFIX = ':'`）
+一个意思。列表里每一行都写着行号和那一行的字，**跳之前能看见要跳到哪**，
+这是这个面板值得存在的理由。
+
+**`12:5` 的列按字符算**，不是按字节：中文一个字算一列。行号是 1 起的，列也是。
+
+**跳过去只挪光标**，不改文字，也不改文件。
+
+**跟 VS Code 不一样的地方**：VS Code 只有一个浮动 widget（`quickInput` 一套，
+命令面板与快速打开是它的两种模式，打 `>` 只是把那一栏换掉）；我们是**两个面板**——
+`Ctrl+Shift+P` 弹的是整窗的命令面板，`Ctrl+P` 再打 `>` 弹的是浮在编辑器上的小框。
+两处列出来的命令**外观不一样**，这是我们自己的取舍。
+
 ### 片段：同编号的占位符一起填
 
 VS Code 的 `OneSnippet` 把占位符**按编号分组**
@@ -494,7 +531,7 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
 - **fuzzy 搜索与最近使用**：**已经补上了**（`crates/platform/src/fuzzy.rs` 评分器 +
   `crates/platform/src/workbench/recent.rs` 的 `recent.json`）。命令面板、快速打开、
   补全三处都按 fuzzy 分数排；空查询时最近用过的置顶。见上面「fuzzy 搜索与最近使用」。
-  快速打开**没有** `>`/`:` 前缀，那是 P2-4，还没做。
+  快速打开的 `>`/`:` 前缀**也已经补上了**，见上面「快速打开的前缀」。
 
 ### 资源管理器：键盘、多选、菜单、撤销删除
 

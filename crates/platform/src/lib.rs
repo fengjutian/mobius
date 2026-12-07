@@ -17415,11 +17415,14 @@ impl NativeApplication {
             self.session_state.recent.the_files(),
             Some(commands),
         ));
-        self.status = Some("输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭".to_owned());
+        self.status = Some(
+            "输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭；开头打 > 找命令，: 跳到行".to_owned(),
+        );
     }
 
     fn handle_quick_open_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut panel) = self.search_state.quick_open.take() else { return false; };
+        let was = panel.mode();
         let outcome = panel.handle(key, text, self.modifiers.control_key());
         match outcome {
             QuickOpenCommand::None => {
@@ -17428,6 +17431,15 @@ impl NativeApplication {
                 // file, only about the numbers.
                 if panel.mode() == quick_open::Mode::Line && !panel.has_the_lines() {
                     panel.set_the_lines(self.the_lines_of_the_open_file());
+                }
+                // The first character of the box says what the list shows, and
+                // the person is told what to write in it.
+                if panel.mode() != was {
+                    self.status = Some(match panel.mode() {
+                        quick_open::Mode::Commands => "写下命令的名字，回车就跑".to_owned(),
+                        quick_open::Mode::Line => "写下行的号，回车就跳过去".to_owned(),
+                        quick_open::Mode::Files => "输入文件名过滤，回车就打开".to_owned(),
+                    });
                 }
                 self.search_state.quick_open = Some(panel);
             }
@@ -21587,8 +21599,43 @@ mod tests {
     }
 
     #[test]
-    fn clicking_a_row_of_the_picker_opens_that_file() {
-        let mut app = app_with_a_folder("quick-open-app-click");
+    fn the_colon_in_the_picker_moves_the_caret_to_that_line() {
+        let mut app = app_with_a_folder("quick-open-app-line");
+        let root = scratch_dir("quick-open-app-line");
+        fs::write(root.join("alpha.txt"), "one\ntwo\nthree\n").expect("the file is written");
+        assert!(app.open_file(&root.join("alpha.txt")));
+        app.open_quick_open();
+
+        // The `:` asks for a line of the file that is open.
+        app.handle_quick_open_key(&character(":"), Some(":"));
+        app.handle_quick_open_key(&character("3"), Some("3"));
+        app.handle_quick_open_key(&named(NamedKey::Enter), None);
+
+        let pane = &app.panes[front_tab(&app.groups)];
+        assert_eq!(
+            pane.editor.caret().0,
+            8,
+            "the caret is at the start of the third line"
+        );
+    }
+
+    #[test]
+    fn the_greater_than_sign_in_the_picker_lists_the_commands() {
+        let mut app = app_with_a_folder("quick-open-app-commands");
+        app.open_quick_open();
+
+        app.handle_quick_open_key(&character(">"), Some(">"));
+
+        let panel = app.search_state.quick_open.as_ref().expect("the picker is open");
+        assert_eq!(panel.mode(), quick_open::Mode::Commands);
+        assert!(
+            !panel.is_empty(),
+            "the commands of the editor are listed in the picker"
+        );
+    }
+
+    #[test]
+    fn clicking_a_row_of_the_picker_opens_that_file() {        let mut app = app_with_a_folder("quick-open-app-click");
         app.open_quick_open();
         let size = Size::new(1280.0, 800.0);
         let viewport = Rect::new(0.0, 0.0, size.width, size.height);

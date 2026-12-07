@@ -147,6 +147,7 @@ impl GotoLine {
 ///
 /// The rows stand under the box: the quick open draws them when the box asks
 /// for a line, and the list starts under the text that is written in.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_rows(
     scene: &mut FrameScene,
     viewport: Rect,
@@ -234,7 +235,8 @@ mod tests {
         // hundred: the number is a prefix of all of them.
         assert_eq!(rows.len(), 32, "every line whose number starts with a one");
         assert_eq!(rows[0].0, 1);
-        assert_eq!(rows[10].0, 11);
+        assert_eq!(rows[1].0, 10);
+        assert_eq!(rows[10].0, 19);
         assert_eq!(rows[11].0, 100);
     }
 

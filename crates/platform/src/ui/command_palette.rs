@@ -426,6 +426,7 @@ pub fn draw(
 /// its own header, and the picker of the files draws them when the box asks
 /// for commands. The rows are drawn over the text of the window, because the
 /// picker floats over the document.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_rows(
     scene: &mut FrameScene,
     viewport: Rect,
