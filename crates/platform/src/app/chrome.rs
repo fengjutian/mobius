@@ -256,7 +256,16 @@ impl NativeApplication {
             "行 {line}，列 {column}  {}",
             self.language_of_the_open_file()
         );
-        right.push_str("  UTF-8");
+        // The encoding of the file is said out loud: a file that is not
+        // UTF-8 is a file whose text is not what the bytes spell out, and
+        // the person has to know which rule the editor read it with — and
+        // which rule it will write it back with.
+        let encoding = pane
+            .document
+            .as_ref()
+            .map(|document| document.encoding().name())
+            .unwrap_or("UTF-8");
+        right.push_str(&format!("  {encoding}"));
         if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
             right.push_str(&format!(
                 "  {}（{}定的）",

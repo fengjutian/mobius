@@ -19,6 +19,7 @@
 
 pub mod cache;
 pub mod dirwatch;
+pub mod encoding;
 pub mod ignore;
 pub mod index;
 pub mod search;
@@ -259,136 +260,10 @@ impl Eol {
 
 /// The encoding of a file.
 ///
-/// Most files are UTF-8, and the editor knows that without being told. The
-/// other ones say what they are with a byte-order mark, and the ones that
-/// say nothing are read as if every byte were a character.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Encoding {
-    /// UTF-8 without a byte-order mark.
-    #[default]
-    Utf8,
-    /// UTF-8 with a byte-order mark.
-    Utf8Bom,
-    /// UTF-16, little endian.
-    Utf16Le,
-    /// UTF-16, big endian.
-    Utf16Be,
-    /// One byte for every character.
-    ///
-    /// The bytes of the file are the characters of the text. This is what
-    /// happens to a file that is not UTF-8 and does not say what it is: it
-    /// opens, and the person sees what the bytes say.
-    Latin1,
-}
-
-impl std::fmt::Display for Encoding {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.name())
-    }
-}
-
-impl Encoding {
-    /// The name of the encoding, the way a person reads it.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Encoding::Utf8 => "UTF-8",
-            Encoding::Utf8Bom => "UTF-8 with a byte-order mark",
-            Encoding::Utf16Le => "UTF-16 (little endian)",
-            Encoding::Utf16Be => "UTF-16 (big endian)",
-            Encoding::Latin1 => "a single-byte encoding",
-        }
-    }
-
-    /// Whether the text can be written in this encoding without losing
-    /// anything.
-    pub fn holds(&self, text: &str) -> bool {
-        match self {
-            Encoding::Latin1 => text.chars().all(|character| (character as u32) < 0x100),
-            _ => true,
-        }
-    }
-
-    /// Reads the bytes of a file and says what they say.
-    ///
-    /// The byte-order mark comes first when there is one: it says what the
-    /// bytes after it are. Without a mark the bytes are UTF-8 when they can
-    /// be, and one byte for every character when they cannot.
-    pub fn decode(bytes: &[u8]) -> (String, Encoding) {
-        if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-            if let Ok(text) = String::from_utf8(rest.to_vec()) {
-                return (text, Encoding::Utf8Bom);
-            }
-            return (the_bytes_are_the_characters(rest), Encoding::Latin1);
-        }
-        if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-            return (the_sixteen_bits_are_the_text(rest, true), Encoding::Utf16Le);
-        }
-        if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-            return (the_sixteen_bits_are_the_text(rest, false), Encoding::Utf16Be);
-        }
-        match String::from_utf8(bytes.to_vec()) {
-            Ok(text) => (text, Encoding::Utf8),
-            Err(_) => (the_bytes_are_the_characters(bytes), Encoding::Latin1),
-        }
-    }
-
-    /// The bytes the file has when `text` is written to it.
-    pub fn encode(&self, text: &str) -> Vec<u8> {
-        match self {
-            Encoding::Utf8 => text.as_bytes().to_vec(),
-            Encoding::Utf8Bom => {
-                let mut bytes = vec![0xEF, 0xBB, 0xBF];
-                bytes.extend_from_slice(text.as_bytes());
-                bytes
-            }
-            Encoding::Utf16Le => {
-                let mut bytes = vec![0xFF, 0xFE];
-                for unit in text.encode_utf16() {
-                    bytes.extend_from_slice(&unit.to_le_bytes());
-                }
-                bytes
-            }
-            Encoding::Utf16Be => {
-                let mut bytes = vec![0xFE, 0xFF];
-                for unit in text.encode_utf16() {
-                    bytes.extend_from_slice(&unit.to_be_bytes());
-                }
-                bytes
-            }
-            // A character that the encoding cannot hold is a question mark:
-            // the file is written, and the person is told about it.
-            Encoding::Latin1 => text
-                .chars()
-                .map(|character| {
-                    let code = character as u32;
-                    if code < 0x100 { code as u8 } else { b'?' }
-                })
-                .collect(),
-        }
-    }
-}
-
-/// The text of a file whose bytes are the characters of the text.
-fn the_bytes_are_the_characters(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| *byte as char).collect()
-}
-
-/// The text of a file that is written in UTF-16.
-fn the_sixteen_bits_are_the_text(bytes: &[u8], little_endian: bool) -> String {
-    let mut units = Vec::with_capacity(bytes.len() / 2);
-    let mut index = 0;
-    while index + 1 < bytes.len() {
-        let pair = [bytes[index], bytes[index + 1]];
-        let unit = if little_endian {
-            u16::from_le_bytes(pair)
-        } else {
-            u16::from_be_bytes(pair)
-        };
-        units.push(unit);
-        index += 2;
-    }
-    String::from_utf16_lossy(&units)
-}
+/// The rules of reading and writing the encodings live in [`encoding`]: there
+/// are enough of them, and enough to be said about them, to deserve a module
+/// of their own. This is the name the rest of the editor uses for them.
+pub use encoding::Encoding;
 
 /// A file opened in the editor.
 #[derive(Clone, Debug)]
@@ -476,6 +351,12 @@ impl Document {
 #[derive(Clone, Debug, Default)]
 pub struct Workspace {
     root: Option<PathBuf>,
+    /// The encoding the person named for the files of this workspace.
+    ///
+    /// `None` means the editor works it out from the file itself, which is
+    /// what happens for almost every file. `Some` is the person saying what
+    /// the files are: it is used for the files that do not say what they are.
+    encoding: Option<Encoding>,
 }
 
 impl Workspace {
@@ -483,17 +364,40 @@ impl Workspace {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Workspace {
             root: Some(root.into()),
+            encoding: None,
         }
     }
 
     /// A workspace with no root, used for single files.
     pub fn detached() -> Self {
-        Workspace { root: None }
+        Workspace {
+            root: None,
+            encoding: None,
+        }
     }
 
     /// The workspace root, if it has one.
     pub fn root(&self) -> Option<&Path> {
         self.root.as_deref()
+    }
+
+    /// The encoding the person named for the files of this workspace.
+    ///
+    /// `None` means that the editor looks at each file and works out what it
+    /// is written in.
+    pub fn encoding(&self) -> Option<Encoding> {
+        self.encoding
+    }
+
+    /// Says what the files of this workspace are written in.
+    ///
+    /// This is the setting `files.encoding` of the person: an encoding for
+    /// the files that do not say what they are. It does not force a file that
+    /// is valid UTF-8 to be read as something else — a UTF-8 file spells out
+    /// exactly one text, and reading it with any other rule is a guess where
+    /// no guess is needed.
+    pub fn set_the_encoding(&mut self, encoding: Option<Encoding>) {
+        self.encoding = encoding;
     }
 
     /// Reads a file.
@@ -508,7 +412,12 @@ impl Workspace {
     /// rest of the editor only ever sees one kind of line break.
     pub fn open(&self, path: &Path) -> Result<Document, WorkspaceError> {
         let bytes = read_bytes(path)?;
-        let (text, encoding) = Encoding::decode(&bytes);
+        // What the file says is believed first; then the encoding the person
+        // named, and only then the guess of the detector. The file is written
+        // back with the encoding it was read in, so a file that changes its
+        // encoding does not change for no reason.
+        let encoding = Encoding::detect_or(&bytes, self.encoding);
+        let text = encoding.decode(&bytes);
         let (line_ending, mixed_endings) = LineEnding::of_with_mixed(&text);
         let fingerprint = Fingerprint::of(path)?;
         Ok(Document {
@@ -594,6 +503,10 @@ impl Workspace {
     ///
     /// The file is written when the document is saved. Its text is empty, so
     /// everything the buffer holds is new.
+    ///
+    /// The encoding is the one the person named for this workspace, when they
+    /// named one: a new file in a workspace of GBK files is a GBK file. With
+    /// nobody saying anything, the file is written in UTF-8.
     pub fn a_new_document(&self, path: &Path) -> Document {
         Document {
             path: path.to_path_buf(),
@@ -601,7 +514,7 @@ impl Workspace {
             fingerprint: Fingerprint { len: 0, modified: None },
             line_ending: LineEnding::default(),
             mixed_endings: false,
-            encoding: Encoding::default(),
+            encoding: self.encoding.unwrap_or_default(),
         }
     }
 }
@@ -900,6 +813,79 @@ mod tests {
         // The file is written back the way it came.
         workspace.save(&mut document, "hi\u{e9}").unwrap();
         assert_eq!(fs::read(&path).unwrap(), vec![b'h', b'i', 0xE9]);
+    }
+
+    #[test]
+    fn a_file_in_gbk_opens_and_is_written_back_the_same_way() {
+        let path = scratch("gbk.txt");
+        // The bytes of "你好，世界" in GBK, and the newline after it.
+        let bytes = vec![
+            0xC4, 0xE3, 0xBA, 0xC3, 0xA3, 0xAC, 0xCA, 0xC0, 0xBD, 0xE7, 0x0A,
+        ];
+        fs::write(&path, &bytes).unwrap();
+        let workspace = Workspace::detached();
+
+        let mut document = workspace.open(&path).unwrap();
+        assert_eq!(
+            document.saved_text(),
+            "你好，世界\n",
+            "the bytes say what they say"
+        );
+        assert_eq!(document.encoding(), Encoding::Gbk);
+
+        // The file is written back the way it came: the same bytes, in the
+        // same encoding.
+        workspace.save(&mut document, "你好，世界\n").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_file_in_shift_jis_opens_too() {
+        let path = scratch("shift-jis.txt");
+        // The bytes of "こんにちは" in Shift_JIS.
+        let bytes = vec![0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD, 0x0A];
+        fs::write(&path, &bytes).unwrap();
+
+        let document = Workspace::detached().open(&path).unwrap();
+        assert_eq!(document.saved_text(), "こんにちは\n");
+        assert_eq!(document.encoding(), Encoding::ShiftJis);
+    }
+
+    #[test]
+    fn the_encoding_the_person_named_is_used_for_the_files_that_do_not_say() {
+        let path = scratch("named-encoding.txt");
+        // The bytes of "你好" in GBK.
+        let bytes = vec![0xC4, 0xE3, 0xBA, 0xC3];
+        fs::write(&path, &bytes).unwrap();
+
+        let mut workspace = Workspace::detached();
+        workspace.set_the_encoding(Some(Encoding::Gbk));
+        assert_eq!(workspace.encoding(), Some(Encoding::Gbk));
+
+        let mut document = workspace.open(&path).unwrap();
+        assert_eq!(document.saved_text(), "你好");
+        assert_eq!(document.encoding(), Encoding::Gbk);
+
+        // The file is written back in the encoding it was read in.
+        workspace.save(&mut document, "你们好").unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            vec![0xC4, 0xE3, 0xC3, 0xC7, 0xBA, 0xC3],
+            "the file is still GBK"
+        );
+    }
+
+    #[test]
+    fn a_new_file_of_a_workspace_of_gbk_is_written_in_gbk() {
+        let path = scratch("new-in-gbk.txt");
+        let _ = fs::remove_file(&path);
+        let mut workspace = Workspace::detached();
+        workspace.set_the_encoding(Some(Encoding::Gbk));
+
+        let mut document = workspace.a_new_document(&path);
+        assert_eq!(document.encoding(), Encoding::Gbk);
+        workspace.save_as(&mut document, &path, "你好").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), vec![0xC4, 0xE3, 0xBA, 0xC3]);
     }
 
     #[test]

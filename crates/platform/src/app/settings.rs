@@ -4,6 +4,21 @@
 
 use super::*;
 
+/// The encoding that the settings of the person name, when they name one.
+///
+/// `auto`, and nothing at all, mean the same thing: the editor looks at the
+/// file and works out what it is written in. A name that is not one the
+/// editor knows is left alone — a file that is read with the wrong encoding
+/// is a file that cannot be read, and a misspelled setting must not do that
+/// quietly. The caller is the one that says the name out loud.
+pub(crate) fn the_encoding_that_is_named(settings: &UserSettings) -> Option<Encoding> {
+    let text = settings.text(workspace_settings::ENCODING)?;
+    if text.trim().eq_ignore_ascii_case("auto") {
+        return None;
+    }
+    Encoding::of_label(text)
+}
+
 impl NativeApplication {
     /// Sets the sizes at which the highlighter gives up.
     ///
@@ -454,6 +469,14 @@ impl NativeApplication {
             .eol
             .or_else(|| user.text(workspace_settings::EOL).and_then(Eol::parse))
             .unwrap_or(Eol::Auto);
+        // Which encoding the files are written in. The workspace says it when
+        // it says something about it, and the person says it otherwise. A
+        // name that is not one the editor knows is named, and the layer below
+        // is asked instead: a file that is read with the wrong encoding is a
+        // file that cannot be read.
+        let encoding = resolved
+            .encoding
+            .or_else(|| the_encoding_that_is_named(user));
         let insert_final_newline = resolved
             .insert_final_newline
             .or(user.flag(workspace_settings::INSERT_FINAL_NEWLINE))
@@ -480,6 +503,10 @@ impl NativeApplication {
         self.settings_state.indent = indent;
         self.settings_state.detect_indentation = detect_indentation;
         self.settings_state.eol = eol;
+        self.settings_state.encoding = encoding;
+        // The workspace is told what the person said about the encoding, so
+        // that the files that are opened from now on are read with it.
+        self.workspace.set_the_encoding(encoding);
         self.settings_state.insert_final_newline = insert_final_newline;
         self.settings_state.trim_final_newlines = trim_final_newlines;
         self.settings_state.auto_save_mode = auto_save::Mode::parse(auto_save.as_deref());
@@ -631,6 +658,11 @@ impl NativeApplication {
             insert_spaces: self.settings_state.indent.map(|indent| indent.insert_spaces).unwrap_or(true),
             detect_indentation: self.settings_state.detect_indentation,
             eol: self.settings_state.eol.id().to_owned(),
+            encoding: self
+                .settings_state
+                .encoding
+                .map(|encoding| encoding.label().to_owned())
+                .unwrap_or_else(|| "auto".to_owned()),
             insert_final_newline: self.settings_state.insert_final_newline,
             trim_final_newlines: self.settings_state.trim_final_newlines,
             color_theme: self.theme.id.clone(),
@@ -1045,6 +1077,27 @@ impl NativeApplication {
                     // the next time they are saved: the ending is a property
                     // of the file, and the document learns it when it is
                     // written.
+                }
+            }
+            settings::ENCODING => {
+                if let SettingValue::Text(text) = value {
+                    // `auto` is not an encoding but the absence of one: the
+                    // editor then looks at each file and works out what it is
+                    // written in.
+                    let encoding = if text.trim().eq_ignore_ascii_case("auto") {
+                        None
+                    } else {
+                        Encoding::of_label(text)
+                    };
+                    if encoding.is_some() || text.trim().eq_ignore_ascii_case("auto") {
+                        self.settings_state.encoding = encoding;
+                        // The files that are opened from now on are read with
+                        // it. The files that are already open keep the
+                        // encoding they were read in: their text is already
+                        // on the screen, and re-reading them would change
+                        // what the person sees without being asked.
+                        self.workspace.set_the_encoding(encoding);
+                    }
                 }
             }
             settings::INSERT_FINAL_NEWLINE => {

@@ -65,6 +65,11 @@ pub const DETECT_INDENTATION: &str = "editor.detectIndentation";
 /// The name of the setting that says which line ending a file is written
 /// with.
 pub const EOL: &str = "files.eol";
+/// The name of the setting that says which encoding a file is written in.
+///
+/// It is the name VS Code uses, so a settings file written for that editor
+/// works here too.
+pub const ENCODING: &str = "files.encoding";
 /// The name of the setting that says whether a line break is put at the end
 /// of the file when it is saved.
 pub const INSERT_FINAL_NEWLINE: &str = "files.insertFinalNewline";
@@ -363,6 +368,11 @@ pub struct Values {
     pub detect_indentation: bool,
     /// Which line ending a file is written with.
     pub eol: String,
+    /// Which encoding a file is written in.
+    ///
+    /// It is the name the settings use: `gbk`, `shift_jis`, and `auto` for
+    /// the editor that looks at the file and works it out.
+    pub encoding: String,
     /// Whether a line break is put at the end of the file when it is saved.
     pub insert_final_newline: bool,
     /// Whether the empty lines at the end of the file are taken away when it
@@ -694,6 +704,23 @@ fn the_files_settings(values: &Values) -> Vec<Setting> {
                 value: values.eol.clone(),
             },
             default: Value::Text(codeweaver_workspace::Eol::Auto.id().to_owned()),
+        },
+        Setting {
+            id: ENCODING.to_owned(),
+            title: "文件编码".to_owned(),
+            description: "文件是什么编码，就用什么编码读回来、存回去。自动就是看文件自己说的和文件的长相来猜：UTF-8、GBK、Shift_JIS 都认得出。".to_owned(),
+            category: "files".to_owned(),
+            control: Control::Choice {
+                options: codeweaver_workspace::Encoding::the_choices()
+                    .iter()
+                    .map(|(value, title)| Choice {
+                        value: (*value).to_owned(),
+                        title: (*title).to_owned(),
+                    })
+                    .collect(),
+                value: values.encoding.clone(),
+            },
+            default: Value::Text("auto".to_owned()),
         },
         Setting {
             id: INSERT_FINAL_NEWLINE.to_owned(),
@@ -2298,6 +2325,7 @@ mod tests {
             insert_spaces: true,
             detect_indentation: true,
             eol: "\n".to_owned(),
+            encoding: "auto".to_owned(),
             insert_final_newline: false,
             trim_final_newlines: false,
             color_theme: "Dark 2026".to_owned(),

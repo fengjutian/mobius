@@ -2000,6 +2000,94 @@ fn the_setting_of_the_line_ending_is_written_down_and_read_back() {
 }
 
 #[test]
+fn a_file_in_gbk_opens_and_is_written_back_the_same_way() {
+    let directory = scratch_dir("gbk-file");
+    let file = directory.join("main.txt");
+    // The bytes of "你好，世界" in GBK, and the newline after it.
+    let bytes = vec![
+        0xC4, 0xE3, 0xBA, 0xC3, 0xA3, 0xAC, 0xCA, 0xC0, 0xBD, 0xE7, 0x0A,
+    ];
+    fs::write(&file, &bytes).unwrap();
+
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    assert_eq!(
+        app.editor().text(),
+        "你好，世界\n",
+        "the bytes say what they say"
+    );
+
+    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    app.save_tab(tab);
+    assert_eq!(
+        fs::read(&file).unwrap(),
+        bytes,
+        "the file is written back in the encoding it was read in"
+    );
+}
+
+#[test]
+fn a_file_in_shift_jis_opens_too() {
+    let directory = scratch_dir("shift-jis-file");
+    let file = directory.join("main.txt");
+    // The bytes of "こんにちは" in Shift_JIS.
+    fs::write(&file, [0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD]).unwrap();
+
+    let app = NativeApplication::new(Some(file)).expect("the application starts");
+    assert_eq!(app.editor().text(), "こんにちは");
+}
+
+#[test]
+fn the_status_bar_says_the_encoding_of_the_file() {
+    let directory = scratch_dir("gbk-status");
+    let file = directory.join("main.txt");
+    // The bytes of "你好" in GBK.
+    fs::write(&file, [0xC4, 0xE3, 0xBA, 0xC3]).unwrap();
+
+    let app = NativeApplication::new(Some(file)).expect("the application starts");
+    let right = app.status_bar_text().right;
+    assert!(
+        right.contains("GBK"),
+        "the status bar says which encoding the file is in, got {right}"
+    );
+}
+
+#[test]
+fn the_setting_of_the_encoding_is_written_down_and_read_back() {
+    let mut app = app_with_body("one\n");
+    let directory = scratch_dir("encoding-setting-written");
+    app.settings_state.settings_path = Some(directory.join("settings.json"));
+    app.put_the_setting(settings::ENCODING, &SettingValue::Text("gbk".to_owned()));
+    assert_eq!(app.settings_state.encoding, Some(Encoding::Gbk));
+    assert_eq!(
+        app.settings_state.user_settings.get(settings::ENCODING),
+        Some(&serde_json::Value::from("gbk")),
+        "the encoding is written into the file of the settings"
+    );
+
+    // The value is read back when the settings are worked out again.
+    app.apply_the_settings_of_the_workspace();
+    assert_eq!(app.settings_state.encoding, Some(Encoding::Gbk));
+}
+
+#[test]
+fn the_encoding_the_person_names_is_used_for_the_files_that_do_not_say() {
+    let directory = scratch_dir("named-encoding");
+    let file = directory.join("main.txt");
+    // The bytes of "你好" in GBK.
+    let bytes = vec![0xC4, 0xE3, 0xBA, 0xC3];
+    fs::write(&file, &bytes).unwrap();
+
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    // The person says the files of this project are GBK.
+    app.settings_state.encoding = Some(Encoding::Gbk);
+    app.workspace.set_the_encoding(Some(Encoding::Gbk));
+
+    // The file is opened with the encoding the person named.
+    assert!(app.open_the_text_of_the_file(&file, false));
+    assert_eq!(app.editor().text(), "你好");
+}
+
+#[test]
 fn a_file_that_is_saved_with_the_formatting_on_is_written_once() {
     // There is no server here, so there is nothing to wait for: the file is
     // written as it is, and nothing is left pending.

@@ -912,6 +912,7 @@ impl NativeApplication {
     /// borrowed: the scene borrows the panes of the window, and the
     /// renderer measures the text of them.
     fn the_scene_of_the_window(&mut self, window: &Window) -> Option<(FrameScene, f64)> {
+        self.upload_pending_images();
         // The status bar is read before the renderer is borrowed.
         let status = self.status_bar_text();
         // The lines of the developer panel are read before the

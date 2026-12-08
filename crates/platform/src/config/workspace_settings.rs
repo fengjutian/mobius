@@ -35,7 +35,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::zoom::{Zoom, DEFAULT_FONT_SIZE};
-use codeweaver_workspace::Eol;
+use codeweaver_workspace::{Eol, Encoding};
 
 /// The name of the setting that says how big the text is.
 pub const FONT_SIZE: &str = "editor.fontSize";
@@ -78,6 +78,14 @@ pub const DETECT_INDENTATION: &str = "editor.detectIndentation";
 /// with.
 pub const EOL: &str = "files.eol";
 
+/// The name of the setting that says which encoding a file is written in.
+///
+/// It is the name VS Code uses, so a `settings.json` written for that editor
+/// works here too. The value is the name of the encoding — `gbk`,
+/// `shift_jis` — or `auto`, which means that the editor works it out from
+/// the file itself.
+pub const ENCODING: &str = "files.encoding";
+
 /// The name of the setting that says whether a line break is put at the end
 /// of the file when it is saved.
 pub const INSERT_FINAL_NEWLINE: &str = "files.insertFinalNewline";
@@ -112,6 +120,7 @@ const KNOWN: &[&str] = &[
     INSERT_SPACES,
     DETECT_INDENTATION,
     EOL,
+    ENCODING,
     INSERT_FINAL_NEWLINE,
     TRIM_FINAL_NEWLINES,
 ];
@@ -207,6 +216,30 @@ impl Settings {
             Some(eol) => Ok(Some(eol)),
             None => Err(format!(
                 "{EOL}（{value}）不是 auto、\\n 或 \\r\\n，没有用上"
+            )),
+        }
+    }
+
+    /// The encoding this layer asks for, when it says something about it.
+    ///
+    /// `auto` is not an encoding but the absence of one: it means that the
+    /// editor works out from the file itself what it is written in, which is
+    /// what almost every file needs.
+    ///
+    /// A name that is not one the editor knows is **named**: a file that is
+    /// read with the wrong encoding is a file that cannot be read, and a
+    /// misspelled setting must not do that quietly.
+    pub fn encoding(&self) -> Result<Option<Encoding>, String> {
+        let Some(value) = self.get(ENCODING) else {
+            return Ok(None);
+        };
+        if value.trim().eq_ignore_ascii_case("auto") {
+            return Ok(None);
+        }
+        match Encoding::of_label(value) {
+            Some(encoding) => Ok(Some(encoding)),
+            None => Err(format!(
+                "{ENCODING}（{value}）不是这个编辑器认识的编码，没有用上"
             )),
         }
     }
@@ -449,6 +482,11 @@ pub struct Resolved {
     pub detect_indentation: Option<bool>,
     /// Which line ending the layers say a file is written with.
     pub eol: Option<Eol>,
+    /// Which encoding the layers say a file is written in.
+    ///
+    /// `None` means that no layer says: the editor works out from the file
+    /// itself what it is written in.
+    pub encoding: Option<Encoding>,
     /// Whether the layers say a line break is put at the end of the file.
     pub insert_final_newline: Option<bool>,
     /// Whether the layers say the empty lines at the end of the file are
@@ -564,6 +602,16 @@ pub fn resolve(
     if let Some((eol, source)) = eol {
         resolved.eol = Some(eol);
         remember(&mut resolved, EOL, source);
+    }
+
+    // The encoding is read the same way as the ending: a name the editor does
+    // not know is named, and the layer below it is asked instead. A file that
+    // is read with the wrong encoding is a file that cannot be read, so this
+    // one is worth being careful with.
+    let encoding = the_value_of(&layers, &mut resolved.errors, |layer| layer.encoding());
+    if let Some((encoding, source)) = encoding {
+        resolved.encoding = Some(encoding);
+        remember(&mut resolved, ENCODING, source);
     }
 
     // The numbers.
@@ -880,12 +928,56 @@ mod tests {
     #[test]
     fn the_settings_the_editor_does_not_know_are_named_in_every_layer() {
         let folder = settings(&[("editor.wordWrap", "on")]);
-        let workspace = settings(&[("files.encoding", "utf8bom")]);
+        let workspace = settings(&[("files.guardLine", "utf8bom")]);
         let resolved = resolve(Zoom::of(120.0), Some(&folder), Some(&workspace));
         assert_eq!(
             resolved.unknown,
-            vec!["editor.wordWrap".to_owned(), "files.encoding".to_owned()]
+            vec!["editor.wordWrap".to_owned(), "files.guardLine".to_owned()]
         );
+    }
+
+    #[test]
+    fn the_encoding_of_the_workspace_is_read() {
+        let layer = settings(&[(ENCODING, "gbk")]);
+        assert_eq!(
+            layer.encoding().expect("the encoding is read"),
+            Some(Encoding::Gbk)
+        );
+        // The name is the one VS Code uses, so a settings file written for
+        // that editor works here too.
+        let layer = settings(&[(ENCODING, "shift_jis")]);
+        assert_eq!(
+            layer.encoding().expect("the encoding is read"),
+            Some(Encoding::ShiftJis)
+        );
+    }
+
+    #[test]
+    fn an_encoding_that_is_not_one_of_the_names_is_named() {
+        let layer = settings(&[(ENCODING, "gb18030")]);
+        let said = layer.encoding().expect_err("it is not an encoding the editor has");
+        assert!(said.contains("files.encoding"), "got {said}");
+        assert!(said.contains("gb18030"), "got {said}");
+    }
+
+    #[test]
+    fn an_encoding_of_auto_means_that_the_editor_looks_at_the_file() {
+        let layer = settings(&[(ENCODING, "auto")]);
+        assert_eq!(
+            layer.encoding().expect("the encoding is read"),
+            None,
+            "auto is not an encoding but the absence of one"
+        );
+    }
+
+    #[test]
+    fn the_encoding_of_the_workspace_wins_over_the_one_of_the_folder() {
+        let folder = settings(&[(ENCODING, "gbk")]);
+        let workspace = settings(&[(ENCODING, "shift_jis")]);
+        let resolved = resolve(Zoom::default(), Some(&folder), Some(&workspace));
+
+        assert_eq!(resolved.encoding, Some(Encoding::ShiftJis));
+        assert!(resolved.fixed_by_the_workspace.contains(&ENCODING));
     }
 
     #[test]
