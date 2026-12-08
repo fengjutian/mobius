@@ -187,14 +187,15 @@ use codeweaver_lsp::{
     protocol::{CodeAction, TextEdit, WorkspaceEdit},
 };
 use codeweaver_render::{
-    Color, FrameScene, GpuContext, Point, Rect, Renderer, RendererError, Size, TextFamily, TextStyle,
+    Color, FrameScene, GpuContext, ImageId, Point, Rect, Renderer, RendererError, Size, TextFamily, TextStyle,
 };
 use codeweaver_extensions as extensions;
 use codeweaver_syntax::{Foldable, Language, LanguageId, Syntax, registry};
 use codeweaver_text::{Bias, BufferVersion, TextOffset};
 use codeweaver_ui::TextMeasurer;
 use codeweaver_workspace::{
-    ChangeDetector, Document, Eol, ExternalChange, FileForest, SearchHit, SymbolEntry, Workspace,
+    ChangeDetector, Document, Eol, Encoding, ExternalChange, FileForest, SearchHit, SymbolEntry,
+    Workspace,
     index::SymbolIndex,
 };
 use codeweaver_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
@@ -1273,6 +1274,12 @@ pub struct SettingsState {
     /// `Eol::Auto` keeps the ending the file had when it was opened; the
     /// other two name the ending the person asked for.
     eol: Eol,
+    /// Which encoding the files of the project are written in.
+    ///
+    /// `None` means that the person has not said: the editor then looks at
+    /// each file and works out what it is written in, which is what almost
+    /// every file needs.
+    encoding: Option<Encoding>,
     /// Whether a line break is put at the end of the file when it is saved.
     insert_final_newline: bool,
     /// Whether the empty lines at the end of the file are taken away when it
@@ -1570,6 +1577,7 @@ pub struct TabsState {
     pinned_tabs: std::collections::HashSet<TabId>,
     preview_tabs: std::collections::HashSet<TabId>,
     closed_tabs: Vec<PathBuf>,
+    images: std::collections::HashMap<TabId, OpenImage>,
     /// The context menu opened over an editor tab.
     tab_menu: Option<TabMenu>,
     /// The menu of the bar that is open.
@@ -1588,6 +1596,8 @@ pub struct TabsState {
     /// window goes in the next turn of the loop.
     close_the_window_is_wanted: bool,
 }
+
+struct OpenImage { path: PathBuf, width: u32, height: u32, texture: Option<ImageId> }
 
 pub struct NativeApplication {
     /// 标签页：标签栏、固定与预览、关闭与拖动，以及标签与窗口的菜单。

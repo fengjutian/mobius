@@ -64,6 +64,8 @@ pub enum TabKind {
     Welcome,
     /// A file on disk.
     File,
+    /// A raster image on disk, shown read-only.
+    Image,
     /// A file that has never been saved.
     ///
     /// A scratch tab has no path behind it, so it is never merged with
@@ -151,6 +153,12 @@ impl TabBar {
             dirty: false,
         });
         self.active = Some(id);
+        id
+    }
+
+    pub fn open_image(&mut self, path: impl Into<PathBuf>, title: impl Into<String>) -> TabId {
+        let id = self.open(path, title);
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) { tab.kind = TabKind::Image; }
         id
     }
 

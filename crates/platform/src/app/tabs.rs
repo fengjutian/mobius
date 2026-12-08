@@ -293,6 +293,13 @@ impl NativeApplication {
                     caret: Some(pane.editor.caret().0 as u64),
                     scroll: Some(pane.view.view.first_line as u64),
                 });
+            } else if let Some(image) = self.tabs_state.images.get(&pane.tab) {
+                places[index] = Some(files.len());
+                files.push(session::OpenFile {
+                    path: image.path.to_string_lossy().to_string(),
+                    caret: None,
+                    scroll: None,
+                });
             }
         }
         let mut columns = Vec::new();
@@ -478,6 +485,10 @@ impl NativeApplication {
         let tab = self.tabs_state.tabs.tabs()[index].id;
         self.tabs_state.pinned_tabs.remove(&tab);
         let preview = self.tabs_state.preview_tabs.remove(&tab);
+        if let Some(image) = self.tabs_state.images.remove(&tab) {
+            if !preview { self.tabs_state.closed_tabs.push(image.path); }
+            if let (Some(renderer), Some(texture)) = (self.renderer.as_mut(), image.texture) { renderer.textures_mut().remove(texture); }
+        }
         if let Some(document) = self.panes[index].document.as_ref() {
             if !preview {
                 self.tabs_state.closed_tabs.push(document.path().to_path_buf());

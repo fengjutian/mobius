@@ -469,6 +469,7 @@ pub(crate) struct ColumnData {
     /// A page of the editor is not text: the column that shows it draws the
     /// page and not a document.
     pub(crate) kind: TabKind,
+    pub(crate) image: Option<(ImageId, u32, u32)>,
 }
 
 pub(crate) fn build_scene(
@@ -734,6 +735,11 @@ fn push_the_preview_and_the_pages(
                 continue;
             };
             match column.kind {
+                TabKind::Image => {
+                    if let Some((image, width, height)) = column.image {
+                        draw_image_page(scene, page_area(place), image, width, height, theme);
+                    }
+                }
                 TabKind::Welcome => welcome::draw(
                     scene,
                     viewport,
@@ -810,7 +816,7 @@ fn push_the_text_of_the_columns(
             // no document in it.
             if (index == active_column && chrome.document_preview.is_some()) || matches!(
                 column.kind,
-                TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts
+                TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts | TabKind::Image
             ) {
                 continue;
             }
@@ -868,6 +874,18 @@ fn push_the_text_of_the_columns(
             scene.push_quad(*line, theme.window.panel_border, viewport);
         }
     }
+}
+
+fn draw_image_page(scene: &mut FrameScene, area: Rect, image: ImageId, width: u32, height: u32, theme: &theme::Palette) {
+    scene.push_quad(area, theme.window.editor_background, area);
+    let padding = 24.0;
+    let available_width = (area.size.width - padding * 2.0).max(1.0);
+    let available_height = (area.size.height - padding * 2.0).max(1.0);
+    let scale = (available_width / width as f32).min(available_height / height as f32).min(1.0);
+    let shown_width = width as f32 * scale;
+    let shown_height = height as f32 * scale;
+    let bounds = Rect::new(area.origin.x + (area.size.width - shown_width) / 2.0, area.origin.y + (area.size.height - shown_height) / 2.0, shown_width, shown_height);
+    scene.push_image(bounds, area, image);
 }
 
 /// Draws the panel of the agent.

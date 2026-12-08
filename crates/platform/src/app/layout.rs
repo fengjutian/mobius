@@ -432,12 +432,14 @@ impl NativeApplication {
                 .and_then(|tab| self.tabs_state.tabs.tabs().get(tab))
                 .map(|tab| tab.kind)
                 .unwrap_or(TabKind::File);
+            let image = tab.and_then(|place| self.panes.get(place)).and_then(|pane| self.tabs_state.images.get(&pane.tab)).and_then(|image| image.texture.map(|texture| (texture, image.width, image.height)));
             columns.push(ColumnData {
                 tab,
                 tabs,
                 active,
                 breakpoints,
                 kind,
+                image,
             });
         }
         columns

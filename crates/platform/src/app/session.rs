@@ -4,6 +4,10 @@
 
 use super::*;
 
+fn is_supported_image(path: &Path) -> bool {
+    path.extension().and_then(|value| value.to_str()).is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
+}
+
 impl NativeApplication {
     /// Opens a file in a tab.
     ///
@@ -18,7 +22,67 @@ impl NativeApplication {
         if workspace_file::is_workspace_file(path) {
             return self.open_the_workspace(path);
         }
+        if is_supported_image(path) { return self.open_the_image(path, preview); }
         self.open_the_text_of_the_file(path, preview)
+    }
+
+    fn open_the_image(&mut self, path: &Path, preview: bool) -> bool {
+        let before = self.tabs_state.tabs.len();
+        let tab = self.tabs_state.tabs.open_image(path.to_path_buf(), shell::title_of(path));
+        let index = self.tabs_state.tabs.index_of(tab).expect("the image tab was just opened");
+        if self.tabs_state.tabs.len() == before {
+            if !preview { self.tabs_state.preview_tabs.remove(&tab); }
+            self.activate_tab(index);
+            self.remember_the_file(path);
+            return true;
+        }
+        let decoded = std::fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| image::load_from_memory(&bytes).map_err(|error| error.to_string()));
+        let picture = match decoded {
+            Ok(picture) => picture.to_rgba8(),
+            Err(error) => {
+                self.tabs_state.tabs.close(tab);
+                self.status = Some(format!("无法打开图片 {}：{error}", path.display()));
+                return false;
+            }
+        };
+        let (width, height) = picture.dimensions();
+        let rgba = picture.into_raw();
+        let texture = match self.renderer.as_mut().map(|renderer| renderer.insert_image(width, height, &rgba)) {
+            Some(Ok(texture)) => Some(texture),
+            Some(Err(error)) => {
+                self.tabs_state.tabs.close(tab);
+                self.status = Some(format!("图片无法上传到显卡：{error:?}"));
+                return false;
+            }
+            None => None,
+        };
+        let previous = if preview {
+            self.groups.tabs_of(self.groups.active()).iter().copied()
+                .find(|other| self.tabs_state.preview_tabs.contains(&self.panes[*other].tab))
+        } else { None };
+        self.tabs_state.images.insert(tab, OpenImage { path: path.to_path_buf(), width, height, texture });
+        self.panes.push(EditorPane::scratch(tab, None));
+        self.groups.add(index);
+        self.activate_tab(index);
+        if preview {
+            self.tabs_state.preview_tabs.insert(tab);
+            if let Some(previous) = previous { self.close_tab(previous); }
+        }
+        self.remember_the_file(path);
+        self.save_session();
+        true
+    }
+
+    pub(crate) fn upload_pending_images(&mut self) {
+        let Some(renderer) = self.renderer.as_mut() else { return; };
+        for image in self.tabs_state.images.values_mut().filter(|image| image.texture.is_none()) {
+            let Ok(bytes) = std::fs::read(&image.path) else { continue; };
+            let Ok(picture) = image::load_from_memory(&bytes) else { continue; };
+            let rgba = picture.to_rgba8();
+            if let Ok(texture) = renderer.insert_image(image.width, image.height, rgba.as_raw()) {
+                image.texture = Some(texture);
+            }
+        }
     }
 
     /// Remembers that a file was opened, and writes the list down.
@@ -647,5 +711,20 @@ impl NativeApplication {
         self.workspace
             .save(&mut document, text)
             .map_err(|error| format!("{} 写不进去：{error}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::is_supported_image;
+    use std::path::Path;
+
+    #[test]
+    fn recognizes_the_supported_raster_images_case_insensitively() {
+        assert!(is_supported_image(Path::new("cover.PNG")));
+        assert!(is_supported_image(Path::new("cover.jpg")));
+        assert!(is_supported_image(Path::new("cover.JPEG")));
+        assert!(!is_supported_image(Path::new("cover.webp")));
+        assert!(!is_supported_image(Path::new("cover.png.txt")));
     }
 }

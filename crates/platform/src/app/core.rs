@@ -77,6 +77,8 @@ struct TheSettings {
     detect_indentation: bool,
     /// Which line ending a file is written with.
     eol: Eol,
+    /// Which encoding the files are written in, when the person said so.
+    encoding: Option<Encoding>,
     /// Whether a line break is put at the end of the file when it is saved.
     insert_final_newline: bool,
     /// Whether the empty lines at the end of the file are taken away when it
@@ -169,6 +171,7 @@ impl NativeApplication {
                 settings.indent,
                 settings.detect_indentation,
                 settings.eol,
+                settings.encoding,
                 settings.insert_final_newline,
                 settings.trim_final_newlines,
                 settings.format_on_save,
@@ -255,7 +258,7 @@ impl NativeApplication {
         let dev_log = dev_log.map(|path| Arc::new(DevLog::open(path)));
         logging::install(dev_log.clone());
         let dev = dev_log.is_some();
-        let workspace = Workspace::detached();
+        let mut workspace = Workspace::detached();
         // The keys a person changed live in a file next to the project. The
         // root of the project is the folder of the file that is opened, which
         // is the same folder the tree of files shows.
@@ -281,6 +284,12 @@ impl NativeApplication {
         // differently from the others.
         let settings_path = zoom::user_path();
         let user_settings = UserSettings::read(settings_path.clone());
+        // Which encoding the files are written in. The setting of the person
+        // is read **before** the file is opened, because a file that is read
+        // with the wrong encoding is a file that cannot be read — and the
+        // file that is opened at startup is the one that matters most.
+        let encoding = app_settings::the_encoding_that_is_named(&user_settings);
+        workspace.set_the_encoding(encoding);
         // The secrets of the person are read next to the settings: both
         // belong to the account, and neither belongs to a project.
         let secrets = secrets::SecretStore::read(settings_path.as_deref());
@@ -494,6 +503,24 @@ impl NativeApplication {
             },
             None => Eol::Auto,
         };
+        // Which encoding the files are written in. A name the editor does not
+        // know is said out loud, and the files keep the encoding they say
+        // themselves: a setting that is written wrong must not silently
+        // rewrite every file of the project.
+        let encoding = match user_settings.text(workspace_settings::ENCODING) {
+            Some(text) if text.trim().eq_ignore_ascii_case("auto") => None,
+            Some(text) => match Encoding::of_label(text) {
+                Some(encoding) => Some(encoding),
+                None => {
+                    settings_errors.push(format!(
+                        "{}（{text}）不是这个编辑器认识的编码，没有用上",
+                        workspace_settings::ENCODING
+                    ));
+                    None
+                }
+            },
+            None => None,
+        };
         let insert_final_newline = user_settings
             .flag(workspace_settings::INSERT_FINAL_NEWLINE)
             .unwrap_or(false);
@@ -584,6 +611,7 @@ impl NativeApplication {
             indent,
             detect_indentation,
             eol,
+            encoding,
             insert_final_newline,
             trim_final_newlines,
             format_on_save,
@@ -789,6 +817,7 @@ mod states {
                 pinned_tabs: Default::default(),
                 preview_tabs: Default::default(),
                 closed_tabs: Vec::new(),
+                images: Default::default(),
                 tab_menu: None,
                 app_menu: None,
                 tab_drag: None,
@@ -876,6 +905,7 @@ mod states {
             indent: Option<Indent>,
             detect_indentation: bool,
             eol: Eol,
+            encoding: Option<Encoding>,
             insert_final_newline: bool,
             trim_final_newlines: bool,
             format_on_save: bool,
@@ -900,6 +930,7 @@ mod states {
                 indent,
                 detect_indentation,
                 eol,
+                encoding,
                 insert_final_newline,
                 trim_final_newlines,
                 format_on_save,
