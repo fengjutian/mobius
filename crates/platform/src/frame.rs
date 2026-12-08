@@ -67,6 +67,8 @@ pub(crate) struct Chrome<'a> {
     pub(crate) ghost: Option<&'a str>,
     /// The language-server hover shown beside the caret.
     pub(crate) hover: Option<&'a str>,
+    /// Where the hover is drawn: the pointer that asked for it, or the caret.
+    pub(crate) hover_point: Option<Point>,
     /// The tip of the call the caret is in, shown beside the caret.
     pub(crate) signature_help: Option<&'a str>,
     /// The things the server offers to do, when the list is open.
@@ -1246,9 +1248,16 @@ fn push_the_help_of_the_server(
     if let Some(text) = chrome.hover
         && let Some(tab) = active_tab
         && let Some(pane) = panes.get_mut(tab)
-        && let Some(point) = pane.view.point_of(pane.editor.caret().0)
     {
-        push_hover(scene, viewport, body, point, text, theme);
+        // The hover that the pointer asked for is drawn where the pointer
+        // is; the one that the key asked for is drawn beside the caret.
+        let point = chrome
+            .hover_point
+            .map(|point| (point.x, point.y))
+            .or_else(|| pane.view.point_of(pane.editor.caret().0));
+        if let Some(point) = point {
+            push_hover(scene, viewport, body, point, text, theme);
+        }
     }
 
     // The tip of the call the caret is in floats under the caret as well.

@@ -508,17 +508,6 @@ impl NativeApplication {
         }
     }
 
-    /// 处理调试器的按键。
-    ///
-    /// 让程序一步一步走的那些键（F10、F11 和 Shift+F11）如今在命令表里，
-    /// 命令表才是认它们的地方：命令表能让人改键位，写死在这里就改不动。
-    ///
-    /// 这个函数留着，只是为了让窗口那边还能编译：叫它的那一行
-    /// （`app/window_events.rs` 里）是时候跟它一起拿掉了。
-    pub(crate) fn handle_debug_key<T: AsRef<str>>(&mut self, _key: &Key<T>) -> bool {
-        false
-    }
-
     /// Opens the console of the debugger.
     ///
     /// The console needs a session: an expression is asked about in a frame,
@@ -1083,9 +1072,7 @@ impl NativeApplication {
     /// Walks the program one step.
     ///
     /// The command table is the one that asks for a step: the keys of the
-    /// debugger are not hardcoded here anymore. Until that table calls
-    /// this, nothing in the crate does, and the lint would say so.
-    #[allow(dead_code)]
+    /// debugger are not hardcoded here anymore.
     pub(crate) fn step_debug(&mut self, step: DebugStep) {
         let message = match self.debug_state.debug.as_ref() {
             None => Some("没有调试会话".to_owned()),

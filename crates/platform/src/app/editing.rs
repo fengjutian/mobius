@@ -1768,6 +1768,36 @@ impl NativeApplication {
         }
     }
 
+    /// 指针下面是什么地方。
+    ///
+    /// 悬浮提示要问的就是这个地方：指针指着哪儿，就问哪儿。服务器只管着
+    /// 在前面的那个文档，所以别的栏里的文字不算。
+    pub(crate) fn the_place_under_the_pointer(
+        &self,
+        cursor: Point,
+        scale_factor: f64,
+    ) -> Option<(usize, Point)> {
+        let size = self.window_size(scale_factor);
+        let layout = self.window_layout(size);
+        let column = layout.column_at(cursor)?;
+        if column != self.groups.active() {
+            return None;
+        }
+        let place = layout.columns.get(column)?;
+        if !place.body.contains(cursor) {
+            return None;
+        }
+        let body = place.body;
+        let local = Point {
+            x: cursor.x - body.origin.x,
+            y: cursor.y - body.origin.y,
+        };
+        let tab = self.groups.front_of(column)?;
+        let pane = self.panes.get(tab)?;
+        let offset = pane.view.offset_at(local.x, local.y)?;
+        Some((offset, local))
+    }
+
     /// 文本改了之后要做的事。
     ///
     /// 服务器得听见新的文字——它的回答是关于屏幕上的文字的——标签页也得知道
@@ -2021,6 +2051,33 @@ impl NativeApplication {
         }
         self.after_the_text_changed(previous_caret, previous_version);
         self.status = Some(format!("剪切了 {} 个字", text.chars().count()));
+    }
+
+    /// 把剪贴板里的东西贴到指针指着的地方。
+    ///
+    /// 中键走这条路：VS Code 在有中键的机器上把剪贴板里的东西贴到指针指着的
+    /// 地方，而不是贴到光标那里。光标先走到指针那儿，文字才贴在那里。
+    pub(crate) fn paste_at_the_pointer(&mut self, cursor: Point, scale_factor: f64) {
+        let size = self.window_size(scale_factor);
+        let layout = self.window_layout(size);
+        let Some(column) = layout.column_at(cursor) else { return; };
+        let Some(place) = layout.columns.get(column) else { return; };
+        if !place.body.contains(cursor) {
+            return;
+        }
+        let body = place.body;
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        pane.view.press(
+            &mut pane.editor,
+            cursor.x - body.origin.x,
+            cursor.y - body.origin.y,
+            false,
+        );
+        // The press starts a drag: there is no drag here, the text is pasted
+        // and that is all.
+        pane.view.release();
+        self.paste_the_clipboard();
     }
 
     /// Puts the text of the clipboard of the system where the selections are.

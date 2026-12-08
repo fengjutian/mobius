@@ -176,7 +176,41 @@ impl NativeApplication {
         self.drag_body(scale_factor);
         let layout = self.window_layout(self.window_size(scale_factor));
         self.remember_the_drop_target(layout.sidebar_content());
+        // The hover comes by itself: the pointer that rests on the text
+        // brings the tip of the thing it is on. The window wakes up every
+        // hundred milliseconds anyway, and that is when the question is
+        // asked.
+        self.remember_where_the_pointer_rests(point, scale_factor);
         window.request_redraw();
+    }
+
+    /// Remembers where the pointer rests, and for how long.
+    ///
+    /// The hover is asked for when the pointer has not moved for a moment:
+    /// the person is looking at something, and the tip of it is wanted.
+    fn remember_where_the_pointer_rests(&mut self, point: Point, scale_factor: f64) {
+        match self.the_place_under_the_pointer(point, scale_factor) {
+            Some((offset, local)) => {
+                // The pointer is at the same place as before: the moment it
+                // stopped there is the one that was remembered.
+                let same = self
+                    .language_state
+                    .hover_resting_at
+                    .is_some_and(|(_, old, _)| old == offset);
+                if !same {
+                    self.language_state.hover_resting_at = Some((Instant::now(), offset, local));
+                }
+            }
+            None => {
+                // The pointer is off the text: there is nothing to ask about.
+                self.language_state.hover_resting_at = None;
+                self.language_state.hover_asked_at = None;
+                if self.language_state.hover_point.is_some() {
+                    self.language_state.hover = None;
+                    self.language_state.hover_point = None;
+                }
+            }
+        }
     }
 
     /// The window came to the front, or it went away.
@@ -258,6 +292,14 @@ impl NativeApplication {
                 }
             }
             window.request_redraw();
+        } else if button == MouseButton::Middle && state == ElementState::Pressed {
+            // The middle button pastes what is in the clipboard where the
+            // pointer is, the way it does in VS Code on the machines that
+            // have a middle button.
+            if let Some(cursor) = self.cursor {
+                self.paste_at_the_pointer(cursor, window.scale_factor());
+            }
+            window.request_redraw();
         } else if button == MouseButton::Right && state == ElementState::Pressed {
             // The menu of the bar gives up its place: two menus at
             // once would have the person looking at the wrong one.
@@ -278,6 +320,33 @@ impl NativeApplication {
     /// The wheel of the mouse turned.
     pub(crate) fn on_the_wheel(&mut self, window: &Window, delta: MouseScrollDelta) {
         let size = self.window_size(window.scale_factor());
+        // Ctrl with the wheel makes the text bigger or smaller, the way it
+        // does in VS Code. It does it over the text of the document: over
+        // the panels the wheel scrolls them, as it always did.
+        if self.modifiers.control_key()
+            && let Some(point) = self.cursor
+        {
+            let layout = self.window_layout(size);
+            let over_the_text = layout
+                .columns
+                .iter()
+                .any(|place| place.body.contains(point));
+            if over_the_text {
+                let up = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y < 0.0,
+                    MouseScrollDelta::PixelDelta(pixels) => pixels.y < 0.0,
+                };
+                let zoom = if up {
+                    self.settings_state.user_zoom.bigger()
+                } else {
+                    self.settings_state.user_zoom.smaller()
+                };
+                self.set_zoom(zoom);
+                self.say_the_size();
+                window.request_redraw();
+                return;
+            }
+        }
         let panel = self.window_layout(size).agent_panel;
         if panel.size.width > 0.0
             && self.cursor.is_some_and(|point| panel.contains(point))
@@ -582,12 +651,6 @@ impl NativeApplication {
         // the box is open it takes every key.
         if self.handle_debug_box_key(&event.logical_key.as_ref(), event.text.as_deref())
         {
-            window.request_redraw();
-            return true;
-        }
-        // F9 puts a breakpoint, F5 starts the debugging, F10 and F11
-        // walk through the program.
-        if self.handle_debug_key(&event.logical_key.as_ref()) {
             window.request_redraw();
             return true;
         }
@@ -1000,6 +1063,7 @@ rename_preview: self.language_state.rename_preview.as_ref(),
                 completion: self.language_state.completion.as_ref().filter(|_| completion_is_current),
                 ghost: ghost.as_deref(),
                 hover: self.language_state.hover.as_deref(),
+                hover_point: self.language_state.hover_point,
                 signature_help: self.language_state.signature_help.text(),
                 actions: self.language_state.actions.as_ref(),
                 task_panel,
@@ -1177,6 +1241,28 @@ rename_preview: self.language_state.rename_preview.as_ref(),
         // What the editor says about itself goes into the log of the
         // run, once per change.
         self.log_the_status_if_it_changed();
+        // The hover comes by itself: the pointer rested on the text for a
+        // moment, and the server is asked what is under it. VS Code asks it
+        // the same way.
+        self.ask_the_server_about_the_place_under_the_pointer();
+    }
+
+    /// Asks the server what is under the pointer, when the pointer has rested.
+    ///
+    /// The same place is not asked about twice: the answer would be the same
+    /// answer, and the server does not need to be asked for it again.
+    fn ask_the_server_about_the_place_under_the_pointer(&mut self) {
+        let Some((when, offset, point)) = self.language_state.hover_resting_at else {
+            return;
+        };
+        if when.elapsed() < Duration::from_millis(500) {
+            return;
+        }
+        if self.language_state.hover_asked_at == Some(offset) {
+            return;
+        }
+        self.language_state.hover_asked_at = Some(offset);
+        self.request_the_hover_at(offset, Some(point));
     }
 }
 

@@ -13283,8 +13283,14 @@ fn panel_dimensions_centering_and_file_pins_are_restored() {
     assert!(restored.layout_state.centered_layout);
     let restored_id = restored.pane_mut().tab;
     assert!(restored.tabs_state.pinned_tabs.contains(&restored_id));
+    // F11 is the step into of the debugger now: the keys of the debugger are
+    // in the command table, and not written down in the window.
+    restored.modifiers = ModifiersState::default();
+    assert_eq!(
+        restored.command_of_the_key(&named(NamedKey::F11)),
+        Some("debug.stepInto".to_owned())
+    );
     restored.modifiers = ModifiersState::ALT;
-    assert!(!restored.handle_debug_key(&named(NamedKey::F11)));
     assert!(restored.run_the_command_of_the_key(&named(NamedKey::F11)));
     assert!(restored.layout_state.fullscreen);
 }
