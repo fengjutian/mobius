@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use crate::protocol::ExtensionSpec;
 use crate::session::{Deactivation, HostEvent, HostSession, LoadedExtension, Subject};
-use crate::wasm::WasmSession;
+use crate::wasm::{WasmLimits, WasmSession};
 
 /// A host that runs one extension.
 ///
@@ -52,8 +52,33 @@ impl Host {
         editor_version: &str,
         wasm: bool,
     ) -> Result<Self, String> {
+        Self::start_with_limits(
+            program,
+            args,
+            extension,
+            editor_version,
+            wasm,
+            WasmLimits::from_the_environment(),
+        )
+    }
+
+    /// Starts the host of one extension with the limits the caller asks for.
+    ///
+    /// The limits are only about the modules: a program in a process of its
+    /// own is stopped by the editor and not by the runtime of the editor.
+    /// The limits of a module are a ceiling of the editor: the environment of
+    /// the person may only make them stricter.
+    pub fn start_with_limits(
+        program: &str,
+        args: &[String],
+        extension: &ExtensionSpec,
+        editor_version: &str,
+        wasm: bool,
+        limits: WasmLimits,
+    ) -> Result<Self, String> {
         if wasm {
-            return WasmSession::start(extension, editor_version).map(Host::Wasm);
+            return WasmSession::start_with_limits(extension, editor_version, limits)
+                .map(Host::Wasm);
         }
         HostSession::start(program, args, extension, editor_version)
             .map(Host::Process)

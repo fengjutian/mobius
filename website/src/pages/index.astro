@@ -38,6 +38,9 @@ const repo = "https://github.com/fengjutian/WorkEdit";
           <Button asChild><a href="#start"><Terminal size={18} /> 快速上手</a></Button>
           <Button asChild variant="outline"><a href={repo}><Github size={18} /> 查看源码</a></Button>
         </div>
+        <ul class="stack" aria-label="技术栈">
+          <li>Rust</li><li>wgpu</li><li>winit</li><li>cosmic-text</li><li>Tree-sitter</li><li>LSP</li><li>DAP</li><li>ACP</li>
+        </ul>
       </div>
       <figure class="editor">
         <figcaption><Braces size={18} /> main.rs <span>代码示例</span></figcaption>
@@ -53,12 +56,54 @@ const repo = "https://github.com/fengjutian/WorkEdit";
         <article><Cable /><h3>Agent 协作</h3><p>通过 ACP 连接 Agent 运行时，在编辑器面板查看流式回复并审批工具调用。</p></article>
       </div>
     </section>
+    <section class="section split" id="architecture" aria-labelledby="architecture-title">
+      <div>
+        <p class="eyebrow">ARCHITECTURE</p>
+        <h2 id="architecture-title">原生，是每一层都自己写</h2>
+        <p class="section-intro">窗口、文本和渲染都在一个进程里完成：没有 WebView，也不在每一帧重建整份文本。</p>
+        <ul class="points">
+          <li><strong>文本模型是唯一真相</strong>：ropey 的绳结构承载大文件，快照以 O(1) 共享，改写不会动到已经发出去的那一份。</li>
+          <li><strong>每一笔写入都带版本</strong>：事务记着 base_version，过期的写入直接被拒绝；Anchor 让位置跨编辑不失效。</li>
+          <li><strong>界面不碰 GPU</strong>：UI 只产出一帧不可变的 FrameScene，批处理、字形图集和显存都归渲染器。</li>
+          <li><strong>依赖只有一个方向</strong>：app → platform → render，editor-core 不依赖窗口，也不依赖渲染。</li>
+        </ul>
+      </div>
+      <figure class="editor">
+        <figcaption><Braces size={18} /> FrameScene <span>每帧</span></figcaption>
+        <pre><code>clips[]      <span class="dim">// 每个图元自带裁剪</span>
+quads[]      <span class="dim">// 实例化矩形</span>
+shadows[]
+glyph_runs[] <span class="dim">// glyphon 字形图集</span>
+images[]     <span class="dim">// 待实现</span></code></pre>
+        <div class="editor-footer"><span>render</span><span>immutable</span></div>
+      </figure>
+    </section>
     <section class="section" aria-labelledby="workflow-title">
       <h2 id="workflow-title">从阅读代码到完成修改</h2>
       <div class="features">
         <article><h3>找到要改的地方</h3><p>用文件树浏览项目，通过全局搜索定位文本。标签页与分栏让相关文件同时可见，查找替换和多光标帮助你处理重复修改。</p></article>
         <article><h3>在上下文中理解代码</h3><p>Tree-sitter 提供语法高亮。接入语言服务器后，可以使用补全、诊断、定义跳转、重命名和格式化，还能查看函数签名与代码透镜。</p></article>
         <article><h3>检查修改结果</h3><p>在工作台中使用 Git 管理改动，通过 DAP 接入调试器。语言能力与调试能力取决于项目配置的语言服务器和调试适配器。</p></article>
+      </div>
+    </section>
+    <section class="section" id="language" aria-labelledby="language-title">
+      <h2 id="language-title">语言服务器说能做的，才去做</h2>
+      <p class="section-intro">Tree-sitter 负责语法高亮；补全、诊断、跳转、重命名和格式化来自语言服务器。能力表里没有的项，编辑器不会发出请求。</p>
+      <div class="table-wrap">
+        <table aria-label="语言服务器能力与快捷键">
+          <thead><tr><th scope="col">能力</th><th scope="col">在编辑器里</th><th scope="col">快捷键</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">转到定义</th><td>打开定义所在的文件，光标停在那一行</td><td><kbd>F12</kbd></td></tr>
+            <tr><th scope="row">类型定义</th><td>找这个值的类型是在哪儿声明的</td><td><kbd>Ctrl</kbd> + <kbd>F12</kbd></td></tr>
+            <tr><th scope="row">转到实现</th><td>接口或方法在哪儿被实现</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F12</kbd></td></tr>
+            <tr><th scope="row">查找引用</th><td>每一处引用列进侧边栏的搜索结果，点一下跳过去</td><td><kbd>Shift</kbd> + <kbd>F12</kbd></td></tr>
+            <tr><th scope="row">文档大纲</th><td>符号树按层缩进，回车跳到对应位置</td><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd></td></tr>
+            <tr><th scope="row">工作区符号</th><td>服务器能找时问服务器，不能找时用本机索引</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd></td></tr>
+            <tr><th scope="row">签名提示</th><td>光标停在调用里时，显示这一条调用的签名</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd></td></tr>
+            <tr><th scope="row">代码片段</th><td>占位符依次展开，Tab 走到下一个，Shift + Tab 走回来</td><td><kbd>Tab</kbd></td></tr>
+            <tr><th scope="row">其余能力</th><td>语义 token、代码透镜、折叠、文档链接、按层选区、颜色预览</td><td>服务器声明了就有</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
     <section class="section" id="agent" aria-labelledby="agent-title">
@@ -76,6 +121,15 @@ const repo = "https://github.com/fengjutian/WorkEdit";
         <article><h3>按习惯自动保存</h3><p>选择停手后、焦点离开编辑器或切换窗口时保存。写入前会检查磁盘上的外部修改，发现冲突时提示处理。</p></article>
         <article><h3>恢复未保存的工作</h3><p>编辑器定期备份未保存的文档，下次启动时恢复到缓冲区，并在状态栏告知恢复结果。</p></article>
         <article><h3>安装项目需要的扩展</h3><p>配置扩展市场后，可以按扩展 ID 安装，也支持本地文件夹和 ZIP 包。扩展支持的能力可在接口文档中查阅。</p><a class="text-link" href={`${repo}/blob/main/docs/EXTENSION_API.md`}>阅读扩展文档 →</a></article>
+      </div>
+    </section>
+    <section class="section" id="privacy" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">数据留在你自己的机器上</h2>
+      <p class="section-intro">模型可以跑在本机，也可以跑在远处；机密和没保存的工作都留在本地。</p>
+      <div class="features">
+        <article><h3>机密用账号加密</h3><p>值用 Windows 账号加密后写进 <code>secrets.json</code>，文件里没有明文；换账号或换机器都打不开。</p></article>
+        <article><h3>出门的是名字</h3><p>发给模型之前，<code>ghp_…</code> 这样的真值会换成 <code>{'{github.token}'}</code>。值不出本机，面板里看到的就是模型收到的。</p></article>
+        <article><h3>端点写在设置里</h3><p>补全和向量模型各填一个地址。本机还是远程由地址判断，状态栏照实写；没配就没有补全，编辑器不假装有模型。</p></article>
       </div>
     </section>
     <section class="section start" id="start" aria-labelledby="start-title">
@@ -107,6 +161,17 @@ const repo = "https://github.com/fengjutian/WorkEdit";
         <details><summary>如何获取源码并启动？</summary><p>从 GitHub 克隆或下载 WorkEdit 仓库，安装项目要求的 Rust 工具链，在包含 Cargo.toml 的根目录运行上方命令。首次构建需要下载并编译依赖。</p><a class="text-link" href={`${repo}/blob/main/README.md`}>阅读项目 README →</a></details>
         <details><summary>Möbius Editor 与 CodeWeaver 有什么关系？</summary><p>Möbius Editor 是原生代码编辑器的名称。CodeWeaver 提供可通过 ACP 接入的 Agent 运行时。连接参数和部分内部包名仍使用 CodeWeaver 命名。</p></details>
         <details><summary>在哪里查看架构与反馈问题？</summary><p>仓库提供代码地图、架构约束和架构决策记录。反馈问题时，请附上操作系统、使用的提交版本、复现步骤，以及相关日志。</p><a class="text-link" href={`${repo}/issues`}>前往 GitHub Issues →</a></details>
+      </div>
+    </section>
+    <section class="cta" aria-labelledby="cta-title">
+      <div>
+        <p class="eyebrow">GET STARTED</p>
+        <h2 id="cta-title">在自己的机器上跑一次</h2>
+        <p>克隆仓库，用 Rust 1.96 或更新版本构建。语言服务器和 Agent 端点可以稍后再配。</p>
+      </div>
+      <div class="actions">
+        <Button asChild><a href="#start"><Terminal size={18} /> 快速上手</a></Button>
+        <Button asChild variant="outline"><a href={repo}><Github size={18} /> 查看源码</a></Button>
       </div>
     </section>
   </main>

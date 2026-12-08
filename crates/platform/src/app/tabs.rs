@@ -89,18 +89,22 @@ impl NativeApplication {
                 return false;
             }
         };
-        let language = self.the_language_of(opened.path());
+        let language = self.the_language_id_of(opened.path());
         // A file that is not written in UTF-8 says so: the person has to know
         // that the text they see is not the text the bytes spell out. A file
         // that mixes two line endings says so too: the editor keeps it as it
         // is, and the person has to know that the lines are not all the same.
         let encoding = opened.encoding();
         let mixed_endings = opened.mixed_endings();
-        let mut pane = EditorPane::opened(tab, opened, language);
+        let mut pane = EditorPane::opened(tab, opened, language.clone());
         // The queries of the extensions are added to the ones of the
         // language: an extension colours more of the language.
-        let queries = self.the_queries_of(language);
-        pane.set_language_with_queries(language, &queries);
+        let queries = self.the_queries_of(language.as_ref());
+        pane.set_the_language_with_queries(language.clone(), &queries);
+        // The grammar of a language an extension brought is a Wasm module,
+        // and reading it is slow: it is loaded in the background, and the
+        // file opens without it.
+        self.make_sure_the_grammar_is_loading(&language);
         // A file that is too big is opened read-only, and the language server
         // is not started for it: the server would walk the whole of it.
         let classification = self.settings_state.large_file_policy.classify_file(
@@ -865,13 +869,18 @@ impl NativeApplication {
     }
 
     /// The name of a language, for the status bar.
-    pub(crate) fn language_of_the_open_file(&self) -> &'static str {
+    ///
+    /// It is the name of a language of the editor, or the name an extension
+    /// gave the language it brought.
+    pub(crate) fn language_of_the_open_file(&self) -> String {
         let pane = &self.panes[front_tab(&self.groups)];
-        let language = pane
-            .document
-            .as_ref()
-            .and_then(|document| self.the_language_of(document.path()));
-        language_label(language)
+        let Some(path) = pane.document.as_ref().map(|document| document.path()) else {
+            return language_label(None).to_owned();
+        };
+        match self.the_language_id_of(path) {
+            Some(language) => self.the_label_of_the_language(&language),
+            None => language_label(None).to_owned(),
+        }
     }
 
     /// Whether the file that is on screen is one the project keeps out.
@@ -999,16 +1008,17 @@ impl NativeApplication {
             self.status = Some("这个标签还没有文件".to_owned());
             return;
         };
-        let Some(language) = self.the_language_of(path) else {
+        let Some(language) = self.the_language_id_of(path) else {
             self.status = Some("这个文件没有语言，编辑器不知道它的注释怎么写".to_owned());
             return;
         };
-        let Some((start, end)) = language.block_comment() else {
-            self.status = Some(format!("{} 没有块注释", language.name()));
+        let Some((start, end)) = registry::info_of(&language).and_then(|info| info.block_comment.clone())
+        else {
+            self.status = Some(format!("{} 没有块注释", self.the_label_of_the_language(&language)));
             return;
         };
         let tab = front_tab(&self.groups);
-        if let Err(error) = self.panes[tab].editor.toggle_block_comment(start, end) {
+        if let Err(error) = self.panes[tab].editor.toggle_block_comment(&start, &end) {
             self.status = Some(format!("注释没有成功：{error}"));
         }
     }
@@ -1017,14 +1027,14 @@ impl NativeApplication {
     ///
     /// `None` when the editor does not know how the comments of that
     /// language are written: it says so instead of guessing.
-    pub(crate) fn the_comment_token_of_the_front_file(&self) -> Option<&'static str> {
+    pub(crate) fn the_comment_token_of_the_front_file(&self) -> Option<String> {
         let pane = &self.panes[front_tab(&self.groups)];
         let path = pane.document.as_ref()?.path();
-        let language = self.the_language_of(path)?;
-        let token = language.line_comment()?;
+        let language = self.the_language_id_of(path)?;
+        let token = registry::info_of(&language)?.line_comment.clone()?;
         if token.is_empty() {
             return None;
         }
-        Some(token)
+        Some(token.to_string())
     }
 }

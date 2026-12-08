@@ -57,6 +57,18 @@ fn the_client_says_hello_and_the_server_answers() {
 }
 
 #[test]
+fn the_server_is_given_the_variables_the_config_declares() {
+    let config = ServerConfig::with_env(
+        env!("CARGO_BIN_EXE_fake-lsp-server"),
+        Vec::new(),
+        vec![("CODEWEAVER_TEST_ENV".to_owned(), "the-value".to_owned())],
+    );
+    let client = Client::start(&config, Path::new(".")).expect("the server starts");
+    // The server says what it was given on its error output.
+    wait_for(|| client.stderr_tail().contains("the-value").then_some(()));
+}
+
+#[test]
 fn inlay_hint_response_has_its_own_request_channel() {
     let client = client();
     assert!(client.supports_inlay_hints());

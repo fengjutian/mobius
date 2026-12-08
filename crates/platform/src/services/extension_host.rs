@@ -40,7 +40,7 @@ use serde_json::Value;
 use crate::extension_box::ExtensionItem;
 
 pub use codeweaver_extension_host::{
-    Deactivation, Host, HostEvent, HostSession, LoadedExtension, Subject,
+    Deactivation, Host, HostEvent, HostSession, LoadedExtension, Subject, WasmLimits,
 };
 
 /// The methods that make the editor **do** something, rather than answer.

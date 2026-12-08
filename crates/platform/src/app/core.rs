@@ -324,9 +324,9 @@ impl NativeApplication {
                     .open(&path)
                     .map_err(|error| anyhow::anyhow!("could not open {}: {error}", path.display()))?;
                 // The language of the file decides how the text is highlighted.
-                let language = Language::from_path(opened.path());
+                let language = Language::from_path(opened.path()).map(Language::id);
                 mixed_endings = opened.mixed_endings();
-                let tab = tabs.open(path.clone(), shell::title_of(&path));                let mut pane = EditorPane::opened(tab, opened, language);
+                let tab = tabs.open(path.clone(), shell::title_of(&path));                let mut pane = EditorPane::opened(tab, opened, language.clone());
                 let text = pane.editor.text();
                 let bytes = text.len() as u64;
                 let lines = pane.editor.buffer().line_count();
@@ -343,8 +343,8 @@ impl NativeApplication {
                 pane.read_only = large_file_policy.is_read_only(&classification);
                 if !large_file_policy.allows_language_server(&classification) {
                     // The file is too big: the server is not started for it.
-                } else if let Some(language) = language
-                    && let Some(config) = server_config.clone().or_else(|| lsp::server_for(language))
+                } else if let Some(language) = language.as_ref()
+                    && let Some(config) = server_config.clone().or_else(|| lsp::built_in_server_for(language))
                 {
                     let root = lsp::workspace_root(&path);
                     match LspClient::start(&config, &root) {
@@ -638,6 +638,10 @@ impl NativeApplication {
         // The extensions are read once the project is known: the folder of the
         // project is one of the places they are looked for.
         application.load_extensions();
+        // A file of a language that an extension brought may have a language
+        // server of its own. The extensions were not known when the file was
+        // opened, so that server is started now.
+        application.start_the_server_of_an_extension();
 
         // What happened while the editor started is in the log too: a run
         // that failed to start is the run one wants to read about most.
@@ -931,6 +935,8 @@ mod states {
                 extension_errors: Vec::new(),
                 extension_hosts: std::collections::BTreeMap::new(),
                 extension_contrib: extension_contrib::Contributions::default(),
+                registered_languages: Vec::new(),
+                grammar_loader: app_extension_languages::GrammarLoader::new(),
                 theme_registry: theme::builtin::registry(),
                 extension_processes: Vec::new(),
                 extension_net: extension_net::Answers::new(),

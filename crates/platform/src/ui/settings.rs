@@ -107,6 +107,15 @@ pub const UI_LANGUAGE: &str = "uiLanguage";
 /// the settings, and their value is never shown. They are on the same page
 /// because that is where a person looks for them.
 pub const SECRETS: &str = "secrets";
+/// The name of the setting that says how much CPU the Wasm module of an
+/// extension may spend.
+///
+/// It is the **total** of the module's whole life, not a rate: the module runs
+/// for as long as the editor runs, so a rate has no end to it.
+pub const WASM_CPU_BUDGET: &str = "extensions.wasmCpuBudget";
+/// The name of the setting that says how much memory the Wasm module of an
+/// extension may hold, in megabytes.
+pub const WASM_MEMORY_MB: &str = "extensions.wasmMemoryMb";
 
 /// Where the changes of the settings go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -442,8 +451,48 @@ pub fn catalog_with_secrets(
     settings.extend(the_ai_settings(values));
     settings.extend(the_files_large_settings(values));
     settings.extend(the_general_language_settings(values));
+    settings.extend(the_wasm_limit_settings());
     settings.extend(the_secret_settings(secrets));
     settings
+}
+
+/// The settings of the kind `extensions` that are about the modules of the
+/// extensions.
+///
+/// A module of an extension runs **inside** the editor, so it is the editor
+/// that says how much it may have. Both limits are a ceiling: the settings
+/// may make them smaller, never larger.
+fn the_wasm_limit_settings() -> Vec<Setting> {
+    let limits = crate::extension_host::WasmLimits::default();
+    let megabytes = (limits.memory_bytes / (1024 * 1024)) as f64;
+    vec![
+        Setting {
+            id: WASM_CPU_BUDGET.to_owned(),
+            title: "扩展模块的 CPU 额度".to_owned(),
+            description: "一个扩展的 Wasm 模块整个运行期间可以花掉的 CPU，单位是 fuel。这是总额，不是每秒的：额度用完了，模块就被停掉。".to_owned(),
+            category: EXTENSIONS.to_owned(),
+            control: Control::Number {
+                value: limits.cpu_budget as f64,
+                min: 1_000.0,
+                max: 1.0e15,
+                step: 1.0e9,
+            },
+            default: Value::Number(limits.cpu_budget as f64),
+        },
+        Setting {
+            id: WASM_MEMORY_MB.to_owned(),
+            title: "扩展模块的内存上限".to_owned(),
+            description: "一个扩展的 Wasm 模块可以占住的线性内存，单位是 MB。要更多时内存的增长被拒绝，但模块还能继续跑。".to_owned(),
+            category: EXTENSIONS.to_owned(),
+            control: Control::Number {
+                value: megabytes,
+                min: 1.0,
+                max: 1024.0,
+                step: 1.0,
+            },
+            default: Value::Number(megabytes),
+        },
+    ]
 }
 
 /// The settings of the kind `general` that are about the editor itself.

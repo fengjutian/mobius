@@ -291,7 +291,7 @@ fn bench_background(lines: usize) -> Measurement {
     let text = source_of(lines);
     let bytes = text.len();
     let visible = (bytes * VISIBLE_LINES / lines).min(bytes);
-    let mut worker = SyntaxWorker::new(Some(Language::Rust));
+    let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
     let mut measurement = Measurement::new(format!("background/{lines}-lines"));
     for round in 0..5u64 {
         // The copy is what the thread that draws the picture pays, and it is

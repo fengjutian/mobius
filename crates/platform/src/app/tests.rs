@@ -12280,6 +12280,157 @@ fn the_language_of_an_extension_says_which_files_are_in_it() {
 }
 
 #[test]
+fn the_language_of_an_extension_is_in_the_registry_and_its_files_are_recognized() {
+    let app = an_editor_with_a_manifest(
+        "extension-language-of-its-own",
+        r#"{ "name": "one-mylang", "displayName": "One", "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "contributes": { "languages": [
+                { "id": "mylang-one", "label": "My Lang", "extensions": [ ".myl" ] }
+            ] } }"#,
+    );
+    let language = codeweaver_syntax::registry::language_of("mylang-one")
+        .expect("the language of the extension is in the registry");
+    assert_eq!(
+        app.the_language_id_of(Path::new("C:/work/a.myl")),
+        Some(language.clone()),
+        "the file of that language is recognized by its extension"
+    );
+    assert_eq!(
+        app.the_label_of_the_language(&language),
+        "My Lang",
+        "the name the person reads is the one the extension gave"
+    );
+}
+
+#[test]
+fn a_language_of_an_extension_with_the_name_of_a_language_of_the_editor_is_refused() {
+    let app = an_editor_with_a_manifest(
+        "extension-language-of-the-editor",
+        r#"{ "name": "one-rust", "displayName": "One", "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "contributes": { "languages": [
+                { "id": "rust", "extensions": [ ".rsx" ] }
+            ] } }"#,
+    );
+    let language = codeweaver_syntax::registry::language_of("rust").expect("rust is there");
+    let info = codeweaver_syntax::registry::info_of(&language).expect("the language is there");
+    assert!(
+        info.extension.is_none(),
+        "the language is still the one of the editor"
+    );
+    assert!(
+        app.extensions_state
+            .extension_contrib
+            .refusals
+            .iter()
+            .any(|refusal| refusal.contains("内置")),
+        "got {:?}",
+        app.extensions_state.extension_contrib.refusals
+    );
+}
+
+#[test]
+fn the_language_of_an_extension_is_gone_when_the_extension_is_switched_off() {
+    let directory = a_project_with_a_manifest(
+        "extension-language-switched-off",
+        r#"{ "name": "one-mylang-off", "displayName": "One", "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "contributes": { "languages": [
+                { "id": "mylang-off", "extensions": [ ".moff" ] }
+            ] } }"#,
+    );
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
+    app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+    assert!(
+        codeweaver_syntax::registry::language_of("mylang-off").is_some(),
+        "the language of the extension is in the registry"
+    );
+
+    app.toggle_extension("one-mylang-off");
+    assert!(
+        codeweaver_syntax::registry::language_of("mylang-off").is_none(),
+        "the language is gone with the extension"
+    );
+}
+
+#[test]
+fn the_language_server_of_an_extension_is_found_and_is_given_its_own_variables() {
+    let app = an_editor_with_a_manifest(
+        "extension-language-server",
+        r#"{ "name": "one-server", "displayName": "One", "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "contributes": { "languages": [
+                { "id": "mylang-server", "extensions": [ ".msrv" ] }
+            ], "languageServers": [ { "id": "one.server", "label": "One Server",
+                "languages": [ "mylang-server" ], "program": "server.exe",
+                "args": [ "--stdio" ], "env": { "ONE_TOKEN": "abc" } } ] } }"#,
+    );
+    let language = codeweaver_syntax::registry::language_of("mylang-server")
+        .expect("the language of the extension is in the registry");
+    let config = lsp::server_for(&app.extensions_state.extension_contrib, &language)
+        .expect("the server of the extension is found");
+    assert!(
+        config.program.ends_with("server.exe"),
+        "the program of the server is in the folder of the extension: {}",
+        config.program
+    );
+    assert_eq!(config.args, vec!["--stdio".to_owned()]);
+    assert_eq!(
+        config.env,
+        vec![("ONE_TOKEN".to_owned(), "abc".to_owned())],
+        "the server is given the variables the extension declared"
+    );
+}
+
+#[test]
+fn a_grammar_that_cannot_be_loaded_does_not_stop_the_file_from_opening() {
+    let directory = a_project_with_a_manifest(
+        "extension-grammar-that-fails",
+        r#"{ "name": "one-mylang-bad", "displayName": "One", "version": "1.0.0",
+            "engines": { "codeweaver": ">=0.10.0" },
+            "contributes": { "languages": [
+                { "id": "mylang-bad", "extensions": [ ".mbad" ], "grammar": "mylang-bad.wasm" }
+            ] } }"#,
+    );
+    let extension = extensions::project_folder(&directory).join("one");
+    // The file of the grammar is there, but it is not a Wasm module.
+    fs::write(extension.join("mylang-bad.wasm"), b"this is not a wasm module")
+        .expect("the file is written");
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
+    app.load_extensions_from(vec![extensions::project_folder(&directory)]);
+    assert!(
+        codeweaver_syntax::registry::language_of("mylang-bad").is_some(),
+        "the language of the extension is in the registry"
+    );
+
+    // The file of that language opens.
+    let file = directory.join("a.mbad");
+    fs::write(&file, "one line\n").expect("the file is written");
+    assert!(app.open_file(&file), "the file opens");
+    assert_eq!(app.editor().text(), "one line\n");
+
+    // The grammar is loaded in the background, and it does not come.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !app.pump_the_grammars() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        app.status
+            .as_deref()
+            .unwrap_or_default()
+            .contains("没有语法"),
+        "the reason is said out loud: {:?}",
+        app.status
+    );
+    // The file is still open, and its text is still there: a language whose
+    // grammar did not come is read as plain text, and that is all.
+    assert_eq!(app.editor().text(), "one line\n");
+}
+
+#[test]
 fn the_snippets_of_an_extension_are_in_the_list_of_the_completions() {
     let directory = a_project_with_a_manifest(
         "extension-snippets",

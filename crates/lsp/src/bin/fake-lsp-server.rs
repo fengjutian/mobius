@@ -43,6 +43,13 @@ fn main() {
     // The documents the server knows about, by URI.
     let mut documents: HashMap<String, String> = HashMap::new();
 
+    // The server says what it was given on its error output: the test uses
+    // it to see that the client gives the server the variables it was told
+    // to give it.
+    if let Ok(value) = std::env::var("CODEWEAVER_TEST_ENV") {
+        eprintln!("env CODEWEAVER_TEST_ENV={value}");
+    }
+
     loop {
         let read = match input.read(&mut chunk) {
             Ok(0) => break,

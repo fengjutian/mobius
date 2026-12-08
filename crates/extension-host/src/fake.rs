@@ -35,10 +35,18 @@ pub fn run() {
     if arguments.iter().any(|argument| argument == "--die") {
         return;
     }
-    let fails_activate = arguments.iter().any(|argument| argument == "--fail-activate");
-    let fails_deactivate = arguments.iter().any(|argument| argument == "--fail-deactivate");
-    let no_deactivate = arguments.iter().any(|argument| argument == "--no-deactivate");
-    let slow_shutdown = arguments.iter().any(|argument| argument == "--slow-shutdown");
+    let fails_activate = arguments
+        .iter()
+        .any(|argument| argument == "--fail-activate");
+    let fails_deactivate = arguments
+        .iter()
+        .any(|argument| argument == "--fail-deactivate");
+    let no_deactivate = arguments
+        .iter()
+        .any(|argument| argument == "--no-deactivate");
+    let slow_shutdown = arguments
+        .iter()
+        .any(|argument| argument == "--slow-shutdown");
     let say = |message: Value| {
         let mut out = std::io::stdout();
         let _ = writeln!(out, "{message}");

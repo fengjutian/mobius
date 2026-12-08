@@ -26,13 +26,16 @@ use std::{
 
 use codeweaver_text::{Buffer, BufferVersion};
 
-use crate::{Foldable, Highlight, HighlightPolicy, Language, Syntax};
+use crate::{Foldable, Highlight, HighlightPolicy, Language, LanguageId, Syntax};
 
 /// What the window asks the highlighter for.
 enum Job {
     /// Changes the language that is highlighted, with the queries of the
     /// extensions that are added to the ones of the language.
-    SetLanguage(Option<Language>, Vec<String>),
+    ///
+    /// The language is a **handle**: it may name a language the editor was
+    /// not built with, one an extension brought.
+    SetLanguage(Option<LanguageId>, Vec<String>),
     /// Changes the sizes at which the highlighter gives up.
     SetPolicy(HighlightPolicy),
     /// Asks for the highlights of a range of the text.
@@ -76,7 +79,17 @@ pub struct Outcome {
 pub struct SyntaxWorker {
     requests: Sender<Job>,
     results: Receiver<Outcome>,
-    language: Option<Language>,
+    /// The language that is highlighted.
+    ///
+    /// It is the handle of the language, and it may be one an extension
+    /// brought: the editor was not built with it.
+    the_language: Option<LanguageId>,
+    /// Whether the language had a grammar the last time it was set.
+    ///
+    /// A language an extension brought has no grammar until it is loaded:
+    /// the highlighter has to be told about it again when the grammar
+    /// arrives, even though the language itself did not change.
+    has_grammar: bool,
     /// The queries of the extensions that are added to the ones of the
     /// language.
     extra_queries: Vec<String>,
@@ -88,17 +101,22 @@ pub struct SyntaxWorker {
 
 impl SyntaxWorker {
     /// Starts the highlighter.
-    pub fn new(language: Option<Language>) -> Self {
+    pub fn new(language: Option<LanguageId>) -> Self {
         let (requests, queue) = channel::<Job>();
         let (sink, results) = channel::<Outcome>();
+        let for_the_thread = language.clone();
         thread::Builder::new()
             .name("codeweaver-syntax".to_owned())
-            .spawn(move || run(queue, sink, language))
+            .spawn(move || run(queue, sink, for_the_thread))
             .expect("the highlighter thread can be started");
         SyntaxWorker {
             requests,
             results,
-            language,
+            the_language: language.clone(),
+            has_grammar: language
+                .as_ref()
+                .and_then(crate::registry::grammar_of)
+                .is_some(),
             extra_queries: Vec::new(),
             generation: 0,
             finished: 0,
@@ -106,8 +124,22 @@ impl SyntaxWorker {
     }
 
     /// The language that is highlighted, if any.
+    ///
+    /// It is the handle of the language, and it may name a language the
+    /// editor was not built with.
+    pub fn the_language(&self) -> Option<&LanguageId> {
+        self.the_language.as_ref()
+    }
+
+    /// The language that is highlighted, when the editor knows it.
+    ///
+    /// A language an extension brought has none here: the editor was not
+    /// built with it.
     pub fn language(&self) -> Option<Language> {
-        self.language
+        let name = self.the_language.as_ref()?.name();
+        Language::all()
+            .into_iter()
+            .find(|language| language.id_name() == name)
     }
 
     /// Changes the language that is highlighted.
@@ -115,7 +147,7 @@ impl SyntaxWorker {
     /// The new language is used from the next request on; the tree of the old
     /// language is dropped with it.
     pub fn set_language(&mut self, language: Option<Language>) {
-        self.set_language_with_queries(language, &[]);
+        self.set_the_language(language.map(Language::id));
     }
 
     /// Changes the language that is highlighted, with the queries of the
@@ -129,10 +161,39 @@ impl SyntaxWorker {
         language: Option<Language>,
         extra_queries: &[String],
     ) {
-        if self.language == language && self.extra_queries == extra_queries {
+        self.set_the_language_with_queries(language.map(Language::id), extra_queries);
+    }
+
+    /// Changes the language that is highlighted, by its handle.
+    ///
+    /// This is the way a language an extension brought is set: the handle
+    /// may name a language the editor was **not** built with.
+    pub fn set_the_language(&mut self, language: Option<LanguageId>) {
+        self.set_the_language_with_queries(language, &[]);
+    }
+
+    /// Changes the language that is highlighted, by its handle, with the
+    /// queries of the extensions that are added to the ones of the language.
+    pub fn set_the_language_with_queries(
+        &mut self,
+        language: Option<LanguageId>,
+        extra_queries: &[String],
+    ) {
+        // The grammar of the language is asked for here too: a language an
+        // extension brought has none until it is loaded, and the highlighter
+        // has to be told about it again when the grammar arrives.
+        let has_grammar = language
+            .as_ref()
+            .and_then(crate::registry::grammar_of)
+            .is_some();
+        if self.the_language == language
+            && self.extra_queries == extra_queries
+            && self.has_grammar == has_grammar
+        {
             return;
         }
-        self.language = language;
+        self.the_language = language.clone();
+        self.has_grammar = has_grammar;
         self.extra_queries = extra_queries.to_vec();
         // A failed send means the thread is gone; there is nothing to tell.
         let _ = self
@@ -226,10 +287,10 @@ impl SyntaxWorker {
 fn run(
     requests: Receiver<Job>,
     results: std::sync::mpsc::Sender<Outcome>,
-    language: Option<Language>,
+    language: Option<LanguageId>,
 ) {
     let mut syntax = Syntax::new();
-    syntax.set_language(language);
+    syntax.set_the_language(language, &[]);
     while let Ok(first) = requests.recv() {
         // Only the newest *highlight* matters. A backlog of parses would make
         // the highlighter answer questions nobody is waiting for any more.
@@ -249,7 +310,7 @@ fn run(
         for (index, job) in pending.into_iter().enumerate() {
             match job {
                 Job::SetLanguage(language, queries) => {
-                    syntax.set_language_with_queries(language, &queries);
+                    syntax.set_the_language(language, &queries);
                 }
                 Job::SetPolicy(policy) => syntax.set_policy(policy),
                 Job::Highlight {
@@ -333,7 +394,7 @@ mod tests {
 
     #[test]
     fn the_worker_answers_with_the_highlights_of_the_text() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust));
+        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
         let text = "fn main() {}\n".to_owned();
         worker.request(1, text.clone(), 0..text.len(), 1, 0);
 
@@ -352,7 +413,7 @@ mod tests {
 
     #[test]
     fn a_document_that_is_too_big_is_reported_as_degraded() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust));
+        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
         worker.set_policy(HighlightPolicy {
             max_bytes: 10,
             max_lines: 10,
@@ -370,7 +431,7 @@ mod tests {
 
     #[test]
     fn the_newest_request_is_the_one_that_is_answered() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust));
+        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
         for version in 1..=4u64 {
             let text = format!("fn main() {{}}\n// {version}\n");
             worker.request(version, text.clone(), 0..text.len(), 2, 0);
@@ -390,7 +451,7 @@ mod tests {
 
     #[test]
     fn a_worker_that_is_dropped_does_not_keep_the_thread_alive() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust));
+        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
         let text = "fn main() {}\n".to_owned();
         worker.request(1, text.clone(), 0..text.len(), 1, 0);
         drop(worker);
@@ -399,7 +460,7 @@ mod tests {
 
     #[test]
     fn the_worker_finds_the_bracket_next_to_the_caret() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust));
+        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
         let text = "fn main() {\n    foo(1);\n}\n".to_owned();
         let caret = text.find("foo(").unwrap() + 4;
         worker.request(1, text.clone(), 0..text.len(), 4, caret);
@@ -411,7 +472,7 @@ mod tests {
 
     #[test]
     fn the_worker_finds_no_bracket_when_the_caret_is_elsewhere() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust));
+        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
         let text = "fn main() {\n    foo(1);\n}\n".to_owned();
         worker.request(1, text.clone(), 0..text.len(), 4, 3);
 

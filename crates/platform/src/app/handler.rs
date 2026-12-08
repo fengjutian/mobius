@@ -70,6 +70,15 @@ impl ApplicationHandler for NativeApplication {
         {
             self.ask_the_windows_to_be_drawn();
         }
+        // And for the grammars of the languages of the extensions: they are
+        // loaded on a thread of their own, and the window has to wake up to
+        // hear that they are there. Without this, a file of a language an
+        // extension brought stays plain text until the person happens to
+        // move the mouse.
+        if self.pump_the_grammars()
+        {
+            self.ask_the_windows_to_be_drawn();
+        }
         if self.pump_agent()
         {
             self.ask_the_windows_to_be_drawn();

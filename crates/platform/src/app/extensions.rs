@@ -31,6 +31,7 @@ impl NativeApplication {
         }
         let mut started = 0;
         let mut wasm_started = 0;
+        let limits = self.the_wasm_limits();
         for spec in specs {
             // The extension says which kind of host it wants: a program in a
             // process of its own, or a module that runs inside the editor.
@@ -38,12 +39,13 @@ impl NativeApplication {
                 installed.manifest.id() == spec.id
                     && installed.manifest.runtime == extensions::Runtime::Wasm
             });
-            match extension_host::Host::start(
+            match extension_host::Host::start_with_limits(
                 &program.program,
                 &program.args,
                 &spec,
                 env!("CARGO_PKG_VERSION"),
                 is_wasm,
+                limits,
             ) {
                 Ok(session) => {
                     if is_wasm {
@@ -69,6 +71,36 @@ impl NativeApplication {
                 said.push_str(&format!("，其中 {wasm_started} 个是编辑器里的 Wasm 模块"));
             }
             self.note(&said);
+        }
+    }
+
+    /// The limits of the Wasm modules, as the settings of the person say.
+    ///
+    /// The settings may only make the limits **stricter**: the ceiling of the
+    /// editor is the ceiling, and a number in the settings does not make the
+    /// editor more generous than it was built to be. A number that is not a
+    /// number is not a number at all: the default stands where it stands.
+    fn the_wasm_limits(&self) -> extension_host::WasmLimits {
+        let defaults = extension_host::WasmLimits::default();
+        let cpu = self
+            .settings_state
+            .user_settings
+            .number(settings::WASM_CPU_BUDGET);
+        let memory = self
+            .settings_state
+            .user_settings
+            .number(settings::WASM_MEMORY_MB);
+        extension_host::WasmLimits {
+            cpu_budget: match cpu {
+                Some(value) if value >= 1.0 => (value as u64).min(defaults.cpu_budget),
+                _ => defaults.cpu_budget,
+            },
+            memory_bytes: match memory {
+                Some(value) if value >= 1.0 => ((value as u64)
+                    .saturating_mul(1024 * 1024)
+                    .min(defaults.memory_bytes as u64)) as usize,
+                _ => defaults.memory_bytes,
+            },
         }
     }
 
@@ -131,6 +163,10 @@ impl NativeApplication {
     /// used is a theme the person asked for and did not get.
     pub(crate) fn refresh_extension_contributions(&mut self) {
         self.extensions_state.extension_contrib = extension_contrib::Contributions::of(&self.extensions_state.extensions);
+        // The languages the extensions bring are put into the registry of
+        // the languages: that is where a file is recognized by its
+        // extension.
+        self.register_the_languages_of_the_extensions();
         self.extensions_state.theme_registry = theme::builtin::registry().extended(
             self.extensions_state.extension_contrib
                 .themes
@@ -161,7 +197,10 @@ impl NativeApplication {
     }
 
     /// The queries the extensions add to a language.
-    pub(crate) fn the_queries_of(&self, language: Option<Language>) -> Vec<String> {
+    ///
+    /// The language is a **handle**: it may be a language an extension
+    /// brought, and the queries are named after the language as it is known.
+    pub(crate) fn the_queries_of(&self, language: Option<&LanguageId>) -> Vec<String> {
         match language {
             Some(language) => self.extensions_state.extension_contrib.queries_of(language.name()),
             None => Vec::new(),
@@ -174,26 +213,7 @@ impl NativeApplication {
     /// An extension that says which files are in which language, or that adds
     /// queries to a language, changes what the files that are open look like.
     pub(crate) fn refresh_the_languages_of_the_panes(&mut self) {
-        let contributions = &self.extensions_state.extension_contrib;
-        let wanted: Vec<(usize, Option<Language>, Vec<String>)> = self
-            .panes
-            .iter()
-            .enumerate()
-            .filter_map(|(index, pane)| {
-                let document = pane.document.as_ref()?;
-                let path = document.path();
-                let language =
-                    Language::from_path(path).or_else(|| contributions.language_of(path));
-                let queries = match language {
-                    Some(language) => contributions.queries_of(language.name()),
-                    None => Vec::new(),
-                };
-                Some((index, language, queries))
-            })
-            .collect();
-        for (index, language, queries) in wanted {
-            self.panes[index].set_language_with_queries(language, &queries);
-        }
+        self.give_the_languages_to_the_panes();
     }
 
     /// Puts the commands of the extensions into the command table.
@@ -431,7 +451,10 @@ impl NativeApplication {
             return;
         }
         // An extension that is switched off takes its commands with it: the
-        // command table is what the panel shows.
+        // command table is what the panel shows. It takes its languages with
+        // it too: a language of an extension that is off is not a language
+        // of the editor.
+        self.refresh_extension_contributions();
         self.refresh_extension_commands();
         // The host is started again: the protocol has no "deactivate", so the
         // only way to stop an extension is to start the host without it. A

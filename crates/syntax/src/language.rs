@@ -238,12 +238,12 @@ impl Language {
             queries: self
                 .queries()
                 .into_iter()
-                .map(|query| Arc::from(query))
+                .map(Arc::from)
                 .collect(),
             tag_queries: self
                 .tag_queries()
                 .into_iter()
-                .map(|query| Arc::from(query))
+                .map(Arc::from)
                 .collect(),
             extension: None,
         }

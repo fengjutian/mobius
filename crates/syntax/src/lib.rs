@@ -21,8 +21,8 @@ mod markdown;
 pub mod policy;
 pub mod registry;
 pub mod symbols;
-pub mod worker;
 mod wasm_grammar;
+pub mod worker;
 
 use std::ops::Range;
 
@@ -42,6 +42,13 @@ pub struct Syntax {
     markdown_cache: markdown::FenceCache,
     parser: Parser,
     the_language: Option<LanguageId>,
+    /// Whether the language that is highlighted had a grammar.
+    ///
+    /// A language an extension brought has **no grammar** until it is
+    /// loaded: the text is read as plain text until then. When the grammar
+    /// arrives, the query and the tree have to be built again — even though
+    /// the language itself did not change.
+    has_grammar: bool,
     /// The queries an extension added to the ones of the language.
     ///
     /// They are kept so that the highlighter knows when they change: the
@@ -74,6 +81,7 @@ impl Syntax {
             markdown_cache: Default::default(),
             parser: Parser::new(),
             the_language: None,
+            has_grammar: false,
             extra_queries: Vec::new(),
             query: None,
             tree: None,
@@ -86,10 +94,19 @@ impl Syntax {
     }
 
     /// The language that is highlighted, if any.
+    ///
+    /// It is `None` when the language is one an extension brought: the
+    /// editor was not built with it, and there is no way to say it with the
+    /// closed list of the languages of the editor.
     pub fn language(&self) -> Option<Language> {
-        self.the_language
-            .as_ref()
-            .and_then(|language| Language::of_name(language.name()))
+        // The name of the handle is the name the language is known by, and
+        // that name is not always one `Language::of_name` takes: the name of
+        // TSX is `typescriptreact`, because that is the name the protocol
+        // knows it by.
+        let name = self.the_language.as_ref()?.name();
+        Language::all()
+            .into_iter()
+            .find(|language| language.id_name() == name)
     }
 
     /// The language that is highlighted, by its handle.
@@ -181,11 +198,28 @@ impl Syntax {
     /// A language whose grammar is not loaded yet has no grammar: the text is
     /// read as plain text until the grammar is there. The tree of the old
     /// language is then gone, and the document has to be parsed again.
-    pub fn set_the_language(&mut self, language: Option<LanguageId>, extra_queries: &[String]) -> bool {
-        if self.the_language == language && self.extra_queries == extra_queries {
+    pub fn set_the_language(
+        &mut self,
+        language: Option<LanguageId>,
+        extra_queries: &[String],
+    ) -> bool {
+        // The grammar of the language is asked for first: a language an
+        // extension brought has none until it is loaded, and the text is
+        // read as plain text until then. When the grammar arrives, the query
+        // and the tree have to be built again — even though the language
+        // itself did not change.
+        let has_grammar = language
+            .as_ref()
+            .and_then(registry::grammar_of)
+            .is_some();
+        if self.the_language == language
+            && self.extra_queries == extra_queries
+            && self.has_grammar == has_grammar
+        {
             return false;
         }
         self.the_language = language.clone();
+        self.has_grammar = has_grammar;
         self.extra_queries = extra_queries.to_vec();
         self.markdown_cache = Default::default();
         self.tree = None;
@@ -221,6 +255,20 @@ impl Syntax {
         if let Some(language) = language
             && let Some(grammar) = registry::grammar_of(&language)
         {
+            // A grammar that is a Wasm module is not read: it is started, and
+            // the place it is started in is a store that the **parser** holds.
+            // A parser that has no store refuses a Wasm grammar, so the store
+            // is made here — and only here, because a file of the editor that
+            // is in a language that is built in does not need one.
+            if crate::wasm_grammar::is_wasm(&grammar)
+                && let Err(error) = crate::wasm_grammar::attach_a_store(&mut self.parser)
+            {
+                eprintln!(
+                    "the grammar of {} has nowhere to run: {error}",
+                    language.name()
+                );
+                return false;
+            }
             if let Err(error) = self.parser.set_language(&grammar) {
                 eprintln!(
                     "the grammar of {} does not fit the parser: {error}",

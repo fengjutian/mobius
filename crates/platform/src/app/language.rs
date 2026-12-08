@@ -52,7 +52,7 @@ impl NativeApplication {
             pane.server_version = None;
             return;
         };
-        let Some(language) = self.the_language_of(&path) else {
+        let Some(language) = self.the_language_id_of(&path) else {
             return;
         };
         let pane = &mut self.panes[front_tab(&self.groups)];
@@ -63,11 +63,64 @@ impl NativeApplication {
         pane.server_version = Some(version);
         self.language_state.server_generation += 1;
         let generation = self.language_state.server_generation;
-        let _ = server.did_open(&uri, lsp::language_id(language), generation, &text);
+        let _ = server.did_open(&uri, lsp::language_id(&language), generation, &text);
         // The row above the text says where in the file the caret is: the
         // symbols are asked for before the person asks for anything.
         self.request_the_symbols_for_the_crumbs();
         self.request_the_features_of_the_document();
+    }
+
+    /// Starts the language server of the file that is on screen, when an
+    /// extension brought one.
+    ///
+    /// The extensions are read **after** the file of the command line is
+    /// opened, so the server of a language that an extension brings is not
+    /// known at that moment. It is started here instead.
+    ///
+    /// Only a server of an extension is started: the servers the editor
+    /// knows about are started when the file is opened.
+    pub(crate) fn start_the_server_of_an_extension(&mut self) {
+        if self.language_state.server.is_some() {
+            return;
+        }
+        let tab = front_tab(&self.groups);
+        let Some(path) = self.panes[tab]
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf())
+        else {
+            return;
+        };
+        let Some(language) = self.the_language_id_of(&path) else {
+            return;
+        };
+        let Some(server) = self
+            .extensions_state
+            .extension_contrib
+            .server_for(language.name())
+        else {
+            return;
+        };
+        let Some(config) = lsp::server_for(&self.extensions_state.extension_contrib, &language)
+        else {
+            return;
+        };
+        let root = lsp::workspace_root(&path);
+        match LspClient::start(&config, &root) {
+            Ok(client) => {
+                let uri = codeweaver_lsp::protocol::file_uri(&path);
+                let text = self.panes[tab].editor.text();
+                let _ = client.did_open(&uri, lsp::language_id(&language), 1, &text);
+                self.panes[tab].document_uri = Some(uri);
+                self.language_state.server = Some(client);
+                self.status = Some(format!("语言服务器 {} 起来了", server.label));
+            }
+            Err(error) => {
+                let said = format!("语言服务器 {} 起不来：{error}", server.label);
+                self.status = Some(said.clone());
+                self.note(&said);
+            }
+        }
     }
 
     pub(crate) fn jump_to_place(&mut self, place: NavigationPlace, remember: bool) {
@@ -1055,7 +1108,7 @@ impl NativeApplication {
         let Some(document) = self.panes[tab].document.as_ref() else {
             return Vec::new();
         };
-        let Some(language) = self.the_language_of(document.path()) else {
+        let Some(language) = self.the_language_id_of(document.path()) else {
             return Vec::new();
         };
         self.extensions_state.extension_contrib.items_of(language.name())

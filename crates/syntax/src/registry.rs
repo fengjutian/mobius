@@ -160,7 +160,10 @@ impl Registry {
 
     /// The language of that name, when it is known.
     fn get(&self, name: &str) -> Option<Arc<LanguageInfo>> {
-        let state = self.state.lock().expect("the lock of the registry is not poisoned");
+        let state = self
+            .state
+            .lock()
+            .expect("the lock of the registry is not poisoned");
         let at = state.by_name.get(name).copied()?;
         state.languages.get(at).cloned()
     }
@@ -172,7 +175,10 @@ impl Registry {
     /// them away. The second one to say the same name is refused, and the
     /// reason is said.
     fn add(&self, info: LanguageInfo) -> Result<(), String> {
-        let mut state = self.state.lock().expect("the lock of the registry is not poisoned");
+        let mut state = self
+            .state
+            .lock()
+            .expect("the lock of the registry is not poisoned");
         if state.by_name.contains_key(&info.name) {
             return Err(format!("语言 {} 已经有人了", info.name));
         }
@@ -189,22 +195,29 @@ impl Registry {
     /// language is used, because most of the languages an extension brings
     /// are never opened.
     fn expect_a_grammar(&self, name: &str, path: std::path::PathBuf) {
-        let mut state = self.state.lock().expect("the lock of the registry is not poisoned");
-        state
-            .pending
-            .insert(Arc::from(name), Arc::new(path));
+        let mut state = self
+            .state
+            .lock()
+            .expect("the lock of the registry is not poisoned");
+        state.pending.insert(Arc::from(name), Arc::new(path));
     }
 
     /// The file of the grammar of a language, when it is waiting to be
     /// loaded.
     fn take_a_pending_grammar(&self, name: &str) -> Option<Arc<std::path::PathBuf>> {
-        let mut state = self.state.lock().expect("the lock of the registry is not poisoned");
+        let mut state = self
+            .state
+            .lock()
+            .expect("the lock of the registry is not poisoned");
         state.pending.remove(name)
     }
 
     /// Puts the grammar of a language in place.
     fn set_the_grammar(&self, name: &str, grammar: Grammar) {
-        let mut state = self.state.lock().expect("the lock of the registry is not poisoned");
+        let mut state = self
+            .state
+            .lock()
+            .expect("the lock of the registry is not poisoned");
         let Some(at) = state.by_name.get(name).copied() else {
             return;
         };
@@ -218,7 +231,10 @@ impl Registry {
     ///
     /// A built-in language is not taken away: it is not the extension's.
     fn forget_the_extension(&self, extension: &str) {
-        let mut state = self.state.lock().expect("the lock of the registry is not poisoned");
+        let mut state = self
+            .state
+            .lock()
+            .expect("the lock of the registry is not poisoned");
         for name in state
             .languages
             .iter()
@@ -247,8 +263,15 @@ impl Registry {
 
     /// The names of the languages that are known.
     fn names(&self) -> Vec<Arc<str>> {
-        let state = self.state.lock().expect("the lock of the registry is not poisoned");
-        state.languages.iter().map(|info| info.name.clone()).collect()
+        let state = self
+            .state
+            .lock()
+            .expect("the lock of the registry is not poisoned");
+        state
+            .languages
+            .iter()
+            .map(|info| info.name.clone())
+            .collect()
     }
 }
 
@@ -283,9 +306,10 @@ pub fn language_of(name: &str) -> Option<LanguageId> {
     // The name may be written the way the person writes it and the language
     // may be known by another one: `c++` is `cpp`, `ts` is `typescript`.
     let wanted = name.to_lowercase();
-    let found = the_registry().names().into_iter().find(|known| {
-        known.to_lowercase() == wanted || the_aliases_of(known).contains(&wanted)
-    })?;
+    let found = the_registry()
+        .names()
+        .into_iter()
+        .find(|known| known.to_lowercase() == wanted || the_aliases_of(known).contains(&wanted))?;
     Some(LanguageId { name: found })
 }
 
@@ -345,7 +369,10 @@ fn the_extension_key(extension: &str) -> Option<String> {
 /// was read first is the one that counts.
 pub fn language_of_the_extension(extension: &str) -> Option<LanguageId> {
     let wanted = the_extension_key(extension)?;
-    let state = the_registry().state.lock().expect("the lock of the registry is not poisoned");
+    let state = the_registry()
+        .state
+        .lock()
+        .expect("the lock of the registry is not poisoned");
     // The languages are looked at in the order they were added: the built-in
     // ones are there first, so an extension does not take a file away from
     // the editor.
@@ -402,6 +429,13 @@ pub fn protocol_name_of(language: &LanguageId) -> &str {
 /// The language is **not** loaded here: its grammar is loaded the first time
 /// the language is used. The file of the grammar is remembered, and the
 /// loading happens outside the lock of the registry.
+///
+/// The nine arguments are the things that say what a language is like, and
+/// they are nine because a language really is nine things: a name, a label,
+/// the files that are in it, two kinds of comment, two kinds of query, the
+/// file of its grammar, and the extension it came from. A struct of them
+/// would only be the same nine things with another name on it.
+#[allow(clippy::too_many_arguments)]
 pub fn add_a_language(
     name: &str,
     label: &str,
@@ -524,7 +558,10 @@ mod tests {
         assert_eq!(info.extensions.len(), 1);
         assert_eq!(info.extensions[0].as_ref(), ".alot");
         assert_eq!(info.line_comment.as_ref(), Some(&"#".into()));
-        assert_eq!(info.extension.as_ref(), Some(&"extension.of.the.first.test".into()));
+        assert_eq!(
+            info.extension.as_ref(),
+            Some(&"extension.of.the.first.test".into())
+        );
         // The queries are there, and the grammar is not: there was no file of
         // a grammar to load.
         assert_eq!(queries_of(&language).len(), 1);

@@ -16,7 +16,7 @@
 use std::ops::Range;
 
 use codeweaver_editor_core::Editor;
-use codeweaver_syntax::{Foldable, Highlight, HighlightPolicy, Language, SyntaxWorker};
+use codeweaver_syntax::{Foldable, Highlight, HighlightPolicy, LanguageId, SyntaxWorker};
 use codeweaver_text::BufferVersion;
 use codeweaver_workbench::TabId;
 use codeweaver_workspace::Document;
@@ -154,7 +154,7 @@ pub struct EditorPane {
 
 impl EditorPane {
     /// A pane for a document that is not on disk yet.
-    pub fn scratch(tab: TabId, language: Option<Language>) -> Self {
+    pub fn scratch(tab: TabId, language: Option<LanguageId>) -> Self {
         EditorPane {
             tab,
             editor: Editor::new(""),
@@ -190,7 +190,7 @@ impl EditorPane {
     }
 
     /// A pane for a file that was opened.
-    pub fn opened(tab: TabId, document: Document, language: Option<Language>) -> Self {
+    pub fn opened(tab: TabId, document: Document, language: Option<LanguageId>) -> Self {
         let editor = Editor::new(document.saved_text());
         // The document has its address from the start: the editor has to know
         // which files are open even when no language server is running.
@@ -247,14 +247,18 @@ impl EditorPane {
         self.asked = None;
     }
 
-    /// Sets the language that is highlighted, with the queries of the
-    /// extensions that are added to the ones of the language.
+    /// Sets the language that is highlighted, by its handle, with the
+    /// queries of the extensions that are added to the ones of the language.
     ///
-    /// The captures of an extension are **added** to the ones of the
-    /// language: an extension colours more of the language, and does not take
-    /// the colour of what is already there away.
-    pub fn set_language_with_queries(&mut self, language: Option<Language>, queries: &[String]) {
-        self.syntax.set_language_with_queries(language, queries);
+    /// The handle may name a language the editor was **not** built with: one
+    /// an extension brought. Its grammar is the one of the extension, and it
+    /// is loaded when the language is used for the first time.
+    pub fn set_the_language_with_queries(
+        &mut self,
+        language: Option<LanguageId>,
+        queries: &[String],
+    ) {
+        self.syntax.set_the_language_with_queries(language, queries);
     }
 
     /// Whether the document has changes that are not on disk yet.

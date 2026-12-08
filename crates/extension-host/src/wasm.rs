@@ -44,18 +44,40 @@
 //! its answer, the next question waits. A module that reads a line therefore
 //! reads exactly one message, and an extension does not have to guess where
 //! a message ends.
+//!
+//! ## The limits of a module
+//!
+//! A module of an extension is a program that runs **inside** the editor, and
+//! the editor is not a place where a program may do whatever it wants. Two
+//! limits hold it:
+//!
+//! * **The CPU it may spend.** The budget is the **fuel** of the runtime: a
+//!   module gets one budget for its whole life, and when the budget is used
+//!   up the module is stopped. It is a budget and not a rate — a module gets
+//!   it once, for everything it does until the editor stops it — and it is
+//!   big enough for a long working day. The one module that never comes back
+//!   from a single question is stopped by it.
+//! * **The memory it may hold.** A module that asks for more memory than it
+//!   may have is **refused**: `memory.grow` answers -1 and the module lives
+//!   on, the way the rules of WebAssembly say. A limit that killed the module
+//!   would take everything it had away for asking one page too much.
+//!
+//! Both limits say out loud what happened, in words the person understands:
+//! the editor says that the CPU of the extension is used up, and it says that
+//! the memory of the extension was refused.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use wasmtime::{Config, Engine, Linker, Module, Store, TypedFunc};
+use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, TypedFunc};
 use wasmtime_wasi::cli::{IsTerminal, StdinStream, StdoutStream};
 use wasmtime_wasi::p1::WasiP1Ctx;
 use wasmtime_wasi::{FsPerms, WasiCtxBuilder};
@@ -76,6 +98,161 @@ const STOP_TIMEOUT: Duration = Duration::from_millis(300);
 
 /// The name of the environment variable the module gets.
 const EXTENSION_ID_VARIABLE: &str = "CODEWEAVER_EXTENSION_ID";
+
+/// The CPU a module may spend: the fuel of its whole life.
+///
+/// It is a **budget** and not a rate: a module gets it once, for everything
+/// it does from the moment it starts until the editor stops it. A module of
+/// an extension is a long-lived thing — it reads a line, it answers a line,
+/// and it waits for the next one — so the budget has to be big enough for a
+/// long working day, and it is there for the one module that never comes
+/// back from a single question.
+const CPU_BUDGET: u64 = 1_000_000_000_000;
+
+/// The name of the environment variable that holds the CPU budget.
+///
+/// It is there for the person who runs the editor: the budget of the default
+/// is meant for everybody, and a person who wants to see sooner what a
+/// runaway module costs can make it smaller.
+const CPU_BUDGET_VARIABLE: &str = "CODEWEAVER_WASM_CPU_BUDGET";
+
+/// The memory one linear memory of a module may have.
+const MEMORY_LIMIT_BYTES: usize = 64 * 1024 * 1024;
+
+/// The name of the environment variable that holds the memory limit, in MB.
+const MEMORY_LIMIT_VARIABLE: &str = "CODEWEAVER_WASM_MEMORY_MB";
+
+/// The elements one table of a module may have.
+const TABLE_ELEMENTS: usize = 10_000;
+
+/// The memories, the tables and the instances a module may have at once.
+const MEMORY_COUNT: usize = 4;
+const TABLE_COUNT: usize = 8;
+const INSTANCE_COUNT: usize = 8;
+
+/// The limits of one Wasm module: how much CPU it may spend and how much
+/// memory it may hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WasmLimits {
+    /// The CPU the module may spend in all: the fuel of its whole life.
+    pub cpu_budget: u64,
+    /// The most bytes one linear memory of the module may have.
+    pub memory_bytes: usize,
+}
+
+impl Default for WasmLimits {
+    fn default() -> Self {
+        Self {
+            cpu_budget: CPU_BUDGET,
+            memory_bytes: MEMORY_LIMIT_BYTES,
+        }
+    }
+}
+
+impl WasmLimits {
+    /// The limits of the default, with the environment of the person over
+    /// them.
+    ///
+    /// The environment may only make the limits **stricter**: the ceiling of
+    /// the editor is the ceiling, and a module does not get more than the
+    /// editor allows by asking the environment nicely.
+    pub fn from_the_environment() -> Self {
+        let cpu = std::env::var(CPU_BUDGET_VARIABLE).ok();
+        let memory = std::env::var(MEMORY_LIMIT_VARIABLE).ok();
+        Self::of(cpu.as_deref(), memory.as_deref())
+    }
+
+    /// The limits of the default, with two numbers over them.
+    ///
+    /// A number that is not a number, or that is zero, is not a number at
+    /// all: the default stands where it stands.
+    fn of(cpu: Option<&str>, memory: Option<&str>) -> Self {
+        let limits = Self::default();
+        let cpu = cpu.and_then(|text| text.trim().parse::<u64>().ok());
+        let memory = memory.and_then(|text| text.trim().parse::<u64>().ok());
+        Self {
+            cpu_budget: match cpu {
+                Some(budget) if budget > 0 => budget.min(limits.cpu_budget),
+                _ => limits.cpu_budget,
+            },
+            memory_bytes: match memory {
+                Some(megabytes) if megabytes > 0 => megabytes
+                    .saturating_mul(1024 * 1024)
+                    .min(limits.memory_bytes as u64)
+                    as usize,
+                _ => limits.memory_bytes,
+            },
+        }
+    }
+}
+
+/// The limiter of one module: it holds the module inside its limits.
+///
+/// A growth that does not fit is **refused**, and not an error: `memory.grow`
+/// answers -1 and the module lives on, the way the rules of WebAssembly say.
+/// An error would trap the whole module, and a module that wanted one page
+/// more would lose everything it had — that is not what a limit is for.
+struct WasmLimiter {
+    /// The most bytes one linear memory may have.
+    memory_bytes: usize,
+    /// The most elements one table may have.
+    table_elements: usize,
+    /// Whether a growth was refused: the editor says that out loud, because
+    /// a module that asked for more and did not get it has to know why.
+    refused: Arc<AtomicBool>,
+}
+
+impl ResourceLimiter for WasmLimiter {
+    fn memory_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        if desired > self.memory_bytes {
+            self.refused.store(true, Ordering::Relaxed);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn table_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        if desired > self.table_elements {
+            self.refused.store(true, Ordering::Relaxed);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn instances(&self) -> usize {
+        INSTANCE_COUNT
+    }
+
+    fn tables(&self) -> usize {
+        TABLE_COUNT
+    }
+
+    fn memories(&self) -> usize {
+        MEMORY_COUNT
+    }
+}
+
+/// The state of the store of one module: the WASI world it lives in, and the
+/// limits it lives in.
+///
+/// The store holds both, because the limiter of the runtime has to be taken
+/// out of the store itself: a limit that is not in the store is not a limit.
+struct HostState {
+    /// The WASI world of the module.
+    wasi: WasiP1Ctx,
+    /// The limits of the module.
+    limits: WasmLimiter,
+}
 
 /// The input of the module: the lines the editor writes to it.
 ///
@@ -218,11 +395,15 @@ struct WasmClient {
     /// The engine of the module, so that a module that does not stop can be
     /// interrupted.
     engine: Engine,
+    /// Whether the module asked for more memory than it may have and did not
+    /// get it.
+    refused: Arc<AtomicBool>,
 }
 
 impl WasmClient {
-    /// Loads the module of an extension and starts it.
-    fn start(extension: &ExtensionSpec) -> Result<WasmClient, String> {
+    /// Loads the module of an extension and starts it, with the limits the
+    /// caller asks for.
+    fn start(extension: &ExtensionSpec, limits: WasmLimits) -> Result<WasmClient, String> {
         let folder = Path::new(&extension.folder);
         let main = Path::new(&extension.main);
         if main.is_absolute() {
@@ -253,6 +434,9 @@ impl WasmClient {
         // The module may be interrupted: a module that does not stop when it
         // is told to stop has to be stopped all the same.
         config.epoch_interruption(true);
+        // The module may not spend more CPU than the editor allows it: the
+        // fuel of the store is the budget of its whole life.
+        config.consume_fuel(true);
         let engine = Engine::new(&config).map_err(|error| format!("Wasm 的引擎起不来：{error}"))?;
         let module = Module::new(&engine, &bytes)
             .map_err(|error| format!("扩展 {} 的 Wasm 模块不合法：{error}", extension.id))?;
@@ -299,9 +483,32 @@ impl WasmClient {
         let wasi = builder.build_p1();
 
         let mut linker = Linker::new(&engine);
-        wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |state: &mut WasiP1Ctx| state)
+        wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |state: &mut HostState| &mut state.wasi)
             .map_err(|error| format!("WASI 接不上：{error}"))?;
-        let mut store = Store::new(&engine, wasi);
+        // Whether a growth of the module was refused: the editor says that
+        // out loud, because a module that asked for more and did not get it
+        // has to know why.
+        let refused = Arc::new(AtomicBool::new(false));
+        let mut store = Store::new(
+            &engine,
+            HostState {
+                wasi,
+                limits: WasmLimiter {
+                    memory_bytes: limits.memory_bytes,
+                    table_elements: TABLE_ELEMENTS,
+                    refused: Arc::clone(&refused),
+                },
+            },
+        );
+        // The memory of the module is limited before the module is made, so
+        // that the memory it starts with is counted as well.
+        store.limiter(|state: &mut HostState| -> &mut dyn ResourceLimiter { &mut state.limits });
+        // The budget of the CPU of the module: it is the fuel of the whole
+        // life of the module, and not a rate. A module that spends it all is
+        // stopped, and the person is told why.
+        store
+            .set_fuel(limits.cpu_budget)
+            .map_err(|error| format!("扩展 {} 的 CPU 额度设不下来：{error}", extension.id))?;
         // The deadline of the epoch: it is reached when the engine is told
         // to move on, and that is how a module that does not stop is
         // stopped. Without it the deadline is zero, and the module would
@@ -316,16 +523,39 @@ impl WasmClient {
 
         let ending = Arc::new(Mutex::new(Ending::Running));
         let told = Arc::clone(&ending);
+        let id = extension.id.clone();
+        let memory_limit = limits.memory_bytes;
+        let refused_here = Arc::clone(&refused);
         std::thread::spawn(move || {
             let mut store = store;
             let reason = match start.call(&mut store, ()) {
                 Ok(()) => None,
-                Err(error) => match error.downcast_ref::<wasmtime_wasi::I32Exit>() {
-                    // `proc_exit(0)` is a way of stopping, not a mistake.
-                    Some(exit) if exit.0 == 0 => None,
-                    Some(exit) => Some(format!("模块退出了，退出码是 {}", exit.0)),
-                    None => Some(error.to_string()),
-                },
+                Err(error) => {
+                    if is_out_of_fuel(&error) {
+                        // The budget of the CPU is used up. The module is
+                        // stopped, and the person is told why in words they
+                        // understand: the budget is a budget, and not a rate.
+                        Some(format!(
+                            "扩展 {id} 的 CPU 额度用完了，已被停掉（这份额度是它整个运行期间的总和，不是每秒的）"
+                        ))
+                    } else {
+                        match error.downcast_ref::<wasmtime_wasi::I32Exit>() {
+                            // `proc_exit(0)` is a way of stopping, not a mistake.
+                            Some(exit) if exit.0 == 0 => None,
+                            Some(exit) => Some(format!("模块退出了，退出码是 {}", exit.0)),
+                            None if refused_here.load(Ordering::Relaxed) => {
+                                // The module asked for more memory than it may
+                                // have, did not get it, and stopped: the memory
+                                // is the reason it gives.
+                                Some(format!(
+                                    "扩展 {id} 停了：{error}（它要的内存超过了限额 {} MB）",
+                                    memory_limit / (1024 * 1024)
+                                ))
+                            }
+                            None => Some(error.to_string()),
+                        }
+                    }
+                }
             };
             let mut told = told.lock().expect("the lock of the ending is not poisoned");
             *told = match reason {
@@ -345,6 +575,7 @@ impl WasmClient {
             next_id: 1,
             ending,
             engine,
+            refused,
         })
     }
 
@@ -462,6 +693,12 @@ impl WasmClient {
         )
     }
 
+    /// Whether the module asked for more memory than it may have and did not
+    /// get it.
+    fn memory_was_refused(&self) -> bool {
+        self.refused.load(Ordering::Relaxed)
+    }
+
     /// Why the module stopped, when it stopped with a reason.
     fn the_reason(&self) -> Option<String> {
         match &*self
@@ -494,6 +731,15 @@ impl WasmClient {
     }
 }
 
+/// Whether the module stopped because it spent the CPU it was given.
+///
+/// The trap of the runtime is the **cause** of the error and not the error
+/// itself: the error carries the backtrace of the module on top of it, and
+/// the cause is what says what really happened.
+fn is_out_of_fuel(error: &wasmtime::Error) -> bool {
+    error.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::OutOfFuel)
+}
+
 /// The Wasm host of one extension.
 ///
 /// The shape of this is the shape of [`crate::session::HostSession`]: the
@@ -516,15 +762,38 @@ pub struct WasmSession {
     queued: BTreeMap<String, Vec<(String, Value)>>,
     /// Whether the reason of the module was said out loud already.
     told: bool,
+    /// Whether the refused memory of the module was said out loud already.
+    told_memory: bool,
+    /// The most memory one linear memory of the module may have.
+    memory_limit: usize,
 }
 
 impl WasmSession {
-    /// Starts the module of an extension and says hello to it.
+    /// Starts the module of an extension and says hello to it, with the
+    /// limits of the default.
     ///
     /// The extension is named in the hello, so that the module knows what it
     /// is talking about.
     pub fn start(extension: &ExtensionSpec, editor_version: &str) -> Result<WasmSession, String> {
-        let mut client = WasmClient::start(extension)?;
+        Self::start_with_limits(
+            extension,
+            editor_version,
+            WasmLimits::from_the_environment(),
+        )
+    }
+
+    /// Starts the module of an extension and says hello to it, with the limits
+    /// the caller asks for.
+    ///
+    /// The limits of a module are a ceiling of the editor: the settings of the
+    /// editor are what they are, and the environment of the person may only
+    /// make them stricter.
+    pub fn start_with_limits(
+        extension: &ExtensionSpec,
+        editor_version: &str,
+        limits: WasmLimits,
+    ) -> Result<WasmSession, String> {
+        let mut client = WasmClient::start(extension, limits)?;
         let id = client.request(
             protocol::INITIALIZE,
             protocol::initialize_params(editor_version, std::slice::from_ref(extension)),
@@ -539,6 +808,8 @@ impl WasmSession {
             activating: BTreeMap::new(),
             queued: BTreeMap::new(),
             told: false,
+            told_memory: false,
+            memory_limit: limits.memory_bytes,
         })
     }
 
@@ -695,6 +966,17 @@ impl WasmSession {
         }
         for line in self.client.take_error_lines() {
             events.push(HostEvent::Log(line));
+        }
+        if self.client.memory_was_refused() && !self.told_memory {
+            // The module asked for more memory than it may have and did not
+            // get it. The module says nothing about it, so the editor says
+            // it: a person has to know that the extension wanted more room.
+            self.told_memory = true;
+            events.push(HostEvent::Message(format!(
+                "扩展 {} 要的内存超过了限额（{} MB），它没有拿到那点内存",
+                self.extension,
+                self.memory_limit / (1024 * 1024)
+            )));
         }
         if !self.client.is_running() {
             if let Some(reason) = self.client.the_reason()
@@ -1006,6 +1288,90 @@ mod tests {
   )
 )"#;
 
+    /// A module that never comes back from its first question: it burns the
+    /// CPU of its budget and waits for the end of the world.
+    ///
+    /// It does not read a line and it does not write a line: the only thing
+    /// it does is to spin, and the budget of the CPU is what stops it.
+    const BUSY: &str = r#"(module
+  (func (export "_start")
+    (loop $again (br $again))))"#;
+
+    /// A module that asks for more memory than it may have.
+    ///
+    /// It grows its memory by a hundred pages — more than the limit of the
+    /// check — and it says what the runtime answered: `GROW-REFUSED` when the
+    /// growth was refused, `GROW-OK` when it was not. And then it goes on
+    /// living: every line it reads gets an `ALIVE`, so that the check can
+    /// see that the module is still there.
+    ///
+    /// Everything the check reads goes to the error output of the module, with
+    /// the newline at the end of it: the host reads whole lines only. The
+    /// hello of the editor is answered on the real output, with the number
+    /// one — the hello is always the first question of the conversation, and
+    /// so its number is always one.
+    const GREEDY: &str = r#"(module
+  (import "wasi_snapshot_preview1" "fd_read"
+    (func $fd_read (param i32 i32 i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_write"
+    (func $fd_write (param i32 i32 i32 i32) (result i32)))
+
+  (memory (export "memory") 2)
+
+  (data (i32.const 100) "GROW-REFUSED\n")
+  (data (i32.const 200) "GROW-OK\n")
+  (data (i32.const 300) "ALIVE\n")
+  (data (i32.const 500) "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\n")
+
+  ;; writes a text to an output of the module
+  (func $write (param $fd i32) (param $text i32) (param $len i32)
+    (i32.store (i32.const 0) (local.get $text))
+    (i32.store (i32.const 4) (local.get $len))
+    (drop (call $fd_write (local.get $fd) (i32.const 0) (i32.const 1) (i32.const 8))))
+
+  (func (export "_start")
+    (local $grow i32) (local $errno i32) (local $len i32) (local $first i32)
+    (local.set $first (i32.const 1))
+    ;; the growth that does not fit
+    (local.set $grow (memory.grow (i32.const 100)))
+    (if (i32.eq (local.get $grow) (i32.const -1))
+      (then (call $write (i32.const 2) (i32.const 100) (i32.const 13)))
+      (else (call $write (i32.const 2) (i32.const 200) (i32.const 8))))
+    ;; and the module lives on: every line it reads gets an answer, and the
+    ;; first line is the hello of the editor
+    (block $done
+      (loop $again
+        (i32.store (i32.const 0) (i32.const 2048))
+        (i32.store (i32.const 4) (i32.const 4096))
+        (local.set $errno
+          (call $fd_read (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 16)))
+        (br_if $done (i32.ne (local.get $errno) (i32.const 0)))
+        (local.set $len (i32.load (i32.const 16)))
+        (br_if $done (i32.eqz (local.get $len)))
+        (call $write (i32.const 2) (i32.const 300) (i32.const 6))
+        (if (local.get $first)
+          (then
+            (local.set $first (i32.const 0))
+            (call $write (i32.const 1) (i32.const 500) (i32.const 46))))
+        (br $again)))))"#;
+
+    /// The limits of the environment are for the whole process: a check that
+    /// changes them must not run at the same time as a check that starts a
+    /// module.
+    fn the_environment() -> std::sync::MutexGuard<'static, ()> {
+        static THE_ENVIRONMENT: Mutex<()> = Mutex::new(());
+        THE_ENVIRONMENT
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Writes a module of the checks into the folder of the extension.
+    fn a_module(folder: &Path, source: &str) {
+        let bytes =
+            wat::parse_str(source).unwrap_or_else(|error| panic!("the module is written: {error}"));
+        std::fs::write(folder.join("one.wasm"), bytes).expect("the module is written");
+    }
+
     /// The folder of an extension, with a file of its own and a file that is
     /// **above** it.
     ///
@@ -1097,6 +1463,7 @@ mod tests {
 
     #[test]
     fn the_module_says_hello_and_answers_a_command() {
+        let _environment = the_environment();
         let (folder, secret) = an_extension("hello");
         the_module(&folder, &secret);
         let spec = the_spec(&folder);
@@ -1130,6 +1497,7 @@ mod tests {
 
     #[test]
     fn the_module_cannot_leave_its_folder() {
+        let _environment = the_environment();
         let (folder, secret) = an_extension("sandbox");
         the_module(&folder, &secret);
         let spec = the_spec(&folder);
@@ -1157,6 +1525,7 @@ mod tests {
 
     #[test]
     fn an_extension_that_is_loaded_is_stopped_before_the_module_is_stopped() {
+        let _environment = the_environment();
         let (folder, secret) = an_extension("stop");
         the_module(&folder, &secret);
         let spec = the_spec(&folder);
@@ -1220,5 +1589,105 @@ mod tests {
         };
         let said = the_reason(WasmSession::start(&spec, "0.10.0"));
         assert!(said.contains("文件夹里"), "got {said}");
+    }
+
+    #[test]
+    fn a_module_that_spends_the_cpu_it_was_given_is_stopped_with_a_reason() {
+        let _environment = the_environment();
+        let (folder, _) = an_extension("cpu");
+        a_module(&folder, BUSY);
+        let spec = the_spec(&folder);
+        // The budget of the CPU is made small, so that the module runs out
+        // of it at once.
+        unsafe { std::env::set_var(CPU_BUDGET_VARIABLE, "10000") };
+        let mut session = WasmSession::start(&spec, "0.10.0").expect("the module starts");
+        unsafe { std::env::remove_var(CPU_BUDGET_VARIABLE) };
+
+        let events = wait_for(&mut session, |events| {
+            events
+                .iter()
+                .any(|event| matches!(event, HostEvent::Broken(text) if text.contains("CPU 额度")))
+        });
+        let reason = events
+            .iter()
+            .find_map(|event| match event {
+                HostEvent::Broken(text) => Some(text.clone()),
+                _ => None,
+            })
+            .expect("the reason why the module stopped");
+        // The reason is in words the person understands, and it says that it
+        // is a budget and not a rate.
+        assert!(reason.contains("CPU 额度"), "got {reason}");
+        assert!(reason.contains("总和"), "got {reason}");
+        // The trap of the runtime is not what the person is shown.
+        assert!(!reason.contains("all fuel consumed"), "got {reason}");
+        session.shutdown();
+    }
+
+    #[test]
+    fn a_module_that_asks_for_more_memory_than_it_may_have_is_refused_and_lives_on() {
+        let _environment = the_environment();
+        let (folder, _) = an_extension("memory");
+        a_module(&folder, GREEDY);
+        let spec = the_spec(&folder);
+        let mut session = WasmSession::start_with_limits(
+            &spec,
+            "0.10.0",
+            WasmLimits {
+                cpu_budget: CPU_BUDGET,
+                memory_bytes: 1024 * 1024,
+            },
+        )
+        .expect("the module starts");
+        // The module reads the hello of the editor and the command of the
+        // extension: two lines, and it is still there for both of them.
+        let extension = LoadedExtension::new("one", &spec.folder, "./one.wasm");
+        session
+            .run_command("one.go", &extension, serde_json::Value::Null)
+            .expect("the command is asked for");
+
+        let events = wait_for(&mut session, |events| {
+            events
+                .iter()
+                .any(|event| matches!(event, HostEvent::Log(text) if text.contains("GROW-REFUSED")))
+                && events
+                    .iter()
+                    .filter(|event| matches!(event, HostEvent::Log(text) if text.contains("ALIVE")))
+                    .count()
+                    >= 2
+        });
+        // The growth was refused: the module was told -1, and it did not die.
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, HostEvent::Broken(_))),
+            "the module broke: {events:?}"
+        );
+        assert!(session.client.is_running(), "the module is still there");
+        // And the person is told that the memory of the extension was
+        // refused.
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, HostEvent::Message(text) if text.contains("内存"))),
+            "the refused memory was not said out loud: {events:?}"
+        );
+        session.client.stop();
+    }
+
+    #[test]
+    fn the_environment_may_make_the_limits_stricter_and_never_looser() {
+        let _environment = the_environment();
+        // A number that is not a number is not a number: the default stands.
+        let limits = WasmLimits::of(Some("not a number"), None);
+        assert_eq!(limits, WasmLimits::default());
+        // A smaller budget is a smaller budget.
+        let limits = WasmLimits::of(Some("1234"), Some("8"));
+        assert_eq!(limits.cpu_budget, 1234);
+        assert_eq!(limits.memory_bytes, 8 * 1024 * 1024);
+        // A bigger one is not bigger than the ceiling of the editor.
+        let limits = WasmLimits::of(Some("2000000000000"), Some("4096"));
+        assert_eq!(limits.cpu_budget, CPU_BUDGET);
+        assert_eq!(limits.memory_bytes, MEMORY_LIMIT_BYTES);
     }
 }

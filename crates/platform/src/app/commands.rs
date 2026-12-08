@@ -138,8 +138,8 @@ impl NativeApplication {
             if let Some(folder) = path.parent() {
                 keys.set_text("resourceDirname", &folder.to_string_lossy());
             }
-            if let Some(language) = self.the_language_of(path) {
-                let language = lsp::language_id(language);
+            if let Some(language) = self.the_language_id_of(path) {
+                let language = lsp::language_id(&language);
                 keys.set_text("resourceLangId", language);
                 keys.set_text("editorLangId", language);
             }

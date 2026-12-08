@@ -129,6 +129,8 @@ mod app_session;
 mod app_settings;
 #[path = "app/extensions.rs"]
 mod app_extensions;
+#[path = "app/extension_languages.rs"]
+mod app_extension_languages;
 #[path = "app/tasks.rs"]
 mod app_tasks;
 #[path = "app/language.rs"]
@@ -188,7 +190,7 @@ use codeweaver_render::{
     Color, FrameScene, GpuContext, Point, Rect, Renderer, RendererError, Size, TextFamily, TextStyle,
 };
 use codeweaver_extensions as extensions;
-use codeweaver_syntax::{Foldable, Language, Syntax};
+use codeweaver_syntax::{Foldable, Language, LanguageId, Syntax, registry};
 use codeweaver_text::{Bias, BufferVersion, TextOffset};
 use codeweaver_ui::TextMeasurer;
 use codeweaver_workspace::{
@@ -1143,6 +1145,18 @@ pub struct ExtensionsState {
     /// What the extensions add to the editor: the themes, the languages, the
     /// snippets and the grammars.
     extension_contrib: extension_contrib::Contributions,
+    /// The extensions whose languages are in the registry of the languages.
+    ///
+    /// The registry is global: the languages of an extension are in it, and
+    /// they are taken out of it when the extension is gone. This is the list
+    /// of the extensions to take them out of.
+    registered_languages: Vec<String>,
+    /// The grammars of the languages of the extensions, and how they are
+    /// loaded.
+    ///
+    /// A grammar is a Wasm module, and reading it is slow: it is loaded on
+    /// a thread of its own, and the file opens without waiting for it.
+    grammar_loader: app_extension_languages::GrammarLoader,
     /// The themes the editor knows: the ones that are built in, and the ones
     /// the extensions add.
     ///

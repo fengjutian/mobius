@@ -19,6 +19,26 @@
 //! editor's own process, and the editor would have to load it, which is a
 //! far bigger thing to promise than running a module in a sandbox.
 //!
+//! ## The store, and why the parser holds it
+//!
+//! A Wasm module is not read: it is **started**. The place it is started in
+//! is a *store*, and the store is what the parser holds — the parser reads
+//! the module through it, and a parser without a store cannot read a Wasm
+//! grammar at all.
+//!
+//! So there are two things to get right, and both of them are about the same
+//! thing: the **engine** and the **store**.
+//!
+//! * **One engine for the whole editor.** A module that is compiled by an
+//!   engine can only be started in a store of that same engine. Two engines
+//!   would mean a grammar that one place read is a grammar another place
+//!   cannot use.
+//! * **A store per parser that reads a Wasm grammar.** A store belongs to one
+//!   parser at a time, so the store is made when the parser is given a Wasm
+//!   grammar, and not before: most files of the editor are not in a language
+//!   that an extension brought, and a store that is made for them is a store
+//!   that is paid for and never used.
+//!
 //! ## The shape of the module
 //!
 //! The module is the one `tree-sitter build --wasm` writes: a Wasm module
@@ -31,6 +51,21 @@
 
 use tree_sitter::Language as Grammar;
 
+#[cfg(feature = "wasm-grammar")]
+use std::sync::OnceLock;
+
+/// The engine that every Wasm grammar of the editor is compiled with.
+///
+/// One engine for the whole editor, and the reason is not tidiness: a module
+/// that is compiled by an engine can only be started in a store of that same
+/// engine. Two engines would mean a grammar that one place read is a grammar
+/// another place cannot use.
+#[cfg(feature = "wasm-grammar")]
+fn the_engine() -> &'static tree_sitter::wasmtime::Engine {
+    static ENGINE: OnceLock<tree_sitter::wasmtime::Engine> = OnceLock::new();
+    ENGINE.get_or_init(tree_sitter::wasmtime::Engine::default)
+}
+
 /// Reads the grammar of a language out of the Wasm module in `bytes`.
 ///
 /// The name of the language is the name of the module: the module of
@@ -41,15 +76,13 @@ use tree_sitter::Language as Grammar;
 /// was for is still there, it is only read as plain text.
 #[cfg(feature = "wasm-grammar")]
 pub fn load(name: &str, bytes: &[u8]) -> Result<Grammar, String> {
-    // The store is the place the grammars live. It holds the Wasm engine
-    // and the modules that are loaded into it.
-    //
-    // The engine is the one of the Wasm runtime of tree-sitter: it is the
-    // sandbox the grammar runs in, and it is not the sandbox the extension
-    // host uses.
-    let engine = tree_sitter::wasmtime::Engine::default();
-    let mut store = tree_sitter::WasmStore::new(&engine)
-        .map_err(|error| format!("语法的 Wasm 引擎起不来：{error}"))?;
+    // The store is the place the grammar is started in. It is made here and
+    // let go of when the grammar is read: what is read out of it — the parse
+    // tables, the names of the symbols — is a copy of its own, and the module
+    // itself is held by the grammar. The parser that reads the grammar makes
+    // a store of its own later, and starts the module there.
+    let mut store = tree_sitter::WasmStore::new(the_engine())
+        .map_err(|error| format!("语法的 Wasm 仓库起不来：{error}"))?;
     store
         .load_language(name, bytes)
         .map_err(|error| format!("语法 {name} 读不出来：{error}"))
@@ -65,6 +98,44 @@ pub fn load(name: &str, _bytes: &[u8]) -> Result<Grammar, String> {
     Err(format!(
         "语法 {name} 读不出来：这个编辑器没有编进读 Wasm 语法的本事"
     ))
+}
+
+/// Gives the parser a store, so that it can read a Wasm grammar.
+///
+/// A parser that has no store cannot read a Wasm grammar at all: it refuses
+/// the language. So the store is made here and given to the parser.
+///
+/// The store the parser already has is **kept**: a store belongs to one
+/// parser at a time, and a second one would leave the first behind. So the
+/// store is taken out of the parser and put back, and only when there is none
+/// is a new one made.
+#[cfg(feature = "wasm-grammar")]
+pub fn attach_a_store(parser: &mut tree_sitter::Parser) -> Result<(), String> {
+    let store = match parser.take_wasm_store() {
+        Some(store) => store,
+        None => tree_sitter::WasmStore::new(the_engine())
+            .map_err(|error| format!("语法的 Wasm 仓库起不来：{error}"))?,
+    };
+    parser
+        .set_wasm_store(store)
+        .map_err(|error| format!("语法的 Wasm 仓库放不进解析器：{error}"))
+}
+
+/// Whether the grammar is a Wasm module.
+///
+/// A grammar that is a Wasm module has to be started inside a store before a
+/// parser can read it. A grammar that is built into the editor is read
+/// directly, and needs nothing.
+pub fn is_wasm(grammar: &Grammar) -> bool {
+    #[cfg(feature = "wasm-grammar")]
+    {
+        grammar.is_wasm()
+    }
+    #[cfg(not(feature = "wasm-grammar"))]
+    {
+        let _ = grammar;
+        false
+    }
 }
 
 #[cfg(test)]
@@ -98,5 +169,17 @@ mod tests {
         assert!(said.is_err(), "the reason is said");
         let said = said.unwrap_err();
         assert!(said.contains("mylang"), "the name is said: {said}");
+    }
+
+    #[cfg(feature = "wasm-grammar")]
+    #[test]
+    fn a_parser_that_has_a_store_can_read_a_wasm_grammar() {
+        // The store is what the parser reads a Wasm grammar through, so a
+        // parser that has none is a parser that cannot read one.
+        let mut parser = tree_sitter::Parser::new();
+        attach_a_store(&mut parser).expect("the store is attached");
+        // The store is still there: it is taken out and put back, not made
+        // twice.
+        assert!(parser.take_wasm_store().is_some(), "the store is there");
     }
 }

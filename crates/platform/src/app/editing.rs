@@ -1318,10 +1318,9 @@ impl NativeApplication {
             .map(|document| document.display_path())
             .unwrap_or_else(|| "未保存的文件".to_owned());
         let language = document
-            .and_then(|document| self.the_language_of(document.path()))
-            .map(|language| language_label(Some(language)))
-            .unwrap_or("纯文本")
-            .to_owned();
+            .and_then(|document| self.the_language_id_of(document.path()))
+            .map(|language| self.the_label_of_the_language(&language))
+            .unwrap_or_else(|| language_label(None).to_owned());
         let question = ai_ask::about_the_selection(&path, &text, &language);
         self.ask_the_agent_about(question);
     }
@@ -1607,7 +1606,7 @@ impl NativeApplication {
             return;
         };
         let tab = front_tab(&self.groups);
-        if let Err(error) = self.panes[tab].editor.toggle_line_comment(token) {
+        if let Err(error) = self.panes[tab].editor.toggle_line_comment(&token) {
             self.status = Some(format!("注释没有成功：{error}"));
         }
     }

@@ -12,10 +12,11 @@
 //!
 //! Two of the four are **not** what they look like:
 //!
-//! * A **language** an extension adds is not a new grammar. The grammars of
-//!   the editor are the ones it was built with, so what an extension adds is
-//!   **which files are in which language**: a language the editor does not
-//!   know is refused, and the reason is said.
+//! * A **language** an extension adds may be a language the editor was not
+//!   built with. Such a language comes with a grammar of its own: a Wasm
+//!   module in the folder of the extension, which the editor reads the first
+//!   time the language is used. The name of it has to be its own — the
+//!   languages the editor was built with are not taken away by an extension.
 //! * A **grammar** an extension adds is not a grammar either: it is a file of
 //!   tree-sitter **queries**. The captures in it are added to the ones of the
 //!   language, so an extension colours more of the language without taking
@@ -40,16 +41,67 @@ pub struct ThemeOf {
     pub theme: theme::Theme,
 }
 
-/// A language an extension adds: the files that are in it.
+/// A language an extension adds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguageOf {
     /// The language the files are in, as the extension writes it.
     pub id: String,
-    /// The language the editor knows it by.
-    pub language: Language,
+    /// The name the person reads.
+    ///
+    /// Without a name in the manifest it is the id.
+    pub label: String,
+    /// The language the editor knows, when it knows it.
+    ///
+    /// An extension may say which files are in a language the editor was
+    /// built with. A language the editor does not know has none here: it is
+    /// a language of its own.
+    pub language: Option<Language>,
     /// The extensions of the files, with the dot.
     pub extensions: Vec<String>,
+    /// The token that starts a comment of a line, if the language has one.
+    pub line_comment: Option<String>,
+    /// The tokens that start and end a block of comments, if it has them.
+    pub block_comment: Option<(String, String)>,
+    /// The queries that say what to highlight.
+    ///
+    /// They are read out of the files the extension named. They are the
+    /// queries of the language **itself** — not the ones that are added to a
+    /// language of the editor.
+    pub queries: Vec<String>,
+    /// The file of the grammar of the language.
+    ///
+    /// It is a Wasm module, and it is **not** read here: reading it is
+    /// slow, so the editor reads it the first time the language is used.
+    pub grammar: Option<PathBuf>,
     /// The extension that added it.
+    pub extension: String,
+}
+
+/// A language server an extension brings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LanguageServerOf {
+    /// The id of the server: `publisher.name.something`.
+    pub id: String,
+    /// The name the person reads.
+    pub label: String,
+    /// The languages the server is for.
+    ///
+    /// They are the names the languages are known by: `rust`, or the name an
+    /// extension gives the language it brings.
+    pub languages: Vec<String>,
+    /// The program that is the server.
+    ///
+    /// It is in the folder of the extension: the editor does not run a
+    /// program of the machine because an extension said so.
+    pub program: PathBuf,
+    /// The arguments the server is started with.
+    pub args: Vec<String>,
+    /// The environment the server is started with.
+    ///
+    /// These are the variables the extension declared, and only them: the
+    /// environment of the editor is not handed over as a whole.
+    pub env: Vec<(String, String)>,
+    /// The extension that brought it.
     pub extension: String,
 }
 
@@ -94,6 +146,8 @@ pub struct Contributions {
     pub snippets: Vec<SnippetOf>,
     /// The grammars.
     pub grammars: Vec<GrammarOf>,
+    /// The language servers.
+    pub servers: Vec<LanguageServerOf>,
     /// What could not be read, one line per mistake.
     pub refusals: Vec<String>,
 }
@@ -118,7 +172,7 @@ impl Contributions {
                 }
             }
             for language in &installed.manifest.languages {
-                match read_language(&id, language) {
+                match read_language(&id, language, &folder) {
                     Ok(language) => contributions.languages.push(language),
                     Err(reason) => contributions.refusals.push(reason),
                 }
@@ -149,6 +203,12 @@ impl Contributions {
                     Err(reason) => contributions.refusals.push(reason),
                 }
             }
+            for server in &installed.manifest.language_servers {
+                match read_language_server(&id, server, &folder) {
+                    Ok(server) => contributions.servers.push(server),
+                    Err(reason) => contributions.refusals.push(reason),
+                }
+            }
         }
         contributions
     }
@@ -166,7 +226,22 @@ impl Contributions {
             .languages
             .iter()
             .find(|language| language.extensions.contains(&extension))?;
-        Some(found.language)
+        found.language
+    }
+
+    /// The language server of a language, when an extension brings one.
+    ///
+    /// The name of the language is the one it is known by: `rust`, or the
+    /// name an extension gives the language it brings. The extension that
+    /// says so is the one that had the word: the first one wins.
+    pub fn server_for(&self, language: &str) -> Option<&LanguageServerOf> {
+        let wanted = language.trim();
+        self.servers.iter().find(|server| {
+            server
+                .languages
+                .iter()
+                .any(|name| name.trim().eq_ignore_ascii_case(wanted))
+        })
     }
 
     /// The queries an extension adds to a language.
@@ -260,16 +335,19 @@ fn read_theme(
 }
 
 /// Reads the language an extension adds.
+///
+/// The language may be one the editor was built with — an extension may say
+/// which files are in Rust — or one it was not: such a language brings a
+/// grammar of its own, a Wasm module in the folder of the extension.
+///
+/// The file of the grammar and the files of the queries have to be **in the
+/// folder of the extension**: a manifest that points somewhere else is
+/// refused, and the reason is said.
 fn read_language(
     extension: &str,
     contribution: &codeweaver_extensions::LanguageContribution,
+    folder: &Path,
 ) -> Result<LanguageOf, String> {
-    let Some(language) = Language::of_name(&contribution.id) else {
-        return Err(format!(
-            "扩展 {extension} 要注册的语言 {} 编辑器不认识：编辑器的语法是编进来的，不能临时加一个",
-            contribution.id
-        ));
-    };
     let extensions: Vec<String> = contribution
         .extensions
         .iter()
@@ -289,10 +367,106 @@ fn read_language(
             contribution.id
         ));
     }
+    // The grammar of the language is a Wasm module in the folder of the
+    // extension. It is **not** read here: reading it is slow, and the
+    // editor reads it the first time the language is used.
+    let grammar = match contribution.grammar.as_deref() {
+        Some(relative) => match inside_the_folder(folder, relative) {
+            Some(path) => Some(path),
+            None => {
+                return Err(format!(
+                    "扩展 {extension} 的语言 {} 的语法 {relative} 不在扩展的文件夹里",
+                    contribution.id
+                ));
+            }
+        },
+        None => None,
+    };
+    // The queries of the language are read now: they are small, and the
+    // highlighter needs them when the language is set.
+    let mut queries = Vec::new();
+    for relative in &contribution.queries {
+        let Some(path) = inside_the_folder(folder, relative) else {
+            return Err(format!(
+                "扩展 {extension} 的语言 {} 的查询 {relative} 不在扩展的文件夹里",
+                contribution.id
+            ));
+        };
+        let source = std::fs::read_to_string(&path).map_err(|error| {
+            format!(
+                "扩展 {extension} 的语言 {} 的查询 {relative} 读不出来：{error}",
+                contribution.id
+            )
+        })?;
+        if source.trim().is_empty() {
+            return Err(format!(
+                "扩展 {extension} 的语言 {} 的查询 {relative} 是空的",
+                contribution.id
+            ));
+        }
+        queries.push(source);
+    }
+    let label = contribution
+        .label
+        .clone()
+        .filter(|label| !label.trim().is_empty())
+        .unwrap_or_else(|| contribution.id.clone());
     Ok(LanguageOf {
         id: contribution.id.clone(),
-        language,
+        label,
+        // A language the editor knows is the one the extension is naming.
+        // One it does not know is a language of its own, and the registry
+        // is where it is put.
+        language: Language::of_name(&contribution.id),
         extensions,
+        line_comment: contribution.line_comment.clone(),
+        block_comment: contribution.block_comment.clone(),
+        queries,
+        grammar,
+        extension: extension.to_owned(),
+    })
+}
+
+/// Reads the language server an extension brings.
+///
+/// The program of the server is **in the folder of the extension**: the
+/// editor does not run a program of the machine because an extension said
+/// so, and a manifest that points somewhere else is refused.
+fn read_language_server(
+    extension: &str,
+    contribution: &codeweaver_extensions::LanguageServerContribution,
+    folder: &Path,
+) -> Result<LanguageServerOf, String> {
+    let Some(program) = inside_the_folder(folder, &contribution.program) else {
+        return Err(format!(
+            "扩展 {extension} 的语言服务器 {} 的程序 {} 不在扩展的文件夹里",
+            contribution.id, contribution.program
+        ));
+    };
+    let languages: Vec<String> = contribution
+        .languages
+        .iter()
+        .map(|language| language.trim().to_owned())
+        .filter(|language| !language.is_empty())
+        .collect();
+    if languages.is_empty() {
+        return Err(format!(
+            "扩展 {extension} 的语言服务器 {} 没有说是哪些语言的",
+            contribution.id
+        ));
+    }
+    let label = contribution
+        .label
+        .clone()
+        .filter(|label| !label.trim().is_empty())
+        .unwrap_or_else(|| contribution.id.clone());
+    Ok(LanguageServerOf {
+        id: contribution.id.clone(),
+        label,
+        languages,
+        program,
+        args: contribution.args.clone(),
+        env: contribution.env.clone(),
         extension: extension.to_owned(),
     })
 }
@@ -479,7 +653,7 @@ mod tests {
     }
 
     #[test]
-    fn a_language_the_editor_does_not_know_is_refused() {
+    fn a_language_the_editor_does_not_know_is_taken_in() {
         let folder = Path::new("C:/ext/one");
         let installed = installed(
             folder,
@@ -488,12 +662,117 @@ mod tests {
             ),
         );
         let contributions = Contributions::of(&[installed]);
+        assert_eq!(contributions.languages.len(), 1, "the language is taken in");
+        let language = &contributions.languages[0];
+        assert_eq!(language.id, "brainfuck");
+        assert_eq!(language.extensions, vec![".bf".to_owned()]);
+        assert!(
+            language.language.is_none(),
+            "the editor does not know this language"
+        );
+        assert!(
+            contributions.refusals.is_empty(),
+            "got {:?}",
+            contributions.refusals
+        );
+    }
+
+    #[test]
+    fn the_grammar_of_a_language_outside_the_folder_of_the_extension_is_refused() {
+        let folder = Path::new("C:/ext/one");
+        let installed = installed(
+            folder,
+            &a_manifest(
+                r#""contributes": { "languages": [ { "id": "mylang", "extensions": [".ml"],
+                    "grammar": "../../secret.wasm" } ] }"#,
+            ),
+        );
+        let contributions = Contributions::of(&[installed]);
         assert!(contributions.languages.is_empty());
         assert!(
             contributions
                 .refusals
                 .iter()
-                .any(|refusal| refusal.contains("编辑器不认识")),
+                .any(|refusal| refusal.contains("文件夹")),
+            "got {:?}",
+            contributions.refusals
+        );
+    }
+
+    #[test]
+    fn the_queries_of_a_language_outside_the_folder_of_the_extension_are_refused() {
+        let folder = Path::new("C:/ext/one");
+        let installed = installed(
+            folder,
+            &a_manifest(
+                r#""contributes": { "languages": [ { "id": "mylang", "extensions": [".ml"],
+                    "queries": ["../secret.scm"] } ] }"#,
+            ),
+        );
+        let contributions = Contributions::of(&[installed]);
+        assert!(contributions.languages.is_empty());
+        assert!(
+            contributions
+                .refusals
+                .iter()
+                .any(|refusal| refusal.contains("文件夹")),
+            "got {:?}",
+            contributions.refusals
+        );
+    }
+
+    #[test]
+    fn the_language_server_of_an_extension_is_read() {
+        let folder = std::env::temp_dir().join("codeweaver-language-server-of-an-extension");
+        std::fs::create_dir_all(&folder).expect("the folder is there");
+        let installed = installed(
+            &folder,
+            &a_manifest(
+                r#""contributes": { "languageServers": [ { "id": "one.server", "label": "One",
+                    "languages": [ "mylang" ], "program": "server.exe", "args": [ "--stdio" ],
+                    "env": { "ONE_TOKEN": "abc" } } ] }"#,
+            ),
+        );
+        let contributions = Contributions::of(&[installed]);
+        assert_eq!(contributions.servers.len(), 1, "got {:?}", contributions.servers);
+        let server = &contributions.servers[0];
+        assert_eq!(server.id, "one.server");
+        assert_eq!(server.languages, vec!["mylang".to_owned()]);
+        assert_eq!(server.args, vec!["--stdio".to_owned()]);
+        assert_eq!(
+            server.env,
+            vec![("ONE_TOKEN".to_owned(), "abc".to_owned())],
+            "the server is given the variables it declared"
+        );
+        assert!(
+            server.program.ends_with("server.exe"),
+            "the program is in the folder of the extension: {:?}",
+            server.program
+        );
+        assert!(
+            contributions.server_for("mylang").is_some(),
+            "the server is found by the name of the language"
+        );
+        assert!(contributions.server_for("rust").is_none());
+    }
+
+    #[test]
+    fn the_program_of_a_language_server_outside_the_folder_is_refused() {
+        let folder = Path::new("C:/ext/one");
+        let installed = installed(
+            folder,
+            &a_manifest(
+                r#""contributes": { "languageServers": [ { "id": "one.server",
+                    "languages": [ "mylang" ], "program": "../../evil.exe" } ] }"#,
+            ),
+        );
+        let contributions = Contributions::of(&[installed]);
+        assert!(contributions.servers.is_empty());
+        assert!(
+            contributions
+                .refusals
+                .iter()
+                .any(|refusal| refusal.contains("文件夹")),
             "got {:?}",
             contributions.refusals
         );

@@ -83,6 +83,13 @@ pub struct ServerConfig {
     pub program: String,
     /// Its arguments.
     pub args: Vec<String>,
+    /// The environment the server is started with.
+    ///
+    /// These are the variables the server is **given**, and only them: the
+    /// ones the extension that brought the server declared. The environment
+    /// of the editor is not copied into it — the keys of the person are in
+    /// there, and a language server is not the person.
+    pub env: Vec<(String, String)>,
 }
 
 impl ServerConfig {
@@ -90,6 +97,23 @@ impl ServerConfig {
         ServerConfig {
             program: program.into(),
             args,
+            env: Vec::new(),
+        }
+    }
+
+    /// A server that is given a few variables of its own.
+    ///
+    /// The variables are the ones the extension declared: nothing of the
+    /// environment of the editor is added to them.
+    pub fn with_env(
+        program: impl Into<String>,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
+    ) -> Self {
+        ServerConfig {
+            program: program.into(),
+            args,
+            env,
         }
     }
 }
@@ -483,6 +507,12 @@ impl Client {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // The server is given the variables it was declared with, and only
+        // them: the environment of the editor is not handed over as a whole,
+        // because the keys of the person are in there.
+        for (key, value) in &config.env {
+            command.env(key, value);
+        }
 
         let mut child = command.spawn().map_err(LspError::Spawn)?;
         let stdin = Arc::new(Mutex::new(Some(
@@ -2477,6 +2507,27 @@ mod tests {
             .semantic_tokens_legend()
             .expect("the server says what it paints");
         assert_eq!(legend.token_types, vec!["keyword"]);
+    }
+
+    #[test]
+    fn the_variables_of_a_server_are_kept() {
+        let plain = ServerConfig::new("rust-analyzer", Vec::new());
+        assert!(
+            plain.env.is_empty(),
+            "a server of the editor is given nothing of its own"
+        );
+        let declared = ServerConfig::with_env(
+            "server.exe",
+            vec!["--stdio".to_owned()],
+            vec![("ONE_TOKEN".to_owned(), "abc".to_owned())],
+        );
+        assert_eq!(declared.program, "server.exe");
+        assert_eq!(declared.args, vec!["--stdio".to_owned()]);
+        assert_eq!(
+            declared.env,
+            vec![("ONE_TOKEN".to_owned(), "abc".to_owned())],
+            "the server is given the variables it was declared with"
+        );
     }
 
     #[test]

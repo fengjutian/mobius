@@ -13,10 +13,11 @@ use codeweaver_lsp::{
         Diagnostic, DiagnosticSeverity, DocumentHighlight, Position, Range, TextChange, TextEdit,
     },
 };
-use codeweaver_syntax::{Language, SymbolKind};
+use codeweaver_syntax::{LanguageId, SymbolKind, registry};
 use codeweaver_text::{Buffer, BufferChange, TextOffset};
 
 use crate::editor_view::{DiagnosticAnnotation, Mark, MarkSeverity};
+use crate::extension_contrib;
 
 /// The reason the server is asked for completions.
 ///
@@ -117,31 +118,46 @@ fn parses_inlay_labels_and_utf16_offsets() {
     assert_eq!((hints[1].offset, hints[1].text.as_str()), (9, ": String"));
 }
 
-/// The language server of a language, if the machine has one.
-pub fn server_for(language: Language) -> Option<ServerConfig> {
-    match language {
-        Language::Rust => Some(ServerConfig::new("rust-analyzer", Vec::new())),
-        Language::Go => Some(ServerConfig::new("gopls", Vec::new())),
+/// The language server of a language, if there is one.
+///
+/// An extension can bring a server of its own: that one is asked first,
+/// because the extension knows its language better than the editor does.
+/// The servers the editor knows about are the fallback.
+///
+/// The server of an extension is given **only** the variables it declared:
+/// the environment of the editor is not handed over as a whole, because the
+/// keys of the person are in there.
+pub fn server_for(
+    contributions: &extension_contrib::Contributions,
+    language: &LanguageId,
+) -> Option<ServerConfig> {
+    if let Some(server) = contributions.server_for(language.name()) {
+        return Some(ServerConfig::with_env(
+            server.program.display().to_string(),
+            server.args.clone(),
+            server.env.clone(),
+        ));
+    }
+    built_in_server_for(language)
+}
+
+/// The language server the editor knows about.
+///
+/// It is the fallback: a server an extension brings is asked first.
+pub fn built_in_server_for(language: &LanguageId) -> Option<ServerConfig> {
+    match language.name() {
+        "rust" => Some(ServerConfig::new("rust-analyzer", Vec::new())),
+        "go" => Some(ServerConfig::new("gopls", Vec::new())),
         _ => None,
     }
 }
 
 /// The name the protocol uses for a language.
-pub fn language_id(language: Language) -> &'static str {
-    match language {
-        Language::Rust => "rust",
-        Language::Python => "python",
-        Language::JavaScript => "javascript",
-        Language::TypeScript => "typescript",
-        Language::Tsx => "typescriptreact",
-        Language::Json => "json",
-        Language::Yaml => "yaml",
-        Language::Html => "html",
-        Language::C => "c",
-        Language::Cpp => "cpp",
-        Language::Go => "go",
-        Language::Markdown => "markdown",
-    }
+///
+/// It is the name the language is known by: the name of the languages of
+/// the editor, and the name an extension gives the language it brings.
+pub fn language_id(language: &LanguageId) -> &str {
+    registry::protocol_name_of(language)
 }
 
 /// The directory the server should treat as the root of the workspace.

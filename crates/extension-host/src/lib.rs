@@ -32,4 +32,4 @@ pub use client::{Client, HostError};
 pub use hosts::Host;
 pub use protocol::{Message, Notification, Request, Response, RpcError};
 pub use session::{Deactivation, HostEvent, HostSession, LoadedExtension, Subject};
-pub use wasm::WasmSession;
+pub use wasm::{WasmLimits, WasmSession};
