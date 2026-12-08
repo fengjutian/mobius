@@ -142,6 +142,15 @@ impl ApplicationHandler for NativeApplication {
         {
             self.ask_the_windows_to_be_drawn();
         }
+        // The row above the text follows the caret: the symbols the caret is
+        // inside of are not the ones of the line it was on a moment ago.
+        if self.pump_the_crumbs() {
+            self.ask_the_windows_to_be_drawn();
+        }
+        // The colour the caret is on is said in the state line.
+        if self.pump_the_color_under_the_caret() {
+            self.ask_the_windows_to_be_drawn();
+        }
         if self.search_state.quick_open.as_mut().is_some_and(|panel| panel.poll_refresh(Instant::now()))
         {
             self.ask_the_windows_to_be_drawn();

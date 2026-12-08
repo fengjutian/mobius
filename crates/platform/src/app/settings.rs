@@ -64,6 +64,23 @@ impl NativeApplication {
             self.status = Some(format!("保存失败：{error}"));
             return;
         }
+        // The formatting comes before the write, when the server will say how
+        // the file is formatted: the file is written once, and what is written
+        // is what the server said. A server that does not answer in time is
+        // waited for only a moment: the file is saved as it is, and the
+        // formatted text is written when the answer arrives.
+        let mut not_formatted_because = None;
+        if self.settings_state.format_on_save {
+            if index == front_tab(&self.groups) {
+                self.format_the_file_before_saving(index);
+            } else {
+                // The server follows the document that is in front and not
+                // this one: the file is saved unformatted, and the person is
+                // told why rather than left to wonder.
+                not_formatted_because =
+                    Some("这个文件在后面的标签里，语言服务器跟着前面的文件：切到它再保存就会排版");
+            }
+        }
         let Some(mut document) = self.panes[index].document.take() else {
             self.status = Some("这个标签还没有文件".to_owned());
             return;
@@ -79,9 +96,17 @@ impl NativeApplication {
             document.set_line_ending(self.settings_state.eol.line_ending(document.line_ending()));
         }
         let text = self.panes[index].editor.text();
+        // The extensions that hear about saves are told before the file is
+        // written: the text they are told about is the text that is written.
+        let saving_path = document.path().to_path_buf();
+        self.tell_the_extensions_about_the_save(true, &saving_path, Some(&text));
         match self.workspace.save(&mut document, &text) {
             Ok(()) => {
-                self.status = Some(format!("已保存 {}", document.display_path()));
+                self.tell_the_extensions_about_the_save(false, &saving_path, None);
+                self.status = Some(match not_formatted_because {
+                    Some(reason) => format!("已保存 {}（{reason}）", document.display_path()),
+                    None => format!("已保存 {}", document.display_path()),
+                });
                 if mixed && self.settings_state.eol != Eol::Auto {
                     self.note(
                         "这个文件里两种行尾都有，没有被改成一种：文件原本怎么写，现在还怎么写",
@@ -89,16 +114,15 @@ impl NativeApplication {
                 }
                 // The file is watched from its new state.
                 self.detector.watch(document.path(), document.fingerprint());
+                // The links and colours of the file may have changed with it:
+                // they are asked about again for the file that is in front.
+                if index == front_tab(&self.groups) {
+                    self.request_the_features_of_the_document();
+                }
                 // The work is on the disk now: the backup of it is only in
                 // the way.
                 if let Some(folder) = self.the_folder_of_the_backups() {
                     let _ = hot_exit::remove(&folder, document.path());
-                }
-                // The file is formatted after it is written, and the formatted
-                // text is written again: a file that is saved is saved, even
-                // when the server is slow or says nothing at all.
-                if self.settings_state.format_on_save {
-                    self.format_the_file_that_was_saved(tab);
                 }
             }
             Err(error) => {

@@ -94,6 +94,19 @@ impl Host {
         }
     }
 
+    /// Tells the host about something, without waiting for an answer.
+    ///
+    /// A **process** host is told; a **module** is not: a module runs inside
+    /// the editor and its conversation is one question at a time, so a
+    /// notification it did not ask for has no place to wait. A module that
+    /// wants to know about a save asks for the file itself.
+    pub fn notify(&mut self, method: &str, params: serde_json::Value) -> Result<(), String> {
+        match self {
+            Host::Process(session) => session.notify(method, params),
+            Host::Wasm(_) => Err("Wasm 扩展没有保存钩子".to_owned()),
+        }
+    }
+
     /// Asks the host to load an extension.
     pub fn load(&mut self, extension: &LoadedExtension) -> Result<(), String> {
         match self {

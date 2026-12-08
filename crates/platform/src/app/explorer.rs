@@ -421,6 +421,16 @@ impl NativeApplication {
         let Some(crumb) = breadcrumbs::hit(strip, point) else {
             return;
         };
+        // A symbol of the file stands for a line of it: clicking it goes
+        // there, the way the outline does.
+        if let Some(line) = crumb.line {
+            if self.index_of_the_file(&crumb.path).is_none() {
+                self.open_file(&crumb.path);
+            }
+            self.go_to_line(line);
+            self.status = Some(format!("{}（第 {line} 行）", crumb.label));
+            return;
+        }
         if crumb.file {
             self.status = Some(format!("已经在这个文件里：{}", crumb.path.display()));
             return;
@@ -885,11 +895,15 @@ impl NativeApplication {
     }
 
     pub(crate) fn poll_explorer_tree(&mut self) -> bool {
+        // The directories are looked at whatever is on screen: a file that
+        // another program makes is a file the tree does not have, and a panel
+        // that is not on screen does not make that less true.
+        let directories_changed = self.poll_the_directories();
         if self.explorer_state.explorer_refresh_at.is_some_and(|time| time.elapsed() < Duration::from_secs(1))
             || !self.layout_state.sidebar.is_open()
             || self.layout_state.sidebar.section != Section::Builtin(Activity::Files)
         {
-            return false;
+            return directories_changed;
         }
         // Git is asked about the project now and then, so that the letters
         // next to the files stay true. Git is asked on a thread of its own:
@@ -911,6 +925,49 @@ impl NativeApplication {
         let anchor = self.explorer_state.explorer_anchor.take();
         self.explorer_state.explorer_anchor = anchor.filter(|path| path.exists());
         before != tree.nodes() || badges_changed
+    }
+
+    /// Looks at the directories the tree has read, and says what changed.
+    ///
+    /// It is what makes a file that another program made show up in the tree
+    /// without the person closing and opening the panel: the names of the
+    /// directories are compared with the names they had a moment ago, and a
+    /// name that appeared or went away is said in the state line and read
+    /// into the tree.
+    ///
+    /// Returns whether the tree changed.
+    pub(crate) fn poll_the_directories(&mut self) -> bool {
+        if self
+            .explorer_state
+            .directory_watch_at
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+        {
+            return false;
+        }
+        let Some(tree) = self.explorer_state.tree.as_ref() else {
+            return false;
+        };
+        self.explorer_state.directory_watch_at = Some(Instant::now());
+        let changes = self.explorer_state.directory_watch.look(tree);
+        if changes.is_empty() {
+            return false;
+        }
+        // The tree is read again with the names that are there now: the rows
+        // of a folder that was read are read again, and a row whose file is
+        // gone goes with it.
+        if let Some(tree) = self.explorer_state.tree.as_mut() {
+            let _ = tree.refresh();
+        }
+        self.explorer_state
+            .explorer_selection
+            .retain(|path| path.exists());
+        self.explorer_state.explorer_anchor = self
+            .explorer_state
+            .explorer_anchor
+            .take()
+            .filter(|path| path.exists());
+        self.status = Some(the_words_of(&changes));
+        true
     }
 
     /// Asks git, on a thread of its own, what changed in the project.
@@ -1459,5 +1516,36 @@ impl NativeApplication {
             });
         };
         vec![lsp::workspace_root(&path)]
+    }
+}
+
+/// What the state line says about what the tree found.
+///
+/// One change is said by its name; several are counted, because a line that
+/// lists thirty files is a line nobody reads.
+fn the_words_of(changes: &[codeweaver_workspace::dirwatch::TreeChange]) -> String {
+    use codeweaver_workspace::dirwatch::TreeChange;
+    let mut appeared = Vec::new();
+    let mut vanished = Vec::new();
+    for change in changes {
+        match change {
+            TreeChange::Appeared(path) => appeared.push(path),
+            TreeChange::Vanished(path) => vanished.push(path),
+        }
+    }
+    let name_of = |path: &std::path::Path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string())
+    };
+    match (appeared.len(), vanished.len()) {
+        (1, 0) => format!("文件树：{} 出现了", name_of(appeared[0])),
+        (0, 1) => format!("文件树：{} 不在了", name_of(vanished[0])),
+        (0, 0) => "文件树变了".to_owned(),
+        (many, 0) => format!("文件树：多了 {many} 个"),
+        (0, many) => format!("文件树：少了 {many} 个"),
+        (appeared, vanished) => {
+            format!("文件树：多了 {appeared} 个，少了 {vanished} 个")
+        }
     }
 }

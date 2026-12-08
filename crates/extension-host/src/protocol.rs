@@ -77,6 +77,17 @@ pub const SHUTDOWN: &str = "shutdown";
 pub const LOG: &str = "log";
 /// The notification the host sends to show a message to the person.
 pub const SHOW_MESSAGE: &str = "showMessage";
+/// The notification the editor sends **before** a document is written.
+///
+/// An extension that has something to do about a save hears about it here: it
+/// can start a check, or write down what the file looked like. The text that
+/// is written is the text that is in the document at this moment.
+pub const WILL_SAVE: &str = "save/willSave";
+/// The notification the editor sends **after** a document is written.
+///
+/// The file is on the disk when this arrives: a check that reads the file
+/// reads the text that was saved.
+pub const DID_SAVE: &str = "save/didSave";
 
 /// A message that goes from one process to the other.
 ///
@@ -269,6 +280,27 @@ pub fn http_params(method: &str, url: &str, body: Option<&str>) -> Value {
     })
 }
 
+/// What the editor tells the extensions before a document is written.
+///
+/// `reason` is the one VS Code uses for the same event: `save` for a save the
+/// person asked for, `auto` for one the editor made by itself.
+pub fn will_save_params(uri: &str, path: &str, text: &str, reason: &str) -> Value {
+    json!({
+        "uri": uri,
+        "path": path,
+        "text": text,
+        "reason": reason,
+    })
+}
+
+/// What the editor tells the extensions after a document is written.
+pub fn did_save_params(uri: &str, path: &str) -> Value {
+    json!({
+        "uri": uri,
+        "path": path,
+    })
+}
+
 /// Reads one line of the host as a message.
 ///
 /// A line that is not a message says why: the editor shows the line and the
@@ -358,6 +390,30 @@ mod tests {
         assert_eq!(body["id"], 7);
         assert_eq!(body["method"], "executeCommand");
         assert_eq!(body["params"]["command"], "one.go");
+    }
+
+    #[test]
+    fn a_save_is_told_to_the_host_before_and_after_the_write() {
+        let before = notification(
+            WILL_SAVE,
+            will_save_params("file:///a.txt", "C:/a.txt", "one\n", "save"),
+        );
+        let body: Value =
+            serde_json::from_str(&serde_json::to_string(&before).unwrap()).expect("it is JSON");
+        assert_eq!(body["method"], "save/willSave");
+        assert_eq!(body["params"]["path"], "C:/a.txt");
+        assert_eq!(body["params"]["text"], "one\n");
+        assert_eq!(body["params"]["reason"], "save");
+        assert!(
+            body.get("id").is_none(),
+            "a notification is not a question: it has no answer"
+        );
+
+        let after = notification(DID_SAVE, did_save_params("file:///a.txt", "C:/a.txt"));
+        let body: Value =
+            serde_json::from_str(&serde_json::to_string(&after).unwrap()).expect("it is JSON");
+        assert_eq!(body["method"], "save/didSave");
+        assert_eq!(body["params"]["uri"], "file:///a.txt");
     }
 
     #[test]

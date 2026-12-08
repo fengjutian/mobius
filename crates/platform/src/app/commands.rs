@@ -478,6 +478,7 @@ impl NativeApplication {
             "editor.gotoImplementation" => self.request_navigation(NavigationRequest::Implementation),
             "editor.findReferences" => self.request_navigation(NavigationRequest::References),
             "editor.showOutline" => self.request_the_outline(),
+            "workbench.showAccessibilityView" => self.show_the_accessibility_view(),
             "editor.showHover" => self.request_hover(),
             "editor.signatureHelp" => self.request_signature_help(),
             "editor.find" => self.open_find(false),

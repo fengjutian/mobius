@@ -1619,4 +1619,65 @@ impl NativeApplication {
         self.status = Some(format!("视图 {view} 放了 {count} 行"));
         Ok(())
     }
+
+    /// Tells the extensions that asked to hear about saves that a document is
+    /// about to be written, or has been written.
+    ///
+    /// The extensions that hear about it are the ones that asked for
+    /// `workspace.read` or `workspace.write`: a save is news about a file,
+    /// and an extension that cannot read a file is not told about one.
+    ///
+    /// The notification **does not wait for an answer**: the save goes on
+    /// while the extension thinks. A host that cannot be told is named in the
+    /// developer log, not in the state line: a save that worked must not look
+    /// like a save that did not.
+    pub(crate) fn tell_the_extensions_about_the_save(
+        &mut self,
+        will_save: bool,
+        path: &Path,
+        text: Option<&str>,
+    ) {
+        let uri = codeweaver_lsp::protocol::file_uri(path);
+        let shown = path.display().to_string();
+        let allowed: Vec<String> = self
+            .extensions_state
+            .extensions
+            .iter()
+            .filter(|installed| {
+                installed.enabled
+                    && installed.manifest.permissions.iter().any(|permission| {
+                        permission == "workspace.read" || permission == "workspace.write"
+                    })
+            })
+            .map(|installed| installed.manifest.id())
+            .collect();
+        let (method, params) = if will_save {
+            (
+                codeweaver_extension_host::protocol::WILL_SAVE,
+                codeweaver_extension_host::protocol::will_save_params(
+                    &uri,
+                    &shown,
+                    text.unwrap_or_default(),
+                    "save",
+                ),
+            )
+        } else {
+            (
+                codeweaver_extension_host::protocol::DID_SAVE,
+                codeweaver_extension_host::protocol::did_save_params(&uri, &shown),
+            )
+        };
+        let mut failures = Vec::new();
+        for (id, host) in self.extensions_state.extension_hosts.iter_mut() {
+            if !allowed.contains(id) || !host.is_a_process() {
+                continue;
+            }
+            if let Err(error) = host.notify(method, params.clone()) {
+                failures.push(format!("{id}：{error}"));
+            }
+        }
+        for failure in failures {
+            self.note(&format!("保存的通知没有发出去：{failure}"));
+        }
+    }
 }

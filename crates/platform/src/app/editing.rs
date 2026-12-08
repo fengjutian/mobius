@@ -184,6 +184,36 @@ impl NativeApplication {
         pane.degraded = outcome.degraded;
         pane.matching = outcome.matching;
         pane.foldables = outcome.foldables;
+        // The parts the language server knows are foldable are arrows too: a
+        // tree that does not see a region is not a reason the region is not
+        // there.
+        if !pane.server_folds.is_empty() {
+            let server_folds = pane.server_folds.clone();
+            let buffer = pane.editor.buffer();
+            let mut extra = Vec::new();
+            for (start, end) in server_folds {
+                if end <= start || end >= buffer.line_count() {
+                    continue;
+                }
+                if pane
+                    .foldables
+                    .iter()
+                    .any(|foldable| foldable.line == start && foldable.end_line == end)
+                {
+                    continue;
+                }
+                let first = buffer.line_range(start);
+                let last = buffer.line_range(end);
+                extra.push(Foldable {
+                    origin: first.start.0,
+                    line: start,
+                    end_line: end,
+                    start: first.end.0,
+                    end: last.end.0,
+                });
+            }
+            pane.foldables.extend(extra);
+        }
         // A fold whose region is not there any more is forgotten: it would
         // hide lines that nothing can open again.
         let shown = pane.view.visible_range();
@@ -682,8 +712,58 @@ impl NativeApplication {
         }
         self.keep_caret_visible(scale_factor);
         if follow_definition {
+            // A link the language server knows is what the caret is on: it is
+            // followed before the definition, because the person is pointing
+            // at a link and not at a name.
+            if self.follow_a_link_at_the_caret(tab) {
+                return;
+            }
             self.request_navigation(NavigationRequest::Definition);
         }
+    }
+
+    /// Follows the link the caret is on, when there is one.
+    ///
+    /// The link is a part of the document the server said points somewhere.
+    /// A link to a page of the web is handed to the machine; a link to a file
+    /// is opened in the editor.
+    ///
+    /// Returns whether a link was followed.
+    pub(crate) fn follow_a_link_at_the_caret(&mut self, tab: usize) -> bool {
+        let caret = self.panes[tab].editor.caret().0;
+        let found = {
+            let buffer = self.panes[tab].editor.buffer();
+            self.panes[tab]
+                .links
+                .iter()
+                .find(|link| {
+                    let (Some(start), Some(end)) = (
+                        lsp::offset_of(buffer, link.range.start),
+                        lsp::offset_of(buffer, link.range.end),
+                    ) else {
+                        return false;
+                    };
+                    caret >= start && caret <= end
+                })
+                .map(|link| link.target.clone())
+        };
+        let Some(target) = found else {
+            return false;
+        };
+        let Some(target) = target else {
+            self.status = Some("这个链接没有说它指向哪里".to_owned());
+            return true;
+        };
+        if let Some(path) = codeweaver_lsp::protocol::uri_to_path(&target) {
+            self.open_file(&path);
+            self.status = Some(format!("打开了链接指向的文件 {}", path.display()));
+            return true;
+        }
+        match opener::open_outside(&target) {
+            Ok(()) => self.status = Some(format!("在浏览器里打开 {target}")),
+            Err(error) => self.status = Some(error),
+        }
+        true
     }
 
     /// Picks the word under the caret, or the line it is on.
@@ -1598,6 +1678,13 @@ impl NativeApplication {
     /// another editor finds it here too.
     pub(crate) fn grow_the_selection(&mut self) {
         let tab = front_tab(&self.groups);
+        // The language server knows the blocks of the language better than
+        // any rule of the editor: its chain is grown first, and the tree is
+        // the answer when the server does not have one.
+        if let Some(bigger) = self.the_bigger_part_from_the_server(tab) {
+            self.panes[tab].editor.select_range(TextOffset(bigger.0), TextOffset(bigger.1));
+            return;
+        }
         let pane = &mut self.panes[tab];
         let buffer = pane.editor.buffer();
         let selection = pane.editor.selection().range(buffer);
@@ -1611,6 +1698,10 @@ impl NativeApplication {
     /// Makes the selection smaller, to the range inside it.
     pub(crate) fn shrink_the_selection(&mut self) {
         let tab = front_tab(&self.groups);
+        if let Some(smaller) = self.the_smaller_part_from_the_server(tab) {
+            self.panes[tab].editor.select_range(TextOffset(smaller.0), TextOffset(smaller.1));
+            return;
+        }
         let pane = &mut self.panes[tab];
         let buffer = pane.editor.buffer();
         let selection = pane.editor.selection().range(buffer);
@@ -1619,6 +1710,54 @@ impl NativeApplication {
             return;
         };
         pane.editor.select_range(smaller.start, smaller.end);
+    }
+
+    /// The next part outwards that the language server knows about.
+    ///
+    /// `None` when the server has no chain for this text, or when the
+    /// selection is already the largest part.
+    fn the_bigger_part_from_the_server(&mut self, tab: usize) -> Option<(usize, usize)> {
+        let chain = self.the_chain_of_the_caret()?;
+        let buffer = self.panes[tab].editor.buffer();
+        let selection = self.panes[tab].editor.selection().range(buffer);
+        let (start, end) = (selection.start.0, selection.end.0);
+        let mut answer = None;
+        for step in &chain {
+            let (Some(step_start), Some(step_end)) =
+                (lsp::offset_of(buffer, step.start), lsp::offset_of(buffer, step.end))
+            else {
+                continue;
+            };
+            if step_start <= start && step_end >= end && (step_start != start || step_end != end) {
+                // The chain goes from the smallest part to the largest: the
+                // first one that holds the selection is the next one out.
+                answer = Some((step_start, step_end));
+                break;
+            }
+        }
+        answer
+    }
+
+    /// The next part inwards that the language server knows about.
+    fn the_smaller_part_from_the_server(&mut self, tab: usize) -> Option<(usize, usize)> {
+        let chain = self.the_chain_of_the_caret()?;
+        let buffer = self.panes[tab].editor.buffer();
+        let selection = self.panes[tab].editor.selection().range(buffer);
+        let (start, end) = (selection.start.0, selection.end.0);
+        let mut answer = None;
+        // The chain goes from the smallest part to the largest: the last one
+        // that is inside the selection and smaller than it is the next one in.
+        for step in &chain {
+            let (Some(step_start), Some(step_end)) =
+                (lsp::offset_of(buffer, step.start), lsp::offset_of(buffer, step.end))
+            else {
+                continue;
+            };
+            if step_start >= start && step_end <= end && (step_start != start || step_end != end) {
+                answer = Some((step_start, step_end));
+            }
+        }
+        answer
     }
 
     /// Takes back the last change.

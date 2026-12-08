@@ -1912,6 +1912,148 @@ fn the_setting_of_the_line_ending_is_written_down_and_read_back() {
 }
 
 #[test]
+fn a_file_that_is_saved_with_the_formatting_on_is_written_once() {
+    // There is no server here, so there is nothing to wait for: the file is
+    // written as it is, and nothing is left pending.
+    let directory = scratch_dir("format-on-save-no-server");
+    let file = directory.join("main.txt");
+    fs::write(&file, "one\n").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    app.settings_state.format_on_save = true;
+
+    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    app.save_tab(tab);
+
+    assert_eq!(fs::read_to_string(&file).unwrap(), "one\n");
+    assert!(
+        app.settings_state.save_after_format.is_none(),
+        "there is no server to wait for, so nothing is left to be written again"
+    );
+}
+
+#[test]
+fn a_file_behind_the_one_in_front_says_why_it_is_not_formatted() {
+    let directory = scratch_dir("format-on-save-behind");
+    let front = directory.join("front.txt");
+    let behind = directory.join("behind.txt");
+    fs::write(&front, "front\n").unwrap();
+    fs::write(&behind, "behind\n").unwrap();
+    let mut app = NativeApplication::new(Some(behind.clone())).expect("the application starts");
+    app.open_file(&front);
+    let behind_tab = app
+        .tabs_state
+        .tabs
+        .tabs()
+        .iter()
+        .find(|tab| tab.path.as_deref() == Some(behind.as_path()))
+        .map(|tab| tab.id)
+        .expect("the other file is open");
+    app.settings_state.format_on_save = true;
+
+    app.save_tab(behind_tab);
+
+    assert_eq!(fs::read_to_string(&behind).unwrap(), "behind\n");
+    let said = app.status.clone().expect("the editor says something");
+    assert!(
+        said.contains("后面的标签"),
+        "the editor says why the file is not formatted, got {said}"
+    );
+}
+
+#[test]
+fn a_file_that_another_program_makes_shows_up_in_the_tree() {
+    let project = scratch_project("directory-watch");
+    let file = project.join("main.rs");
+    fs::write(&file, "one\n").unwrap();
+    let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+    // The first look only learns the names that are there.
+    assert!(!app.poll_the_directories(), "nothing changed yet");
+
+    fs::write(project.join("new.rs"), "two\n").unwrap();
+    app.explorer_state.directory_watch_at = None;
+
+    assert!(app.poll_the_directories(), "the new file is noticed");
+    assert!(
+        app.explorer_state
+            .tree
+            .as_ref()
+            .is_some_and(|tree| tree.contains(&project.join("new.rs"))),
+        "the tree has the file that appeared"
+    );
+    let said = app.status.clone().expect("the editor says what happened");
+    assert!(said.contains("new.rs"), "got {said}");
+}
+
+#[test]
+fn a_file_that_another_program_throws_away_leaves_the_tree() {
+    let project = scratch_project("directory-watch-gone");
+    let file = project.join("main.rs");
+    let other = project.join("other.rs");
+    fs::write(&file, "one\n").unwrap();
+    fs::write(&other, "two\n").unwrap();
+    let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+    app.poll_the_directories();
+
+    fs::remove_file(&other).unwrap();
+    app.explorer_state.directory_watch_at = None;
+
+    assert!(app.poll_the_directories(), "the file that went is noticed");
+    assert!(
+        !app.explorer_state
+            .tree
+            .as_ref()
+            .is_some_and(|tree| tree.contains(&other)),
+        "the tree does not have the file that is gone"
+    );
+}
+
+#[test]
+fn the_window_says_what_it_is_in_words() {
+    let directory = scratch_project("accessibility-tree");
+    let file = directory.join("main.rs");
+    fs::write(&file, "fn main() {}\n").unwrap();
+    let app = NativeApplication::new(Some(file)).expect("the application starts");
+
+    let tree = app.the_accessibility_tree();
+    let text = tree.to_text();
+    assert!(text.contains("窗口：Möbius Editor"), "got {text}");
+    assert!(text.contains("编辑器：main.rs"), "got {text}");
+    assert!(text.contains("状态栏"), "got {text}");
+    assert!(tree.count() >= 5, "the window has its parts");
+}
+
+#[test]
+fn the_accessible_view_says_what_is_in_the_window() {
+    let mut app = app_with_body("one\ntwo\n");
+    app.status = Some("好了".to_owned());
+    app.show_the_accessibility_view();
+
+    let pane = app.panes.last().expect("the view is open");
+    assert!(pane.read_only, "the view is a picture, not a document");
+    let said = pane.editor.text();
+    assert!(said.contains("窗口"), "got {said}");
+    assert!(said.contains("状态栏"), "got {said}");
+    assert!(said.contains("好了"), "the state line is in the view: {said}");
+}
+
+#[test]
+fn the_numbers_of_the_window_say_what_the_window_is_in_words() {
+    let app = app_with_body("one\n");
+    let scale = 1.0;
+    let layout = app.window_layout(app.window_size(scale));
+    let numbers = app.the_numbers_of_the_layout(&layout);
+
+    assert!(
+        numbers["accessibility"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("窗口")),
+        "got {}",
+        numbers["accessibility"]
+    );
+    assert!(numbers["accessibility"]["parts"].as_u64().unwrap_or(0) >= 5);
+}
+
+#[test]
 fn the_copy_key_without_a_selection_says_so() {
     let mut app = app_with_body("one two");
     app.modifiers = ModifiersState::CONTROL;
@@ -2789,12 +2931,248 @@ fn the_first_line() -> codeweaver_lsp::protocol::Range {
 }
 
 #[test]
+fn the_row_above_the_text_says_which_symbol_the_caret_is_in() {
+    let directory = scratch_project("crumbs-of-the-symbols");
+    let file = directory.join("main.rs");
+    fs::write(&file, "mod a {\n    fn run() {\n    }\n}\n").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    let range = |start: u32, end: u32| codeweaver_lsp::protocol::Range {
+        start: codeweaver_lsp::protocol::Position::new(start, 0),
+        end: codeweaver_lsp::protocol::Position::new(end, 0),
+    };
+    let run = codeweaver_lsp::protocol::DocumentSymbol {
+        name: "run".to_owned(),
+        detail: None,
+        kind: codeweaver_lsp::protocol::SymbolKind::Function,
+        range: range(1, 2),
+        selection_range: range(1, 1),
+        children: Vec::new(),
+    };
+    let module = codeweaver_lsp::protocol::DocumentSymbol {
+        name: "a".to_owned(),
+        detail: None,
+        kind: codeweaver_lsp::protocol::SymbolKind::Module,
+        range: range(0, 3),
+        selection_range: range(0, 0),
+        children: vec![run],
+    };
+    app.language_state.outline_request = Some(OutlineRequest {
+        uri: codeweaver_lsp::protocol::file_uri(&file),
+        tab: Some(active_tab(&app)),
+        panel: false,
+    });
+    assert!(app.receive_the_document_symbols(Ok(vec![module])));
+
+    // The symbols are in the pane, and the row says where the caret is: the
+    // caret is on the first line, which is inside the module and outside the
+    // function.
+    let labels: Vec<String> = app.panes[0].crumbs.iter().map(|crumb| crumb.label.clone()).collect();
+    assert!(labels.contains(&"a".to_owned()), "got {labels:?}");
+    assert!(
+        !labels.contains(&"run".to_owned()),
+        "the caret is not in the function yet: {labels:?}"
+    );
+
+    // The caret goes to the line of the function: the chain is the module and
+    // the function again.
+    let line = app.editor().buffer().line_range(1).start.0;
+    app.editor_mut().set_carets(&[TextOffset(line)]);
+    app.pump_the_crumbs();
+    assert!(
+        app.panes[0].crumbs.iter().any(|crumb| crumb.label == "run"),
+        "the function the caret is in is in the row"
+    );
+}
+
+#[test]
+fn a_symbol_in_the_row_takes_the_caret_to_its_line() {
+    let directory = scratch_project("crumbs-click-symbol");
+    let file = directory.join("main.rs");
+    fs::write(&file, "mod a {\n    fn run() {\n    }\n}\n").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    let mut measurer = MonospaceMeasurer::new(10.0);
+    let crumbs = vec![
+        breadcrumbs::Crumb {
+            label: "main.rs".to_owned(),
+            path: file.clone(),
+            file: true,
+            line: None,
+            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+        },
+        breadcrumbs::Crumb {
+            label: "run".to_owned(),
+            path: file.clone(),
+            file: false,
+            line: Some(2),
+            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+        },
+    ];
+    let strip = breadcrumbs::strip(
+        Rect::new(0.0, 0.0, 600.0, breadcrumbs::HEIGHT),
+        &crumbs,
+        &mut measurer,
+    );
+    let point = strip.crumbs[1].rect;
+    app.go_to_the_place_of_the_path(
+        &strip,
+        Point {
+            x: point.origin.x + 1.0,
+            y: point.origin.y + 1.0,
+        },
+    );
+
+    let line = app.editor().buffer().line_of_offset(app.editor().caret().0);
+    assert_eq!(line, 1, "the caret is on the line of the symbol");
+}
+
+#[test]
+fn the_color_under_the_caret_is_said_once() {
+    let mut app = app_with_body("let fill = \"#ff0000\";\n");
+    let line = codeweaver_lsp::protocol::Position::new(0, 0);
+    let range = codeweaver_lsp::protocol::Range {
+        start: line,
+        end: codeweaver_lsp::protocol::Position::new(0, 4),
+    };
+    app.panes[0].colors = vec![codeweaver_lsp::protocol::ColorInformation {
+        range,
+        color: codeweaver_lsp::protocol::Color {
+            red: 1.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 1.0,
+        },
+    }];
+    app.editor_mut().set_carets(&[TextOffset(1)]);
+
+    assert!(app.pump_the_color_under_the_caret());
+    let said = app.status.clone().expect("the editor says the colour");
+    assert!(said.contains("#ff0000"), "got {said}");
+
+    // The same place again says nothing new.
+    assert!(!app.pump_the_color_under_the_caret());
+}
+
+#[test]
+fn a_link_of_the_document_is_followed_when_it_is_clicked_with_control() {
+    let directory = scratch_project("follow-a-link");
+    let file = directory.join("main.rs");
+    let other = directory.join("other.rs");
+    fs::write(&file, "look at other\n").unwrap();
+    fs::write(&other, "fn other() {}\n").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    let buffer = app.panes[0].editor.buffer();
+    let start = lsp::position_of(buffer, 8);
+    let end = lsp::position_of(buffer, 13);
+    app.panes[0].links = vec![codeweaver_lsp::protocol::DocumentLink {
+        range: codeweaver_lsp::protocol::Range { start, end },
+        target: Some(codeweaver_lsp::protocol::file_uri(&other)),
+        tooltip: None,
+    }];
+    app.editor_mut().set_carets(&[TextOffset(9)]);
+
+    assert!(
+        app.follow_a_link_at_the_caret(0),
+        "the caret is on the link, so the link is followed"
+    );
+    assert!(
+        app.tabs_state
+            .tabs
+            .tabs()
+            .iter()
+            .any(|tab| tab.path.as_deref() == Some(other.as_path())),
+        "the file the link points at is open"
+    );
+}
+
+#[test]
+fn a_link_that_points_at_a_program_is_not_run() {
+    let mut app = app_with_body("look at this\n");
+    let buffer = app.panes[0].editor.buffer();
+    let start = lsp::position_of(buffer, 8);
+    let end = lsp::position_of(buffer, 12);
+    app.panes[0].links = vec![codeweaver_lsp::protocol::DocumentLink {
+        range: codeweaver_lsp::protocol::Range { start, end },
+        target: Some("cmd://calc".to_owned()),
+        tooltip: None,
+    }];
+    app.editor_mut().set_carets(&[TextOffset(9)]);
+
+    assert!(app.follow_a_link_at_the_caret(0));
+    let said = app.status.clone().expect("the editor says what happened");
+    assert!(said.contains("不是网页"), "got {said}");
+}
+
+#[test]
+fn the_parts_the_server_says_can_be_folded_are_arrows_too() {
+    let mut app = app_with_body("fn one() {\n    one();\n}\n");
+    let buffer = app.panes[0].editor.buffer();
+    assert!(buffer.line_count() >= 3);
+    app.panes[0].server_folds = vec![(0, 2)];
+    app.add_the_server_folds(0);
+
+    assert!(
+        app.panes[0]
+            .foldables
+            .iter()
+            .any(|foldable| foldable.line == 0 && foldable.end_line == 2),
+        "the region the server gave is foldable: {:?}",
+        app.panes[0].foldables
+    );
+
+    // The same region twice is one region.
+    app.add_the_server_folds(0);
+    let count = app.panes[0].foldables
+        .iter()
+        .filter(|foldable| foldable.line == 0 && foldable.end_line == 2)
+        .count();
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn the_selection_grows_through_the_parts_the_server_gave() {
+    let mut app = app_with_body("fn one() {\n    one();\n}\n");
+    let buffer = app.panes[0].editor.buffer();
+    let word_start = lsp::position_of(buffer, 0);
+    let word_end = lsp::position_of(buffer, 2);
+    let whole_start = lsp::position_of(buffer, 0);
+    let whole_end = lsp::position_of(buffer, buffer.len().0);
+    let version = app.panes[0].editor.version();
+    app.panes[0].selection_chain = Some((
+        version,
+        vec![
+            codeweaver_lsp::protocol::Range {
+                start: word_start,
+                end: word_end,
+            },
+            codeweaver_lsp::protocol::Range {
+                start: whole_start,
+                end: whole_end,
+            },
+        ],
+    ));
+    app.editor_mut().select_range(TextOffset(0), TextOffset(1));
+
+    app.grow_the_selection();
+
+    let selection = app.panes[0].editor.selection().range(app.panes[0].editor.buffer());
+    assert_eq!(
+        (selection.start.0, selection.end.0),
+        (0, 2),
+        "the selection took the next part the server knows"
+    );
+}
+
+#[test]
 fn the_symbols_of_the_document_are_the_outline() {
     let directory = scratch_project("outline-of-the-document");
     let file = directory.join("main.rs");
     fs::write(&file, "fn first() {}\n").unwrap();
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-    app.language_state.outline_request = Some(codeweaver_lsp::protocol::file_uri(&file));
+    app.language_state.outline_request = Some(OutlineRequest {
+        uri: codeweaver_lsp::protocol::file_uri(&file),
+        tab: None,
+        panel: true,
+    });
 
     let inner = codeweaver_lsp::protocol::DocumentSymbol {
         name: "inner".to_owned(),
@@ -5122,6 +5500,7 @@ fn the_size_of_the_user_is_in_force_again_when_the_workspace_lets_go() {
             label: "outside".to_owned(),
             path: folder,
             file: false,
+            line: None,
             rect: Rect::new(0.0, 0.0, 60.0, 20.0),
         }],
         separators: Vec::new(),
@@ -5155,6 +5534,7 @@ fn the_workspace_stays_when_the_tree_holds_the_folder_already() {
             label: "first".to_owned(),
             path: folder,
             file: false,
+            line: None,
             rect: Rect::new(0.0, 0.0, 60.0, 20.0),
         }],
         separators: Vec::new(),
@@ -5672,8 +6052,11 @@ fn a_file_that_has_been_formatted_is_not_formatted_again() {
     // The text has not changed since it was formatted: the server would
     // say the same thing again, and that would be a change nobody asked
     // for.
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("there is a tab");
-    app.format_the_file_that_was_saved(tab);
+    let index = front_tab(&app.groups);
+    assert!(
+        !app.format_the_file_before_saving(index),
+        "the text did not change, so the server is not asked again"
+    );
     assert!(
         app.language_state.formatting.is_none(),
         "the server is not asked to format the same text twice"

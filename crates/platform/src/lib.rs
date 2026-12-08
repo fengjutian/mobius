@@ -1,5 +1,6 @@
 // Implementation files are grouped by responsibility on disk while the
 // module tree stays flat, preserving existing `crate::...` paths and APIs.
+mod accessibility;
 #[path = "ui/activity_bar.rs"] mod activity_bar;
 #[path = "services/agent.rs"] mod agent;
 #[path = "config/auto_save.rs"] mod auto_save;
@@ -28,6 +29,7 @@
 #[path = "services/extension_contrib.rs"] mod extension_contrib;
 #[path = "services/extension_icons.rs"] mod extension_icons;
 #[path = "services/extension_net.rs"] mod extension_net;
+#[path = "services/opener.rs"] mod opener;
 #[path = "services/extension_process.rs"] mod extension_process;
 #[path = "services/ai_ask.rs"] mod ai_ask;
 #[path = "services/ai_endpoints.rs"] mod ai_endpoints;
@@ -157,6 +159,8 @@ mod app_modal;
 mod app_handler;
 #[path = "app/window_events.rs"]
 mod app_window_events;
+#[path = "app/accessibility.rs"]
+mod app_accessibility;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -719,6 +723,14 @@ pub struct ExplorerState {
     /// gesture: its second press must not immediately undo the first one.
     last_explorer_directory_click: Option<(PathBuf, Instant)>,
     explorer_refresh_at: Option<Instant>,
+    /// The directories the tree has read, and the names they had.
+    ///
+    /// A file that another program makes or throws away is news for the tree:
+    /// the names are compared now and then whether the panel is on screen or
+    /// not, so that the tree does not stay wrong behind a closed panel.
+    directory_watch: codeweaver_workspace::dirwatch::DirectoryWatcher,
+    /// When the directories were looked at the last time.
+    directory_watch_at: Option<Instant>,
     explorer_scroll: usize,
     /// The pending create, rename, or delete operation in the Explorer.
     explorer_edit: Option<(ExplorerEdit, RenameBox)>,
@@ -933,7 +945,20 @@ pub struct LanguageState {
     /// answer.
     highlight_asked: Option<(String, Range<usize>)>,
     /// The document whose symbols are being asked for.
-    outline_request: Option<String>,
+    ///
+    /// The symbols are asked for twice: by the outline, which shows them in a
+    /// panel, and by the row above the text, which shows only the ones the
+    /// caret is in. The answer says which one asked for it.
+    outline_request: Option<OutlineRequest>,
+    /// The document whose links, folds and colours are being asked for.
+    ///
+    /// One request at a time: the three answers come on the same road, and
+    /// the tab they belong to says which pane they go into.
+    features_request: Vec<(codeweaver_lsp::DocumentQuery, String, TabId)>,
+    /// When the features of the document were asked for the last time.
+    features_asked_at: Option<Instant>,
+    /// The parts the caret is in, and the text they were asked about.
+    selection_request: Option<(String, u64)>,
     /// The name that was asked about in the workspace, and that is on its way.
     workspace_symbol_request: Option<String>,
     /// The name that was asked about in the workspace last.
@@ -2058,6 +2083,21 @@ fn keybinding_text<T: AsRef<str>>(modifiers: ModifiersState, key: &Key<T>) -> Op
     }
     text.push_str(&base);
     Some(text)
+}
+
+/// What the symbols of a document were asked for.
+///
+/// The symbols answer two questions: the outline shows them all in a panel,
+/// and the row above the text shows only the ones the caret is in. The answer
+/// goes to one or both, and the caller says which.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OutlineRequest {
+    /// The document the symbols are about.
+    uri: String,
+    /// The tab of the document, if it is open.
+    tab: Option<TabId>,
+    /// Whether the panel of the outline is opened with the answer.
+    panel: bool,
 }
 
 /// The symbols of a document, as the entries of the symbol panel.

@@ -238,6 +238,16 @@ impl HostSession {
         Ok(())
     }
 
+    /// Tells the host about something, without waiting for an answer.
+    ///
+    /// It is how a save is said: the extensions hear about it, and the write
+    /// does not wait for them.
+    pub fn notify(&mut self, method: &str, params: Value) -> Result<(), String> {
+        self.client
+            .notify(method, params)
+            .map_err(|error| error.to_string())
+    }
+
     /// Asks the host to load an extension, without running anything of it.
     ///
     /// A **view** of an extension is filled by the extension itself: the

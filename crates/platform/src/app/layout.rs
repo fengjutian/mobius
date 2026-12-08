@@ -87,10 +87,42 @@ impl NativeApplication {
             return;
         };
         let root = lsp::workspace_root(&path);
-        let crumbs = breadcrumbs::of(&path, Some(root.as_path()));
+        let mut crumbs = breadcrumbs::of(&path, Some(root.as_path()));
+        // The symbols of the file come after its path: the row says not only
+        // which file is open but where in it the person is. A server that
+        // says nothing about the symbols leaves the row as the path.
+        if let Some(pane) = self.panes.get(index) {
+            let line = pane.editor.buffer().line_of_offset(pane.editor.caret().0);
+            crumbs.extend(breadcrumbs::symbols(&path, &pane.symbols, line));
+        }
         if let Some(pane) = self.panes.get_mut(index) {
             pane.crumbs = crumbs;
+            pane.crumb_line = Some(pane.editor.buffer().line_of_offset(pane.editor.caret().0));
         }
+    }
+
+    /// Works the symbols of the row above the text out again when the caret
+    /// moved to another line.
+    ///
+    /// The path of the file does not change while it is open; the symbols the
+    /// caret is inside of change with every line. Returns whether the row
+    /// changed.
+    pub(crate) fn pump_the_crumbs(&mut self) -> bool {
+        let index = front_tab(&self.groups);
+        let Some(pane) = self.panes.get(index) else {
+            return false;
+        };
+        if pane.document.is_none() || pane.symbols.is_empty() {
+            return false;
+        }
+        let line = pane.editor.buffer().line_of_offset(pane.editor.caret().0);
+        if pane.crumb_line == Some(line) {
+            return false;
+        }
+        let had_symbols = pane.crumbs.iter().any(|crumb| crumb.line.is_some());
+        self.refresh_crumbs_of(index);
+        let has_symbols = self.panes[index].crumbs.iter().any(|crumb| crumb.line.is_some());
+        had_symbols || has_symbols
     }
 
     /// Shows the section of the activity that was clicked.
@@ -481,6 +513,17 @@ impl NativeApplication {
             object.insert(
                 "breadcrumbsPadding".to_owned(),
                 serde_json::Value::from(breadcrumbs::PADDING),
+            );
+            // The shape of the window in words: the window checks can read
+            // what the editor would tell a screen reader, and a check of the
+            // accessibility does not have to know how the tree is made.
+            let tree = self.the_accessibility_tree();
+            object.insert(
+                "accessibility".to_owned(),
+                serde_json::json!({
+                    "parts": tree.count(),
+                    "text": tree.to_text(),
+                }),
             );
         }
         numbers

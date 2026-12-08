@@ -570,6 +570,14 @@ fn the_commands_of_the_workbench() -> Vec<Command> {
         command("workbench.quickOpen", "快速打开文件", "文件", "ctrl+p", When::Always),
         command("workbench.newWindow", "新建窗口", "视图", "ctrl+shift+n", When::Always),
         command("workbench.developerPanel", "开发者面板", "视图", "ctrl+shift+d", When::Always),
+        // The accessible view has no key of its own, the way VS Code gives it
+        // none: it is reached from the command panel.
+        plain_command(
+            "workbench.showAccessibilityView",
+            "可访问性视图",
+            "视图",
+            When::Always,
+        ),
         command("view.activityBar", "活动栏", "视图", "ctrl+shift+e", When::Always),
         command("view.toggleSidebar", "收起或展开侧边栏", "视图", "ctrl+b", When::Always),
         command("view.zoomIn", "放大", "视图", "ctrl+=", When::Always),

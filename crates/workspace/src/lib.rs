@@ -18,6 +18,7 @@
 //! the project defines.
 
 pub mod cache;
+pub mod dirwatch;
 pub mod ignore;
 pub mod index;
 pub mod search;

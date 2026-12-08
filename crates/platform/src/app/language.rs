@@ -64,6 +64,10 @@ impl NativeApplication {
         self.language_state.server_generation += 1;
         let generation = self.language_state.server_generation;
         let _ = server.did_open(&uri, lsp::language_id(language), generation, &text);
+        // The row above the text says where in the file the caret is: the
+        // symbols are asked for before the person asks for anything.
+        self.request_the_symbols_for_the_crumbs();
+        self.request_the_features_of_the_document();
     }
 
     pub(crate) fn jump_to_place(&mut self, place: NavigationPlace, remember: bool) {
@@ -170,6 +174,9 @@ impl NativeApplication {
         changed |= self.handle_the_highlights(highlights);
         changed |= self.handle_the_document_symbols(document_symbols);
         changed |= self.handle_the_workspace_symbols(workspace_symbols);
+        // The answers about the links, the folds and the colours of the
+        // document are put where they belong.
+        changed |= self.pump_the_document_answers();
         // The word at the caret is looked at again: the caret may have moved
         // while the answer was on its way.
         if self.ask_about_the_word_at_the_caret() {
@@ -481,10 +488,11 @@ impl NativeApplication {
                 }
             }
             // The formatting was asked for because the file was saved: the
-            // formatted text is written to the disk now.
-            if self.settings_state.save_after_format {
-                self.settings_state.save_after_format = false;
-                if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
+            // formatted text is written to the disk now. The tab that was
+            // saved is the one that is written, not the one in front: the
+            // person may have moved on while the server was working.
+            if let Some(tab) = self.settings_state.save_after_format.take() {
+                if self.tabs_state.tabs.index_of(tab).is_some() {
                     self.save_tab(tab);
                 }
                 changed = true;
@@ -1171,10 +1179,49 @@ impl NativeApplication {
         let answer = server.request_document_symbol(&uri);
         match answer {
             Ok(_) => {
-                self.language_state.outline_request = Some(uri);
+                self.language_state.outline_request = Some(OutlineRequest {
+                    uri,
+                    tab: Some(self.panes[front_tab(&self.groups)].tab),
+                    panel: true,
+                });
                 self.status = Some("正在找文档的大纲…".to_owned());
             }
             Err(error) => self.status = Some(format!("语言服务器请求失败：{error}")),
+        }
+    }
+
+    /// Asks the server for the symbols the row above the text shows.
+    ///
+    /// The symbols are the same ones the outline shows; they are asked for
+    /// quietly, so that the row says where in the file the caret is without
+    /// the person asking for the outline. A server that says nothing about
+    /// them leaves the row as the path of the file.
+    pub(crate) fn request_the_symbols_for_the_crumbs(&mut self) {
+        let Some(uri) = self.panes[front_tab(&self.groups)].document_uri.clone() else {
+            return;
+        };
+        let Some(server) = self.language_state.server.as_ref() else {
+            return;
+        };
+        if !server.supports_document_symbols() {
+            return;
+        }
+        // One question is enough: an answer that is on its way brings the
+        // symbols the row needs too.
+        if self
+            .language_state
+            .outline_request
+            .as_ref()
+            .is_some_and(|request| request.uri == uri)
+        {
+            return;
+        }
+        if server.request_document_symbol(&uri).is_ok() {
+            self.language_state.outline_request = Some(OutlineRequest {
+                uri,
+                tab: Some(self.panes[front_tab(&self.groups)].tab),
+                panel: false,
+            });
         }
     }
 
@@ -1183,12 +1230,35 @@ impl NativeApplication {
         &mut self,
         answer: Result<Vec<codeweaver_lsp::protocol::DocumentSymbol>, codeweaver_lsp::LspError>,
     ) -> bool {
-        let Some(uri) = self.language_state.outline_request.take() else { return false; };
+        let Some(request) = self.language_state.outline_request.take() else { return false; };
         let Ok(symbols) = answer else {
-            self.status = Some("语言服务器没有说出文档的大纲".to_owned());
+            if request.panel {
+                self.status = Some("语言服务器没有说出文档的大纲".to_owned());
+            }
             return false;
         };
-        let Some(path) = codeweaver_lsp::protocol::uri_to_path(&uri) else { return false; };
+        let Some(path) = codeweaver_lsp::protocol::uri_to_path(&request.uri) else {
+            return false;
+        };
+        // The symbols belong to the file the row above the text is about: they
+        // are kept in its pane, and the row is worked out again.
+        let mut kept = false;
+        if let Some(tab) = request.tab
+            && let Some(index) = self.tabs_state.tabs.index_of(tab)
+            && self.panes.get(index).is_some_and(|pane| {
+                pane.document
+                    .as_ref()
+                    .is_some_and(|document| document.path() == path)
+            })
+        {
+            self.panes[index].symbols = symbols.clone();
+            self.panes[index].crumb_line = None;
+            self.refresh_crumbs_of(index);
+            kept = true;
+        }
+        if !request.panel {
+            return kept;
+        }
         let entries = outline_entries(&path, &symbols);
         let count = entries.len();
         self.take_the_keyboard_from_the_terminal();
@@ -1434,34 +1504,389 @@ impl NativeApplication {
         true
     }
 
-    /// Asks the server to format the file that was just saved.
+    /// How long a save waits for the server to say how the file is formatted.
     ///
-    /// The file is written first and the formatting comes after it: a save
-    /// that waits for the server is a save that may never happen. The
-    /// formatted text is written to the disk when it comes.
-    pub(crate) fn format_the_file_that_was_saved(&mut self, tab: TabId) {
-        // The answer of the server is put into the file that is in front, so
-        // that is the file that can be formatted.
-        if self.tabs_state.tabs.index_of(tab) != Some(front_tab(&self.groups)) {
-            return;
+    /// The formatting belongs **before** the write: a file that is written
+    /// and then formatted and written again is written twice, and a file that
+    /// is read in between is read in a shape nobody asked for. The wait is
+    /// bounded because a save that waits for a server that will never answer
+    /// is a save that never happens: after this long the file is written as it
+    /// is, and the answer is put in when it comes.
+    const THE_WAIT_FOR_THE_FORMATTING: Duration = Duration::from_millis(300);
+
+    /// Formats a file before it is written, when the server will say how.
+    ///
+    /// Returns whether the text was changed. The answer is asked for and
+    /// collected here, so the write that follows sees the formatted text:
+    /// the file is written once, and what is written is what the server said.
+    ///
+    /// When the answer does not come in time, the tab is remembered in
+    /// [`SettingsState::save_after_format`] and the file is written as it is.
+    pub(crate) fn format_the_file_before_saving(&mut self, index: usize) -> bool {
+        // The server only follows the document that is in front: a file in a
+        // tab behind it has not been told to the server at all.
+        if index != front_tab(&self.groups) {
+            return false;
         }
-        let version = self.panes[front_tab(&self.groups)].editor.version();
+        if self.panes[index].document_uri.is_none() {
+            return false;
+        }
+        let supports = self
+            .language_state
+            .server
+            .as_ref()
+            .is_some_and(|server| server.supports_formatting());
+        if !supports {
+            return false;
+        }
+        let version = self.panes[index].editor.version();
         // A file that has just been formatted is not formatted again: the
         // server would say the same thing twice, and the second answer would
         // be a change of the text that nobody asked for.
         if self.settings_state.formatted_at == Some(version) {
+            return false;
+        }
+        if !self.request_the_whole_document_format() {
+            return false;
+        }
+        let deadline = Instant::now() + Self::THE_WAIT_FOR_THE_FORMATTING;
+        loop {
+            let answers = self
+                .language_state
+                .server
+                .as_ref()
+                .map(|server| server.drain_formattings())
+                .unwrap_or_default();
+            if !answers.is_empty() {
+                let changed = self.handle_the_formatting_answers(answers);
+                return changed;
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        // The answer did not come: the file is written as it is now, and it
+        // is written again when the answer arrives. The tab is named so that
+        // the answer goes to the file that was saved.
+        if let Some(tab) = self.tabs_state.tabs.tabs().get(index).map(|tab| tab.id) {
+            self.settings_state.save_after_format = Some(tab);
+        }
+        false
+    }
+
+    /// Asks the server about the links, the folds and the colours of the
+    /// document that is in front.
+    ///
+    /// The three answers are about the whole document, so the question is
+    /// asked when the document is opened and after it is saved: a document
+    /// that is being typed into is a document whose links and colours are
+    /// about to be different again. The ask is kept from being repeated while
+    /// one is on its way and for a moment after the last one.
+    pub(crate) fn request_the_features_of_the_document(&mut self) {
+        if !self.language_state.features_request.is_empty() {
             return;
         }
-        // The server that is not there says so in the state line; the file is
-        // saved all the same, and that is what the person has to be told.
-        let said = self.status.clone();
-        self.request_format();
-        if self.language_state.formatting.is_some() {
-            // The answer is on its way: the file is written again when it
-            // comes.
-            self.settings_state.save_after_format = true;
+        if self
+            .language_state
+            .features_asked_at
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(500))
+        {
+            return;
+        }
+        let index = front_tab(&self.groups);
+        let Some(uri) = self.panes[index].document_uri.clone() else {
+            return;
+        };
+        let Some(server) = self.language_state.server.as_ref() else {
+            return;
+        };
+        let tab = self.panes[index].tab;
+        let mut asked = Vec::new();
+        // The answers of the four requests come on one road; the query says
+        // which one it is.
+        if server.supports_document_links() && server.request_document_links(&uri).is_ok() {
+            asked.push(codeweaver_lsp::DocumentQuery::Links);
+        }
+        if server.supports_folding_ranges() && server.request_folding_ranges(&uri).is_ok() {
+            asked.push(codeweaver_lsp::DocumentQuery::FoldingRanges);
+        }
+        if server.supports_colors() && server.request_document_colors(&uri).is_ok() {
+            asked.push(codeweaver_lsp::DocumentQuery::Colors);
+        }
+        if asked.is_empty() {
+            return;
+        }
+        self.language_state.features_asked_at = Some(Instant::now());
+        for query in asked {
+            self.language_state
+                .features_request
+                .push((query, uri.clone(), tab));
+        }
+    }
+
+    /// Takes the answers about the document that arrived.
+    ///
+    /// Returns whether something on screen changed.
+    pub(crate) fn pump_the_document_answers(&mut self) -> bool {
+        let answers = self
+            .language_state
+            .server
+            .as_ref()
+            .map(|server| server.drain_documents())
+            .unwrap_or_default();
+        let mut changed = false;
+        for (query, answer) in answers {
+            changed |= self.take_the_document_answer(query, answer);
+        }
+        changed
+    }
+
+    /// Puts one answer about the document where it belongs.
+    fn take_the_document_answer(
+        &mut self,
+        query: codeweaver_lsp::DocumentQuery,
+        answer: Result<serde_json::Value, codeweaver_lsp::LspError>,
+    ) -> bool {
+        use codeweaver_lsp::DocumentQuery;
+        // The answer belongs to the oldest request that asked the same
+        // question: the requests are answered in the order they are sent.
+        let Some(position) = self
+            .language_state
+            .features_request
+            .iter()
+            .position(|(asked, _, _)| *asked == query)
+        else {
+            return false;
+        };
+        let (_, uri, tab) = self.language_state.features_request.remove(position);
+        let Ok(value) = answer else {
+            return false;
+        };
+        let Some(index) = self.tabs_state.tabs.index_of(tab) else {
+            return false;
+        };
+        let still_the_same = self
+            .panes
+            .get(index)
+            .is_some_and(|pane| pane.document_uri.as_deref() == Some(uri.as_str()));
+        if !still_the_same {
+            return false;
+        }
+        match query {
+            DocumentQuery::Links => {
+                let Ok(links) = codeweaver_lsp::protocol::read_document_links(value) else {
+                    return false;
+                };
+                self.panes[index].links = links;
+                true
+            }
+            DocumentQuery::FoldingRanges => {
+                let Ok(ranges) = codeweaver_lsp::protocol::read_folding_ranges(value) else {
+                    return false;
+                };
+                let after: Vec<(usize, usize)> = ranges
+                    .iter()
+                    .map(|range| (range.start_line as usize, range.end_line as usize))
+                    .collect();
+                let before = std::mem::take(&mut self.panes[index].server_folds);
+                // The regions that came from the server the last time are
+                // taken out before the new ones go in: an arrow that is not
+                // there any more must not stay.
+                self.panes[index].foldables.retain(|foldable| {
+                    !before
+                        .iter()
+                        .any(|(start, end)| foldable.line == *start && foldable.end_line == *end)
+                });
+                self.panes[index].server_folds = after.clone();
+                self.add_the_server_folds(index);
+                true
+            }
+            DocumentQuery::Colors => {
+                let Ok(colors) = codeweaver_lsp::protocol::read_color_information(value) else {
+                    return false;
+                };
+                self.panes[index].colors = colors;
+                true
+            }
+            DocumentQuery::SelectionRanges => {
+                let Ok(ranges) = codeweaver_lsp::protocol::read_selection_ranges(value) else {
+                    return false;
+                };
+                let Some(chain) = ranges.into_iter().next() else {
+                    return false;
+                };
+                let version = self.panes[index].editor.version();
+                self.panes[index].selection_chain = Some((version, chain.chain()));
+                true
+            }
+        }
+    }
+
+    /// Says which colour the caret is on, when it is on one.
+    ///
+    /// The colour is written the way VS Code writes it, so that it can be
+    /// read back into a document. It is said once, when the caret comes onto
+    /// the colour: the same line on every move is a line nobody reads.
+    ///
+    /// Returns whether the state line changed.
+    pub(crate) fn pump_the_color_under_the_caret(&mut self) -> bool {
+        let index = front_tab(&self.groups);
+        if self.panes[index].colors.is_empty() {
+            if self.panes[index].shown_color.take().is_some() {
+                return false;
+            }
+            return false;
+        }
+        let caret = self.panes[index].editor.caret().0;
+        let found = {
+            let buffer = self.panes[index].editor.buffer();
+            self.panes[index].colors.iter().find_map(|information| {
+                let start = lsp::offset_of(buffer, information.range.start)?;
+                let end = lsp::offset_of(buffer, information.range.end)?;
+                (caret >= start && caret <= end).then(|| information.color.channels())
+            })
+        };
+        if found == self.panes[index].shown_color {
+            return false;
+        }
+        self.panes[index].shown_color = found;
+        let Some((red, green, blue, alpha)) = found else {
+            return false;
+        };
+        self.status = Some(if alpha == 255 {
+            format!("颜色 #{red:02x}{green:02x}{blue:02x}")
         } else {
-            self.status = said;
+            format!(
+                "颜色 #{red:02x}{green:02x}{blue:02x}{alpha:02x}（不透明度 {}%）",
+                (u32::from(alpha) * 100 / 255)
+            )
+        });
+        true
+    }
+
+    /// Adds the regions the server says can be folded to the ones the syntax
+    /// tree gives.
+    ///
+    /// A region the server gives that the tree gives too is one region: the
+    /// arrow is not drawn twice.
+    pub(crate) fn add_the_server_folds(&mut self, index: usize) {
+        let pane = &mut self.panes[index];
+        let server_folds = pane.server_folds.clone();
+        if server_folds.is_empty() {
+            return;
+        }
+        let buffer = pane.editor.buffer();
+        let mut extra = Vec::new();
+        for (start, end) in server_folds {
+            if end <= start || end >= buffer.line_count() {
+                continue;
+            }
+            if pane
+                .foldables
+                .iter()
+                .any(|foldable| foldable.line == start && foldable.end_line == end)
+            {
+                continue;
+            }
+            let first = buffer.line_range(start);
+            let last = buffer.line_range(end);
+            extra.push(Foldable {
+                origin: first.start.0,
+                line: start,
+                end_line: end,
+                start: first.end.0,
+                end: last.end.0,
+            });
+        }
+        pane.foldables.extend(extra);
+    }
+
+    /// The chain of parts the caret is in, asking the server when it has not
+    /// said them for this text yet.
+    ///
+    /// Returns `None` when the server does not do this, or does not answer in
+    /// time: the selection is then grown by the syntax tree, the way it was
+    /// before.
+    pub(crate) fn the_chain_of_the_caret(
+        &mut self,
+    ) -> Option<Vec<codeweaver_lsp::protocol::Range>> {
+        let index = front_tab(&self.groups);
+        let version = self.panes[index].editor.version();
+        if let Some((asked_at, chain)) = self.panes[index].selection_chain.as_ref()
+            && *asked_at == version
+        {
+            return Some(chain.clone());
+        }
+        let uri = self.panes[index].document_uri.clone()?;
+        let supports = self
+            .language_state
+            .server
+            .as_ref()
+            .is_some_and(|server| server.supports_selection_ranges());
+        if !supports {
+            return None;
+        }
+        if self.language_state.selection_request.is_some() {
+            return None;
+        }
+        let caret = self.panes[index].editor.caret().0;
+        let position = lsp::position_of(self.panes[index].editor.buffer(), caret);
+        let asked = self
+            .language_state
+            .server
+            .as_ref()
+            .map(|server| server.request_selection_ranges(&uri, &[position]));
+        if !matches!(asked, Some(Ok(_))) {
+            return None;
+        }
+        self.language_state.selection_request = Some((uri, version));
+        // The answer is waited for a short while: a selection that grows
+        // after the person stopped asking is a selection that grew for no
+        // reason.
+        let deadline = Instant::now() + Duration::from_millis(120);
+        while Instant::now() < deadline {
+            self.pump_the_document_answers();
+            if let Some((asked_at, chain)) = self.panes[index].selection_chain.as_ref()
+                && *asked_at == version
+            {
+                self.language_state.selection_request = None;
+                return Some(chain.clone());
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        self.language_state.selection_request = None;
+        None
+    }
+
+    /// Asks the server to format the whole of the document that is in front.
+    ///
+    /// The selection is not part of the question: a save formats the file, not
+    /// the part of it that happens to be selected.
+    fn request_the_whole_document_format(&mut self) -> bool {
+        if self.language_state.formatting.is_some() {
+            // One request is already on its way: waiting for it is enough.
+            return true;
+        }
+        let Some(uri) = self.panes[front_tab(&self.groups)].document_uri.clone() else {
+            return false;
+        };
+        let version = self.panes[front_tab(&self.groups)].editor.version();
+        let outcome = self
+            .language_state
+            .server
+            .as_ref()
+            .map(|server| server.request_formatting(&uri, 4, true));
+        match outcome {
+            Some(Ok(())) => {
+                self.language_state.formatting = Some(version);
+                true
+            }
+            Some(Err(error)) => {
+                tracing::warn!("could not ask the server to format the file: {error}");
+                false
+            }
+            None => false,
         }
     }
 

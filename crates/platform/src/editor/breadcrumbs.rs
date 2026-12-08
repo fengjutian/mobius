@@ -43,6 +43,11 @@ pub struct Crumb {
     pub path: PathBuf,
     /// Whether it is the file that is open.
     pub file: bool,
+    /// The line of the file it stands for, when it stands for a line.
+    ///
+    /// The path of a file has no line: a piece of the path is a folder and a
+    /// file. A symbol of the file is a line, and clicking it goes there.
+    pub line: Option<usize>,
     /// Where it is drawn.
     pub rect: Rect,
 }
@@ -54,6 +59,7 @@ impl Crumb {
             label: label.into(),
             path,
             file,
+            line: None,
             rect: Rect::new(0.0, 0.0, 0.0, 0.0),
         }
     }
@@ -106,6 +112,56 @@ pub fn of(path: &Path, root: Option<&Path>) -> Vec<Crumb> {
     }
     crumbs.push(Crumb::new(file, path.to_path_buf(), true));
     crumbs
+}
+
+/// The symbols of a file the caret is in, from the largest to the smallest.
+///
+/// The chain is what the row above the text says after the path: a person
+/// who is in the middle of a function sees the file, then the type the
+/// function is on, then the function itself. A symbol that holds the line of
+/// the caret and holds a symbol that holds it is the outermost one that is
+/// still around the caret — the chain is the way down to it.
+///
+/// `line` counts from zero, the way the protocol counts lines.
+pub fn symbols(
+    path: &Path,
+    symbols: &[codeweaver_lsp::protocol::DocumentSymbol],
+    line: usize,
+) -> Vec<Crumb> {
+    fn the_chain(
+        symbols: &[codeweaver_lsp::protocol::DocumentSymbol],
+        line: usize,
+        chain: &mut Vec<(String, usize)>,
+    ) {
+        for symbol in symbols {
+            let start = symbol.range.start.line as usize;
+            let end = symbol.range.end.line as usize;
+            if line < start || line > end {
+                continue;
+            }
+            chain.push((
+                symbol.name.clone(),
+                symbol.selection_range.start.line as usize + 1,
+            ));
+            // The deepest symbol that holds the line is the one the chain
+            // ends at: a symbol that is inside another one is asked first.
+            the_chain(&symbol.children, line, chain);
+            return;
+        }
+    }
+
+    let mut chain = Vec::new();
+    the_chain(symbols, line, &mut chain);
+    chain
+        .into_iter()
+        .map(|(name, line)| Crumb {
+            label: name,
+            path: path.to_path_buf(),
+            file: false,
+            line: Some(line),
+            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+        })
+        .collect()
 }
 
 /// The folders of a path, piece by piece.
@@ -182,6 +238,7 @@ pub fn strip(rect: Rect, crumbs: &[Crumb], measurer: &mut dyn TextMeasurer) -> S
             label: crumbs[index].label.clone(),
             path: crumbs[index].path.clone(),
             file: crumbs[index].file,
+            line: crumbs[index].line,
             rect: place,
         });
         x = place.max_x();
@@ -360,6 +417,49 @@ mod tests {
         let labels: Vec<&str> = crumbs.iter().map(|c| c.label.as_str()).collect();
         assert!(labels.contains(&"other"));
         assert_eq!(labels.last(), Some(&"today.md"));
+    }
+
+    #[test]
+    fn the_symbols_the_caret_is_in_are_the_innermost_chain() {
+        use codeweaver_lsp::protocol::{DocumentSymbol, Position, Range, SymbolKind};
+
+        let range = |start: u32, end: u32| Range {
+            start: Position::new(start, 0),
+            end: Position::new(end, 0),
+        };
+        let symbol = |name: &str, start: u32, end: u32, children: Vec<DocumentSymbol>| {
+            DocumentSymbol {
+                name: name.to_owned(),
+                detail: None,
+                kind: SymbolKind::Function,
+                range: range(start, end),
+                selection_range: range(start, start),
+                children,
+            }
+        };
+        // The file: a module at lines 0..40, with a function at 10..20.
+        let outline = vec![symbol("module", 0, 40, vec![symbol("run", 10, 20, Vec::new())])];
+        let path = Path::new("D:/work/project/src/main.rs");
+
+        let crumbs = symbols(path, &outline, 15);
+        assert_eq!(
+            crumbs.iter().map(|crumb| crumb.label.as_str()).collect::<Vec<_>>(),
+            vec!["module", "run"],
+            "the chain goes from the largest symbol to the smallest"
+        );
+        assert_eq!(crumbs[1].line, Some(11), "the line is one-based");
+        assert!(crumbs.iter().all(|crumb| crumb.path == path));
+
+        // A line outside the function but inside the module is only the
+        // module.
+        let crumbs = symbols(path, &outline, 30);
+        assert_eq!(
+            crumbs.iter().map(|crumb| crumb.label.as_str()).collect::<Vec<_>>(),
+            vec!["module"]
+        );
+
+        // A line outside everything is no symbol at all.
+        assert!(symbols(path, &outline, 100).is_empty());
     }
 
     #[test]

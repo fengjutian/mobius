@@ -94,6 +94,38 @@ pub struct EditorPane {
     /// The path belongs to the file and not to the window: two columns show
     /// two files, and each of them has its own path above the text.
     pub crumbs: Vec<breadcrumbs::Crumb>,
+    /// The symbols of the document, as the language server says them.
+    ///
+    /// They are what the row above the text shows after the path: the file,
+    /// then the type, then the function. A server that does not say them
+    /// leaves the row as the path.
+    pub symbols: Vec<codeweaver_lsp::protocol::DocumentSymbol>,
+    /// The line the symbols of the crumbs were worked out for.
+    ///
+    /// The caret moves with every key; the crumbs are worked out again only
+    /// when the line under it changes.
+    pub crumb_line: Option<usize>,
+    /// The parts of the document the language server says can be folded.
+    ///
+    /// They are the lines of the parts, counted from zero. The parts the
+    /// syntax tree gives and the ones the server gives are both foldable: a
+    /// server that knows better than the tree adds to what the tree says.
+    pub server_folds: Vec<(usize, usize)>,
+    /// The places a document links to, as the server says them.
+    pub links: Vec<codeweaver_lsp::protocol::DocumentLink>,
+    /// The colours the document paints with, as the server says them.
+    pub colors: Vec<codeweaver_lsp::protocol::ColorInformation>,
+    /// The parts the caret was in when the server was asked.
+    ///
+    /// The first is the smallest part and the last is the whole document.
+    /// They are kept with the version of the text they are about: a chain
+    /// from an older text does not fit the text that is there now.
+    pub selection_chain: Option<(u64, Vec<codeweaver_lsp::protocol::Range>)>,
+    /// The colour the state line is showing for the place of the caret.
+    ///
+    /// A colour is said once, when the caret comes onto it: a line that says
+    /// the same colour on every move is a line that stopped being read.
+    pub shown_color: Option<(u8, u8, u8, u8)>,
     /// The box of text that is being selected, when there is one.
     ///
     /// A box is the same columns of several lines. It belongs to the file:
@@ -143,6 +175,13 @@ impl EditorPane {
             folds: Folds::default(),
             foldables: Vec::new(),
             crumbs: Vec::new(),
+            symbols: Vec::new(),
+            crumb_line: None,
+            server_folds: Vec::new(),
+            links: Vec::new(),
+            colors: Vec::new(),
+            selection_chain: None,
+            shown_color: None,
             column: None,
             occurrences: Vec::new(),
             read_only: false,
@@ -177,6 +216,13 @@ impl EditorPane {
             folds: Folds::default(),
             foldables: Vec::new(),
             crumbs: Vec::new(),
+            symbols: Vec::new(),
+            crumb_line: None,
+            server_folds: Vec::new(),
+            links: Vec::new(),
+            colors: Vec::new(),
+            selection_chain: None,
+            shown_color: None,
             column: None,
             occurrences: Vec::new(),
             read_only: false,
