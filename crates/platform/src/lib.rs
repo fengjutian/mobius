@@ -97,6 +97,7 @@ pub mod index_process;
 #[path = "services/large_file.rs"] mod large_file;
 #[path = "services/workspace_undo.rs"] pub mod workspace_undo;
 #[path = "ui/tab_menu.rs"] mod tab_menu;
+#[path = "ui/editor_menu.rs"] mod editor_menu;
 mod theme;
 mod fault;
 #[cfg(test)]

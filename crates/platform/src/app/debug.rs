@@ -508,31 +508,15 @@ impl NativeApplication {
         }
     }
 
-    /// Handles the keys of the debugger.
+    /// 处理调试器的按键。
     ///
-    /// F9 puts a breakpoint on the line of the caret, F5 starts the
-    /// session, F10 and F11 walk through the program, and F8 ends it.
-    /// Ctrl+F9 is not here: the box that asks for the condition of a
-    /// breakpoint takes it, and it takes it before this.
-    pub(crate) fn handle_debug_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        if self.modifiers.alt_key() {
-            return false;
-        }
-        match key {
-            Key::Named(NamedKey::F10) => {
-                self.step_debug(DebugStep::Over);
-                true
-            }
-            Key::Named(NamedKey::F11) if self.modifiers.shift_key() => {
-                self.step_debug(DebugStep::Out);
-                true
-            }
-            Key::Named(NamedKey::F11) => {
-                self.step_debug(DebugStep::In);
-                true
-            }
-            _ => false,
-        }
+    /// 让程序一步一步走的那些键（F10、F11 和 Shift+F11）如今在命令表里，
+    /// 命令表才是认它们的地方：命令表能让人改键位，写死在这里就改不动。
+    ///
+    /// 这个函数留着，只是为了让窗口那边还能编译：叫它的那一行
+    /// （`app/window_events.rs` 里）是时候跟它一起拿掉了。
+    pub(crate) fn handle_debug_key<T: AsRef<str>>(&mut self, _key: &Key<T>) -> bool {
+        false
     }
 
     /// Opens the console of the debugger.
@@ -856,16 +840,29 @@ impl NativeApplication {
         }
     }
 
-    /// Starts a debug session.
+    /// 开始一个调试会话。
     ///
-    /// Which program is started, with which arguments, and in which folder,
-    /// comes from `.vscode/launch.json` when the project has one: the first
-    /// configuration is the one F5 runs, and the others are picked by name
-    /// with `debug.pick`. A project without the file starts the file that is
-    /// open, the way it always did.
+    /// 跑的是哪个程序、带什么参数、在哪个目录里，是工程里的
+    /// `.vscode/launch.json` 说的：第一个配置是 F5 跑的那个，其余的用
+    /// `debug.pick` 按名字挑。工程里没有这个文件，就跑当前打开的文件，
+    /// 和一直以来的做法一样。
+    ///
+    /// 已经有会话的时候呢：停在断点上的会话不算在跑，再要一次开始，
+    /// 想要的是程序接着走，那就是继续；还在跑的会话才是拒绝。
     pub(crate) fn start_debug_session(&mut self) {
+        // 停在断点上的会话已经起了，再按一次开始不是重新开始，而是让它
+        // 接着跑：这个由 continue_debug 去做。
+        let stopped = self
+            .debug_state
+            .debug
+            .as_ref()
+            .is_some_and(|debug| debug.state == DebugState::Stopped);
         if self.debug_state.debug.is_some() {
-            self.status = Some("调试会话已经在跑了".to_owned());
+            if stopped {
+                self.continue_debug();
+            } else {
+                self.status = Some("调试会话已经在跑了".to_owned());
+            }
             return;
         }
         match self.the_launch_request() {
@@ -1108,7 +1105,30 @@ impl NativeApplication {
         }
     }
 
-    /// Collects what the adapter has said.
+    /// 让程序继续跑下去。
+    ///
+    /// 程序得先停住才谈得上继续：还在跑的程序没有什么可继续的，没有会话
+    /// 的时候也一样。编辑器把这两种话说出来，而不是让人等一个不会来的
+    /// 反应。
+    pub(crate) fn continue_debug(&mut self) {
+        let message = match self.debug_state.debug.as_ref() {
+            None => Some("没有调试会话".to_owned()),
+            Some(debug) if debug.state != DebugState::Stopped => {
+                Some("程序没有停住，不能继续".to_owned())
+            }
+            Some(debug) => {
+                let thread_id = debug.thread_id;
+                match debug.client.continue_(thread_id) {
+                    Ok(()) => Some("继续跑".to_owned()),
+                    Err(error) => Some(format!("继续不了：{error}")),
+                }
+            }
+        };
+        if let Some(message) = message {
+            self.status = Some(message);
+        }
+    }
+
     ///
     /// The adapter talks on a thread of its own, so what it says is
     /// collected once per frame, the way the output of the task is.
@@ -1187,5 +1207,35 @@ impl NativeApplication {
                 Err(error) => self.status = Some(format!("补全问不了：{error}")),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 一个有名字的键。
+    fn named(key: NamedKey) -> Key<&'static str> {
+        Key::Named(key)
+    }
+
+    /// 没有会话的时候，继续是没有地方可去的，编辑器要把话说出来。
+    #[test]
+    fn a_continue_without_a_session_says_so() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.continue_debug();
+
+        let status = app.status.clone().expect("the editor says something");
+        assert!(status.contains("没有调试会话"), "the status is {status}");
+    }
+
+    /// 单步的键归命令表管了：调试器不再拿它们，Shift+F11 也是。
+    #[test]
+    fn the_stepping_keys_are_not_taken_anymore() {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.modifiers = ModifiersState::SHIFT;
+
+        assert!(!app.handle_debug_key(&named(NamedKey::F10)));
+        assert!(!app.handle_debug_key(&named(NamedKey::F11)));
     }
 }

@@ -636,7 +636,7 @@ fn the_commands_of_the_files() -> Vec<Command> {
         command("workbench.closeTab", "关闭标签页", "文件", "ctrl+w", When::Always),
         command("workspace.save", "保存工作区", "文件", "ctrl+alt+shift+z", When::Always),
         command("workspace.openFolder", "打开文件夹", "文件", "alt+o", When::Always),
-        command("workbench.reopenClosedTab", "恢复关闭的标签页", "文件", "alt+shift+t", When::Always),
+        command("workbench.reopenClosedTab", "恢复关闭的标签页", "文件", "ctrl+shift+t", When::Always),
         command("workbench.saveAll", "保存全部", "文件", "alt+shift+s", When::Always),
         command("workbench.closeSaved", "关闭已保存的标签页", "文件", "alt+shift+w", When::Always),
         command("workbench.closeAll", "关闭所有标签页", "文件", "ctrl+alt+shift+w", When::Always),
@@ -732,6 +732,30 @@ fn the_commands_of_the_text() -> Vec<Command> {
         command("editor.columnSelectRight", "列选择向右", "编辑", "ctrl+shift+alt+arrowright", When::Always),
         command("editor.columnSelectLeft", "列选择向左", "编辑", "ctrl+shift+alt+arrowleft", When::Always),
         command("editor.addWordCursor", "在下一个同样的词上加光标", "编辑", "ctrl+d", When::Always),
+        // The two keys that open a line. They are the keys VS Code gives
+        // them, and they are the ones the hands reach for when a line is
+        // wanted in the middle of a block.
+        command("editor.insertLineBelow", "在下面插入一行", "编辑", "ctrl+enter", When::Always),
+        command("editor.insertLineAbove", "在上面插入一行", "编辑", "ctrl+shift+enter", When::Always),
+        // The ends of the lines get a caret each, so that a change can be
+        // made at all of them at once. VS Code gives this key to the same
+        // thing, and the sorting of the lines moves to the panel of the
+        // commands, where VS Code has it too.
+        command(
+            "editor.insertCursorAtEndOfEachLine",
+            "在每行的末尾加光标",
+            "编辑",
+            "ctrl+shift+l",
+            When::Always,
+        ),
+        // To the line the person names. The quick open is what takes the
+        // number: it is the same box that `:` opens, and it is already
+        // there.
+        command("editor.gotoLine", "转到行", "编辑", "ctrl+g", When::Always),
+        // The menu of the right button of the editor.
+        plain_command("editor.selectAll", "全选", "编辑", When::Always),
+        plain_command("editor.quickFix", "快速修复…", "编辑", When::HasFile),
+        plain_command("editor.openWith", "打开方式…", "编辑", When::Always),
     ]
 }
 
@@ -758,7 +782,11 @@ fn the_commands_of_the_editing() -> Vec<Command> {
         command("editor.copyLineUp", "把行往上复制", "编辑", "shift+alt+arrowup", When::Always),
         command("editor.copyLineDown", "把行往下复制", "编辑", "shift+alt+arrowdown", When::Always),
         command("editor.joinLines", "把行合并成一行", "编辑", "ctrl+shift+j", When::Always),
-        command("editor.sortLines", "把行排序", "编辑", "ctrl+shift+l", When::Always),
+        // The sorting of the lines has no key of its own any more: VS Code
+        // gives Ctrl+Shift+L to the command that puts a caret at the end of
+        // every line, and the two of them cannot both have the key. The
+        // sorting is still one keystroke away, in the panel of the commands.
+        plain_command("editor.sortLines", "把行排序", "编辑", When::Always),
         command("editor.deleteLines", "把行删掉", "编辑", "ctrl+shift+k", When::Always),
         command("editor.insertCursorAbove", "在上面加一个光标", "编辑", "ctrl+alt+arrowup", When::Always),
         command("editor.insertCursorBelow", "在下面加一个光标", "编辑", "ctrl+alt+arrowdown", When::Always),
@@ -784,14 +812,19 @@ fn the_commands_of_the_panels() -> Vec<Command> {
         command("search.findInFiles", "在工程中搜索", "搜索", "ctrl+shift+f", When::Always),
         command("search.replaceInFiles", "在工程中替换", "搜索", "ctrl+shift+h", When::Always),
         command("workspace.gotoSymbol", "在工作区里找符号", "搜索", "ctrl+shift+o", When::Always),
-        command("terminal.toggle", "打开终端", "终端", "ctrl+shift+t", When::Always),
+        // The terminal is opened with the key VS Code opens it with: the
+        // key under the escape, which is the one the hand falls on when
+        // the command line is wanted.
+        command("terminal.toggle", "打开终端", "终端", "ctrl+`", When::Always),
         command("terminal.close", "结束终端会话", "终端", "alt+shift+x", When::Always),
         command("view.toggleBottomPanel", "显示或隐藏底部面板", "视图", "ctrl+j", When::Always),
         command("view.zenMode", "切换禅模式", "视图", "alt+shift+z", When::Always),
         command("view.centeredLayout", "切换居中布局", "视图", "alt+shift+c", When::Always),
         command("view.fullscreen", "切换全屏", "视图", "alt+f11", When::Always),
-        command("view.problemsPanel", "底部面板：问题", "视图", "alt+shift+p", When::Always),
-        command("view.outputPanel", "底部面板：输出", "视图", "alt+shift+u", When::Always),
+        // The two panels of the bottom take the keys VS Code gives them:
+        // the problems are Ctrl+Shift+M and the output is Ctrl+Shift+U.
+        command("view.problemsPanel", "底部面板：问题", "视图", "ctrl+shift+m", When::Always),
+        command("view.outputPanel", "底部面板：输出", "视图", "ctrl+shift+u", When::Always),
     ]
 }
 
@@ -810,7 +843,10 @@ fn the_commands_of_the_terminal() -> Vec<Command> {
             "通知",
             When::Always,
         ),
-        command("terminal.runCommand", "运行命令…", "终端", "ctrl+shift+u", When::Always),
+        // The box of the command line has no key of its own any more: VS Code
+        // gives Ctrl+Shift+U to the panel of the output, and the box is still
+        // one keystroke away, in the panel of the commands.
+        plain_command("terminal.runCommand", "运行命令…", "终端", When::Always),
         command("task.build", "运行构建任务", "终端", "ctrl+shift+b", When::HasFile),
         plain_command("task.run", "运行任务…", "终端", When::HasFile),
         plain_command("task.test", "运行测试任务", "终端", When::HasFile),
@@ -838,15 +874,32 @@ fn the_commands_of_the_repository() -> Vec<Command> {
         command("git.pull", "从远端更新", "源代码管理", "ctrl+alt+u", When::HasRepository),
         command("git.push", "推到远端", "源代码管理", "ctrl+alt+p", When::HasRepository),
         command("debug.toggleBreakpoint", "切换断点", "调试", "f9", When::HasFile),
-        command("debug.start", "开始调试", "调试", "f5", When::Always),
-        command("debug.stop", "结束调试", "调试", "f8", When::Always),
+        // F5 is the key of the debugger in VS Code, and it means two things:
+        // it starts the program when nothing is running, and it lets the
+        // program run on when it is standing at a breakpoint. The command
+        // that is bound to the key does both, the way VS Code does it.
+        command("debug.start", "开始调试或继续", "调试", "f5", When::Always),
+        // The continuing on its own has no key of its own: the key of F5
+        // already says it, and a command has one key here.
+        plain_command("debug.continue", "继续调试", "调试", When::Always),
+        // The three steps of the program. The step that goes over the call
+        // is F8, the step that goes into it is F11, and the step that comes
+        // back out of it is Shift+F11.
+        command("debug.stepOver", "单步跳过", "调试", "f8", When::Always),
+        command("debug.stepInto", "单步调试", "调试", "f11", When::Always),
+        command("debug.stepOut", "单步跳出", "调试", "shift+f11", When::Always),
+        command("debug.stop", "结束调试", "调试", "shift+f5", When::Always),
         command("debug.evaluate", "调试表达式求值", "调试", "ctrl+shift+i", When::Always),
         command("debug.console", "调试控制台", "调试", "ctrl+alt+c", When::Always),
         command("debug.pick", "挑一个调试配置", "调试", "ctrl+alt+l", When::Always),
         command("debug.restart", "重新启动调试", "调试", "ctrl+shift+f5", When::Always),
         command("agent.startTurn", "聚焦 AI 对话输入框", "AI", "ctrl+m", When::Always),
         command("agent.showHistory", "查看 Agent 执行历史", "AI", "ctrl+alt+y", When::Always),
-        command("view.agentPanel", "显示或收起 Agent 面板", "视图", "ctrl+shift+m", When::Always),
+        // The panel of the agent has no key of its own in VS Code, because
+        // VS Code has no panel of the agent: the key that the problems
+        // panel took is given to the problems panel, and the agent goes
+        // to the key that VS Code gives to nothing.
+        command("view.agentPanel", "显示或收起 Agent 面板", "视图", "ctrl+shift+y", When::Always),
     ]
 }
 
@@ -1198,6 +1251,21 @@ mod tests {
             // way VS Code gives its own accessible view none: it is reached
             // from the command panel.
             "workbench.showAccessibilityView",
+            // The four commands of the editor that VS Code reaches from the
+            // menu of the right button of the editor: the sorting of the
+            // lines lost its key to the carets at the ends of the lines,
+            // and the three others never had one.
+            "editor.sortLines",
+            "editor.selectAll",
+            "editor.quickFix",
+            "editor.openWith",
+            // The box of the command line lost its key to the panel of the
+            // output, the way VS Code gives the same key to the output.
+            "terminal.runCommand",
+            // The continuing of the debugger is the F5 key, and the F5 key
+            // already says it: the command is only there for the panel of
+            // the commands.
+            "debug.continue",
         ];
         assert!(
             registry.all().iter().all(|command| {
