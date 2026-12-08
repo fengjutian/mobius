@@ -283,6 +283,129 @@ impl NativeApplication {
         self.status = Some("挑一个要拿掉的文件夹，回车确认，Esc 取消".to_owned());
     }
 
+    /// 把最近打开过的文件摆出来，让人挑一个。
+    ///
+    /// VS Code 的 File 菜单里有这一条：刚关掉的那个文件常常是要再打开的，
+    /// 翻最近的那一份比翻整个磁盘快。名单按打开的先后排，最新的在最上面。
+    pub(crate) fn open_the_recent_files_box(&mut self) {
+        let files = self.session_state.recent.the_files();
+        if files.is_empty() {
+            self.status = Some("还没有打开过文件".to_owned());
+            return;
+        }
+        let items = files
+            .into_iter()
+            .map(|path| ListItem {
+                title: path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.to_string_lossy().to_string()),
+                subtitle: path.to_string_lossy().to_string(),
+                payload: ListPayload::File(path),
+            })
+            .collect();
+        self.take_over_the_keyboard();
+        self.panels_state.list_box = Some(ListBox::new("打开最近", items));
+        self.status = Some("挑一个文件，回车打开，Esc 取消".to_owned());
+    }
+
+    /// 把各种编码摆出来，让人挑一种来重新打开这个文件。
+    ///
+    /// 文件是 GBK 写的，却被当成 UTF-8 打开时，看见的都是乱码。这时候要的
+    /// 是「用另一种编码重新打开」，而不是去改设置里那个对所有文件都管用的
+    /// 编码：这一次的读法只是这一个文件的。
+    pub(crate) fn open_the_encoding_box(&mut self) {
+        let tab = front_tab(&self.groups);
+        if self.panes[tab].document.is_none() {
+            self.status = Some("这个标签页里没有文件".to_owned());
+            return;
+        }
+        let items = Encoding::the_choices()
+            .into_iter()
+            .map(|(label, description)| ListItem {
+                title: label.to_owned(),
+                subtitle: description.to_owned(),
+                payload: ListPayload::Encoding(label.to_owned()),
+            })
+            .collect();
+        self.take_over_the_keyboard();
+        self.panels_state.list_box = Some(ListBox::new("用别的编码重新打开", items));
+        self.status = Some("挑一种编码，回车重新打开这个文件".to_owned());
+    }
+
+    /// 给名单一个键。
+    ///
+    /// 名单开着的时候它拿走每一个键：打进文档的东西不是名单里的东西。上下
+    /// 的箭头在名单上走，回车办那件事，Esc 把名单收了。
+    pub(crate) fn handle_list_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+        let Some(mut list) = self.panels_state.list_box.take() else {
+            return false;
+        };
+        // Whether the list stays open.
+        let mut keep = true;
+        match key {
+            Key::Named(NamedKey::Escape) => {
+                self.status = Some("算了".to_owned());
+                keep = false;
+            }
+            Key::Named(NamedKey::ArrowDown) => list.select_next(),
+            Key::Named(NamedKey::ArrowUp) => list.select_previous(),
+            Key::Named(NamedKey::Enter) => {
+                keep = false;
+                match list.selected_item().map(|item| item.payload.clone()) {
+                    Some(ListPayload::File(path)) => {
+                        self.open_file(&path);
+                        self.status = Some(format!("已打开 {}", path.display()));
+                    }
+                    Some(ListPayload::Encoding(label)) => self.reopen_the_file_with(&label),
+                    None => self.status = Some("名单里没有东西".to_owned()),
+                }
+            }
+            _ => {}
+        }
+        if keep {
+            self.panels_state.list_box = Some(list);
+        }
+        true
+    }
+
+    /// 用另一种编码把这个文件重新打开。
+    ///
+    /// 文件本身没有变，变的是读它的方式：先按新的编码把它读一遍，再把读出来
+    /// 的文字放回标签页里。设置里那个对所有文件都管用的编码不动——这一次的
+    /// 读法是这一个文件的。
+    pub(crate) fn reopen_the_file_with(&mut self, label: &str) {
+        let Some(encoding) = Encoding::of_label(label) else {
+            self.status = Some(format!("不认识的编码：{label}"));
+            return;
+        };
+        let tab = front_tab(&self.groups);
+        let Some(path) = self.panes[tab]
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf())
+        else {
+            self.status = Some("这个标签页里没有文件".to_owned());
+            return;
+        };
+        let opened = match self.workspace.open_with(&path, encoding) {
+            Ok(document) => document,
+            Err(error) => {
+                self.status = Some(format!("打不开 {}：{error}", path.display()));
+                return;
+            }
+        };
+        let text = opened.saved_text().to_owned();
+        let pane = &mut self.panes[tab];
+        pane.editor.load_text(text);
+        pane.document = Some(opened);
+        self.status = Some(format!(
+            "用 {} 重新打开了 {}",
+            encoding.name(),
+            path.display()
+        ));
+    }
+
     /// Gives a key to the boxes that change the folders of the workspace.
     ///
     /// While one of them is open it takes every key: a path that is typed

@@ -843,6 +843,7 @@ mod states {
             PanelsState {
                 prompt: None,
                 editor_menu: None,
+                list_box: None,
                 compare: None,
                 save_as_box: None,
                 add_folder_box: None,

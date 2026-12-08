@@ -646,6 +646,11 @@ fn the_commands_of_the_files() -> Vec<Command> {
         command("explorer.collapseAll", "折叠资源管理器中的文件夹", "文件", "ctrl+alt+shift+c", When::Always),
         command("explorer.newFile", "资源管理器：新建文件", "文件", "ctrl+alt+shift+n", When::Always),
         command("explorer.newFolder", "资源管理器：新建文件夹", "文件", "ctrl+alt+shift+f", When::Always),
+        // The two lists of the File menu: the files that were opened lately
+        // and the encodings a file can be read with. VS Code reaches them
+        // from the menu too, and gives them no key.
+        plain_command("file.openRecent", "打开最近…", "文件", When::Always),
+        plain_command("file.reopenWithEncoding", "以其他编码重新打开…", "文件", When::HasFile),
     ]
 }
 
@@ -1266,6 +1271,10 @@ mod tests {
             // already says it: the command is only there for the panel of
             // the commands.
             "debug.continue",
+            // The two lists of the File menu have no key, the way they have
+            // none in VS Code either.
+            "file.openRecent",
+            "file.reopenWithEncoding",
         ];
         assert!(
             registry.all().iter().all(|command| {

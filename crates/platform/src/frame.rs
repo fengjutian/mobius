@@ -130,6 +130,8 @@ pub(crate) struct Chrome<'a> {
     /// It is a list of the roots of the workspace, and the one that is picked
     /// is the one that goes.
     pub(crate) remove_root: Option<&'a RootBox>,
+    /// The list that floats over the body.
+    pub(crate) list_box: Option<&'a ListBox>,
     /// The box that asks for the folder of the extension to install.
     pub(crate) extension_box: Option<&'a RenameBox>,
     /// The box that asks which extension is taken away.
@@ -1171,6 +1173,10 @@ fn push_the_pickers_of_the_window(
     // the body as well: it is a list of the roots, and the picked one is the
     // one that goes.
     push_root_box(scene, size, body, chrome.remove_root, ui_measurer, theme);
+
+    // The list of the things a person is to pick from floats over the body as
+    // well: the files that were opened lately, or the encodings.
+    push_list_box(scene, size, body, chrome.list_box, ui_measurer, theme);
 
     // The box that asks which extension is taken away floats over the body as
     // well: it is a list of the extensions, and the picked one is the one
@@ -2299,6 +2305,106 @@ pub(crate) fn draw_rename_box(
 /// The height of one row of the list of the roots of the workspace.
 pub(crate) const ROOT_ROW_HEIGHT: f32 = 22.0;
 
+/// The height of one row of the list that floats over the body.
+pub(crate) const LIST_ROW_HEIGHT: f32 = 30.0;
+
+/// The place of the list that floats over the body.
+///
+/// The list sits in the top left corner of the body, the way the other boxes
+/// do: it is in the way of nothing.
+pub(crate) fn list_box_rect(body: Rect, rows: usize) -> Rect {
+    let width = 460.0f32.min(body.size.width.max(1.0));
+    let height = 40.0 + rows as f32 * LIST_ROW_HEIGHT;
+    Rect::new(body.origin.x + 8.0, body.origin.y + 8.0, width, height)
+}
+
+/// Draws the list that floats over the body.
+///
+/// The list is for the person to pick one thing: the name of it is written on
+/// top, and the name of it is written again under it, because two files may
+/// have the same name and it is the path that tells them apart.
+pub(crate) fn push_list_box(
+    scene: &mut FrameScene,
+    size: Size,
+    body: Rect,
+    list: Option<&ListBox>,
+    measurer: &mut dyn TextMeasurer,
+    theme: &theme::Palette,
+) {
+    let Some(list) = list else {
+        return;
+    };
+    let viewport = Rect::new(0.0, 0.0, size.width, size.height);
+    let rows = list.items().len();
+    let rect = list_box_rect(body, rows);
+
+    scene.push_overlay_quad(rect, theme.window.list_background, viewport);
+    scene.push_overlay_quad(
+        Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
+        theme.window.focus_border,
+        viewport,
+    );
+
+    // The question, in a quieter colour.
+    let label = list.title();
+    let label_width = measurer.measure(label, 13.0).width;
+    scene.push_overlay_text(
+        label.to_owned(),
+        Rect::new(
+            rect.origin.x + 12.0,
+            rect.origin.y + 11.0,
+            label_width + 4.0,
+            20.0,
+        ),
+        TextStyle {
+            clip: viewport,
+            color: theme.window.description_foreground,
+            font_size: 13.0,
+            line_height: 20.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+
+    for (index, item) in list.items().iter().enumerate() {
+        let y = rect.origin.y + 38.0 + index as f32 * LIST_ROW_HEIGHT;
+        // The one that is picked has a colour of its own: which one is
+        // something a person has to see.
+        if index == list.selected() {
+            scene.push_overlay_quad(
+                Rect::new(
+                    rect.origin.x + 4.0,
+                    y,
+                    (rect.size.width - 8.0).max(1.0),
+                    LIST_ROW_HEIGHT,
+                ),
+                theme.window.list_active_selection_background,
+                viewport,
+            );
+        }
+        scene.push_overlay_text(
+            item.title.clone(),
+            Rect::new(rect.origin.x + 12.0, y + 1.0, rect.size.width - 24.0, 18.0),
+            TextStyle {
+                clip: viewport,
+                color: theme.window.list_foreground,
+                font_size: 13.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+        scene.push_overlay_text(
+            item.subtitle.clone(),
+            Rect::new(rect.origin.x + 12.0, y + 17.0, rect.size.width - 24.0, 14.0),
+            TextStyle {
+                clip: viewport,
+                color: theme.window.text_quiet,
+                font_size: 10.5,
+                line_height: 14.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+    }
+}
 /// The place of the box that asks which folder of the workspace is taken out.
 ///
 /// The box sits in the top left corner of the body, the way the box that

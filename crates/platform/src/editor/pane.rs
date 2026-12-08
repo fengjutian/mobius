@@ -131,6 +131,12 @@ pub struct EditorPane {
     /// A box is the same columns of several lines. It belongs to the file:
     /// the box of one file is not the box of another.
     pub column: Option<ColumnSelection>,
+    /// Whether the box of text is being pulled by the mouse right now.
+    ///
+    /// The box itself stays after the mouse is let go — the person may go on
+    /// with the keys — but the pull itself only lasts while the button is
+    /// down.
+    pub column_drag: bool,
     /// The places of the document that hold the same word as the one at the
     /// caret.
     ///
@@ -183,6 +189,7 @@ impl EditorPane {
             selection_chain: None,
             shown_color: None,
             column: None,
+            column_drag: false,
             occurrences: Vec::new(),
             read_only: false,
             kept_out: false,
@@ -224,6 +231,7 @@ impl EditorPane {
             selection_chain: None,
             shown_color: None,
             column: None,
+            column_drag: false,
             occurrences: Vec::new(),
             read_only: false,
             kept_out,

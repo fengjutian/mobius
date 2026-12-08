@@ -396,6 +396,10 @@ impl NativeApplication {
             "workspace.addFolder" => self.open_the_add_folder_box(),
             "workspace.removeFolder" => self.open_the_remove_root_box(),
             "workspace.gotoSymbol" => self.open_symbol_panel(),
+            // The two lists of the File menu: the files that were opened
+            // lately, and the encodings a file can be read with.
+            "file.openRecent" => self.open_the_recent_files_box(),
+            "file.reopenWithEncoding" => self.open_the_encoding_box(),
             "explorer.toggleFilter" => self.toggle_the_filter_of_the_tree(),
             "explorer.refresh" => self.refresh_explorer(),
             "explorer.collapseAll" => self.collapse_explorer(),

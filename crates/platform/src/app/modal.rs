@@ -62,6 +62,8 @@ pub(crate) enum Modal {
     TabMenu,
     /// The menu of the right button of the editor.
     EditorMenu,
+    /// The list that floats over the body.
+    ListBox,
     /// The menu of the bar at the top.
     AppMenu,
     /// The box that asks which folder of the workspace is taken out.
@@ -173,6 +175,9 @@ impl NativeApplication {
         }
         if self.tabs_state.tab_menu.is_some() {
             return Modal::TabMenu;
+        }
+        if self.panels_state.list_box.is_some() {
+            return Modal::ListBox;
         }
         if self.panels_state.editor_menu.is_some() {
             return Modal::EditorMenu;

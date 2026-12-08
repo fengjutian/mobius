@@ -417,7 +417,32 @@ impl Workspace {
         // back with the encoding it was read in, so a file that changes its
         // encoding does not change for no reason.
         let encoding = Encoding::detect_or(&bytes, self.encoding);
-        let text = encoding.decode(&bytes);
+        Ok(self.the_document_of(path, &bytes, encoding)?)
+    }
+
+    /// Reads a file with an encoding that is named for this file alone.
+    ///
+    /// Some files are written in an encoding that nobody can work out: the
+    /// person says which one it is, and this file is read with it. The other
+    /// files of the workspace are not touched by that: the setting of the
+    /// workspace says what the files that do not know are written in, and
+    /// this is a file that does know.
+    pub fn open_with(&self, path: &Path, encoding: Encoding) -> Result<Document, WorkspaceError> {
+        let bytes = read_bytes(path)?;
+        Ok(self.the_document_of(path, &bytes, encoding)?)
+    }
+
+    /// The document of a file whose bytes have been read.
+    ///
+    /// The encoding is already decided here: the one the file was read with
+    /// is the one it is written back with.
+    fn the_document_of(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        encoding: Encoding,
+    ) -> Result<Document, WorkspaceError> {
+        let text = encoding.decode(bytes);
         let (line_ending, mixed_endings) = LineEnding::of_with_mixed(&text);
         let fingerprint = Fingerprint::of(path)?;
         Ok(Document {

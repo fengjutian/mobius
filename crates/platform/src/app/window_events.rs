@@ -285,6 +285,9 @@ impl NativeApplication {
                         if matches!(edge, PanelEdge::Bottom) { self.save_bottom_panel(); }
                         self.save_session();
                     }
+                    // The pull of the box of text is over: the box stays, the
+                    // pull does not.
+                    self.panes[front_tab(&self.groups)].column_drag = false;
                     self.finish_tab_drag(scale_factor);
                     let layout = self.window_layout(self.window_size(scale_factor));
                     self.finish_explorer_drag(layout.sidebar_content());
@@ -550,6 +553,12 @@ impl NativeApplication {
         // while it is open: a name that is written in it is not a
         // command of the editor.
         if self.handle_the_filter_of_the_tree(&event.logical_key.as_ref(), event.text.as_deref()) {
+            window.request_redraw();
+            return true;
+        }
+        // The list that floats over the body takes every key while it is
+        // open: the arrows walk it and Enter picks one of its things.
+        if self.handle_list_box_key(&event.logical_key.as_ref()) {
             window.request_redraw();
             return true;
         }
@@ -1095,6 +1104,7 @@ rename_preview: self.language_state.rename_preview.as_ref(),
                 editor_menu: self.panels_state.editor_menu.as_ref(),
                 app_menu: self.tabs_state.app_menu.as_ref(),
                 remove_root: self.panels_state.remove_root_box.as_ref(),
+                list_box: self.panels_state.list_box.as_ref(),
                 extension_box: self.extensions_state.extension_box.as_ref(),
                 extension_pick: self.extensions_state.extension_pick_box.as_ref(),
                 market: self.extensions_state.market_box.as_ref(),

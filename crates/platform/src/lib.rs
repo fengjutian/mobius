@@ -98,6 +98,7 @@ pub mod index_process;
 #[path = "services/workspace_undo.rs"] pub mod workspace_undo;
 #[path = "ui/tab_menu.rs"] mod tab_menu;
 #[path = "ui/editor_menu.rs"] mod editor_menu;
+#[path = "ui/list_box.rs"] mod list_box;
 mod theme;
 mod fault;
 #[cfg(test)]
@@ -217,6 +218,7 @@ use extension_box::ExtensionBox;
 use market_box::{MarketBox, MarketItem, MarketState};
 use explorer_menu::{Action as ExplorerMenuAction, ExplorerMenu};
 use editor_menu::{Action as EditorMenuAction, EditorMenu};
+use list_box::{ListBox, ListItem, Payload as ListPayload};
 use activity_bar::{Activity, Badges, Section, SideBar};
 use find::{FindBar, FindField};
 use clicks::Clicks;
@@ -1522,6 +1524,11 @@ pub struct PanelsState {
     /// It floats over the text, the way the menu of the right button floats
     /// over the text in VS Code. Only one menu is open at a time.
     editor_menu: Option<EditorMenu>,
+    /// The list that floats over the body, when it is open.
+    ///
+    /// The list is for the person to pick one thing: the files that were
+    /// opened lately, or the encoding a file is to be read with.
+    list_box: Option<ListBox>,
     /// The comparison of the file on disk with the buffer, when it is shown.
     ///
     /// The file was changed on disk while it was open: the two versions are

@@ -777,6 +777,13 @@ impl NativeApplication {
         let Some(tab) = self.groups.front_of(column) else {
             return;
         };
+        // Shift with Alt and a drag makes a box of text: the same columns of
+        // several lines. VS Code does it the same way, so the hand that
+        // learned it there works here too.
+        if self.modifiers.shift_key() && self.modifiers.alt_key() {
+            self.start_a_column_drag(column, body, cursor);
+            return;
+        }
         let pane = &mut self.panes[tab];
         pane.view.press(
             &mut pane.editor,
@@ -1796,6 +1803,76 @@ impl NativeApplication {
         let pane = self.panes.get(tab)?;
         let offset = pane.view.offset_at(local.x, local.y)?;
         Some((offset, local))
+    }
+
+    /// 开始拉一个列选的框。
+    ///
+    /// Shift 加 Alt 按住鼠标拖，就是 VS Code 的列选：框里的每一行都取同样的
+    /// 几列。框有两个角，一个角不动，另一个角跟着指针走。
+    pub(crate) fn start_a_column_drag(&mut self, column: usize, body: Rect, cursor: Point) {
+        let Some(tab) = self.groups.front_of(column) else {
+            return;
+        };
+        let local = Point {
+            x: cursor.x - body.origin.x,
+            y: cursor.y - body.origin.y,
+        };
+        let Some(offset) = self.panes[tab].view.offset_at(local.x, local.y) else {
+            return;
+        };
+        let pane = &mut self.panes[tab];
+        let corner = multicursor::Corner::of(pane.editor.buffer(), offset);
+        let box_ = multicursor::ColumnSelection::new(corner);
+        let ranges = multicursor::ranges(pane.editor.buffer(), &box_);
+        pane.editor.set_selection_ranges(&ranges);
+        pane.column = Some(box_);
+        pane.column_drag = true;
+        self.status = Some(format!("列选择：{} 行", ranges.len()));
+    }
+
+    /// 把列选的框跟着指针拉。
+    ///
+    /// 动的是那个跟着指针走的角：每一行都取同样的几列，框就这么大了。拉完
+    /// 之后框还在，人还可以用键盘接着改它。
+    pub(crate) fn drag_a_column_box(&mut self, scale_factor: f64) -> bool {
+        let Some(cursor) = self.cursor else {
+            return false;
+        };
+        let size = self.window_size(scale_factor);
+        let layout = self.window_layout(size);
+        let Some(column) = layout.column_at(cursor) else {
+            return false;
+        };
+        let Some(place) = layout.columns.get(column) else {
+            return false;
+        };
+        if !place.body.contains(cursor) {
+            return false;
+        }
+        let body = place.body;
+        let local = Point {
+            x: cursor.x - body.origin.x,
+            y: cursor.y - body.origin.y,
+        };
+        let Some(tab) = self.groups.front_of(column) else {
+            return false;
+        };
+        if !self.panes[tab].column_drag {
+            return false;
+        }
+        let Some(offset) = self.panes[tab].view.offset_at(local.x, local.y) else {
+            return false;
+        };
+        let pane = &mut self.panes[tab];
+        let Some(mut box_) = pane.column else {
+            return false;
+        };
+        box_.current = multicursor::Corner::of(pane.editor.buffer(), offset);
+        let ranges = multicursor::ranges(pane.editor.buffer(), &box_);
+        pane.editor.set_selection_ranges(&ranges);
+        pane.column = Some(box_);
+        self.status = Some(format!("列选择：{} 行", ranges.len()));
+        true
     }
 
     /// 文本改了之后要做的事。
