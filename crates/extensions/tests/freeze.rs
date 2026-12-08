@@ -37,7 +37,7 @@ fn a_manifest() -> &'static str {
 fn the_version_of_the_api_is_the_one_that_is_written_down() {
     // The contract version only moves when the contract moves, and that is a
     // breaking change: this check is the thing that has to be changed with it.
-    assert_eq!(API_VERSION, "0.3.0");
+    assert_eq!(API_VERSION, "0.4.0");
 }
 
 #[test]
@@ -450,6 +450,7 @@ fn the_permissions_are_the_ones_that_are_written_down() {
             "contributes.menus",
             "contributes.themes",
             "contributes.languages",
+            "contributes.languageServers",
             "contributes.snippets",
             "contributes.grammars",
             "workspace.read",
@@ -469,6 +470,7 @@ fn the_permissions_are_the_ones_that_are_written_down() {
             "contributes.menus",
             "contributes.themes",
             "contributes.languages",
+            "contributes.languageServers",
             "contributes.snippets",
             "contributes.grammars",
             "workspace.read",

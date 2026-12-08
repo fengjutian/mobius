@@ -21,6 +21,27 @@ tree-sitter-rust = "0.24"
 tree-sitter-typescript = "0.23"
 tree-sitter-yaml = "0.7.2"
 
+# The engine that reads the grammar of an extension.
+#
+# A grammar is a parser, so it is code. The grammar of an extension is a Wasm
+# module, and it is read by tree-sitter itself: the module runs in a sandbox,
+# and the parser of the extension never becomes code of the editor.
+#
+# The feature of tree-sitter that reads Wasm grammars brings `wasmtime-c-api`
+# with it. That is a **different** wasmtime from the one the extension host
+# uses (`crates/extension-host`): the host runs the extension, and this one
+# runs the grammar. They are two separate sandboxes.
+wasmtime = { version = "29", default-features = false, features = ["cranelift", "runtime", "std"], optional = true }
+
+[features]
+# Whether an extension can bring a grammar of its own.
+#
+# Without it, the languages an extension brings are still known — the files
+# are recognized and the comments are toggled — but they are read as plain
+# text, because there is no way to read the grammar.
+default = ["wasm-grammar"]
+wasm-grammar = ["dep:wasmtime", "tree-sitter/wasm"]
+
 [[bench]]
 name = "highlight"
 harness = false

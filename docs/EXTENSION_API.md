@@ -1,4 +1,4 @@
-# 扩展 API（冻结契约 v0.3）
+# 扩展 API（冻结契约 v0.4）
 
 这份文件是**契约**，不是愿望清单。
 
@@ -20,7 +20,7 @@
 | `crates/extensions/src/package.rs` | 拆 zip 包 |
 | `crates/extensions/src/download.rs` | 从 URL 下载 zip 包 |
 | `crates/extensions/src/net.rs` | 替扩展发的那一个网络请求 |
-| `crates/extensions/src/registry.rs` | 市场：读索引、按 id 装 |
+| `crates/extensions/src/registry.rs` | 市场：读索引、按 id 装 / 升 / 降 |
 | `crates/extensions/src/store.rs` | 记住哪些扩展是关着的、哪些扩展是从哪个市场来的 |
 | `crates/extension-host/src/protocol.rs` | 编辑器和 host 之间说的话（JSON-RPC） |
 | `crates/extension-host/src/session.rs` | 一个 host 一个扩展：那次对话 |
@@ -129,6 +129,7 @@
 | `0.1.0` | 2026-08 | 第一版冻结：清单字段、能力白名单、生命周期、市场索引格式 |
 | `0.2.0` | 2026-09 | 清单**变严**了（破坏性）：`icon` 可以是图片文件；`contributes` 里的 `themes` / `languages` / `snippets` / `grammars` 从「被忽略」变成「被读，形状不对就报错」。同时加了顶层 `permissions`（扩展**声明**权限）、`process/spawn`、`network/http`，host 变成**一个扩展一个进程** |
 | `0.3.0` | 2026-12 | 加了顶层 `runtime`（**可选**，默认 `process`）：写 `"wasm"` 的扩展跑成编辑器里的 Wasm 模块，说**同一套** JSON-RPC、过**同一道**权限门，但隔离更紧（只看得到自己的文件夹、没有网络、起不了进程、拿不到环境变量）。加字段是**向后兼容**的，老清单不用改 |
+| `0.4.0` | 2026-12 | 加了 `contributes.languages` 的四个字段（`label`、`lineComment`、`blockComment`、`grammar`、`queries`）：扩展现在可以带**一门编辑器不认识的新语言**，语法是扩展文件夹里的一个 **Wasm 模块**。加了 `contributes.languageServers`：扩展可以带一个语言服务器来，编辑器给它起进程。加了市场的**降级**。每一个新字段都是**可选**的，老清单不用改 |
 
 ---
 
@@ -229,8 +230,19 @@
 | `contributes.themes[].id` | 字符串 | **是** | 主题的 id，设置文件里用它来点名 | 整个清单不用 |
 | `contributes.themes[].label` | 字符串 | **是** | 人读的主题名字 | 整个清单不用 |
 | `contributes.themes[].path` | 字符串 | **是** | 主题文件，**扩展文件夹里的相对路径** | 整个清单不用 |
-| `contributes.languages[].id` | 字符串 | **是** | 语言的 id，**必须是编辑器认识的语言**（`rust`、`python`……） | 整个清单不用 |
+| `contributes.languages[].id` | 字符串 | **是** | 语言的 id。**可以是编辑器不认识的一门新语言**（`rust`、`python`…… 是内置的） | 整个清单不用 |
 | `contributes.languages[].extensions` | 字符串数组 | **是** | 哪些文件是这个语言的，带点（`".rsx"`）或者不带点都行 | 整个清单不用 |
+| `contributes.languages[].label` | 字符串 | 否 | 人读的名字（没有就用 `id`） | 当作没写 |
+| `contributes.languages[].lineComment` | 字符串 | 否 | 行注释的开头（`"//"`） | 当作没写（没有行注释） |
+| `contributes.languages[].blockComment` | 字符串数组（两个） | 否 | 块注释的开头和结尾（`["/*", "*/"]`） | 当作没写（没有块注释） |
+| `contributes.languages[].grammar` | 字符串 | 否 | **语法的文件**，**扩展文件夹里的相对路径**。是一个 Wasm 模块（`tree-sitter build --wasm` 写的），文件名是语言名 | 当作没写（文字当纯文本读） |
+| `contributes.languages[].queries` | 字符串数组 | 否 | **着色的查询文件**，**扩展文件夹里的相对路径**（`.scm`） | 当作没写 |
+| `contributes.languageServers[].id` | 字符串 | **是** | 服务器的 id | 整个清单不用 |
+| `contributes.languageServers[].languages` | 字符串数组 | **是** | 这个服务器管哪些语言 | 整个清单不用 |
+| `contributes.languageServers[].program` | 字符串 | **是** | 服务器的程序，**扩展文件夹里的相对路径** | 整个清单不用 |
+| `contributes.languageServers[].label` | 字符串 | 否 | 人读的名字（没有就用 `id`） | 当作没写 |
+| `contributes.languageServers[].args` | 字符串数组 | 否 | 起服务器时给它的参数 | 当作没写 |
+| `contributes.languageServers[].env` | 表 | 否 | 起服务器时给它的环境变量。**编辑器的环境不给它** | 当作没写 |
 | `contributes.snippets[].language` | 字符串 | **是** | 片段是给哪个语言的 | 整个清单不用 |
 | `contributes.snippets[].path` | 字符串 | **是** | 片段文件，**扩展文件夹里的相对路径** | 整个清单不用 |
 | `contributes.grammars[].language` | 字符串 | **是** | 查询是给哪个语言的 | 整个清单不用 |
@@ -396,9 +408,10 @@
 | **视图标题栏的按钮** | ✅ 已经实现 | `contributes.menus["view/title"]`。按钮只能跑**这个扩展自己的**命令、挂**这个扩展自己的**视图，否则被拒并说清楚 |
 | **自己的图标** | ✅ 已经实现 | 顶层 `icon`：图标字体里的**字形名**，或者扩展文件夹里的 **PNG / SVG**。画在扩展的视图旁边（活动栏上） |
 | **主题** | ✅ 已经实现 | `contributes.themes`。主题是 VS Code 主题 JSON 的形状；读进来之后设置页里能选，选中立刻生效 |
-| **语言** | ✅ 已经实现 | `contributes.languages`。**关联**：哪些文件是哪个语言。编辑器不认识的语言被拒并说清楚 |
+| **语言** | ✅ 已经实现 | `contributes.languages`。**关联**：哪些文件是哪个语言。编辑器不认识的语言**可以带一门新语言来**（连语法一起） |
+| **语言服务器** | ✅ 已经实现 | `contributes.languageServers`。编辑器给它起进程、跟它说协议的话 |
 | **代码片段** | ✅ 已经实现 | `contributes.snippets`。VS Code 片段 JSON 的形状；并进补全列表，和语言服务器的建议是同一个列表 |
-| **语法** | ✅ 已经实现 | `contributes.grammars`。tree-sitter 查询；captures **加在**语言自己的查询**后面** |
+| **语法** | ✅ 已经实现 | `contributes.grammars`。tree-sitter 查询；captures **加在**语言自己的查询**后面**。**带一门新语言**用 `contributes.languages[].grammar` |
 | 键位 | ❌ **不在契约里** | 清单里没有这个字段，写了也被忽略 |
 | 设置项 | ❌ **不在契约里** | 同上 |
 
@@ -441,6 +454,7 @@
 | `contributes.menus` | ✅ | — |
 | `contributes.themes` | ✅ | — |
 | `contributes.languages` | ✅ | — |
+| `contributes.languageServers` | ✅ | — |
 | `contributes.snippets` | ✅ | — |
 | `contributes.grammars` | ✅ | — |
 | `workspace.read` | ✅ | `workspace/workspaceFolders`、`workspace/readFile` |
@@ -737,7 +751,7 @@ upgrade_from_registry(市场地址, 扩展 id, 扩展目录, 已装的那一个,
 
 1. **只有更新的版本才升。** 市场里是同一个版本、或者更旧的版本，
    都**不升**，并且说清楚（「市场里的 X 是 1.0.0，装着的已经是 1.0.0：没有更新的可以升」）。
-   **这个编辑器不做降级。**
+   更旧的那个版本是**降级**，是另一件事（见下面那一节）。
 2. **新的版本先到，旧的后走。** 包先下载、先解到旧版本**旁边**
    （同一个磁盘上的临时文件夹），**新的到位了**才把旧的挪开。
    下载失败、包坏了 —— **装着的那个扩展原封不动**。
@@ -746,6 +760,33 @@ upgrade_from_registry(市场地址, 扩展 id, 扩展目录, 已装的那一个,
    是使用者自己的源码，编辑器**不覆盖它**，并且说清楚为什么。
 
 升好了之后：宿主**重启**（新的版本要重新加载），扩展目录里的文件夹还是原来那个。
+
+### 降级已装的扩展
+
+```
+downgrade_from_registry(市场地址, 扩展 id, 扩展目录, 已装的那一个, 设置文件)
+```
+
+市场里的版本**比装着的更旧**的时候，那一条在市场框里写的是**「可降级」**，
+并且把两个版本都写出来（`2.0.0 → 1.0.0`）。回车就是降。
+
+规矩和升级是**同一条路**，只是方向反过来：
+
+1. **只有更旧的版本才降。** 市场里是同一个版本、或者更新的版本，
+   都**不降**，并且说清楚（「市场里的 X 是 2.0.0，装着的已经是 1.0.0：没有更旧的可以降」）。
+   市场里更新的那个版本是**升级**，不是降级。
+2. **要降的那个版本先到，装着的后走。** 和升级一样：包先下载、先解到
+   装着的那个扩展**旁边**（同一个磁盘上的临时文件夹），**要降的到位了**
+   才把装着的挪开。下载失败、包坏了 —— **装着的那个扩展原封不动**；
+   挪不进去的时候，装着的**放回原来的地方**。
+3. **只降用户目录里的扩展。** 工程里的扩展（`.codeweaver/extensions`）
+   是使用者自己的源码，编辑器**不覆盖它**，并且说清楚为什么。
+
+**降级永远是使用者自己按下的那一下**：市场框里写着「可降级」，回车才降，
+**没有自动降级**。状态栏上写的是往哪边走
+（「正在从市场 X 把扩展 Y 从 2.0.0 降回 1.0.0…」），
+降好了之后说的是「扩展 Y 从市场 X 降好了：…」。
+降级好了以后，宿主**重启**，扩展目录里的文件夹还是原来那个。
 
 ### 来源记在哪儿
 
@@ -783,11 +824,10 @@ upgrade_from_registry(市场地址, 扩展 id, 扩展目录, 已装的那一个,
 
 | # | 没做的 | 今天是什么样 |
 |---|---|---|
-| 1 | **降级已装的扩展** | 升级只往新的走。市场里的版本不比装着的新的，就**不升** |
-| 2 | **语言服务器** | 语言服务器不在 v0.3 契约里：扩展不能替编辑器起语言服务器。**调试适配器现在可以了**：扩展用 `contributes.debuggers` 带来一个，`launch.json` 里的 `"type"` 点名它 |
-| 3 | **扩展带一门新语言** | 编辑器的 tree-sitter 语法是**编进二进制里**的。扩展能说「`.rsx` 是 Rust」，但不能加一门编辑器不认识的语言 |
-| 4 | **扩展带一个新语法** | 扩展加的是**查询**（着色规则），不是语法本身 |
-| 5 | **Wasm 模块的 CPU 与内存限额** | 模块能空转占 CPU，也能在关停时被 epoch 中断。限额还没做 |
+| 1 | **语言服务器** | 语言服务器不在 v0.3 契约里：扩展不能替编辑器起语言服务器。**调试适配器现在可以了**：扩展用 `contributes.debuggers` 带来一个，`launch.json` 里的 `"type"` 点名它 |
+| 2 | **扩展带一门新语言** | 编辑器的 tree-sitter 语法是**编进二进制里**的。扩展能说「`.rsx` 是 Rust」，但不能加一门编辑器不认识的语言 |
+| 3 | **扩展带一个新语法** | 扩展加的是**查询**（着色规则），不是语法本身 |
+| 4 | **Wasm 模块的 CPU 与内存限额** | 模块能空转占 CPU，也能在关停时被 epoch 中断。限额还没做 |
 
 ---
 
@@ -795,7 +835,7 @@ upgrade_from_registry(市场地址, 扩展 id, 扩展目录, 已装的那一个,
 
 `crates/extensions/tests/freeze.rs` 把这份契约钉住：
 
-- API 版本号就是 `0.3.0`；
+- API 版本号就是 `0.4.0`；
 - 清单的三个必填字段缺了，报的错**一字不改**地钉住；
 - 不认识的字段是**忽略**，钉住；
 - 图标是**字形名或者图片路径**，读进来；不是名字也不是路径的，报的错**一字不改**地钉住；

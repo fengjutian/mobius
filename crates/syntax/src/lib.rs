@@ -19,8 +19,10 @@ pub mod highlight;
 pub mod language;
 mod markdown;
 pub mod policy;
+pub mod registry;
 pub mod symbols;
 pub mod worker;
+mod wasm_grammar;
 
 use std::ops::Range;
 
@@ -31,6 +33,7 @@ pub use folding::Foldable;
 pub use highlight::{Highlight, HighlightKind};
 pub use language::Language;
 pub use policy::HighlightPolicy;
+pub use registry::{LanguageId, LanguageInfo};
 pub use symbols::{Symbol, SymbolKind, SymbolScanner, symbols_of_text};
 pub use worker::{Outcome, SyntaxWorker};
 
@@ -38,7 +41,7 @@ pub use worker::{Outcome, SyntaxWorker};
 pub struct Syntax {
     markdown_cache: markdown::FenceCache,
     parser: Parser,
-    language: Option<Language>,
+    the_language: Option<LanguageId>,
     /// The queries an extension added to the ones of the language.
     ///
     /// They are kept so that the highlighter knows when they change: the
@@ -70,7 +73,7 @@ impl Syntax {
         Syntax {
             markdown_cache: Default::default(),
             parser: Parser::new(),
-            language: None,
+            the_language: None,
             extra_queries: Vec::new(),
             query: None,
             tree: None,
@@ -84,7 +87,28 @@ impl Syntax {
 
     /// The language that is highlighted, if any.
     pub fn language(&self) -> Option<Language> {
-        self.language
+        self.the_language
+            .as_ref()
+            .and_then(|language| Language::of_name(language.name()))
+    }
+
+    /// The language that is highlighted, by its handle.
+    ///
+    /// This is the handle of the language, and it may name a language that
+    /// the editor was not built with: one an extension brought.
+    pub fn the_language(&self) -> Option<&LanguageId> {
+        self.the_language.as_ref()
+    }
+
+    /// Whether the text is Markdown.
+    ///
+    /// Markdown is not read with a grammar: the fences of it are read out of
+    /// the text itself, and the code inside a fence is read with the grammar
+    /// of the language of that fence.
+    fn is_markdown(&self) -> bool {
+        self.the_language
+            .as_ref()
+            .is_some_and(|language| language.name() == "markdown")
     }
 
     /// The sizes at which the highlighter gives up.
@@ -145,10 +169,23 @@ impl Syntax {
         language: Option<Language>,
         extra_queries: &[String],
     ) -> bool {
-        if self.language == language && self.extra_queries == extra_queries {
+        self.set_the_language(language.map(Language::id), extra_queries)
+    }
+
+    /// Sets the language that is highlighted, by its handle.
+    ///
+    /// This is the way an extension's language is set: the handle may name a
+    /// language that the editor was **not** built with, and the grammar of it
+    /// is the one the extension brought.
+    ///
+    /// A language whose grammar is not loaded yet has no grammar: the text is
+    /// read as plain text until the grammar is there. The tree of the old
+    /// language is then gone, and the document has to be parsed again.
+    pub fn set_the_language(&mut self, language: Option<LanguageId>, extra_queries: &[String]) -> bool {
+        if self.the_language == language && self.extra_queries == extra_queries {
             return false;
         }
-        self.language = language;
+        self.the_language = language.clone();
         self.extra_queries = extra_queries.to_vec();
         self.markdown_cache = Default::default();
         self.tree = None;
@@ -156,9 +193,16 @@ impl Syntax {
         self.highlights.clear();
         self.computed = None;
 
-        self.query = language.and_then(|language| {
-            let grammar = language.grammar();
-            let mut source = language.queries().join("\n");
+        self.query = language.as_ref().and_then(|language| {
+            // The grammar of the language comes out of the registry: the
+            // built-in languages are in the binary, the ones an extension
+            // brings are loaded when they are used.
+            let grammar = registry::grammar_of(language)?;
+            let mut source = registry::queries_of(language)
+                .iter()
+                .map(|query| query.as_ref())
+                .collect::<Vec<&str>>()
+                .join("\n");
             for extra in &self.extra_queries {
                 source.push('\n');
                 source.push_str(extra);
@@ -174,8 +218,9 @@ impl Syntax {
                 }
             }
         });
-        if let Some(language) = language {
-            let grammar = language.grammar();
+        if let Some(language) = language
+            && let Some(grammar) = registry::grammar_of(&language)
+        {
             if let Err(error) = self.parser.set_language(&grammar) {
                 eprintln!(
                     "the grammar of {} does not fit the parser: {error}",
@@ -194,7 +239,7 @@ impl Syntax {
     ///
     /// Returns `true` when the document was parsed again.
     pub fn update(&mut self, buffer: &Buffer, change: Option<&BufferChange>) -> bool {
-        if self.language.is_none() {
+        if self.the_language.is_none() {
             self.tree = None;
             self.version = None;
             self.highlights.clear();
@@ -248,7 +293,7 @@ impl Syntax {
     /// has to be parsed first with [`Syntax::update`].
     pub fn highlights(&mut self, buffer: &Buffer, range: Range<usize>) -> &[Highlight] {
         if self.computed.as_ref() != Some(&range) {
-            if self.language == Some(Language::Markdown) {
+            if self.is_markdown() {
                 self.compute_markdown(&buffer.text(), range);
             } else {
                 self.compute(NodeText { buffer }, range);
@@ -288,7 +333,7 @@ impl Syntax {
     /// The text has to be parsed first with [`Syntax::parse_text`].
     pub fn highlights_of_text(&mut self, text: &str, range: Range<usize>) -> &[Highlight] {
         if self.computed.as_ref() != Some(&range) {
-            if self.language == Some(Language::Markdown) {
+            if self.is_markdown() {
                 self.compute_markdown(text, range);
             } else {
                 self.compute(NodeTextStr { text }, range);
@@ -550,6 +595,46 @@ mod tests {
                 query.err()
             );
         }
+    }
+
+    #[test]
+    fn a_language_an_extension_brings_can_be_highlighted() {
+        // A language that the editor was not built with: the extension brings
+        // it, and the highlighter takes it.
+        let name = "a-language-the-editor-does-not-know";
+        let language = registry::add_a_language(
+            name,
+            "A Language The Editor Does Not Know",
+            vec![".unknown".to_owned()],
+            Some("#".to_owned()),
+            None,
+            Vec::new(),
+            Vec::new(),
+            None,
+            "one.extension",
+        )
+        .expect("the language is added");
+
+        let mut syntax = Syntax::new();
+        assert!(syntax.set_the_language(Some(language.clone()), &[]));
+        assert_eq!(syntax.the_language().map(|one| one.name()), Some(name));
+        // The grammar of it is not there: the text is read as plain text, and
+        // that is not a failure.
+        let buffer = Buffer::new("hello\n");
+        syntax.update(&buffer, None);
+        assert!(syntax.highlights(&buffer, 0..buffer.len().0).is_empty());
+
+        // The extension goes away, and the language goes with it.
+        registry::forget_an_extension("one.extension");
+    }
+
+    #[test]
+    fn a_language_that_is_not_there_is_not_set() {
+        let mut syntax = Syntax::new();
+        // The name of a language nobody has: there is no handle for it.
+        assert!(registry::language_of("a-language-nobody-has").is_none());
+        // The highlighter is left as it was.
+        assert!(!syntax.set_the_language(None, &[]));
     }
 
     #[test]

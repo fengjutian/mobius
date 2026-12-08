@@ -202,7 +202,13 @@
                 "type": "string",
                 "minLength": 1,
                 "pattern": "\\S",
-                "description": "语言的 id，**必须是编辑器认识的语言**（rust、python、javascript、typescript、tsx、json、yaml、html、c、cpp、go、markdown）。扩展不能加一门新语言：语法是编进编辑器二进制里的。不认识的语言会让整个清单不用，并且说清楚为什么。"
+                "description": "语言的 id。**可以是编辑器不认识的一门新语言**（rust、python 这些是内置的）。新语言要带一个 grammar，语法是扩展文件夹里的一个 Wasm 模块（tree-sitter build --wasm 写的），文件名是语言名。名字和内置语言一样的，扩展拿不走它。"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "人读的名字。没有它就用 id。"
               },
               "extensions": {
                 "type": "array",
@@ -213,10 +219,99 @@
                   "pattern": "\\S"
                 },
                 "description": "哪些文件是这个语言的，带点（\".rsx\"）或者不带点（\"rsx\"）都行。"
+              },
+              "lineComment": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "行注释的开头，比如 \"//\"。没有它就没有行注释。"
+              },
+              "blockComment": {
+                "type": "array",
+                "minLength": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "description": "块注释的开头和结尾，比如 [\"/*\", \"*/\"]。"
+              },
+              "grammar": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "not": { "pattern": "^([A-Za-z]:|[\\\\/])" },
+                "description": "语法的文件，在扩展文件夹里的相对路径。是一个 Wasm 模块：\"mylang.wasm\" 读出来是语言 \"mylang\"。没有它，语言照样认得（文件认得出、注释能切换），但文字当纯文本读——没有语法可读。"
+              },
+              "queries": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "not": { "pattern": "^([A-Za-z]:|[\\\\/])" }
+                },
+                "description": "着色的查询文件，在扩展文件夹里的相对路径。形状是 tree-sitter 查询（.scm）。它们的捕获是加到语言自己的捕获上面的：扩展给这个语言多上一点颜色，不把原来有的颜色拿走。"
               }
             }
           },
-          "description": "这个扩展说的文件关联：哪些文件是哪个语言。"
+          "description": "这个扩展加的语言。可以是编辑器认识的语言（说哪些文件是它的），也可以是一门新语言（连语法一起带来）。"
+        },
+        "languageServers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "languages", "program"],
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "服务器的 id，比如 \"publisher.name.something\"。"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "人读的名字。没有它就用 id。"
+              },
+              "languages": {
+                "type": "array",
+                "minLength": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "description": "这个服务器管哪些语言：语言的名字（rust），或者扩展自己带来的那门新语言的名字。"
+              },
+              "program": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "not": { "pattern": "^([A-Za-z]:|[\\\\/])" },
+                "description": "服务器的 程序，在扩展文件夹里的相对路径。编辑器把它起起来，跟它说语言服务器协议的话。"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "起服务器时给它的参数。"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "起服务器时给它的环境变量。**编辑器的环境不给它**：那里面有人的密钥，而语言服务器不是那个人。"
+              }
+            }
+          },
+          "description": "这个扩展带来的语言服务器。编辑器给它起进程、跟它说协议的话、结束时让它走。"
         },
         "snippets": {
           "type": "array",
@@ -264,7 +359,7 @@
               }
             }
           },
-          "description": "这个扩展加的着色规则。查询的 captures **加在**语言自己的查询**后面**：扩展给某种语言多上一点色，不动原来那些颜色。"
+          "description": "这个扩展加的着色规则。查询的 captures **加在**语言自己的查询**后面**：扩展给某种语言多上一点色，不动原来那些颜色。这一条是给**编辑器已经认识**的语言加查询用的；扩展自己带来的那门新语言，查询写在 languages[].queries 里。"
         }
       }
     }

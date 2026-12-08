@@ -356,13 +356,49 @@ pub fn install_from_registry(
     Ok(installed)
 }
 
+/// Which way the version of an extension is taken.
+///
+/// An upgrade and a downgrade go the same way: the package is downloaded,
+/// taken out beside the extension that is there, and put in its place only
+/// when it is there. The two differ in one thing only — **which way the
+/// version has to point** — and that is what this says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Direction {
+    /// To a **newer** version.
+    Upgrade,
+    /// To an **older** version.
+    Downgrade,
+}
+
+impl Direction {
+    /// The word of what is being done: 升 or 降.
+    fn word(self) -> &'static str {
+        match self {
+            Direction::Upgrade => "升",
+            Direction::Downgrade => "降",
+        }
+    }
+
+    /// The version that is being taken in, as it is called.
+    ///
+    /// The version of the market is the **newer** one for an upgrade and the
+    /// **older** one for a downgrade.
+    fn the_one_that_comes(self) -> &'static str {
+        match self {
+            Direction::Upgrade => "新版本",
+            Direction::Downgrade => "旧版本",
+        }
+    }
+}
+
 /// The extension `id` of the market at `source`, brought up to date.
 ///
 /// The rules of an upgrade are three, and every one of them is said out loud:
 ///
 /// * **Only a newer version is taken.** The market may hold the version that
-///   is installed already, or an older one: neither of them is an upgrade,
-///   and neither of them is a downgrade.
+///   is installed already, or an older one: neither of them is an upgrade.
+///   An older one is a downgrade, and that is a thing of its own that has to
+///   be asked for ([`downgrade_from_registry`]).
 /// * **The old version is only taken away when the new one is there.** The
 ///   package is downloaded and taken out *beside* the extension that is
 ///   installed; a download that fails, or a package that breaks, leaves the
@@ -377,6 +413,60 @@ pub fn upgrade_from_registry(
     installed: &Installed,
     store_path: &Path,
 ) -> Result<Installed, String> {
+    take_from_registry(
+        source,
+        id,
+        folder,
+        installed,
+        store_path,
+        Direction::Upgrade,
+    )
+}
+
+/// The extension `id` of the market at `source`, taken back to an older
+/// version.
+///
+/// The rules of a downgrade are the rules of an upgrade, with one turned
+/// around: **only an older version is taken**. The market may hold the
+/// version that is installed already, or a newer one: neither of them is a
+/// downgrade, and a newer one is an upgrade — a thing of its own, that has
+/// to be asked for ([`upgrade_from_registry`]).
+///
+/// Everything else is the same as an upgrade, and for the same reasons: the
+/// old version is only taken away when the new one is there, and only an
+/// extension of the user is written over.
+pub fn downgrade_from_registry(
+    source: &str,
+    id: &str,
+    folder: &Path,
+    installed: &Installed,
+    store_path: &Path,
+) -> Result<Installed, String> {
+    take_from_registry(
+        source,
+        id,
+        folder,
+        installed,
+        store_path,
+        Direction::Downgrade,
+    )
+}
+
+/// Takes the extension `id` of the market at `source` in that direction.
+///
+/// This is the body that an upgrade and a downgrade share, so that the two
+/// cannot drift apart: the market is read, the package is downloaded and
+/// taken out **beside** the extension that is there, and the one that comes
+/// takes its place only when it is there. Only the check of the version — and
+/// the words that say which way it goes — is different.
+fn take_from_registry(
+    source: &str,
+    id: &str,
+    folder: &Path,
+    installed: &Installed,
+    store_path: &Path,
+    direction: Direction,
+) -> Result<Installed, String> {
     let index = load(source)?;
     let Some(entry) = index.find(id) else {
         return Err(format!("市场 {source} 里没有扩展 {id}"));
@@ -388,59 +478,87 @@ pub fn upgrade_from_registry(
         ));
     }
 
-    // The version of the market has to be **newer** than the one that is
-    // installed. An older one is a downgrade, and this editor does not do
-    // them.
+    // The version of the market has to point the way the person asked for.
+    // The other way is not done by accident: an upgrade takes only a newer
+    // one, and a downgrade takes only an older one.
     let new_version = Version::parse(&entry.version)
         .map_err(|reason| format!("市场里 {id} 的版本读不出来：{reason}"))?;
     let old_version = Version::parse(&installed.manifest.version)
         .map_err(|reason| format!("装着的 {id} 的版本读不出来：{reason}"))?;
-    if new_version <= old_version {
-        return Err(format!(
-            "市场里的 {id} 是 {new_version}，装着的已经是 {old_version}：没有更新的可以升"
-        ));
+    match direction {
+        Direction::Upgrade if new_version <= old_version => {
+            return Err(format!(
+                "市场里的 {id} 是 {new_version}，装着的已经是 {old_version}：没有更新的可以升"
+            ));
+        }
+        Direction::Downgrade if new_version >= old_version => {
+            return Err(format!(
+                "市场里的 {id} 是 {new_version}，装着的已经是 {old_version}：没有更旧的可以降"
+            ));
+        }
+        Direction::Upgrade | Direction::Downgrade => {}
     }
 
     // An extension of the project is the person's own source code: the
     // editor does not write over it.
     if !is_in(&installed.folder, folder) {
         return Err(format!(
-            "扩展 {id} 在 {}，不在你的扩展目录里：那是工程里的扩展，升不了",
-            installed.folder.display()
+            "扩展 {id} 在 {}，不在你的扩展目录里：那是工程里的扩展，{}不了",
+            installed.folder.display(),
+            direction.word()
         ));
     }
 
-    // The new version is taken out **beside** the old one, on the same disk:
-    // the old one is only moved away when the new one is ready.
+    // The version that comes is taken out **beside** the one that is
+    // installed, on the same disk: the one that is there is only moved away
+    // when the one that comes is ready.
     let scratch = tempfile::tempdir_in(folder)
         .map_err(|error| format!("{} 里建不出临时文件夹：{error}", folder.display()))?;
     let package = crate::download::download_to_a_file(&entry.download_url)?;
     let new_folder = scratch.path().join("new");
-    let manifest = package::unpack_into(&package, &new_folder)
-        .map_err(|reason| format!("扩展 {id} 的新版本解不出来：{reason}"))?;
+    let manifest = package::unpack_into(&package, &new_folder).map_err(|reason| {
+        format!(
+            "扩展 {id} 的{}解不出来：{reason}",
+            direction.the_one_that_comes()
+        )
+    })?;
     if manifest.id() != id {
         return Err(format!("包里的是扩展 {}，不是 {id}", manifest.id()));
     }
 
-    // The old one is put aside, the new one takes its place, and the old one
-    // is taken away with the temporary folder.
+    // The one that is there is put aside, the one that comes takes its
+    // place, and the one that was put aside is taken away with the
+    // temporary folder.
     let old_folder = scratch.path().join("old");
-    std::fs::rename(&installed.folder, &old_folder).map_err(|error| {
-        format!("扩展 {id} 的旧版本挪不开（文件正在被用？）：{error}")
+    std::fs::rename(&installed.folder, &old_folder).map_err(|error| match direction {
+        Direction::Upgrade => {
+            format!("扩展 {id} 的旧版本挪不开（文件正在被用？）：{error}")
+        }
+        Direction::Downgrade => {
+            format!("扩展 {id} 装着的版本挪不开（文件正在被用？）：{error}")
+        }
     })?;
     if let Err(error) = std::fs::rename(&new_folder, &installed.folder) {
-        // The new one does not go in: the old one goes back where it was, so
-        // that a failed upgrade leaves the extension as it was.
+        // The one that comes does not go in: the one that was there goes
+        // back where it was, so that a failed change leaves the extension
+        // as it was.
         let _ = std::fs::rename(&old_folder, &installed.folder);
-        return Err(format!("扩展 {id} 的新版本放不进去：{error}"));
+        return Err(format!(
+            "扩展 {id} 的{}放不进去：{error}",
+            direction.the_one_that_comes()
+        ));
     }
 
     // The extension is there now: the market it came from is written down
     // after that, and not before.
     let mut loaded = store::read(store_path);
     loaded.store.record_source(id, source);
-    store::write(store_path, &loaded.store)
-        .map_err(|reason| format!("扩展 {id} 升好了，但它的来源记不下来：{reason}"))?;
+    store::write(store_path, &loaded.store).map_err(|reason| {
+        format!(
+            "扩展 {id} {}好了，但它的来源记不下来：{reason}",
+            direction.word()
+        )
+    })?;
     Ok(Installed {
         folder: installed.folder.clone(),
         manifest,
@@ -520,21 +638,23 @@ mod tests {
 
     /// The extension, as it is installed.
     fn an_installed(folder: &Path) -> Installed {
+        an_installed_of_a_version(folder, "1.0.0")
+    }
+
+    /// The extension of that version, as it is installed.
+    fn an_installed_of_a_version(folder: &Path, version: &str) -> Installed {
         let target = folder.join("one");
         std::fs::create_dir_all(&target).expect("the folder is made");
-        std::fs::write(
-            target.join(FILE_NAME),
-            r#"{ "name": "one", "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#,
-        )
-        .expect("the manifest is written");
+        let manifest = format!(
+            r#"{{ "name": "one", "version": "{version}", "engines": {{ "codeweaver": ">=0.10.0" }} }}"#
+        );
+        std::fs::write(target.join(FILE_NAME), &manifest).expect("the manifest is written");
         std::fs::write(target.join("main.js"), "// the old one\n").expect("the program is written");
         Installed {
             folder: target,
-            manifest: crate::manifest::parse(
-                r#"{ "name": "one", "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#,
-            )
-            .manifest
-            .expect("the manifest is read"),
+            manifest: crate::manifest::parse(&manifest)
+                .manifest
+                .expect("the manifest is read"),
             enabled: true,
         }
     }
@@ -638,6 +758,113 @@ mod tests {
         // own source code.
         let elsewhere = scratch_dir("extensions-upgrade-project-elsewhere");
         let said = upgrade_from_registry(&market, "one", &elsewhere, &installed, &store_path)
+            .expect_err("it is not the user's");
+        assert!(said.contains("工程里的扩展"), "got {said}");
+        assert!(installed.folder.join(FILE_NAME).is_file());
+    }
+
+    #[test]
+    fn an_extension_is_taken_back_to_an_older_version() {
+        let folder = scratch_dir("extensions-downgrade");
+        // The extension that is installed is the newer one.
+        let installed = an_installed_of_a_version(&folder, "2.0.0");
+        let store_path = folder.join("extensions.json");
+        let (url, server) = a_server(a_package("1.0.0"));
+        let market = a_market("extensions-downgrade-market", "1.0.0", &url);
+
+        let downgraded = downgrade_from_registry(&market, "one", &folder, &installed, &store_path)
+            .expect("the extension is taken back");
+        assert_eq!(downgraded.manifest.version, "1.0.0");
+        assert_eq!(downgraded.folder, installed.folder);
+        // The older program is there, and the newer one is gone.
+        let program = installed.folder.join("main.js");
+        assert_eq!(
+            std::fs::read_to_string(&program).expect("the program is there"),
+            "// the new one\n"
+        );
+        // The market it came from is written down.
+        let store = crate::store::read(&store_path);
+        assert_eq!(store.store.source_of("one"), Some(market.as_str()));
+        server.join().expect("the server is done");
+    }
+
+    #[test]
+    fn a_version_that_is_not_older_is_not_a_downgrade() {
+        let folder = scratch_dir("extensions-downgrade-newer");
+        let installed = an_installed(&folder);
+        let store_path = folder.join("extensions.json");
+        // The version is looked at before anything is downloaded, so the
+        // address is never asked for.
+        let market = a_market(
+            "extensions-downgrade-newer-market",
+            "2.0.0",
+            "http://127.0.0.1:1/one.zip",
+        );
+
+        let said = downgrade_from_registry(&market, "one", &folder, &installed, &store_path)
+            .expect_err("it is newer");
+        assert!(said.contains("没有更旧的可以降"), "got {said}");
+        // The extension that was there is still there.
+        assert!(installed.folder.join(FILE_NAME).is_file());
+    }
+
+    #[test]
+    fn the_same_version_is_not_a_downgrade() {
+        let folder = scratch_dir("extensions-downgrade-same");
+        let installed = an_installed(&folder);
+        let store_path = folder.join("extensions.json");
+        let market = a_market(
+            "extensions-downgrade-same-market",
+            "1.0.0",
+            "http://127.0.0.1:1/one.zip",
+        );
+
+        let said = downgrade_from_registry(&market, "one", &folder, &installed, &store_path)
+            .expect_err("it is the same version");
+        assert!(said.contains("没有更旧的可以降"), "got {said}");
+        // The extension that was there is still there.
+        assert!(installed.folder.join(FILE_NAME).is_file());
+    }
+
+    #[test]
+    fn a_download_that_fails_leaves_the_extension_alone_when_it_is_taken_back() {
+        let folder = scratch_dir("extensions-downgrade-failed");
+        let installed = an_installed_of_a_version(&folder, "2.0.0");
+        let store_path = folder.join("extensions.json");
+        // The address is one where nothing listens: the download fails.
+        let market = a_market(
+            "extensions-downgrade-failed-market",
+            "1.0.0",
+            "http://127.0.0.1:1/one.zip",
+        );
+
+        let said = downgrade_from_registry(&market, "one", &folder, &installed, &store_path)
+            .expect_err("the download fails");
+        assert!(!said.is_empty(), "the reason is said");
+        // The extension that was there is still there, with the same program.
+        assert!(installed.folder.join(FILE_NAME).is_file());
+        assert_eq!(
+            std::fs::read_to_string(installed.folder.join("main.js"))
+                .expect("the program is there"),
+            "// the old one\n"
+        );
+    }
+
+    #[test]
+    fn an_extension_of_the_project_is_not_taken_back() {
+        let folder = scratch_dir("extensions-downgrade-project");
+        let installed = an_installed_of_a_version(&folder, "2.0.0");
+        let store_path = folder.join("extensions.json");
+        let market = a_market(
+            "extensions-downgrade-project-market",
+            "1.0.0",
+            "http://127.0.0.1:1/one.zip",
+        );
+
+        // The extension is not in the folder of the user: it is the person's
+        // own source code.
+        let elsewhere = scratch_dir("extensions-downgrade-project-elsewhere");
+        let said = downgrade_from_registry(&market, "one", &elsewhere, &installed, &store_path)
             .expect_err("it is not the user's");
         assert!(said.contains("工程里的扩展"), "got {said}");
         assert!(installed.folder.join(FILE_NAME).is_file());

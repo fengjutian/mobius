@@ -471,6 +471,94 @@ fn an_extension_of_the_market_is_brought_up_to_date() {
 }
 
 #[test]
+fn an_extension_of_the_market_is_taken_back_to_an_older_version() {
+    // The extension that is installed is the newer one.
+    let (mut app, folder) = an_editor_with_its_own_extension_folder("extension-market-downgrade");
+    let installed = folder.join("my-tool");
+    fs::create_dir_all(&installed).expect("the folder is made");
+    fs::write(
+        installed.join("extension.json"),
+        r#"{ "name": "my-tool", "displayName": "My Tool", "version": "2.0.0",
+             "engines": { "codeweaver": ">=0.10.0" }, "main": "./main.js" }"#,
+    )
+    .expect("the manifest is written");
+    fs::write(installed.join("main.js"), "// the 2.0.0 one\n").expect("the program is written");
+    app.load_extensions_from(vec![folder.clone()]);
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "the extension is installed"
+    );
+
+    // The market has an older one.
+    let bytes = a_package_of_a_version("market-downgrade", "1.0.0");
+    let (url, server) = serve_once(bytes);
+    let directory = crate::testing::scratch_dir("market-downgrade-market");
+    let market = directory.join("market.json");
+    fs::write(
+        &market,
+        format!(
+            r#"{{ "extensions": [ {{ "id": "my-tool", "name": "my-tool",
+                 "version": "1.0.0", "displayName": "My Tool",
+                 "downloadUrl": "{url}" }} ] }}"#
+        ),
+    )
+    .expect("the market is written");
+    let _ = app.settings_state.user_settings.set(
+        EXTENSION_MARKETPLACES,
+        serde_json::json!([market.display().to_string()]),
+    );
+
+    // The market is read: the extension is there, and it may be taken back.
+    assert!(app.run_named_command("extension.market"));
+    wait_for_the_market(&mut app);
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box lists the market");
+    assert_eq!(box_.items().len(), 1);
+    assert_eq!(box_.items()[0].state, MarketState::Downgradable);
+    assert_eq!(
+        box_.items()[0].installed_version.as_deref(),
+        Some("2.0.0"),
+        "the version that is installed is said"
+    );
+
+    // The picked extension is taken back.
+    app.handle_extension_box_key(&named(NamedKey::Enter), None);
+    assert!(
+        app.extensions_state.installing_extension.is_some(),
+        "the downgrade is on its way"
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while app.extensions_state.installing_extension.is_some() && Instant::now() < deadline {
+        app.pump_extension_install();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    server.join().expect("the server stops");
+    assert!(
+        app.extensions_state.installing_extension.is_none(),
+        "the downgrade is done"
+    );
+
+    // The older version is the one that is installed now.
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "the extension is still there"
+    );
+    assert_eq!(app.extensions_state.extensions[0].manifest.version, "1.0.0");
+    assert_eq!(
+        fs::read_to_string(installed.join("main.js")).expect("the program is there"),
+        "// the 1.0.0 one\n",
+        "the older program is in place"
+    );
+    let said = app.status.clone().expect("the editor says what it did");
+    assert!(said.contains("降好了"), "got {said}");
+}
+
+#[test]
 fn writing_in_the_market_narrows_the_list_down() {        let mut app = an_editor_with_a_market("market-filter");
     assert!(app.run_named_command("extension.market"));
     wait_for_the_market(&mut app);

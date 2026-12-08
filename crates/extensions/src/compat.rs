@@ -24,10 +24,12 @@ use std::fmt::Display;
 /// `>=0.10.0` keeps working. The contract version only moves when a rule of
 /// the contract moves, and that is a breaking change (see `docs/EXTENSION_API.md`).
 ///
-/// It is `0.3.0` since the manifest learned to say **where** the code of an
-/// extension runs (`runtime`): a field that is **optional**, so every
-/// extension of `0.2.0` still runs the way it did.
-pub const API_VERSION: &str = "0.3.0";
+/// It is `0.4.0` since the manifest learned three things: an extension may
+/// bring a **language of its own** (with the grammar that reads it), it may
+/// bring a **language server** of its own, and the market may **downgrade**
+/// an extension that is installed. Every one of them is a field that is
+/// **optional**, so every extension of `0.3.0` still runs the way it did.
+pub const API_VERSION: &str = "0.4.0";
 
 /// The version of the editor itself.
 ///
@@ -399,7 +401,13 @@ pub const PERMISSIONS: &[Permission] = &[
     },
     Permission {
         name: "contributes.languages",
-        summary: "注册语言",
+        summary: "注册语言，可以是编辑器不认识的一门新语言",
+        implemented: true,
+        methods: &[],
+    },
+    Permission {
+        name: "contributes.languageServers",
+        summary: "带一个语言服务器来",
         implemented: true,
         methods: &[],
     },

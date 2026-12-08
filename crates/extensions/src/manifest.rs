@@ -175,15 +175,42 @@ pub struct ThemeContribution {
 
 /// A language an extension adds.
 ///
-/// The grammars of the editor are the ones it was built with, so what an
-/// extension adds is **which files are in which language**: the language
-/// itself has to be one the editor knows.
+/// The languages the editor knows are the ones it was built with, but an
+/// extension can bring a **language of its own**: a name, the files that are
+/// in it, and the things that say what it is like.
+///
+/// The grammar of the language is the piece that is hard, and it is **not**
+/// in the manifest: it is a Wasm module the extension brings in its folder,
+/// and the editor reads it when the language is used for the first time. The
+/// path of that module is what [`Self::grammar`] says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguageContribution {
-    /// The language the files are in: the name the editor knows it by.
+    /// The language the files are in: the name the extension gives it.
     pub id: String,
+    /// The name the person reads. Without it, the id is the name.
+    pub label: Option<String>,
     /// The extensions of the files, with the dot: `.rs`.
     pub extensions: Vec<String>,
+    /// The token that starts a comment of a line, if the language has one.
+    pub line_comment: Option<String>,
+    /// The tokens that start and end a block of comments, if it has them.
+    pub block_comment: Option<(String, String)>,
+    /// The file of the grammar of the language, relative to the folder of the
+    /// extension.
+    ///
+    /// It is a Wasm module: the file `mylang.wasm` holds the grammar of the
+    /// language `mylang`. Without it the language is still known — the files
+    /// are recognized and the comments are toggled — but the text is read as
+    /// plain text, because there is no grammar to read it with.
+    pub grammar: Option<String>,
+    /// The files of the queries that say what to highlight, relative to the
+    /// folder of the extension.
+    ///
+    /// They are tree-sitter queries: the same shape the queries of the
+    /// editor's own languages are written in. Their captures are added to the
+    /// ones of the language, so an extension colours more of the language
+    /// without taking the colour of what is already there away.
+    pub queries: Vec<String>,
 }
 
 /// A file of snippets an extension adds.
@@ -294,6 +321,39 @@ pub struct TaskDefinitionContribution {
     pub required: Vec<String>,
 }
 
+/// A language server an extension brings.
+///
+/// The shape is the one VS Code uses: the languages the server is for, the
+/// program that is the server, and the arguments it is started with.
+///
+/// The server is a **program of its own**: the editor starts it, talks to it
+/// over the protocol of the language server, and stops it when it is done.
+/// The program is in the folder of the extension.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LanguageServerContribution {
+    /// The id of the server: `publisher.name.something`.
+    ///
+    /// It is the name the person sees when the server is mentioned, and the
+    /// name that says which server it is when there is more than one.
+    pub id: String,
+    /// The name the person reads.
+    pub label: Option<String>,
+    /// The languages the server is for.
+    ///
+    /// They are the names the languages are known by: `rust`, or the name an
+    /// extension gives the language it brings.
+    pub languages: Vec<String>,
+    /// The program that is the server, relative to the folder of the extension.
+    pub program: String,
+    /// The arguments the server is started with.
+    pub args: Vec<String>,
+    /// The environment the server is started with.
+    ///
+    /// The environment of the editor is **not** given to it: the keys of the
+    /// person are in there, and a language server is not the person.
+    pub env: Vec<(String, String)>,
+}
+
 /// What an extension says about itself.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
@@ -360,6 +420,8 @@ pub struct Manifest {
     pub configurations: Vec<ConfigurationContribution>,
     /// The debuggers it adds.
     pub debuggers: Vec<DebuggerContribution>,
+    /// The language servers it brings.
+    pub language_servers: Vec<LanguageServerContribution>,
     /// The kinds of task it adds.
     pub task_definitions: Vec<TaskDefinitionContribution>,
 }
@@ -596,6 +658,7 @@ pub fn parse(text: &str) -> Loaded {
     let mut keybindings: Vec<KeybindingContribution> = Vec::new();
     let mut configurations: Vec<ConfigurationContribution> = Vec::new();
     let mut debuggers: Vec<DebuggerContribution> = Vec::new();
+    let mut language_servers: Vec<LanguageServerContribution> = Vec::new();
     let mut task_definitions: Vec<TaskDefinitionContribution> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut seen_views: BTreeSet<String> = BTreeSet::new();
@@ -836,7 +899,27 @@ pub fn parse(text: &str) -> Loaded {
                                     }
                                     languages.push(LanguageContribution {
                                         id: id.trim().to_owned(),
+                                        label: entry
+                                            .get("label")
+                                            .and_then(Value::as_str)
+                                            .map(str::trim)
+                                            .filter(|text| !text.is_empty())
+                                            .map(str::to_owned),
                                         extensions: list,
+                                        line_comment: entry
+                                            .get("lineComment")
+                                            .and_then(Value::as_str)
+                                            .map(str::trim)
+                                            .filter(|text| !text.is_empty())
+                                            .map(str::to_owned),
+                                        block_comment: read_a_block_comment(entry),
+                                        grammar: entry
+                                            .get("grammar")
+                                            .and_then(Value::as_str)
+                                            .map(str::trim)
+                                            .filter(|text| !text.is_empty())
+                                            .map(str::to_owned),
+                                        queries: read_the_query_paths(entry),
                                     });
                                 }
                                 _ => errors.push(format!(
@@ -1074,6 +1157,111 @@ pub fn parse(text: &str) -> Loaded {
                         errors.push(format!("扩展 {name} 的 contributes.debuggers 不是一个列表"))
                     }
                 }
+                match contributes.get("languageServers") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Array(items)) => {
+                        for (index, item) in items.iter().enumerate() {
+                            let number = index + 1;
+                            let Some(entry) = item.as_object() else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 条 contributes.languageServers 不是一个对象"
+                                ));
+                                continue;
+                            };
+                            let id = entry.get("id").and_then(Value::as_str).map(str::trim);
+                            let Some(id) = id.filter(|id| !id.is_empty()) else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 个语言服务器要有 id"
+                                ));
+                                continue;
+                            };
+                            let program = entry
+                                .get("program")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|program| !program.is_empty());
+                            let Some(program) = program else {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 个语言服务器 {id} 没有说它是哪个程序"
+                                ));
+                                continue;
+                            };
+                            let mut languages: Vec<String> = Vec::new();
+                            match entry.get("languages") {
+                                Some(Value::Array(items)) => {
+                                    for language in items {
+                                        let Some(language) = language.as_str() else {
+                                            errors.push(format!(
+                                                "扩展 {name} 的第 {number} 个语言服务器 {id} 的 languages 里有一个不是名字"
+                                            ));
+                                            continue;
+                                        };
+                                        let language = language.trim();
+                                        if !language.is_empty() && !languages.contains(&language.to_owned()) {
+                                            languages.push(language.to_owned());
+                                        }
+                                    }
+                                }
+                                Some(Value::String(language)) => {
+                                    let language = language.trim();
+                                    if !language.is_empty() {
+                                        languages.push(language.to_owned());
+                                    }
+                                }
+                                _ => {}
+                            }
+                            if languages.is_empty() {
+                                errors.push(format!(
+                                    "扩展 {name} 的第 {number} 个语言服务器 {id} 没有说是哪些语言的"
+                                ));
+                                continue;
+                            }
+                            let args = entry
+                                .get("args")
+                                .and_then(Value::as_array)
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::trim)
+                                        .filter(|argument| !argument.is_empty())
+                                        .map(str::to_owned)
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            let mut env: Vec<(String, String)> = Vec::new();
+                            if let Some(Value::Object(values)) = entry.get("env") {
+                                for (key, value) in values {
+                                    let Some(value) = value.as_str() else {
+                                        errors.push(format!(
+                                            "扩展 {name} 的第 {number} 个语言服务器 {id} 的 env 里的 {key} 不是文本"
+                                        ));
+                                        continue;
+                                    };
+                                    env.push((key.clone(), value.to_owned()));
+                                }
+                            }
+                            language_servers.push(LanguageServerContribution {
+                                id: id.to_owned(),
+                                label: entry
+                                    .get("label")
+                                    .and_then(Value::as_str)
+                                    .map(str::trim)
+                                    .filter(|label| !label.is_empty())
+                                    .map(str::to_owned),
+                                languages,
+                                program: program.to_owned(),
+                                args,
+                                env,
+                            });
+                        }
+                    }
+                    Some(_) => {
+                        errors.push(format!(
+                            "扩展 {name} 的 contributes.languageServers 不是一个列表"
+                        ))
+                    }
+                }
                 match contributes.get("taskDefinitions") {
                     None | Some(Value::Null) => {}
                     Some(Value::Array(items)) => {
@@ -1156,6 +1344,7 @@ pub fn parse(text: &str) -> Loaded {
             keybindings,
             configurations,
             debuggers,
+            language_servers,
             task_definitions,
         }),
         errors,
@@ -1282,6 +1471,47 @@ fn text_of(object: &serde_json::Map<String, Value>, key: &str) -> Option<String>
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(str::to_owned)
+}
+
+/// The two tokens that start and end a block of comments.
+///
+/// The shape is the one VS Code uses: `blockComment: ["/*", "*/"]`. A block
+/// that is only started and not ended is a mistake in the manifest, and it is
+/// said out loud rather than guessed at.
+fn read_a_block_comment(entry: &serde_json::Map<String, Value>) -> Option<(String, String)> {
+    let value = entry.get("blockComment")?;
+    let items = value.as_array()?;
+    if items.len() != 2 {
+        return None;
+    }
+    let begin = items[0].as_str()?.trim();
+    let end = items[1].as_str()?.trim();
+    if begin.is_empty() || end.is_empty() {
+        return None;
+    }
+    Some((begin.to_owned(), end.to_owned()))
+}
+
+/// The files of the queries of a language.
+///
+/// The shape is the one VS Code uses: `queries: ["highlights.scm"]` — one
+/// name or a list of them. A file that is not a string is skipped, and the
+/// rest are kept.
+fn read_the_query_paths(entry: &serde_json::Map<String, Value>) -> Vec<String> {
+    let Some(value) = entry.get("queries") else {
+        return Vec::new();
+    };
+    let items: Vec<&Value> = match value {
+        Value::Array(items) => items.iter().collect(),
+        one => vec![one],
+    };
+    items
+        .into_iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Whether the name is one an extension may have.

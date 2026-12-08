@@ -27,6 +27,14 @@ pub enum MarketState {
     Upgradable,
     /// It is being upgraded: the download is on its way.
     Upgrading,
+    /// It is in the editor, and the market has an **older** one.
+    ///
+    /// The person may take the extension back to that one: that is a
+    /// downgrade, and it is a thing of its own — it is never done by
+    /// accident, and the old one is put in place only when it is there.
+    Downgradable,
+    /// It is being downgraded: the download is on its way.
+    Downgrading,
 }
 
 /// One extension of a market, as the box shows it.
@@ -293,6 +301,36 @@ impl MarketBox {
         }
     }
 
+    /// Says that the extension is being taken back to an older version.
+    ///
+    /// It says whether that changed anything: an extension that cannot be
+    /// downgraded is left alone.
+    pub fn mark_downgrading(&mut self, id: &str) -> bool {
+        match self.items.iter_mut().find(|item| item.id == id) {
+            Some(item) if item.state == MarketState::Downgradable => {
+                item.state = MarketState::Downgrading;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Says that the downgrade did not happen.
+    ///
+    /// A download that failed has to be tried again, so the extension goes
+    /// back to being one that may be downgraded.
+    ///
+    /// It says whether that changed anything.
+    pub fn mark_not_downgrading(&mut self, id: &str) -> bool {
+        match self.items.iter_mut().find(|item| item.id == id) {
+            Some(item) if item.state == MarketState::Downgrading => {
+                item.state = MarketState::Downgradable;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Says that the extension is not being installed any more.
     ///
     /// A download that failed has to be tried again, so the extension goes
@@ -436,6 +474,29 @@ mod tests {
         assert!(
             !box_.mark_upgrading("codeweaver.one"),
             "an extension that is not there cannot be upgraded"
+        );
+        assert_eq!(box_.visible()[0].state, MarketState::NotInstalled);
+    }
+
+    #[test]
+    fn an_extension_that_may_be_downgraded_is_downgraded() {
+        let mut box_ = a_box();
+        box_.items[0].installed_version = Some("2.0.0".to_owned());
+        box_.items[0].state = MarketState::Downgradable;
+
+        assert!(box_.mark_downgrading("codeweaver.one"));
+        assert_eq!(box_.visible()[0].state, MarketState::Downgrading);
+        // A downgrade that failed may be tried again.
+        assert!(box_.mark_not_downgrading("codeweaver.one"));
+        assert_eq!(box_.visible()[0].state, MarketState::Downgradable);
+    }
+
+    #[test]
+    fn an_extension_that_is_not_downgradable_is_not_downgraded() {
+        let mut box_ = a_box();
+        assert!(
+            !box_.mark_downgrading("codeweaver.one"),
+            "an extension that is not there cannot be downgraded"
         );
         assert_eq!(box_.visible()[0].state, MarketState::NotInstalled);
     }

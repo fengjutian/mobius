@@ -501,6 +501,21 @@ struct StartingAgent {
     question: Option<String>,
 }
 
+/// What is being done to an extension that is being installed.
+///
+/// The three go the same way — a download on a thread of its own — but they
+/// are not the same thing: an upgrade takes the extension that is there and
+/// puts a newer one in its place, and a downgrade puts an older one there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InstallKind {
+    /// The extension is not there yet: it is put in.
+    Install,
+    /// The extension is there, and a newer one takes its place.
+    Upgrade,
+    /// The extension is there, and an older one takes its place.
+    Downgrade,
+}
+
 /// An extension that is being installed from a market.
 ///
 /// The install happens on a thread of its own: a market may be behind a
@@ -508,12 +523,8 @@ struct StartingAgent {
 struct InstallingExtension {
     /// The id of the extension that is being installed.
     id: String,
-    /// Whether it is being **upgraded** rather than installed.
-    ///
-    /// The two go the same way — a download on a thread of its own — but they
-    /// are not the same thing: an upgrade takes the extension that is there
-    /// and puts another one in its place.
-    upgrade: bool,
+    /// Which of the three it is: put in, brought up to date, or taken back.
+    kind: InstallKind,
     /// The extension that was installed and the market it came from, or the
     /// reason it could not be installed.
     result: Receiver<std::result::Result<(String, String), String>>,

@@ -39,15 +39,16 @@ pub use download::install_from_url;
 pub use install::{install, is_in, uninstall};
 pub use manifest::{
     ConfigurationContribution, Contribution, DebuggerContribution, GrammarContribution, Icon,
-    KeybindingContribution, LanguageContribution, Loaded as LoadedManifest, Manifest,
-    MenuContribution, Runtime, SIDEBAR_CONTAINER, SettingContribution, SnippetContribution,
-    TaskDefinitionContribution, ThemeContribution, VIEW_TITLE_MENU, ViewContribution, parse, read,
+    KeybindingContribution, LanguageContribution, LanguageServerContribution,
+    Loaded as LoadedManifest, Manifest, MenuContribution, Runtime, SIDEBAR_CONTAINER,
+    SettingContribution, SnippetContribution, TaskDefinitionContribution, ThemeContribution,
+    VIEW_TITLE_MENU, ViewContribution, parse, read,
 };
 pub use package::{install_from_zip, unpack_into};
 pub use registry::{
-    Entry as RegistryEntry, Index as RegistryIndex, install_from_registry, load as load_registry,
-    load_from_file as load_registry_from_file, load_from_url as load_registry_from_url,
-    parse as parse_registry, upgrade_from_registry,
+    Entry as RegistryEntry, Index as RegistryIndex, downgrade_from_registry, install_from_registry,
+    load as load_registry, load_from_file as load_registry_from_file,
+    load_from_url as load_registry_from_url, parse as parse_registry, upgrade_from_registry,
 };
 pub use store::{
     Loaded as LoadedStore, Store, forget_source, read as read_store, user_path,

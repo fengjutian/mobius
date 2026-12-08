@@ -568,7 +568,7 @@ impl NativeApplication {
         });
         self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
-            upgrade: false,
+            kind: InstallKind::Install,
             result,
         });
         self.status = Some(format!("正在从市场装扩展 {shown}…"));
@@ -591,26 +591,36 @@ impl NativeApplication {
                         if let Some(box_) = self.extensions_state.market_box.as_mut() {
                             box_.mark_installed(&installing.id);
                         }
-                        if installing.upgrade {
-                            self.status = Some(format!(
+                        self.status = Some(match installing.kind {
+                            InstallKind::Upgrade => format!(
                                 "扩展 {} 从市场 {market} 升好了：{place}{}",
                                 installing.id,
                                 self.extension_host_note()
-                            ));
-                        } else {
-                            self.status = Some(format!(
+                            ),
+                            InstallKind::Downgrade => format!(
+                                "扩展 {} 从市场 {market} 降好了：{place}{}",
+                                installing.id,
+                                self.extension_host_note()
+                            ),
+                            InstallKind::Install => format!(
                                 "扩展 {} 从市场 {market} 装好了：{place}{}",
                                 installing.id,
                                 self.extension_host_note()
-                            ));
-                        }
+                            ),
+                        });
                     }
                     Err(reason) => {
                         if let Some(box_) = self.extensions_state.market_box.as_mut() {
-                            if installing.upgrade {
-                                box_.mark_not_upgrading(&installing.id);
-                            } else {
-                                box_.mark_not_installing(&installing.id);
+                            match installing.kind {
+                                InstallKind::Upgrade => {
+                                    box_.mark_not_upgrading(&installing.id);
+                                }
+                                InstallKind::Downgrade => {
+                                    box_.mark_not_downgrading(&installing.id);
+                                }
+                                InstallKind::Install => {
+                                    box_.mark_not_installing(&installing.id);
+                                }
                             }
                         }
                         self.status = Some(reason);
@@ -623,19 +633,25 @@ impl NativeApplication {
             // anything.
             Err(TryRecvError::Disconnected) => {
                 let id = installing.id.clone();
-                let upgrade = installing.upgrade;
+                let kind = installing.kind;
                 self.extensions_state.installing_extension = None;
                 if let Some(box_) = self.extensions_state.market_box.as_mut() {
-                    if upgrade {
-                        box_.mark_not_upgrading(&id);
-                    } else {
-                        box_.mark_not_installing(&id);
+                    match kind {
+                        InstallKind::Upgrade => {
+                            box_.mark_not_upgrading(&id);
+                        }
+                        InstallKind::Downgrade => {
+                            box_.mark_not_downgrading(&id);
+                        }
+                        InstallKind::Install => {
+                            box_.mark_not_installing(&id);
+                        }
                     }
                 }
-                self.status = Some(if upgrade {
-                    "升扩展的线程没了，没有升成".to_owned()
-                } else {
-                    "装扩展的线程没了，没有装成".to_owned()
+                self.status = Some(match kind {
+                    InstallKind::Upgrade => "升扩展的线程没了，没有升成".to_owned(),
+                    InstallKind::Downgrade => "降扩展的线程没了，没有降成".to_owned(),
+                    InstallKind::Install => "装扩展的线程没了，没有装成".to_owned(),
                 });
                 true
             }
@@ -687,7 +703,7 @@ impl NativeApplication {
         });
         self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
-            upgrade: false,
+            kind: InstallKind::Install,
             result,
         });
         self.status = Some(format!("正在从市场 {said_market} 装扩展 {shown}…"));
@@ -750,10 +766,87 @@ impl NativeApplication {
         });
         self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
-            upgrade: true,
+            kind: InstallKind::Upgrade,
             result,
         });
         self.status = Some(format!("正在从市场 {said_market} 升扩展 {shown}…"));
+        true
+    }
+
+    /// Takes the extension of that id back to an older version, out of one
+    /// market.
+    ///
+    /// The market is the one the extension was picked in, and not the first
+    /// one that happens to have it: a person who picks an extension in a
+    /// market means that market.
+    ///
+    /// The work happens on a thread of its own, like the upgrading: a
+    /// market may be behind a network, and a window that waits for a
+    /// download is a window that does not answer.
+    pub(crate) fn downgrade_the_extension_of_a_market(&mut self, market: &str, id: &str) -> bool {
+        // One at a time: the answer of the first one would be lost if the
+        // second one took its place.
+        if let Some(going) = self.extensions_state.installing_extension.as_ref() {
+            self.status = Some(format!("扩展 {} 正在装或降级，等它完事", going.id));
+            return false;
+        }
+        let Some(folder) = self.the_extension_folder() else {
+            self.status = Some("找不到你的扩展目录，降不了扩展".to_owned());
+            return false;
+        };
+        let Some(store_path) = self.extensions_state.extension_store_path.clone().or_else(extensions::user_path)
+        else {
+            self.status = Some("找不到扩展的开关文件，降不了扩展".to_owned());
+            return false;
+        };
+        let Some(installed) = self.extensions_state.extensions
+            .iter()
+            .find(|one| one.manifest.id() == id)
+            .cloned()
+        else {
+            self.status = Some(format!("没有装着的扩展 {id}，降不了"));
+            return false;
+        };
+        // Which way it is going is said out loud: the person has to see the
+        // version it comes from and the one it goes back to.
+        let versions = self
+            .extensions_state
+            .market_box
+            .as_ref()
+            .and_then(|box_| box_.items().iter().find(|item| item.id == id))
+            .map(|item| (item.installed_version.clone(), item.version.clone()));
+        let market = market.to_owned();
+        let id = id.to_owned();
+        let shown = id.clone();
+        let said_market = market.clone();
+        let (sender, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let said = match extensions::downgrade_from_registry(
+                &market,
+                &id,
+                &folder,
+                &installed,
+                &store_path,
+            ) {
+                Ok(installed) => {
+                    let _ = sender.send(Ok((market.clone(), installed.folder.display().to_string())));
+                    return;
+                }
+                Err(reason) => reason,
+            };
+            let _ = sender.send(Err(said));
+        });
+        self.extensions_state.installing_extension = Some(InstallingExtension {
+            id: shown.clone(),
+            kind: InstallKind::Downgrade,
+            result,
+        });
+        self.status = Some(match versions {
+            Some((Some(old), new)) => {
+                format!("正在从市场 {said_market} 把扩展 {shown} 从 {old} 降回 {new}…")
+            }
+            _ => format!("正在从市场 {said_market} 降扩展 {shown}…"),
+        });
         true
     }
 
@@ -844,12 +937,15 @@ impl NativeApplication {
                             None => MarketState::NotInstalled,
                             Some(version) => {
                                 // The market has a **newer** one: the
-                                // extension may be brought up to date.
+                                // extension may be brought up to date. The
+                                // market has an **older** one: the extension
+                                // may be taken back to it.
                                 match (
                                     extensions::parse_version(&entry.version),
                                     extensions::parse_version(version),
                                 ) {
                                     (Ok(new), Ok(old)) if new > old => MarketState::Upgradable,
+                                    (Ok(new), Ok(old)) if new < old => MarketState::Downgradable,
                                     _ => MarketState::Installed,
                                 }
                             }
@@ -1155,6 +1251,9 @@ impl NativeApplication {
                     MarketState::Upgrading => {
                         self.status = Some(format!("扩展 {} 正在升级", item.name));
                     }
+                    MarketState::Downgrading => {
+                        self.status = Some(format!("扩展 {} 正在降级", item.name));
+                    }
                     MarketState::NotInstalled => {
                         box_.mark_installing(&item.id);
                         if !self.install_the_extension_of_a_market(&item.market, &item.id) {
@@ -1168,6 +1267,18 @@ impl NativeApplication {
                         box_.mark_upgrading(&item.id);
                         if !self.upgrade_the_extension_of_a_market(&item.market, &item.id) {
                             box_.mark_not_upgrading(&item.id);
+                        }
+                    }
+                    MarketState::Downgradable => {
+                        // The extension is there, and the market has an older
+                        // one: the older one is brought in, and the one that
+                        // is there is only taken away when it is. The person
+                        // picked this one with the Enter key, so it is not
+                        // done by accident — and the versions are said out
+                        // loud, so that it is said which way it goes.
+                        box_.mark_downgrading(&item.id);
+                        if !self.downgrade_the_extension_of_a_market(&item.market, &item.id) {
+                            box_.mark_not_downgrading(&item.id);
                         }
                     }
                 }

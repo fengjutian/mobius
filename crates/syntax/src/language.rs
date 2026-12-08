@@ -1,8 +1,20 @@
 //! The languages the editor knows how to highlight.
+//!
+//! The languages here are the **built-in** ones: the grammars are compiled
+//! into the binary, so they are always there and nothing has to be loaded.
+//!
+//! An extension can bring a language of its own. That one is not an item of
+//! this enum: it is in the [registry](crate::registry), and it is reached
+//! through a [`LanguageId`]. The two are connected by
+//! [`Language::id`]: the enum says which built-in language it is, and the
+//! id is the handle the rest of the editor holds.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use tree_sitter::Language as Grammar;
+
+use crate::registry::LanguageId;
 
 /// The queries of Rust.
 const RUST: &str = include_str!("../queries/rust.scm");
@@ -50,6 +62,40 @@ pub enum Language {
 }
 
 impl Language {
+    /// The name the language is known by: `rust`, `python`.
+    ///
+    /// This is the name that goes to the language server, and the name an
+    /// extension names its queries after. It is not the name the person
+    /// reads: that one is [`Language::name`].
+    ///
+    /// The name of TSX is `typescriptreact`, because that is the name the
+    /// protocol of the language server knows it by.
+    pub fn id_name(self) -> &'static str {
+        match self {
+            Language::Rust => "rust",
+            Language::Python => "python",
+            Language::JavaScript => "javascript",
+            Language::TypeScript => "typescript",
+            Language::Tsx => "typescriptreact",
+            Language::Json => "json",
+            Language::Yaml => "yaml",
+            Language::Html => "html",
+            Language::C => "c",
+            Language::Cpp => "cpp",
+            Language::Go => "go",
+            Language::Markdown => "markdown",
+        }
+    }
+
+    /// The handle of this language.
+    ///
+    /// The handle is what the rest of the editor holds, and it is the same
+    /// handle an extension's language has: the two are told apart by the
+    /// name, not by the type.
+    pub fn id(self) -> LanguageId {
+        LanguageId::of_builtin(self)
+    }
+
     /// The language of a file, by its name.
     ///
     /// Some files are named after the language they hold, and their name
@@ -146,6 +192,81 @@ impl Language {
             Language::Cpp => Grammar::new(tree_sitter_cpp::LANGUAGE),
             Language::Go => Grammar::new(tree_sitter_go::LANGUAGE),
             Language::Markdown => Grammar::new(tree_sitter_md::LANGUAGE),
+        }
+    }
+
+    /// All the languages the editor is built with.
+    ///
+    /// They are the ones the registry holds from the start: the editor has
+    /// them, and an extension does not take them away.
+    pub fn all() -> Vec<Language> {
+        vec![
+            Language::Rust,
+            Language::Python,
+            Language::JavaScript,
+            Language::TypeScript,
+            Language::Tsx,
+            Language::Json,
+            Language::Yaml,
+            Language::Html,
+            Language::C,
+            Language::Cpp,
+            Language::Go,
+            Language::Markdown,
+        ]
+    }
+
+    /// What this language is like, in the shape the registry holds.
+    ///
+    /// This is how a built-in language gets into the registry: it is the same
+    /// shape an extension's language has, so that the rest of the editor does
+    /// not have to tell the two apart.
+    pub fn as_info(self) -> crate::registry::LanguageInfo {
+        crate::registry::LanguageInfo {
+            name: Arc::from(self.id_name()),
+            label: Arc::from(self.name()),
+            extensions: self
+                .file_extensions()
+                .iter()
+                .map(|extension| Arc::from(*extension))
+                .collect(),
+            line_comment: self.line_comment().map(Arc::from),
+            block_comment: self
+                .block_comment()
+                .map(|(begin, end)| (Arc::from(begin), Arc::from(end))),
+            grammar: Some(self.grammar()),
+            queries: self
+                .queries()
+                .into_iter()
+                .map(|query| Arc::from(query))
+                .collect(),
+            tag_queries: self
+                .tag_queries()
+                .into_iter()
+                .map(|query| Arc::from(query))
+                .collect(),
+            extension: None,
+        }
+    }
+
+    /// The extensions of the files that are in this language, with the dot.
+    ///
+    /// The list is what the editor tells the file tree and the search panel
+    /// about, so that a file of this language is recognized as one.
+    pub fn file_extensions(self) -> &'static [&'static str] {
+        match self {
+            Language::Rust => &[".rs"],
+            Language::Python => &[".py", ".pyi"],
+            Language::JavaScript => &[".js", ".jsx", ".mjs", ".cjs"],
+            Language::TypeScript => &[".ts", ".mts", ".cts"],
+            Language::Tsx => &[".tsx"],
+            Language::Json => &[".json"],
+            Language::Yaml => &[".yaml", ".yml"],
+            Language::Html => &[".html", ".htm"],
+            Language::C => &[".c", ".h"],
+            Language::Cpp => &[".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"],
+            Language::Go => &[".go"],
+            Language::Markdown => &[".md", ".markdown"],
         }
     }
 

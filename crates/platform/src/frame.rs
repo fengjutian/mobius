@@ -2587,12 +2587,20 @@ pub(crate) fn push_market_box(
             MarketState::Installed => "装好了",
             MarketState::Upgradable => "可升级",
             MarketState::Upgrading => "正在升级…",
+            MarketState::Downgradable => "可降级",
+            MarketState::Downgrading => "正在降级…",
         };
         // The version that is installed and the version of the market are
         // written next to each other: a person has to see what the upgrade
-        // brings before they do it.
+        // or the downgrade brings before they do it.
         let version = match (&item.installed_version, item.state) {
-            (Some(old), MarketState::Upgradable | MarketState::Upgrading) => {
+            (
+                Some(old),
+                MarketState::Upgradable
+                | MarketState::Upgrading
+                | MarketState::Downgradable
+                | MarketState::Downgrading,
+            ) => {
                 format!("{old} → {}", item.version)
             }
             _ => item.version.clone(),
