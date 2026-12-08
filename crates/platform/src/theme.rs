@@ -81,7 +81,7 @@ pub struct Palette {
 }
 
 /// The colors of the parts of the window.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Window {
     /// The color the window is cleared with before anything is drawn on it.
     ///
@@ -498,817 +498,968 @@ impl Window {
     /// them are the editor's own — the editor draws a few things that VS Code
     /// draws in a different way — and those names start with `codeweaver.`.
     pub fn from_colors(colors: &BTreeMap<String, Color>) -> Window {
-        Window {
-            window_background: slot(
-                colors,
-                "codeweaver.window.background",
-                "editor.background",
-                rgb(12, 14, 18),
-            ),
-            title_bar_background: slot(
-                colors,
-                "titleBar.activeBackground",
-                "titleBar.background",
-                rgb(19, 22, 28),
-            ),
-            title_bar_border: slot(
-                colors,
-                "titleBar.border",
-                "editorGroup.border",
-                rgb(41, 46, 56),
-            ),
-            title_bar_foreground: slot(
-                colors,
-                "titleBar.inactiveForeground",
-                "titleBar.activeForeground",
-                rgb(184, 191, 204),
-            ),
-            title_bar_active_foreground: slot(
-                colors,
-                "titleBar.activeForeground",
-                "foreground",
-                rgb(237, 242, 250),
-            ),
+        let mut window = Window::default();
+        Self::the_frame_and_the_title_bar(&mut window, colors);
+        Self::the_activity_bar(&mut window, colors);
+        Self::the_side_bar(&mut window, colors);
+        Self::the_status_bar(&mut window, colors);
+        Self::the_bottom_panel(&mut window, colors);
+        Self::the_tab_bar(&mut window, colors);
+        Self::the_ground_of_the_text(&mut window, colors);
+        Self::the_selection_of_the_text(&mut window, colors);
+        Self::the_marks_of_the_text(&mut window, colors);
+        Self::the_marks_beside_the_text(&mut window, colors);
+        Self::the_lists(&mut window, colors);
+        Self::the_menus(&mut window, colors);
+        Self::the_boxes(&mut window, colors);
+        Self::the_focus(&mut window, colors);
+        Self::the_shades(&mut window, colors);
+        Self::the_text_of_the_window(&mut window, colors);
+        Self::the_minimap(&mut window, colors);
+        Self::the_breadcrumbs(&mut window, colors);
+        Self::the_gutter(&mut window, colors);
+        Self::the_kinds_of_file(&mut window, colors);
+        Self::the_repository(&mut window, colors);
+        window
+    }
 
-            activity_bar_background: slot(
-                colors,
-                "activityBar.background",
-                "sideBar.background",
-                rgb(4, 4, 5),
-            ),
-            activity_bar_border: slot(
-                colors,
-                "activityBar.border",
-                "sideBar.border",
-                rgb(9, 10, 12),
-            ),
-            activity_bar_foreground: slot(
-                colors,
-                "activityBar.foreground",
-                "icon.foreground",
-                rgb(148, 158, 179),
-            ),
-            activity_bar_active_foreground: slot(
-                colors,
-                "codeweaver.activityBar.activeForeground",
-                "activityBar.foreground",
-                rgb(235, 240, 247),
-            ),
-            activity_bar_active_border: slot(
-                colors,
-                "activityBar.activeBorder",
-                "focusBorder",
-                rgb(77, 148, 245),
-            ),
-            activity_bar_badge_background: slot(
-                colors,
-                "activityBarBadge.background",
-                "button.background",
-                rgb(77, 148, 245),
-            ),
-            activity_bar_badge_foreground: slot(
-                colors,
-                "activityBarBadge.foreground",
-                "foreground",
-                rgb(255, 255, 255),
-            ),
+    /// The frame of the window and the bar of the menu of the application.
+    fn the_frame_and_the_title_bar(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.window_background = slot(
+            colors,
+            "codeweaver.window.background",
+            "editor.background",
+            rgb(12, 14, 18),
+        );
+        window.title_bar_background = slot(
+            colors,
+            "titleBar.activeBackground",
+            "titleBar.background",
+            rgb(19, 22, 28),
+        );
+        window.title_bar_border = slot(
+            colors,
+            "titleBar.border",
+            "editorGroup.border",
+            rgb(41, 46, 56),
+        );
+        window.title_bar_foreground = slot(
+            colors,
+            "titleBar.inactiveForeground",
+            "titleBar.activeForeground",
+            rgb(184, 191, 204),
+        );
+        window.title_bar_active_foreground = slot(
+            colors,
+            "titleBar.activeForeground",
+            "foreground",
+            rgb(237, 242, 250),
+        );
+    }
 
-            side_bar_background: slot(
-                colors,
-                "sideBar.background",
-                "panel.background",
-                rgb(5, 5, 6),
-            ),
-            side_bar_border: slot(
-                colors,
-                "sideBar.border",
-                "editorGroup.border",
-                rgb(9, 10, 12),
-            ),
-            side_bar_foreground: slot(
-                colors,
-                "sideBar.foreground",
-                "foreground",
-                rgb(184, 194, 214),
-            ),
-            side_bar_title_foreground: slot(
-                colors,
-                "sideBarTitle.foreground",
-                "sideBar.foreground",
-                rgb(184, 194, 214),
-            ),
-            side_bar_directory_foreground: slot(
-                colors,
-                "codeweaver.sideBar.directoryForeground",
-                "sideBar.foreground",
-                rgb(194, 204, 224),
-            ),
-            side_bar_file_foreground: slot(
-                colors,
-                "codeweaver.sideBar.fileForeground",
-                "sideBar.foreground",
-                rgb(153, 163, 184),
-            ),
-            side_bar_detail_foreground: slot(
-                colors,
-                "codeweaver.sideBar.detailForeground",
-                "descriptionForeground",
-                rgb(115, 125, 145),
-            ),
+    /// The bar of the activities, on the left of the window.
+    fn the_activity_bar(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.activity_bar_background = slot(
+            colors,
+            "activityBar.background",
+            "sideBar.background",
+            rgb(4, 4, 5),
+        );
+        window.activity_bar_border = slot(
+            colors,
+            "activityBar.border",
+            "sideBar.border",
+            rgb(9, 10, 12),
+        );
+        window.activity_bar_foreground = slot(
+            colors,
+            "activityBar.foreground",
+            "icon.foreground",
+            rgb(148, 158, 179),
+        );
+        window.activity_bar_active_foreground = slot(
+            colors,
+            "codeweaver.activityBar.activeForeground",
+            "activityBar.foreground",
+            rgb(235, 240, 247),
+        );
+        window.activity_bar_active_border = slot(
+            colors,
+            "activityBar.activeBorder",
+            "focusBorder",
+            rgb(77, 148, 245),
+        );
+        window.activity_bar_badge_background = slot(
+            colors,
+            "activityBarBadge.background",
+            "button.background",
+            rgb(77, 148, 245),
+        );
+        window.activity_bar_badge_foreground = slot(
+            colors,
+            "activityBarBadge.foreground",
+            "foreground",
+            rgb(255, 255, 255),
+        );
+    }
 
-            status_bar_background: slot(
-                colors,
-                "statusBar.background",
-                "panel.background",
-                rgb(4, 4, 5),
-            ),
-            status_bar_foreground: slot(
-                colors,
-                "statusBar.foreground",
-                "foreground",
-                rgb(199, 209, 230),
-            ),
-            status_bar_border: slot(
-                colors,
-                "statusBar.border",
-                "panel.border",
-                rgb(9, 10, 12),
-            ),
-            status_bar_item_foreground: slot(
-                colors,
-                "statusBarItem.foreground",
-                "statusBar.foreground",
-                rgb(158, 168, 189),
-            ),
+    /// The side bar, between the bar of the activities and the text.
+    fn the_side_bar(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.side_bar_background = slot(
+            colors,
+            "sideBar.background",
+            "panel.background",
+            rgb(5, 5, 6),
+        );
+        window.side_bar_border = slot(
+            colors,
+            "sideBar.border",
+            "editorGroup.border",
+            rgb(9, 10, 12),
+        );
+        window.side_bar_foreground = slot(
+            colors,
+            "sideBar.foreground",
+            "foreground",
+            rgb(184, 194, 214),
+        );
+        window.side_bar_title_foreground = slot(
+            colors,
+            "sideBarTitle.foreground",
+            "sideBar.foreground",
+            rgb(184, 194, 214),
+        );
+        window.side_bar_directory_foreground = slot(
+            colors,
+            "codeweaver.sideBar.directoryForeground",
+            "sideBar.foreground",
+            rgb(194, 204, 224),
+        );
+        window.side_bar_file_foreground = slot(
+            colors,
+            "codeweaver.sideBar.fileForeground",
+            "sideBar.foreground",
+            rgb(153, 163, 184),
+        );
+        window.side_bar_detail_foreground = slot(
+            colors,
+            "codeweaver.sideBar.detailForeground",
+            "descriptionForeground",
+            rgb(115, 125, 145),
+        );
+    }
 
-            panel_background: slot(
-                colors,
-                "panel.background",
-                "sideBar.background",
-                rgb(14, 16, 21),
-            ),
-            panel_border: slot(
-                colors,
-                "panel.border",
-                "editorGroup.border",
-                rgb(41, 46, 56),
-            ),
-            panel_header_background: slot(
-                colors,
-                "codeweaver.panel.headerBackground",
-                "editorGroupHeader.tabsBackground",
-                rgb(28, 33, 43),
-            ),
-            panel_title_active_foreground: slot(
-                colors,
-                "panelTitle.activeForeground",
-                "foreground",
-                rgb(230, 235, 245),
-            ),
-            panel_title_inactive_foreground: slot(
-                colors,
-                "panelTitle.inactiveForeground",
-                "descriptionForeground",
-                rgb(133, 145, 168),
-            ),
+    /// The bar at the bottom of the window.
+    fn the_status_bar(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.status_bar_background = slot(
+            colors,
+            "statusBar.background",
+            "panel.background",
+            rgb(4, 4, 5),
+        );
+        window.status_bar_foreground = slot(
+            colors,
+            "statusBar.foreground",
+            "foreground",
+            rgb(199, 209, 230),
+        );
+        window.status_bar_border = slot(
+            colors,
+            "statusBar.border",
+            "panel.border",
+            rgb(9, 10, 12),
+        );
+        window.status_bar_item_foreground = slot(
+            colors,
+            "statusBarItem.foreground",
+            "statusBar.foreground",
+            rgb(158, 168, 189),
+        );
+    }
 
-            tab_bar_background: slot(
-                colors,
-                "editorGroupHeader.tabsBackground",
-                "sideBar.background",
-                rgb(5, 5, 6),
-            ),
-            tab_bar_border: slot(
-                colors,
-                "editorGroupHeader.tabsBorder",
-                "editorGroup.border",
-                rgb(9, 10, 12),
-            ),
-            tab_active_background: slot(
-                colors,
-                "tab.activeBackground",
-                "editor.background",
-                rgb(51, 59, 74),
-            ),
-            tab_active_foreground: slot(
-                colors,
-                "tab.activeForeground",
-                "foreground",
-                rgb(224, 230, 240),
-            ),
-            tab_inactive_background: slot(
-                colors,
-                "tab.inactiveBackground",
-                "editor.background",
-                rgb(8, 9, 11),
-            ),
-            tab_inactive_foreground: slot(
-                colors,
-                "tab.inactiveForeground",
-                "descriptionForeground",
-                rgb(148, 158, 179),
-            ),
-            tab_border: slot(
-                colors,
-                "tab.border",
-                "editorGroup.border",
-                rgb(9, 10, 12),
-            ),
+    /// The panel at the bottom of the window, and the tabs of its sections.
+    fn the_bottom_panel(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.panel_background = slot(
+            colors,
+            "panel.background",
+            "sideBar.background",
+            rgb(14, 16, 21),
+        );
+        window.panel_border = slot(
+            colors,
+            "panel.border",
+            "editorGroup.border",
+            rgb(41, 46, 56),
+        );
+        window.panel_header_background = slot(
+            colors,
+            "codeweaver.panel.headerBackground",
+            "editorGroupHeader.tabsBackground",
+            rgb(28, 33, 43),
+        );
+        window.panel_title_active_foreground = slot(
+            colors,
+            "panelTitle.activeForeground",
+            "foreground",
+            rgb(230, 235, 245),
+        );
+        window.panel_title_inactive_foreground = slot(
+            colors,
+            "panelTitle.inactiveForeground",
+            "descriptionForeground",
+            rgb(133, 145, 168),
+        );
+    }
 
-            editor_background: slot(
-                colors,
-                "editor.background",
-                "sideBar.background",
-                rgb(3, 3, 4),
-            ),
-            editor_foreground: slot(
-                colors,
-                "editor.foreground",
-                "foreground",
-                rgb(224, 230, 240),
-            ),
-            editor_line_number_foreground: slot(
-                colors,
-                "editorLineNumber.foreground",
-                "descriptionForeground",
-                rgb(92, 102, 122),
-            ),
-            editor_line_number_active_foreground: slot(
-                colors,
-                "editorLineNumber.activeForeground",
-                "editor.foreground",
-                rgb(209, 219, 237),
-            ),
-            editor_gutter_background: slot(
-                colors,
-                "editorGutter.background",
-                "editor.background",
-                rgb(25, 28, 35),
-            ),
-            editor_gutter_separator_background: slot(
-                colors,
-                "codeweaver.editor.gutterSeparatorBackground",
-                "editorGroup.border",
-                rgb(41, 46, 56),
-            ),
-            editor_selection_background: slot(
-                colors,
-                "editor.selectionBackground",
-                "editor.inactiveSelectionBackground",
-                rgb(51, 84, 140),
-            ),
-            editor_inactive_selection_background: slot(
-                colors,
-                "editor.inactiveSelectionBackground",
-                "editor.selectionBackground",
-                rgb(46, 77, 133),
-            ),
-            editor_cursor_foreground: slot(
-                colors,
-                "editorCursor.foreground",
-                "focusBorder",
-                rgb(77, 148, 245),
-            ),
-            editor_line_highlight_background: slot(
-                colors,
-                "editor.lineHighlightBackground",
-                "editor.background",
-                rgb(5, 6, 7),
-            ),
-            editor_indent_guide_background: slot(
-                colors,
-                "editorIndentGuide.background1",
-                "editorGutter.background",
-                rgb(12, 13, 16),
-            ),
-            editor_find_match_background: slot(
-                colors,
-                "editor.findMatchBackground",
-                "editor.findMatchHighlightBackground",
-                rgb(87, 74, 26),
-            ),
-            editor_find_match_highlight_background: slot(
-                colors,
-                "editor.findMatchHighlightBackground",
-                "editor.findMatchBackground",
-                rgb(148, 117, 28),
-            ),
-            editor_bracket_match_background: slot(
-                colors,
-                "editorBracketMatch.background",
-                "editorBracketMatch.border",
-                rgb(26, 115, 107),
-            ),
-            editor_bracket_match_border: slot(
-                colors,
-                "editorBracketMatch.border",
-                "editorBracketMatch.background",
-                rgb(26, 115, 107),
-            ),
-            editor_word_highlight_background: slot(
-                colors,
-                "editor.symbolHighlightBackground",
-                "editor.wordHighlightBackground",
-                rgb(52, 58, 70),
-            ),
-            editor_folded_foreground: slot(
-                colors,
-                "codeweaver.editor.foldedForeground",
-                "editorLineNumber.activeForeground",
-                rgb(133, 148, 173),
-            ),
-            editor_error_foreground: slot(
-                colors,
-                "editorError.foreground",
-                "errorForeground",
-                rgb(191, 26, 26),
-            ),
-            editor_warning_foreground: slot(
-                colors,
-                "editorWarning.foreground",
-                "warningForeground",
-                rgb(217, 140, 26),
-            ),
-            editor_info_foreground: slot(
-                colors,
-                "editorInfo.foreground",
-                "infoForeground",
-                rgb(51, 153, 217),
-            ),
-            editor_hint_foreground: slot(
-                colors,
-                "editorHint.foreground",
-                "descriptionForeground",
-                rgb(115, 179, 115),
-            ),
-            editor_light_bulb_foreground: slot(
-                colors,
-                "editorLightBulb.foreground",
-                "editorHint.foreground",
-                rgb(242, 191, 51),
-            ),
-            editor_breakpoint_foreground: slot(
-                colors,
-                "editorDebugIcon.breakpointForeground",
-                "errorForeground",
-                rgb(230, 89, 89),
-            ),
-            editor_breakpoint_conditional_foreground: slot(
-                colors,
-                "editorDebugIcon.breakpointConditionalForeground",
-                "warningForeground",
-                rgb(242, 173, 64),
-            ),
-            gutter_hit_count_foreground: slot(
-                colors,
-                "codeweaver.gutter.hitCountForeground",
-                "descriptionForeground",
-                rgb(230, 148, 122),
-            ),
-            tab_close_foreground: slot(
-                colors,
-                "codeweaver.tab.closeForeground",
-                "tab.inactiveForeground",
-                rgb(140, 153, 178),
-            ),
-            diff_removed_foreground: slot(
-                colors,
-                "codeweaver.diff.removedForeground",
-                "gitDeleted",
-                rgb(250, 166, 168),
-            ),
-            diff_added_foreground: slot(
-                colors,
-                "codeweaver.diff.addedForeground",
-                "gitAdded",
-                rgb(161, 230, 184),
-            ),
-            accent_bright: slot(
-                colors,
-                "codeweaver.accent.bright",
-                "focusBorder",
-                rgb(107, 173, 255),
-            ),
+    /// The row of the tabs of the files.
+    fn the_tab_bar(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.tab_bar_background = slot(
+            colors,
+            "editorGroupHeader.tabsBackground",
+            "sideBar.background",
+            rgb(5, 5, 6),
+        );
+        window.tab_bar_border = slot(
+            colors,
+            "editorGroupHeader.tabsBorder",
+            "editorGroup.border",
+            rgb(9, 10, 12),
+        );
+        window.tab_active_background = slot(
+            colors,
+            "tab.activeBackground",
+            "editor.background",
+            rgb(51, 59, 74),
+        );
+        window.tab_active_foreground = slot(
+            colors,
+            "tab.activeForeground",
+            "foreground",
+            rgb(224, 230, 240),
+        );
+        window.tab_inactive_background = slot(
+            colors,
+            "tab.inactiveBackground",
+            "editor.background",
+            rgb(8, 9, 11),
+        );
+        window.tab_inactive_foreground = slot(
+            colors,
+            "tab.inactiveForeground",
+            "descriptionForeground",
+            rgb(148, 158, 179),
+        );
+        window.tab_border = slot(
+            colors,
+            "tab.border",
+            "editorGroup.border",
+            rgb(9, 10, 12),
+        );
+    }
 
-            list_background: slot(
-                colors,
-                "codeweaver.list.background",
-                "sideBar.background",
-                rgb(26, 31, 41),
-            ),
-            list_foreground: slot(
-                colors,
-                "list.foreground",
-                "foreground",
-                rgb(219, 227, 240),
-            ),
-            list_active_selection_background: slot(
-                colors,
-                "list.activeSelectionBackground",
-                "list.inactiveSelectionBackground",
-                rgb(46, 77, 133),
-            ),
-            list_active_selection_foreground: slot(
-                colors,
-                "list.activeSelectionForeground",
-                "list.foreground",
-                rgb(219, 227, 240),
-            ),
-            list_inactive_selection_background: slot(
-                colors,
-                "list.inactiveSelectionBackground",
-                "list.activeSelectionBackground",
-                rgb(46, 77, 133),
-            ),
-            list_hover_background: slot(
-                colors,
-                "list.hoverBackground",
-                "codeweaver.list.background",
-                rgb(26, 31, 41),
-            ),
-            list_drop_background: slot(
-                colors,
-                "list.dropBackground",
-                "list.activeSelectionBackground",
-                rgb(36, 66, 116),
-            ),
-            list_error_foreground: slot(
-                colors,
-                "list.errorForeground",
-                "errorForeground",
-                rgb(230, 89, 89),
-            ),
-            list_warning_foreground: slot(
-                colors,
-                "list.warningForeground",
-                "warningForeground",
-                rgb(242, 173, 64),
-            ),
+    /// The ground of the text and the gutter beside it.
+    fn the_ground_of_the_text(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.editor_background = slot(
+            colors,
+            "editor.background",
+            "sideBar.background",
+            rgb(3, 3, 4),
+        );
+        window.editor_foreground = slot(
+            colors,
+            "editor.foreground",
+            "foreground",
+            rgb(224, 230, 240),
+        );
+        window.editor_line_number_foreground = slot(
+            colors,
+            "editorLineNumber.foreground",
+            "descriptionForeground",
+            rgb(92, 102, 122),
+        );
+        window.editor_line_number_active_foreground = slot(
+            colors,
+            "editorLineNumber.activeForeground",
+            "editor.foreground",
+            rgb(209, 219, 237),
+        );
+        window.editor_gutter_background = slot(
+            colors,
+            "editorGutter.background",
+            "editor.background",
+            rgb(25, 28, 35),
+        );
+        window.editor_gutter_separator_background = slot(
+            colors,
+            "codeweaver.editor.gutterSeparatorBackground",
+            "editorGroup.border",
+            rgb(41, 46, 56),
+        );
+    }
 
-            menu_background: slot(
-                colors,
-                "menu.background",
-                "editorWidget.background",
-                rgb(26, 28, 36),
-            ),
-            menu_foreground: slot(
-                colors,
-                "menu.foreground",
-                "foreground",
-                rgb(224, 230, 242),
-            ),
-            menu_border: slot(
-                colors,
-                "menu.border",
-                "widget.border",
-                rgb(64, 69, 82),
-            ),
-            menu_selection_background: slot(
-                colors,
-                "menu.selectionBackground",
-                "list.activeSelectionBackground",
-                rgb(46, 79, 122),
-            ),
-            menu_selection_foreground: slot(
-                colors,
-                "menu.selectionForeground",
-                "menu.foreground",
-                rgb(255, 255, 255),
-            ),
-            menu_separator_background: slot(
-                colors,
-                "menu.separatorBackground",
-                "menu.border",
-                rgb(56, 61, 74),
-            ),
-            menu_key_foreground: slot(
-                colors,
-                "codeweaver.menu.keyForeground",
-                "menu.foreground",
-                rgb(133, 145, 168),
-            ),
-            disabled_foreground: slot(
-                colors,
-                "disabledForeground",
-                "descriptionForeground",
-                rgb(133, 145, 168),
-            ),
+    /// The selection, the caret and the places that are found in it.
+    fn the_selection_of_the_text(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.editor_selection_background = slot(
+            colors,
+            "editor.selectionBackground",
+            "editor.inactiveSelectionBackground",
+            rgb(51, 84, 140),
+        );
+        window.editor_inactive_selection_background = slot(
+            colors,
+            "editor.inactiveSelectionBackground",
+            "editor.selectionBackground",
+            rgb(46, 77, 133),
+        );
+        window.editor_cursor_foreground = slot(
+            colors,
+            "editorCursor.foreground",
+            "focusBorder",
+            rgb(77, 148, 245),
+        );
+        window.editor_line_highlight_background = slot(
+            colors,
+            "editor.lineHighlightBackground",
+            "editor.background",
+            rgb(5, 6, 7),
+        );
+        window.editor_indent_guide_background = slot(
+            colors,
+            "editorIndentGuide.background1",
+            "editorGutter.background",
+            rgb(12, 13, 16),
+        );
+        window.editor_find_match_background = slot(
+            colors,
+            "editor.findMatchBackground",
+            "editor.findMatchHighlightBackground",
+            rgb(87, 74, 26),
+        );
+        window.editor_find_match_highlight_background = slot(
+            colors,
+            "editor.findMatchHighlightBackground",
+            "editor.findMatchBackground",
+            rgb(148, 117, 28),
+        );
+        window.editor_bracket_match_background = slot(
+            colors,
+            "editorBracketMatch.background",
+            "editorBracketMatch.border",
+            rgb(26, 115, 107),
+        );
+        window.editor_bracket_match_border = slot(
+            colors,
+            "editorBracketMatch.border",
+            "editorBracketMatch.background",
+            rgb(26, 115, 107),
+        );
+    }
 
-            widget_background: slot(
-                colors,
-                "editorWidget.background",
-                "dropdown.background",
-                rgb(28, 31, 41),
-            ),
-            widget_border: slot(
-                colors,
-                "editorSuggestWidget.border",
-                "widget.border",
-                rgb(61, 69, 87),
-            ),
-            input_background: slot(
-                colors,
-                "input.background",
-                "dropdown.background",
-                rgb(15, 18, 23),
-            ),
-            input_foreground: slot(
-                colors,
-                "input.foreground",
-                "foreground",
-                rgb(219, 227, 240),
-            ),
-            input_border: slot(
-                colors,
-                "input.border",
-                "dropdown.border",
-                rgb(46, 51, 64),
-            ),
-            input_placeholder_foreground: slot(
-                colors,
-                "input.placeholderForeground",
-                "descriptionForeground",
-                rgb(133, 145, 168),
-            ),
-            button_background: slot(
-                colors,
-                "button.background",
-                "focusBorder",
-                rgb(77, 148, 245),
-            ),
-            button_foreground: slot(
-                colors,
-                "button.foreground",
-                "foreground",
-                rgb(255, 255, 255),
-            ),
-            quick_input_background: slot(
-                colors,
-                "quickInput.background",
-                "editorWidget.background",
-                rgb(26, 28, 38),
-            ),
-            quick_input_foreground: slot(
-                colors,
-                "quickInput.foreground",
-                "foreground",
-                rgb(219, 227, 240),
-            ),
-            quick_input_list_focus_background: slot(
-                colors,
-                "quickInputList.focusBackground",
-                "list.activeSelectionBackground",
-                rgb(46, 77, 133),
-            ),
-            quick_input_list_focus_foreground: slot(
-                colors,
-                "quickInputList.focusForeground",
-                "list.activeSelectionForeground",
-                rgb(219, 227, 240),
-            ),
+    /// The marks that stand for what the server found in the text.
+    fn the_marks_of_the_text(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.editor_word_highlight_background = slot(
+            colors,
+            "editor.symbolHighlightBackground",
+            "editor.wordHighlightBackground",
+            rgb(52, 58, 70),
+        );
+        window.editor_folded_foreground = slot(
+            colors,
+            "codeweaver.editor.foldedForeground",
+            "editorLineNumber.activeForeground",
+            rgb(133, 148, 173),
+        );
+        window.editor_error_foreground = slot(
+            colors,
+            "editorError.foreground",
+            "errorForeground",
+            rgb(191, 26, 26),
+        );
+        window.editor_warning_foreground = slot(
+            colors,
+            "editorWarning.foreground",
+            "warningForeground",
+            rgb(217, 140, 26),
+        );
+        window.editor_info_foreground = slot(
+            colors,
+            "editorInfo.foreground",
+            "infoForeground",
+            rgb(51, 153, 217),
+        );
+        window.editor_hint_foreground = slot(
+            colors,
+            "editorHint.foreground",
+            "descriptionForeground",
+            rgb(115, 179, 115),
+        );
+        window.editor_light_bulb_foreground = slot(
+            colors,
+            "editorLightBulb.foreground",
+            "editorHint.foreground",
+            rgb(242, 191, 51),
+        );
+        window.editor_breakpoint_foreground = slot(
+            colors,
+            "editorDebugIcon.breakpointForeground",
+            "errorForeground",
+            rgb(230, 89, 89),
+        );
+        window.editor_breakpoint_conditional_foreground = slot(
+            colors,
+            "editorDebugIcon.breakpointConditionalForeground",
+            "warningForeground",
+            rgb(242, 173, 64),
+        );
+    }
 
-            focus_border: slot(
-                colors,
-                "focusBorder",
-                "button.background",
-                rgb(77, 148, 245),
-            ),
+    /// The marks that stand beside the text, and the accent of the editor.
+    fn the_marks_beside_the_text(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.gutter_hit_count_foreground = slot(
+            colors,
+            "codeweaver.gutter.hitCountForeground",
+            "descriptionForeground",
+            rgb(230, 148, 122),
+        );
+        window.tab_close_foreground = slot(
+            colors,
+            "codeweaver.tab.closeForeground",
+            "tab.inactiveForeground",
+            rgb(140, 153, 178),
+        );
+        window.diff_removed_foreground = slot(
+            colors,
+            "codeweaver.diff.removedForeground",
+            "gitDeleted",
+            rgb(250, 166, 168),
+        );
+        window.diff_added_foreground = slot(
+            colors,
+            "codeweaver.diff.addedForeground",
+            "gitAdded",
+            rgb(161, 230, 184),
+        );
+        window.accent_bright = slot(
+            colors,
+            "codeweaver.accent.bright",
+            "focusBorder",
+            rgb(107, 173, 255),
+        );
+    }
 
-            foreground: slot(
-                colors,
-                "foreground",
-                "editor.foreground",
-                rgb(219, 227, 240),
-            ),
-            description_foreground: slot(
-                colors,
-                "descriptionForeground",
-                "editor.foreground",
-                rgb(133, 145, 168),
-            ),
-            error_foreground: slot(
-                colors,
-                "errorForeground",
-                "editorError.foreground",
-                rgb(230, 89, 89),
-            ),
-            warning_foreground: slot(
-                colors,
-                "warningForeground",
-                "editorWarning.foreground",
-                rgb(242, 173, 64),
-            ),
-            success_foreground: slot(
-                colors,
-                "successForeground",
-                "gitDecoration.addedResourceForeground",
-                rgb(107, 199, 143),
-            ),
-            info_foreground: slot(
-                colors,
-                "infoForeground",
-                "editorInfo.foreground",
-                rgb(77, 148, 245),
-            ),
-            icon_foreground: slot(
-                colors,
-                "icon.foreground",
-                "foreground",
-                rgb(219, 227, 240),
-            ),
+    /// The lists: the files of the project, the results of a search, the changes of the repository, the symbols of the project.
+    fn the_lists(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.list_background = slot(
+            colors,
+            "codeweaver.list.background",
+            "sideBar.background",
+            rgb(26, 31, 41),
+        );
+        window.list_foreground = slot(
+            colors,
+            "list.foreground",
+            "foreground",
+            rgb(219, 227, 240),
+        );
+        window.list_active_selection_background = slot(
+            colors,
+            "list.activeSelectionBackground",
+            "list.inactiveSelectionBackground",
+            rgb(46, 77, 133),
+        );
+        window.list_active_selection_foreground = slot(
+            colors,
+            "list.activeSelectionForeground",
+            "list.foreground",
+            rgb(219, 227, 240),
+        );
+        window.list_inactive_selection_background = slot(
+            colors,
+            "list.inactiveSelectionBackground",
+            "list.activeSelectionBackground",
+            rgb(46, 77, 133),
+        );
+        window.list_hover_background = slot(
+            colors,
+            "list.hoverBackground",
+            "codeweaver.list.background",
+            rgb(26, 31, 41),
+        );
+        window.list_drop_background = slot(
+            colors,
+            "list.dropBackground",
+            "list.activeSelectionBackground",
+            rgb(36, 66, 116),
+        );
+        window.list_error_foreground = slot(
+            colors,
+            "list.errorForeground",
+            "errorForeground",
+            rgb(230, 89, 89),
+        );
+        window.list_warning_foreground = slot(
+            colors,
+            "list.warningForeground",
+            "warningForeground",
+            rgb(242, 173, 64),
+        );
+    }
 
-            text_strong: slot(
-                colors,
-                "codeweaver.text.strong",
-                "foreground",
-                rgb(230, 237, 250),
-            ),
-            text_primary: slot(
-                colors,
-                "codeweaver.text.primary",
-                "editor.foreground",
-                rgb(224, 230, 240),
-            ),
-            text_bright: slot(
-                colors,
-                "codeweaver.text.bright",
-                "list.foreground",
-                rgb(219, 227, 240),
-            ),
-            text_soft: slot(
-                colors,
-                "codeweaver.text.soft",
-                "editorLineNumber.activeForeground",
-                rgb(209, 219, 237),
-            ),
-            text_quiet: slot(
-                colors,
-                "codeweaver.text.quiet",
-                "descriptionForeground",
-                rgb(173, 186, 207),
-            ),
-            text_muted: slot(
-                colors,
-                "codeweaver.text.muted",
-                "statusBarItem.foreground",
-                rgb(158, 168, 189),
-            ),
-            text_dim: slot(
-                colors,
-                "codeweaver.text.dim",
-                "descriptionForeground",
-                rgb(140, 150, 168),
-            ),
-            text_faint: slot(
-                colors,
-                "codeweaver.text.faint",
-                "disabledForeground",
-                rgb(115, 125, 145),
-            ),
-            text_ghost: slot(
-                colors,
-                "codeweaver.text.ghost",
-                "disabledForeground",
-                rgb(97, 105, 122),
-            ),
-            code_lens_foreground: slot(
-                colors,
-                "editorCodeLens.foreground",
-                "codeweaver.text.dim",
-                rgb(140, 150, 168),
-            ),
+    /// The menus that open over the window.
+    fn the_menus(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.menu_background = slot(
+            colors,
+            "menu.background",
+            "editorWidget.background",
+            rgb(26, 28, 36),
+        );
+        window.menu_foreground = slot(
+            colors,
+            "menu.foreground",
+            "foreground",
+            rgb(224, 230, 242),
+        );
+        window.menu_border = slot(
+            colors,
+            "menu.border",
+            "widget.border",
+            rgb(64, 69, 82),
+        );
+        window.menu_selection_background = slot(
+            colors,
+            "menu.selectionBackground",
+            "list.activeSelectionBackground",
+            rgb(46, 79, 122),
+        );
+        window.menu_selection_foreground = slot(
+            colors,
+            "menu.selectionForeground",
+            "menu.foreground",
+            rgb(255, 255, 255),
+        );
+        window.menu_separator_background = slot(
+            colors,
+            "menu.separatorBackground",
+            "menu.border",
+            rgb(56, 61, 74),
+        );
+        window.menu_key_foreground = slot(
+            colors,
+            "codeweaver.menu.keyForeground",
+            "menu.foreground",
+            rgb(133, 145, 168),
+        );
+        window.disabled_foreground = slot(
+            colors,
+            "disabledForeground",
+            "descriptionForeground",
+            rgb(133, 145, 168),
+        );
+    }
 
-            minimap_background: slot(
-                colors,
-                "minimap.background",
-                "editor.background",
-                rgb(16, 18, 24),
-            ),
-            minimap_line: slot(
-                colors,
-                "codeweaver.minimap.line",
-                "editorLineNumber.foreground",
-                rgb(71, 79, 97),
-            ),
-            minimap_visible_line: slot(
-                colors,
-                "codeweaver.minimap.visibleLine",
-                "editor.foreground",
-                rgb(133, 143, 163),
-            ),
-            minimap_slider: slot(
-                colors,
-                "minimapSlider.background",
-                "editorSuggestWidget.border",
-                rgb(87, 102, 128),
-            ),
+    /// The boxes that ask a question, and the panels that cover the window.
+    fn the_boxes(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.widget_background = slot(
+            colors,
+            "editorWidget.background",
+            "dropdown.background",
+            rgb(28, 31, 41),
+        );
+        window.widget_border = slot(
+            colors,
+            "editorSuggestWidget.border",
+            "widget.border",
+            rgb(61, 69, 87),
+        );
+        window.input_background = slot(
+            colors,
+            "input.background",
+            "dropdown.background",
+            rgb(15, 18, 23),
+        );
+        window.input_foreground = slot(
+            colors,
+            "input.foreground",
+            "foreground",
+            rgb(219, 227, 240),
+        );
+        window.input_border = slot(
+            colors,
+            "input.border",
+            "dropdown.border",
+            rgb(46, 51, 64),
+        );
+        window.input_placeholder_foreground = slot(
+            colors,
+            "input.placeholderForeground",
+            "descriptionForeground",
+            rgb(133, 145, 168),
+        );
+        window.button_background = slot(
+            colors,
+            "button.background",
+            "focusBorder",
+            rgb(77, 148, 245),
+        );
+        window.button_foreground = slot(
+            colors,
+            "button.foreground",
+            "foreground",
+            rgb(255, 255, 255),
+        );
+        window.quick_input_background = slot(
+            colors,
+            "quickInput.background",
+            "editorWidget.background",
+            rgb(26, 28, 38),
+        );
+        window.quick_input_foreground = slot(
+            colors,
+            "quickInput.foreground",
+            "foreground",
+            rgb(219, 227, 240),
+        );
+        window.quick_input_list_focus_background = slot(
+            colors,
+            "quickInputList.focusBackground",
+            "list.activeSelectionBackground",
+            rgb(46, 77, 133),
+        );
+        window.quick_input_list_focus_foreground = slot(
+            colors,
+            "quickInputList.focusForeground",
+            "list.activeSelectionForeground",
+            rgb(219, 227, 240),
+        );
+    }
 
-            breadcrumbs_background: slot(
-                colors,
-                "codeweaver.breadcrumbs.background",
-                "editorGroupHeader.tabsBackground",
-                rgb(4, 4, 5),
-            ),
-            breadcrumbs_border: slot(
-                colors,
-                "codeweaver.breadcrumbs.border",
-                "editorGroup.border",
-                rgb(9, 10, 12),
-            ),
-            breadcrumbs_folder_foreground: slot(
-                colors,
-                "codeweaver.breadcrumbs.folderForeground",
-                "descriptionForeground",
-                rgb(133, 143, 163),
-            ),
-            breadcrumbs_file_foreground: slot(
-                colors,
-                "codeweaver.breadcrumbs.fileForeground",
-                "editor.foreground",
-                rgb(209, 219, 237),
-            ),
-            breadcrumbs_separator_foreground: slot(
-                colors,
-                "codeweaver.breadcrumbs.separatorForeground",
-                "descriptionForeground",
-                rgb(97, 105, 122),
-            ),
+    /// The frame that says what has the keyboard.
+    fn the_focus(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.focus_border = slot(
+            colors,
+            "focusBorder",
+            "button.background",
+            rgb(77, 148, 245),
+        );
+    }
 
-            gutter_arrow_foreground: slot(
-                colors,
-                "codeweaver.gutter.arrowForeground",
-                "editorLineNumber.activeForeground",
-                rgb(140, 153, 179),
-            ),
+    /// The words the editor says about what it is doing.
+    fn the_shades(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.foreground = slot(
+            colors,
+            "foreground",
+            "editor.foreground",
+            rgb(219, 227, 240),
+        );
+        window.description_foreground = slot(
+            colors,
+            "descriptionForeground",
+            "editor.foreground",
+            rgb(133, 145, 168),
+        );
+        window.error_foreground = slot(
+            colors,
+            "errorForeground",
+            "editorError.foreground",
+            rgb(230, 89, 89),
+        );
+        window.warning_foreground = slot(
+            colors,
+            "warningForeground",
+            "editorWarning.foreground",
+            rgb(242, 173, 64),
+        );
+        window.success_foreground = slot(
+            colors,
+            "successForeground",
+            "gitDecoration.addedResourceForeground",
+            rgb(107, 199, 143),
+        );
+        window.info_foreground = slot(
+            colors,
+            "infoForeground",
+            "editorInfo.foreground",
+            rgb(77, 148, 245),
+        );
+        window.icon_foreground = slot(
+            colors,
+            "icon.foreground",
+            "foreground",
+            rgb(219, 227, 240),
+        );
+    }
 
-            file_icon_code: slot(
-                colors,
-                "codeweaver.fileIcon.code",
-                "charts.blue",
-                rgb(92, 163, 242),
-            ),
-            file_icon_setting: slot(
-                colors,
-                "codeweaver.fileIcon.setting",
-                "charts.orange",
-                rgb(242, 179, 77),
-            ),
-            file_icon_text: slot(
-                colors,
-                "codeweaver.fileIcon.text",
-                "charts.green",
-                rgb(112, 199, 143),
-            ),
-            file_icon_picture: slot(
-                colors,
-                "codeweaver.fileIcon.picture",
-                "charts.purple",
-                rgb(209, 128, 219),
-            ),
-            file_icon_workspace: slot(
-                colors,
-                "codeweaver.fileIcon.workspace",
-                "charts.blue",
-                rgb(102, 199, 204),
-            ),
-            file_icon_other: slot(
-                colors,
-                "codeweaver.fileIcon.other",
-                "icon.foreground",
-                rgb(140, 150, 171),
-            ),
+    /// The shades of the text of the window.
+    fn the_text_of_the_window(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.text_strong = slot(
+            colors,
+            "codeweaver.text.strong",
+            "foreground",
+            rgb(230, 237, 250),
+        );
+        window.text_primary = slot(
+            colors,
+            "codeweaver.text.primary",
+            "editor.foreground",
+            rgb(224, 230, 240),
+        );
+        window.text_bright = slot(
+            colors,
+            "codeweaver.text.bright",
+            "list.foreground",
+            rgb(219, 227, 240),
+        );
+        window.text_soft = slot(
+            colors,
+            "codeweaver.text.soft",
+            "editorLineNumber.activeForeground",
+            rgb(209, 219, 237),
+        );
+        window.text_quiet = slot(
+            colors,
+            "codeweaver.text.quiet",
+            "descriptionForeground",
+            rgb(173, 186, 207),
+        );
+        window.text_muted = slot(
+            colors,
+            "codeweaver.text.muted",
+            "statusBarItem.foreground",
+            rgb(158, 168, 189),
+        );
+        window.text_dim = slot(
+            colors,
+            "codeweaver.text.dim",
+            "descriptionForeground",
+            rgb(140, 150, 168),
+        );
+        window.text_faint = slot(
+            colors,
+            "codeweaver.text.faint",
+            "disabledForeground",
+            rgb(115, 125, 145),
+        );
+        window.text_ghost = slot(
+            colors,
+            "codeweaver.text.ghost",
+            "disabledForeground",
+            rgb(97, 105, 122),
+        );
+        window.code_lens_foreground = slot(
+            colors,
+            "editorCodeLens.foreground",
+            "codeweaver.text.dim",
+            rgb(140, 150, 168),
+        );
+    }
 
-            git_added: slot(
-                colors,
-                "codeweaver.git.added",
-                "successForeground",
-                rgb(107, 199, 143),
-            ),
-            git_modified: slot(
-                colors,
-                "codeweaver.git.modified",
-                "warningForeground",
-                rgb(237, 189, 107),
-            ),
-            git_deleted: slot(
-                colors,
-                "codeweaver.git.deleted",
-                "errorForeground",
-                rgb(235, 143, 138),
-            ),
-            git_untracked: slot(
-                colors,
-                "codeweaver.git.untracked",
-                "successForeground",
-                rgb(133, 209, 148),
-            ),
-            git_remote: slot(
-                colors,
-                "codeweaver.git.remote",
-                "textLink.foreground",
-                rgb(158, 179, 219),
-            ),
-        }
+    /// The map of the file that is beside the text.
+    fn the_minimap(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.minimap_background = slot(
+            colors,
+            "minimap.background",
+            "editor.background",
+            rgb(16, 18, 24),
+        );
+        window.minimap_line = slot(
+            colors,
+            "codeweaver.minimap.line",
+            "editorLineNumber.foreground",
+            rgb(71, 79, 97),
+        );
+        window.minimap_visible_line = slot(
+            colors,
+            "codeweaver.minimap.visibleLine",
+            "editor.foreground",
+            rgb(133, 143, 163),
+        );
+        window.minimap_slider = slot(
+            colors,
+            "minimapSlider.background",
+            "editorSuggestWidget.border",
+            rgb(87, 102, 128),
+        );
+    }
+
+    /// The row of the path of the file, above the text.
+    fn the_breadcrumbs(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.breadcrumbs_background = slot(
+            colors,
+            "codeweaver.breadcrumbs.background",
+            "editorGroupHeader.tabsBackground",
+            rgb(4, 4, 5),
+        );
+        window.breadcrumbs_border = slot(
+            colors,
+            "codeweaver.breadcrumbs.border",
+            "editorGroup.border",
+            rgb(9, 10, 12),
+        );
+        window.breadcrumbs_folder_foreground = slot(
+            colors,
+            "codeweaver.breadcrumbs.folderForeground",
+            "descriptionForeground",
+            rgb(133, 143, 163),
+        );
+        window.breadcrumbs_file_foreground = slot(
+            colors,
+            "codeweaver.breadcrumbs.fileForeground",
+            "editor.foreground",
+            rgb(209, 219, 237),
+        );
+        window.breadcrumbs_separator_foreground = slot(
+            colors,
+            "codeweaver.breadcrumbs.separatorForeground",
+            "descriptionForeground",
+            rgb(97, 105, 122),
+        );
+    }
+
+    /// The arrow that folds a region of the text.
+    fn the_gutter(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.gutter_arrow_foreground = slot(
+            colors,
+            "codeweaver.gutter.arrowForeground",
+            "editorLineNumber.activeForeground",
+            rgb(140, 153, 179),
+        );
+    }
+
+    /// The marks of the kinds of file in the tree.
+    fn the_kinds_of_file(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.file_icon_code = slot(
+            colors,
+            "codeweaver.fileIcon.code",
+            "charts.blue",
+            rgb(92, 163, 242),
+        );
+        window.file_icon_setting = slot(
+            colors,
+            "codeweaver.fileIcon.setting",
+            "charts.orange",
+            rgb(242, 179, 77),
+        );
+        window.file_icon_text = slot(
+            colors,
+            "codeweaver.fileIcon.text",
+            "charts.green",
+            rgb(112, 199, 143),
+        );
+        window.file_icon_picture = slot(
+            colors,
+            "codeweaver.fileIcon.picture",
+            "charts.purple",
+            rgb(209, 128, 219),
+        );
+        window.file_icon_workspace = slot(
+            colors,
+            "codeweaver.fileIcon.workspace",
+            "charts.blue",
+            rgb(102, 199, 204),
+        );
+        window.file_icon_other = slot(
+            colors,
+            "codeweaver.fileIcon.other",
+            "icon.foreground",
+            rgb(140, 150, 171),
+        );
+    }
+
+    /// The colors of the changes of the repository.
+    fn the_repository(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+    ) {
+        window.git_added = slot(
+            colors,
+            "codeweaver.git.added",
+            "successForeground",
+            rgb(107, 199, 143),
+        );
+        window.git_modified = slot(
+            colors,
+            "codeweaver.git.modified",
+            "warningForeground",
+            rgb(237, 189, 107),
+        );
+        window.git_deleted = slot(
+            colors,
+            "codeweaver.git.deleted",
+            "errorForeground",
+            rgb(235, 143, 138),
+        );
+        window.git_untracked = slot(
+            colors,
+            "codeweaver.git.untracked",
+            "successForeground",
+            rgb(133, 209, 148),
+        );
+        window.git_remote = slot(
+            colors,
+            "codeweaver.git.remote",
+            "textLink.foreground",
+            rgb(158, 179, 219),
+        );
     }
 }
 

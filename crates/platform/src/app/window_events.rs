@@ -869,6 +869,49 @@ impl NativeApplication {
     /// The window is to be drawn again.
     pub(crate) fn on_the_redraw(&mut self, window: &Window, event_loop: &ActiveEventLoop) {
         self.pump_the_frame(window);
+        // The scene is built from the state of the editor: the state is
+        // read there, before the renderer is borrowed.
+        let Some((scene, scale_factor)) = self.the_scene_of_the_window(window) else {
+            return;
+        };
+        // The renderer is borrowed once more: the scene is drawn now.
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
+        match renderer.render(&scene, scale_factor) {
+            Ok(()) => {}
+            Err(RendererError::Surface(wgpu::SurfaceError::OutOfMemory)) => {
+                tracing::error!("GPU is out of memory; exiting");
+                event_loop.exit();
+            }
+            Err(error) => {
+                tracing::error!("frame rendering failed: {error}");
+            }
+        }
+        // The picture of the window, when it was asked for: the frame
+        // that is on the screen is drawn into a texture of its own,
+        // read back and written as a PNG.
+        if let Some(path) = self.dev_state.export_picture.take() {
+            match screenshot::save(renderer, &scene, scale_factor, &path) {
+                Ok(()) => {
+                    let said = format!("窗口已经存成 {}", path.display());
+                    tracing::info!("{said}");
+                    self.status = Some(said);
+                }
+                Err(error) => {
+                    tracing::error!("the picture of the window was not written: {error}");
+                    self.status = Some(format!("窗口存不成图片：{error}"));
+                }
+            }
+        }
+    }
+
+    /// The picture of the window, as the renderer draws it.
+    ///
+    /// The state of the editor is read here, before the renderer is
+    /// borrowed: the scene borrows the panes of the window, and the
+    /// renderer measures the text of them.
+    fn the_scene_of_the_window(&mut self, window: &Window) -> Option<(FrameScene, f64)> {
         // The status bar is read before the renderer is borrowed.
         let status = self.status_bar_text();
         // The lines of the developer panel are read before the
@@ -877,87 +920,19 @@ impl NativeApplication {
         // The output of the task is read before the renderer is
         // borrowed as well.
         let bottom_tab = self.visible_bottom_tab();
-        let task_panel = match bottom_tab {
-            Some(BottomTab::Output) if !self.tasks_state.task_title.is_empty() => Some(TaskPanel {
-                terminal: false,
-                terminal_cursor: None,
-                lines: &self.tasks_state.task_output.lines,
-                state: &self.tasks_state.task_output.state,
-                title: &self.tasks_state.task_title,
-                input: None,
-                focused: false,
-                terminals: &[],
-                active_terminal: 0,
-                shell_note: "",
-            }),
-            Some(BottomTab::Terminal) if !self.tasks_state.terminals.is_empty() => {
-                // The terminals are read as the field they are, and
-                // not through a method: the renderer is borrowed
-                // right after, and the two must not fight.
-                let terminals = &self.tasks_state.terminals;
-                let at = self.tasks_state.active_terminal;
-                match terminals.get(at) {
-                    Some(session) => Some(TaskPanel {
-                        terminal: true,
-                        terminal_cursor: session.cursor,
-                        lines: &session.output.lines,
-                        state: &session.output.state,
-                        title: "终端",
-                        input: None,
-                        focused: self.tasks_state.terminal_has_focus,
-                        terminals: &self.tasks_state.terminal_tabs,
-                        active_terminal: self.tasks_state.active_terminal,
-                        shell_note: &self.tasks_state.terminal_note,
-                    }),
-                    None => None,
-                }
-            }
-            _ => None,
-        };
+        let task_panel = the_task_panel_of_the_window(&self.tasks_state, bottom_tab);
         // The panel of the debugger is read before the renderer is
         // borrowed as well.
-        let debug_panel = self.debug_state.debug.as_ref().map(|debug| DebugPanel {
-            state: debug.state,
-            output: &debug.output,
-            variables: &debug.variables,
-            children: &debug.children,
-            threads: &debug.threads,
-            current_thread: Some(debug.thread_id),
-            frame: debug.frame.as_deref(),
-            frames: &debug.frames,
-            selected_frame: debug.selected_frame,
-            program: &debug.program,
-        });
-        // The breakpoints in the margin belong to the file that the
-        // column shows, so they are worked out with the columns.
-        let scale_factor = window.scale_factor();
-        // Where the parts of the window are, and what the side bar
-        // shows, are worked out before the renderer is borrowed.
-        let size = self.window_size(scale_factor);
-        let layout = self.window_layout(size);
-        let focus_bounds = if !self.window_focused || self.a_modal_is_open() {
-            None
-        } else if self.agent_state.agent_input_focused {
-            Some(layout.agent_panel)
-        } else if self.layout_state.activity_focus {
-            Some(layout.activity_bar)
-        } else if self.tasks_state.terminal_has_focus || self.console_receives_input() {
-            Some(layout.bottom_panel)
-        } else {
-            layout.column(self.groups.active()).map(|column| column.tab_bar)
-        };
-        let sidebar_rows = self.sidebar_rows(layout.sidebar_content());
-        let problems = if bottom_tab == Some(BottomTab::Problems) {
-            self.bottom_problem_rows(bottom_panel::content(layout.bottom_panel))
-        } else {
-            Vec::new()
-        };
-        // The title of the side bar is worked out before the renderer
-        // is borrowed, like the rows are.
-        let sidebar_title = self.sidebar_title();
-        // The buttons of the title bar are worked out before the
-        // renderer is borrowed, like the rows are.
-        let sidebar_actions = self.the_actions_of_the_title_bar();
+        let debug_panel = the_debug_panel_of_the_window(&self.debug_state);
+        let TheShapeOfTheWindow {
+            scale_factor,
+            layout,
+            focus_bounds,
+            sidebar_rows,
+            problems,
+            sidebar_title,
+            sidebar_actions,
+        } = self.the_shape_of_the_window(window, bottom_tab);
         // The title of the window says which file is on screen: two
         // editors open on the same machine are told apart by it.
         let title = self.window_title();
@@ -965,44 +940,20 @@ impl NativeApplication {
             window.set_title(&title);
             self.session_state.last_title = Some(title);
         }
-        let badges = self.badges();
-        // The views of the extensions are sections of the side bar:
-        // they are drawn on the activity bar after the editor's own.
-        let extension_views = self.the_view_sections();
-        // The columns of the window: each of them shows a file of its
-        // own. They are worked out before the renderer is borrowed.
-        let columns = self.columns_of_the_window();
-        let completion_is_current = self.language_state.completion.is_some()
-            && self.language_state.completion_origin == self.completion_target();
-        // The suggestion of the model belongs to the file that is on
-        // screen: it is worked out before the panes are borrowed.
-        let ghost_tab = front_tab(&self.groups);
-        let ghost = self
-            .inline
-            .ghost_text(ghost_tab, &self.panes[ghost_tab].editor)
-            .map(str::to_owned);
-        let Some(renderer) = self.renderer.as_mut() else {
-            return;
-        };
+        let ThePartsOfTheWindow {
+            badges,
+            extension_views,
+            columns,
+            completion_is_current,
+            ghost,
+        } = self.the_parts_of_the_window();
+        let renderer = self.renderer.as_mut()?;
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 {
-            return;
+            return None;
         }
         renderer.resize(size);
-        let prompt_text = self.panels_state.prompt.as_ref().map(|prompt| prompt.text());
-        let conflict = self.panels_state.conflicts.as_ref().map(|pending| ConflictView {
-            total: pending.merge.conflicts.len(),
-            selected: pending.selected,
-            items: pending
-                .merge
-                .conflicts
-                .iter()
-                .map(|conflict| ConflictItem {
-                    ours: conflict.ours.join(" / "),
-                    theirs: conflict.theirs.join(" / "),
-                })
-                .collect(),
-        });
+        let (prompt_text, conflict) = the_prompt_and_the_conflicts(&self.panels_state);
         // The title of the side bar is worked out before the scene is
         // built: the scene borrows the panes of the window.
         let scene = build_scene(
@@ -1087,31 +1038,85 @@ rename_preview: self.language_state.rename_preview.as_ref(),
                 conflicts: conflict,
             },
         );
-        match renderer.render(&scene, scale_factor) {
-            Ok(()) => {}
-            Err(RendererError::Surface(wgpu::SurfaceError::OutOfMemory)) => {
-                tracing::error!("GPU is out of memory; exiting");
-                event_loop.exit();
-            }
-            Err(error) => {
-                tracing::error!("frame rendering failed: {error}");
-            }
+        Some((scene, scale_factor))
+    }
+
+    /// The shape of the window: where its parts are, and what the side
+    /// bar shows.
+    ///
+    /// It is read before the renderer is borrowed, and the frame builder
+    /// is given it as it is.
+    fn the_shape_of_the_window(
+        &self,
+        window: &Window,
+        bottom_tab: Option<BottomTab>,
+    ) -> TheShapeOfTheWindow {
+        // The breakpoints in the margin belong to the file that the
+        // column shows, so they are worked out with the columns.
+        let scale_factor = window.scale_factor();
+        // Where the parts of the window are, and what the side bar
+        // shows, are worked out before the renderer is borrowed.
+        let size = self.window_size(scale_factor);
+        let layout = self.window_layout(size);
+        let focus_bounds = if !self.window_focused || self.a_modal_is_open() {
+            None
+        } else if self.agent_state.agent_input_focused {
+            Some(layout.agent_panel)
+        } else if self.layout_state.activity_focus {
+            Some(layout.activity_bar)
+        } else if self.tasks_state.terminal_has_focus || self.console_receives_input() {
+            Some(layout.bottom_panel)
+        } else {
+            layout.column(self.groups.active()).map(|column| column.tab_bar)
+        };
+        let sidebar_rows = self.sidebar_rows(layout.sidebar_content());
+        let problems = if bottom_tab == Some(BottomTab::Problems) {
+            self.bottom_problem_rows(bottom_panel::content(layout.bottom_panel))
+        } else {
+            Vec::new()
+        };
+        // The title of the side bar is worked out before the renderer
+        // is borrowed, like the rows are.
+        let sidebar_title = self.sidebar_title();
+        // The buttons of the title bar are worked out before the
+        // renderer is borrowed, like the rows are.
+        let sidebar_actions = self.the_actions_of_the_title_bar();
+        TheShapeOfTheWindow {
+            scale_factor,
+            layout,
+            focus_bounds,
+            sidebar_rows,
+            problems,
+            sidebar_title,
+            sidebar_actions,
         }
-        // The picture of the window, when it was asked for: the frame
-        // that is on the screen is drawn into a texture of its own,
-        // read back and written as a PNG.
-        if let Some(path) = self.dev_state.export_picture.take() {
-            match screenshot::save(renderer, &scene, scale_factor, &path) {
-                Ok(()) => {
-                    let said = format!("窗口已经存成 {}", path.display());
-                    tracing::info!("{said}");
-                    self.status = Some(said);
-                }
-                Err(error) => {
-                    tracing::error!("the picture of the window was not written: {error}");
-                    self.status = Some(format!("窗口存不成图片：{error}"));
-                }
-            }
+    }
+
+    /// The parts of the window that are not its shape: the numbers on the
+    /// activities, the columns of the files, and the text the model offers.
+    fn the_parts_of_the_window(&self) -> ThePartsOfTheWindow {
+        let badges = self.badges();
+        // The views of the extensions are sections of the side bar:
+        // they are drawn on the activity bar after the editor's own.
+        let extension_views = self.the_view_sections();
+        // The columns of the window: each of them shows a file of its
+        // own. They are worked out before the renderer is borrowed.
+        let columns = self.columns_of_the_window();
+        let completion_is_current = self.language_state.completion.is_some()
+            && self.language_state.completion_origin == self.completion_target();
+        // The suggestion of the model belongs to the file that is on
+        // screen: it is worked out before the panes are borrowed.
+        let ghost_tab = front_tab(&self.groups);
+        let ghost = self
+            .inline
+            .ghost_text(ghost_tab, &self.panes[ghost_tab].editor)
+            .map(str::to_owned);
+        ThePartsOfTheWindow {
+            badges,
+            extension_views,
+            columns,
+            completion_is_current,
+            ghost,
         }
     }
 
@@ -1159,4 +1164,128 @@ rename_preview: self.language_state.rename_preview.as_ref(),
         // run, once per change.
         self.log_the_status_if_it_changed();
     }
+}
+
+/// The shape of the window: where its parts are, and what the side bar
+/// shows.
+///
+/// It is read before the renderer is borrowed, and the frame builder is
+/// given it as it is.
+struct TheShapeOfTheWindow {
+    /// The scale the window is drawn at.
+    scale_factor: f64,
+    /// Where the parts of the window are.
+    layout: WindowLayout,
+    /// The part of the window that has the keyboard.
+    focus_bounds: Option<Rect>,
+    /// The rows of the side bar.
+    sidebar_rows: Vec<SideBarRow>,
+    /// The rows of the panel of the problems.
+    problems: Vec<SideBarRow>,
+    /// The title of the side bar.
+    sidebar_title: String,
+    /// The buttons of the title bar of the side bar.
+    sidebar_actions: Vec<sidebar::TitleAction>,
+}
+
+/// The parts of the window that are not its shape.
+struct ThePartsOfTheWindow {
+    /// The numbers that are drawn on the activities.
+    badges: Badges,
+    /// The sections that the extensions added to the side bar.
+    extension_views: Vec<Section>,
+    /// The columns of the files.
+    columns: Vec<ColumnData>,
+    /// Whether the list of the completions belongs to the file on screen.
+    completion_is_current: bool,
+    /// The text the model offers at the caret.
+    ghost: Option<String>,
+}
+
+/// The panel of the task that is at the bottom of the window.
+///
+/// The state of the tasks is borrowed, and not the window: the renderer
+/// is borrowed right after, and the two must not fight.
+fn the_task_panel_of_the_window(
+    tasks_state: &TasksState,
+    bottom_tab: Option<BottomTab>,
+) -> Option<TaskPanel<'_>> {
+    match bottom_tab {
+        Some(BottomTab::Output) if !tasks_state.task_title.is_empty() => Some(TaskPanel {
+            terminal: false,
+            terminal_cursor: None,
+            lines: &tasks_state.task_output.lines,
+            state: &tasks_state.task_output.state,
+            title: &tasks_state.task_title,
+            input: None,
+            focused: false,
+            terminals: &[],
+            active_terminal: 0,
+            shell_note: "",
+        }),
+        Some(BottomTab::Terminal) if !tasks_state.terminals.is_empty() => {
+            // The terminals are read as the field they are, and
+            // not through a method: the renderer is borrowed
+            // right after, and the two must not fight.
+            let terminals = &tasks_state.terminals;
+            let at = tasks_state.active_terminal;
+            terminals.get(at).map(|session| TaskPanel {
+                terminal: true,
+                terminal_cursor: session.cursor,
+                lines: &session.output.lines,
+                state: &session.output.state,
+                title: "终端",
+                input: None,
+                focused: tasks_state.terminal_has_focus,
+                terminals: &tasks_state.terminal_tabs,
+                active_terminal: tasks_state.active_terminal,
+                shell_note: &tasks_state.terminal_note,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The panel of the debugger, when a session is running.
+///
+/// The state of the debugger is borrowed, and not the window: the renderer
+/// is borrowed right after, and the two must not fight.
+fn the_debug_panel_of_the_window(debug_state: &DebugSessionState) -> Option<DebugPanel<'_>> {
+    debug_state.debug.as_ref().map(|debug| DebugPanel {
+        state: debug.state,
+        output: &debug.output,
+        variables: &debug.variables,
+        children: &debug.children,
+        threads: &debug.threads,
+        current_thread: Some(debug.thread_id),
+        frame: debug.frame.as_deref(),
+        frames: &debug.frames,
+        selected_frame: debug.selected_frame,
+        program: &debug.program,
+    })
+}
+
+/// The question the window is asking, and the conflicts that wait for an
+/// answer.
+///
+/// The state of the panels is borrowed, and not the window: the renderer is
+/// borrowed right after, and the two must not fight.
+fn the_prompt_and_the_conflicts(
+    panels_state: &PanelsState,
+) -> (Option<String>, Option<ConflictView>) {
+    let prompt_text = panels_state.prompt.as_ref().map(|prompt| prompt.text());
+    let conflict = panels_state.conflicts.as_ref().map(|pending| ConflictView {
+        total: pending.merge.conflicts.len(),
+        selected: pending.selected,
+        items: pending
+            .merge
+            .conflicts
+            .iter()
+            .map(|conflict| ConflictItem {
+                ours: conflict.ours.join(" / "),
+                theirs: conflict.theirs.join(" / "),
+            })
+            .collect(),
+    });
+    (prompt_text, conflict)
 }

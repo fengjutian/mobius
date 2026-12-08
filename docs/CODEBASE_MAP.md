@@ -69,3 +69,39 @@
 | 官网 | [website/src/pages/index.astro](../website/src/pages/index.astro) 是首页入口。 |
 
 优先在对应 crate 的 `src/` 就近找单元测试，在 `tests/` 找集成测试。例如，LSP 客户端的集成测试在 [lsp/tests/client.rs](../crates/lsp/tests/client.rs)。窗口级验收入口见 [CI 工作流](../.github/workflows/window-regression.yml)。
+
+## 长方法是怎么拆的（`crates/platform/src`）
+
+`crates/platform/src` 里最长的方法都拆成了「一个分发器 + 若干单一职责的私有方法」。拆分只做**搬移**：代码块原样移动，分支顺序、early return、标签块（`'label:`）与标志位（`changed` / `reread`）的语义都不动。
+
+每轮拆分都跑两道机械校验，所以「拆了」和「拆对了」是两件事：
+
+- **多重集比对**：非空、非注释、非纯括号的代码行建计数表，旧减新与新减旧；**丢失行必须为 0**，有丢失就要逐条给出 1:1 的改写说明。
+- **顺序敏感比对**：把调度行还原回原方法体，新旧行序列必须逐行相同。只做多重集会丢掉顺序，而顺序就是优先级（按键路由尤其如此）。
+
+| 原来的方法 | 拆开的地方 |
+| --- | --- |
+| `window_event`（1115 行） | [app/window_events.rs](../crates/platform/src/app/window_events.rs)：每种窗口事件一个方法；按键路由按「框 → 面板 → 窗口的一部分 → 正文」的顺序问下去 |
+| `sidebar_rows` | [app/chrome.rs](../crates/platform/src/app/chrome.rs)：按侧栏的分区（文件 / 搜索 / 改动 / 调试 / 扩展） |
+| `pump_lsp` | [app/language.rs](../crates/platform/src/app/language.rs)：按语言服务器回答的种类（事件 / 补全 / 悬停 / 跳转 / 高亮 / 符号 / 格式化 / 重命名 / 代码动作 / 命令） |
+| `handle_git_key` | [app/git.rs](../crates/platform/src/app/git.rs)：框路由 → 面板 → 字母（字母再按暂存 / 贮藏 / 分支三组问下去） |
+| `press_body` | [app/editing.rs](../crates/platform/src/app/editing.rs)：选择器 / 菜单 / 正文 |
+| `run_the_command`（140 条臂） | [app/commands.rs](../crates/platform/src/app/commands.rs)：按命令族（工作台 / 文件 / 正文 / 仓库 / 调试 / 工具） |
+| `build` | [app/core.rs](../crates/platform/src/app/core.rs)：准备 / 读设置 / 造状态 / 收尾 |
+| `build_scene` | [platform/frame.rs](../crates/platform/src/frame.rs)：盖住窗口的面板 / 各列 / 浮层 / 底部面板 |
+| `push_agent_panel` | [platform/frame.rs](../crates/platform/src/frame.rs)：会话 / 输入框 / 冲突 |
+| `draw_panel`（Git 面板） | [platform/services/git.rs](../crates/platform/src/services/git.rs)：按视图与区块 |
+| `pump`（调试适配器） | [platform/services/debug.rs](../crates/platform/src/services/debug.rs)：按适配器回答的种类 |
+| `catalog_with_secrets` | [platform/ui/settings.rs](../crates/platform/src/ui/settings.rs)：按设置的分类 |
+| `draw`（编辑器视图） | [platform/editor/editor_view.rs](../crates/platform/src/editor/editor_view.rs)：按画出来的区块 |
+| `from_colors`（132 个颜色） | [platform/theme.rs](../crates/platform/src/theme.rs)：132 个颜色按 21 组（窗口框 / 活动栏 / 侧栏 / 状态栏 / 面板 / 标签 / 正文 / 列表 / 菜单 / 框 / 文字 / 小地图 / 面包屑 / 图标 / 仓库） |
+| `default_registry`（140 条命令） | [platform/workbench/commands.rs](../crates/platform/src/workbench/commands.rs)：140 条命令按 10 组 |
+| `on_the_redraw` | [app/window_events.rs](../crates/platform/src/app/window_events.rs)：取场景 → 画 → 存图；读状态与造 `Chrome` 分成三段 |
+| `press_in_the_body` | [app/editing.rs](../crates/platform/src/app/editing.rs)：浮层（快速打开 / 消息）→ 边缘（分栏线 / 底部面板 / 活动栏 / 菜单栏）→ 内部（Agent 面板 / 列 / 侧栏 / 正文） |
+| `draw_rows`（侧栏） | [platform/ui/sidebar.rs](../crates/platform/src/ui/sidebar.rs)：按画出来的区块（按钮行 / 选中 / 拖放落点 / 层级线 / 改名框 / 目录图标 / 文件图标 / 名字 / 光标 / 角标） |
+| `parse`（会话文件） | [platform/workbench/session.rs](../crates/platform/src/workbench/session.rs)：按字段（workspace / files / columns / shape / active / expanded） |
+| `draw_control`（设置控件） | [platform/ui/settings.rs](../crates/platform/src/ui/settings.rs)：按控件种类（开关 / 数字 / 选择 / 文本 / 机密） |
+| `draw_panel`（搜索面板） | [platform/ui/search.rs](../crates/platform/src/ui/search.rs)：按区块（输入框 / 开关 / 其余框 / 状态 / 结果 / 按键） |
+| `draw_panel`（调试面板） | [platform/services/debug.rs](../crates/platform/src/services/debug.rs)：调用栈 / 变量 / 输出 |
+
+`from_colors` 里的 132 个颜色是**逐字段核对**过的：字段名、两个 id、回退颜色一条不改（`Window` 因此有了 `Default`，颜色表由 `Window::default()` 起头，每个字段都被填上）。

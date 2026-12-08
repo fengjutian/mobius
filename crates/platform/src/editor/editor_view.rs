@@ -599,7 +599,7 @@ impl EditorView {
         theme: &Palette,
     ) {
         let clip = body;
-        let find = overlay.find;
+        let find = &overlay.find;
         let line_height = self.zoom.line_height();
         // The kinds the server gave to the pieces of the text. They are about
         // the text that is there now, or they are about a text that is gone.
@@ -614,6 +614,48 @@ impl EditorView {
         // person who selects a word sees nothing, and the bracket that goes
         // with the one next to the caret is not there either.
         let caret_row = self.layout.row_of(self.position(editor.caret().0));
+        self.push_caret_line_background(scene, body, clip, caret_row, line_height, theme);
+
+        self.push_find_matches(scene, body, clip, find, theme);
+
+        self.push_occurrences(scene, body, clip, &overlay, theme);
+
+        self.push_selections(scene, editor, body, clip, theme);
+
+        self.push_bracket_match(scene, body, clip, &overlay, theme);
+
+        self.push_marks(scene, body, clip, &overlay, line_height, theme);
+
+        self.push_annotations(scene, editor, body, clip, &overlay, line_height, theme);
+
+        let caret = editor.caret().0;
+
+        self.push_indent_guides(scene, body, clip, line_height, measurer, theme);
+
+        self.push_text_lines(
+            scene, preedit, body, clip, find, &overlay, semantic, caret_row, caret, line_height, measurer,
+            theme,
+        );
+
+        self.push_code_lenses(scene, body, clip, line_height, measurer, theme);
+
+        self.push_ghost(scene, editor, &overlay, body, clip, theme);
+
+        self.push_carets(scene, editor, body, clip, line_height, theme);
+
+        self.push_folded(scene, body, clip, line_height, theme);
+    }
+
+    /// Draws the line the caret is on, a little lighter than the rest.
+    fn push_caret_line_background(
+        &self,
+        scene: &mut FrameScene,
+        body: Rect,
+        clip: Rect,
+        caret_row: Option<usize>,
+        line_height: f32,
+        theme: &Palette,
+    ) {
         if let Some(line) = caret_row.and_then(|row| self.layout.lines.get(row)) {
             scene.push_quad(
                 Rect::new(
@@ -626,7 +668,17 @@ impl EditorView {
                 clip,
             );
         }
+    }
 
+    /// Draws the matches that the find bar found.
+    fn push_find_matches(
+        &self,
+        scene: &mut FrameScene,
+        body: Rect,
+        clip: Rect,
+        find: &FindOverlay<'_>,
+        theme: &Palette,
+    ) {
         for (index, range) in find.matches.iter().enumerate() {
             let color = if Some(index) == find.current {
                 theme.window.editor_find_match_highlight_background
@@ -646,7 +698,17 @@ impl EditorView {
                 );
             }
         }
+    }
 
+    /// Draws the places that hold the same word as the one at the caret.
+    fn push_occurrences(
+        &self,
+        scene: &mut FrameScene,
+        body: Rect,
+        clip: Rect,
+        overlay: &BodyOverlay<'_>,
+        theme: &Palette,
+    ) {
         // The places that hold the same word as the one at the caret are lit
         // up under the text: the person is looking for the word, and the word
         // is still there to be read.
@@ -664,7 +726,17 @@ impl EditorView {
                 );
             }
         }
+    }
 
+    /// Draws the selection of the text.
+    fn push_selections(
+        &self,
+        scene: &mut FrameScene,
+        editor: &Editor,
+        body: Rect,
+        clip: Rect,
+        theme: &Palette,
+    ) {
         for selection in editor.selections() {
             let range = selection.range(editor.buffer());
             for rect in selection_rects(&self.layout, range.start.0..range.end.0) {
@@ -680,11 +752,21 @@ impl EditorView {
                 );
             }
         }
+    }
 
+    /// Draws the bracket that goes with the one next to the caret.
+    fn push_bracket_match(
+        &self,
+        scene: &mut FrameScene,
+        body: Rect,
+        clip: Rect,
+        overlay: &BodyOverlay<'_>,
+        theme: &Palette,
+    ) {
         // The bracket that goes with the one next to the caret is drawn over
         // the selection: the person is looking for it, and the selection of
         // the text would hide it.
-        if let Some(bracket) = overlay.bracket {
+        if let Some(bracket) = overlay.bracket.as_ref() {
             for rect in selection_rects(&self.layout, bracket.start..bracket.end) {
                 scene.push_quad(
                     Rect::new(
@@ -698,7 +780,18 @@ impl EditorView {
                 );
             }
         }
+    }
 
+    /// Draws the things the server found wrong.
+    fn push_marks(
+        &self,
+        scene: &mut FrameScene,
+        body: Rect,
+        clip: Rect,
+        overlay: &BodyOverlay<'_>,
+        line_height: f32,
+        theme: &Palette,
+    ) {
         // The things the server found wrong are drawn under the text, so the
         // text stays readable.
         for mark in overlay.marks {
@@ -735,7 +828,20 @@ impl EditorView {
                 }
             }
         }
+    }
 
+    /// Draws the messages of the server after the line they belong to.
+    #[allow(clippy::too_many_arguments)]
+    fn push_annotations(
+        &self,
+        scene: &mut FrameScene,
+        editor: &Editor,
+        body: Rect,
+        clip: Rect,
+        overlay: &BodyOverlay<'_>,
+        line_height: f32,
+        theme: &Palette,
+    ) {
         for annotation in overlay.annotations {
             let line = editor.buffer().line_of_offset(annotation.range.start);
             let end = editor.buffer().line_range(line).end.0;
@@ -752,9 +858,18 @@ impl EditorView {
                 },
             );
         }
+    }
 
-        let caret = editor.caret().0;
-
+    /// Draws the indentation of every line as a quiet line.
+    fn push_indent_guides(
+        &self,
+        scene: &mut FrameScene,
+        body: Rect,
+        clip: Rect,
+        line_height: f32,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
         // The indentation of every line is shown as a quiet line, one for
         // each step of four spaces: the eye counts them instead of counting
         // characters.
@@ -779,7 +894,25 @@ impl EditorView {
                 );
             }
         }
+    }
 
+    /// Draws the lines of the text.
+    #[allow(clippy::too_many_arguments)]
+    fn push_text_lines(
+        &self,
+        scene: &mut FrameScene,
+        preedit: &str,
+        body: Rect,
+        clip: Rect,
+        find: &FindOverlay<'_>,
+        overlay: &BodyOverlay<'_>,
+        semantic: &[SemanticToken],
+        caret_row: Option<usize>,
+        caret: usize,
+        line_height: f32,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
         for (row, line) in self.layout.lines.iter().enumerate() {
             // A row that holds a lens is not a row of the document: it is
             // drawn on its own further down.
@@ -811,7 +944,18 @@ impl EditorView {
                 theme,
             );
         }
+    }
 
+    /// Draws the lenses of the server.
+    fn push_code_lenses(
+        &self,
+        scene: &mut FrameScene,
+        body: Rect,
+        clip: Rect,
+        line_height: f32,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
         // The lenses of the server are drawn on a row of their own, above the
         // line they belong to. VS Code draws them that way, and so does the
         // editor now: the layout gives each of them a row and pushes the
@@ -838,7 +982,18 @@ impl EditorView {
                 },
             );
         }
+    }
 
+    /// Draws the text the model offers at the caret as ghost text.
+    fn push_ghost(
+        &self,
+        scene: &mut FrameScene,
+        editor: &Editor,
+        overlay: &BodyOverlay<'_>,
+        body: Rect,
+        clip: Rect,
+        theme: &Palette,
+    ) {
         // The text the model offers at the caret stands there as ghost text:
         // it is not in the document, and it is only put in when a key says
         // so. It is drawn over the text that is there, the way the editors
@@ -846,7 +1001,18 @@ impl EditorView {
         if let Some(ghost) = overlay.ghost {
             self.push_the_ghost(scene, editor, ghost, body, clip, theme);
         }
+    }
 
+    /// Draws the caret of every selection.
+    fn push_carets(
+        &self,
+        scene: &mut FrameScene,
+        editor: &Editor,
+        body: Rect,
+        clip: Rect,
+        line_height: f32,
+        theme: &Palette,
+    ) {
         for selection in editor.selections() {
             let caret = selection.head(editor.buffer()).0;
             if let Some((x, y)) = self.point_of(caret) {
@@ -862,7 +1028,17 @@ impl EditorView {
                 );
             }
         }
+    }
 
+    /// Draws the dot of the lines that are folded away.
+    fn push_folded(
+        &self,
+        scene: &mut FrameScene,
+        body: Rect,
+        clip: Rect,
+        line_height: f32,
+        theme: &Palette,
+    ) {
         // The text that is folded away is gone, but the line has to say that
         // it was there: without the dot the line looks like the end of the
         // text.

@@ -13,11 +13,12 @@ use std::path::{Path, PathBuf};
 
 use codeweaver_dap::handshake::{Handshake, Step};
 use codeweaver_dap::protocol::{
-    CompletionItem, DataBreakpoint, ExceptionFilter, FunctionBreakpoint, LaunchRequest,
-    StackFrame, Thread, Variable,
+    Breakpoint, Children, CompletionItem, DataBreakpoint, EvaluateResult, ExceptionFilter,
+    FunctionBreakpoint, LaunchRequest, Scope, StackFrame, Thread, Variable,
 };
-use codeweaver_dap::{AdapterConfig, Client, DapError, DapEvent, ThreadEventReason};
+use codeweaver_dap::{AdapterConfig, Client, DapError, DapEvent, ThreadEvent, ThreadEventReason};
 use codeweaver_text::{Anchor, Buffer};
+use serde_json::Value;
 
 use crate::theme::Palette;
 
@@ -746,12 +747,53 @@ impl Debugger {
         // the disk, and an address of the editor is of no use to it.
         let files = for_the_adapter(breakpoints);
 
+        let hello_answers = self.client.drain_hello();
+        changed |= self.handle_the_hello_answers(hello_answers, &files);
+
+        let breakpoint_answers = self.client.drain_breakpoints();
+        changed |= self.handle_the_breakpoint_answers(breakpoint_answers);
+
+        let thread_answers = self.client.drain_threads();
+        changed |= self.handle_the_thread_answers(thread_answers);
+
+        let thread_events = self.client.drain_thread_events();
+        changed |= self.handle_the_thread_events(thread_events);
+
+        let children_answers = self.client.drain_children();
+        changed |= self.handle_the_children_answers(children_answers);
+
+        let events = self.client.drain_events();
+        changed |= self.handle_the_events(events, &files);
+
+        let evaluation_answers = self.client.drain_evaluations();
+        changed |= self.handle_the_evaluation_answers(evaluation_answers);
+
+        // The answers of the watched expressions: the person sees the worth
+        // of the expression next to it, and not in the transcript.
+        self.take_the_watch_answers();
+
+        let stack_trace_answers = self.client.drain_stack_traces();
+        changed |= self.handle_the_stack_trace_answers(stack_trace_answers);
+        let scope_answers = self.client.drain_scopes();
+        changed |= self.handle_the_scope_answers(scope_answers);
+        let variable_answers = self.client.drain_variables();
+        changed |= self.handle_the_variable_answers(variable_answers);
+        changed
+    }
+
+    /// What the adapter answered to the hello.
+    fn handle_the_hello_answers(
+        &mut self,
+        answers: Vec<Result<Value, DapError>>,
+        files: &[(String, Vec<BreakpointRequest>)],
+    ) -> bool {
         // The adapter answered the hello: the program starts.
         //
         // The program starts before the breakpoints go: an adapter that is
         // to be told where the breakpoints are needs to know how the
         // program is started first.
-        for answer in self.client.drain_hello() {
+        let mut changed = false;
+        for answer in answers {
             changed = true;
             match answer {
                 Ok(hello) => {
@@ -763,13 +805,20 @@ impl Debugger {
                         self.exception_breaks = ExceptionBreaks::from_the_filters(filters);
                         let _ = self.tell_about_the_exceptions();
                     }
-                    let steps = self.handshake.after_the_hello(&self.launch, &files);
+                    let steps = self.handshake.after_the_hello(&self.launch, files);
                     self.send_steps(&steps);
                 }
                 Err(error) => self.push_output(&format!("适配器没有答应：{error}")),
             }
         }
+        changed
+    }
 
+    /// What the adapter said about the breakpoints it was told.
+    fn handle_the_breakpoint_answers(
+        &mut self,
+        answers: Vec<Result<Vec<Breakpoint>, DapError>>,
+    ) -> bool {
         // What the adapter says about the breakpoints it was told.
         //
         // The answer of the adapter is where a condition it does not accept
@@ -781,7 +830,7 @@ impl Debugger {
         // that come later say which of those numbers the program stopped at.
         // Reading them the other way round loses the hits that come in the
         // same turn as the answer.
-        for answer in self.client.drain_breakpoints() {
+        for answer in answers {
             match answer {
                 Ok(breakpoints) => {
                     let asked = self.asked_files.pop_front();
@@ -825,19 +874,29 @@ impl Debugger {
                 Err(error) => self.push_output(&format!("断点放不下：{error}")),
             }
         }
+        false
+    }
 
+    /// The list of the threads of the program.
+    fn handle_the_thread_answers(&mut self, answers: Vec<Result<Vec<Thread>, DapError>>) -> bool {
         // The threads of the program: which one it is in, and which ones
         // there are besides it.
-        for answer in self.client.drain_threads() {
+        let mut changed = false;
+        for answer in answers {
             changed = true;
             match answer {
                 Ok(threads) => self.threads = threads,
                 Err(error) => self.push_output(&format!("线程读不到：{error}")),
             }
         }
+        changed
+    }
 
+    /// The events that say that a thread began or ended.
+    fn handle_the_thread_events(&mut self, events: Vec<ThreadEvent>) -> bool {
         // A thread that began or ended changes the list of the threads.
-        for event in self.client.drain_thread_events() {
+        let mut changed = false;
+        for event in events {
             changed = true;
             match event.reason {
                 ThreadEventReason::Started => {
@@ -852,9 +911,14 @@ impl Debugger {
                 }
             }
         }
+        changed
+    }
 
+    /// The parts of the variables that have been opened.
+    fn handle_the_children_answers(&mut self, answers: Vec<Result<Children, DapError>>) -> bool {
         // The parts of the variables that have been opened.
-        for answer in self.client.drain_children() {
+        let mut changed = false;
+        for answer in answers {
             changed = true;
             match answer {
                 Ok(children) => {
@@ -863,8 +927,17 @@ impl Debugger {
                 Err(error) => self.push_output(&format!("变量的下一层读不到：{error}")),
             }
         }
+        changed
+    }
 
-        for event in self.client.drain_events() {
+    /// The events of the adapter.
+    fn handle_the_events(
+        &mut self,
+        events: Vec<DapEvent>,
+        files: &[(String, Vec<BreakpointRequest>)],
+    ) -> bool {
+        let mut changed = false;
+        for event in events {
             changed = true;
             match event {
                 DapEvent::Initialized => {
@@ -873,7 +946,7 @@ impl Debugger {
                     if files.is_empty() {
                         self.push_output("一个断点都没有，程序不会停");
                     }
-                    let steps = self.handshake.when_it_is_ready(&files);
+                    let steps = self.handshake.when_it_is_ready(files);
                     self.send_steps(&steps);
                 }
                 DapEvent::Stopped {
@@ -962,26 +1035,36 @@ impl Debugger {
                 }
             }
         }
+        changed
+    }
 
+    /// The worth of the expressions that were asked about.
+    fn handle_the_evaluation_answers(
+        &mut self,
+        answers: Vec<Result<EvaluateResult, DapError>>,
+    ) -> bool {
         // What the adapter says about the worth of an expression.
         //
         // The answer does not carry the expression, so the one that was
         // asked is taken off the list of the ones that are waiting.
-        for answer in self.client.drain_evaluations() {
+        for answer in answers {
             let expression = self.evaluating.pop().unwrap_or_default();
             match answer {
                 Ok(value) => self.push_output(&value.line(&expression)),
                 Err(error) => self.push_output(&format!("{expression} 求不了：{error}")),
             }
         }
+        false
+    }
 
-        // The answers of the watched expressions: the person sees the worth
-        // of the expression next to it, and not in the transcript.
-        self.take_the_watch_answers();
-
+    /// The frames of the stack.
+    fn handle_the_stack_trace_answers(
+        &mut self,
+        answers: Vec<Result<Vec<StackFrame>, DapError>>,
+    ) -> bool {
         // The frames of the stack, and then the variables of the frame that
         // is picked.
-        for answer in self.client.drain_stack_traces() {
+        for answer in answers {
             match answer {
                 Ok(frames) => {
                     self.frames = frames;
@@ -1008,7 +1091,15 @@ impl Debugger {
                 Err(error) => self.push_output(&format!("栈帧读不到：{error}")),
             }
         }
-        for answer in self.client.drain_scopes() {
+        false
+    }
+
+    /// The groups of the variables of a frame.
+    fn handle_the_scope_answers(
+        &mut self,
+        answers: Vec<Result<(i64, Vec<Scope>), DapError>>,
+    ) -> bool {
+        for answer in answers {
             match answer {
                 Ok((frame_id, scopes)) => {
                     // The groups of a frame that is not the one on the
@@ -1032,7 +1123,15 @@ impl Debugger {
                 Err(error) => self.push_output(&format!("变量读不到：{error}")),
             }
         }
-        for answer in self.client.drain_variables() {
+        false
+    }
+
+    /// The variables of a frame.
+    fn handle_the_variable_answers(
+        &mut self,
+        answers: Vec<Result<(i64, Vec<Variable>), DapError>>,
+    ) -> bool {
+        for answer in answers {
             match answer {
                 Ok((frame_id, variables)) => {
                     // The variables of a frame that is not the one on the
@@ -1047,7 +1146,7 @@ impl Debugger {
                 Err(error) => self.push_output(&format!("变量读不到：{error}")),
             }
         }
-        changed
+        false
     }
 
     /// Tells the adapter that a breakpoint changed.
@@ -1612,46 +1711,178 @@ pub fn draw_panel(
     let mut rows = 0;
 
     if panel.state == DebugState::Stopped {
-        // The stack of the program.
+        rows = draw_the_stack(scene, viewport, rect, panel, theme);
+
+        rows = draw_the_variables(scene, viewport, rect, panel, theme, rows);
+    }
+
+    draw_the_output(scene, viewport, rect, panel, theme, rows);
+}
+
+/// Draws the column of the stack of the program.
+///
+/// The stack is on the left of the panel: the frames of the program, the top
+/// one first, and the frame that is picked is marked.
+///
+/// It gives back the rows that it took: what the adapter said goes under the
+/// taller of the two columns.
+fn draw_the_stack(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    rect: codeweaver_render::Rect,
+    panel: &DebugPanel<'_>,
+    theme: &Palette,
+) -> usize {
+    use codeweaver_render::{Rect, TextFamily, TextStyle};
+
+    let mut rows;
+    // The stack of the program.
+    scene.push_text(
+        heading_of_the_stack(panel),
+        Rect::new(
+            rect.origin.x + STACK_LEFT,
+            rect.origin.y + HEADING_TOP,
+            STACK_WIDTH,
+            20.0,
+        ),
+        TextStyle {
+            clip: viewport,
+            color: theme.window.text_muted,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    let shown = panel.frames.len().min(SHOWN_FRAMES);
+    for (index, frame) in panel.frames.iter().take(shown).enumerate() {
+        let y = rect.origin.y + ROW_TOP + index as f32 * ROW_HEIGHT;
+        if index == panel.selected_frame {
+            // The frame that is picked is marked: the person has to see
+            // which frame the variables on the right belong to.
+            scene.push_quad(
+                Rect::new(
+                    rect.origin.x + STACK_LEFT,
+                    y + 2.0,
+                    3.0,
+                    ROW_HEIGHT - 4.0,
+                ),
+                theme.window.focus_border,
+                viewport,
+            );
+        }
         scene.push_text(
-            heading_of_the_stack(panel),
+            frame.line(),
             Rect::new(
-                rect.origin.x + STACK_LEFT,
-                rect.origin.y + HEADING_TOP,
-                STACK_WIDTH,
+                rect.origin.x + STACK_LEFT + 12.0,
+                y,
+                (STACK_WIDTH - 12.0).max(1.0),
                 20.0,
             ),
             TextStyle {
                 clip: viewport,
-                color: theme.window.text_muted,
+                color: theme.window.text_soft,
                 font_size: 13.0,
                 line_height: 18.0,
                 family: TextFamily::SansSerif,
             },
         );
-        let shown = panel.frames.len().min(SHOWN_FRAMES);
-        for (index, frame) in panel.frames.iter().take(shown).enumerate() {
-            let y = rect.origin.y + ROW_TOP + index as f32 * ROW_HEIGHT;
-            if index == panel.selected_frame {
-                // The frame that is picked is marked: the person has to see
-                // which frame the variables on the right belong to.
-                scene.push_quad(
-                    Rect::new(
-                        rect.origin.x + STACK_LEFT,
-                        y + 2.0,
-                        3.0,
-                        ROW_HEIGHT - 4.0,
-                    ),
-                    theme.window.focus_border,
-                    viewport,
-                );
-            }
+    }
+    rows = shown;
+    if panel.frames.len() > SHOWN_FRAMES {
+        // The stack is deeper than the room there is: the panel says so
+        // instead of keeping quiet about it.
+        let more = panel.frames.len() - SHOWN_FRAMES;
+        scene.push_text(
+            format!("…还有 {more} 帧"),
+            Rect::new(
+                rect.origin.x + STACK_LEFT + 12.0,
+                rect.origin.y + ROW_TOP + shown as f32 * ROW_HEIGHT,
+                (STACK_WIDTH - 12.0).max(1.0),
+                20.0,
+            ),
+            TextStyle {
+                clip: viewport,
+                color: theme.window.description_foreground,
+                font_size: 13.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+        rows += 1;
+    }
+    rows
+}
+
+/// Draws the column of the variables of the frame that is picked.
+///
+/// The variables are on the right of the panel: the parts of a variable stand
+/// one step further to the right, so that the person sees which variable they
+/// belong to.
+///
+/// It gives back the rows that it took: what the adapter said goes under the
+/// taller of the two columns.
+fn draw_the_variables(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    rect: codeweaver_render::Rect,
+    panel: &DebugPanel<'_>,
+    theme: &Palette,
+    mut rows: usize,
+) -> usize {
+    use codeweaver_render::{Rect, TextFamily, TextStyle};
+
+    // The variables of the frame that is picked.
+    let heading = match panel.frame {
+        Some(frame) => format!("变量 · {frame}"),
+        None => "变量".to_owned(),
+    };
+    scene.push_text(
+        heading,
+        Rect::new(
+            rect.origin.x + VARIABLE_LEFT,
+            rect.origin.y + HEADING_TOP,
+            (rect.size.width - VARIABLE_LEFT - 12.0).max(1.0),
+            20.0,
+        ),
+        TextStyle {
+            clip: viewport,
+            color: theme.window.text_muted,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    if panel.variables.is_empty() {
+        scene.push_text(
+            "没有变量",
+            Rect::new(
+                rect.origin.x + VARIABLE_LEFT,
+                rect.origin.y + ROW_TOP,
+                (rect.size.width - VARIABLE_LEFT - 12.0).max(1.0),
+                20.0,
+            ),
+            TextStyle {
+                clip: viewport,
+                color: theme.window.description_foreground,
+                font_size: 13.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+        rows = rows.max(1);
+    } else {
+        let rows_of_variables = rows_of_variables(panel.variables, panel.children);
+        let shown = rows_of_variables.len().min(SHOWN_VARIABLES);
+        for (index, (variable, depth)) in rows_of_variables.iter().take(shown).enumerate() {
+            // The parts of a variable are one step further to the right:
+            // the person has to see which variable they belong to.
+            let indent = *depth as f32 * 14.0;
             scene.push_text(
-                frame.line(),
+                variable.line(),
                 Rect::new(
-                    rect.origin.x + STACK_LEFT + 12.0,
-                    y,
-                    (STACK_WIDTH - 12.0).max(1.0),
+                    rect.origin.x + VARIABLE_LEFT + indent,
+                    rect.origin.y + ROW_TOP + index as f32 * ROW_HEIGHT,
+                    (rect.size.width - VARIABLE_LEFT - 12.0 - indent).max(1.0),
                     20.0,
                 ),
                 TextStyle {
@@ -1663,57 +1894,14 @@ pub fn draw_panel(
                 },
             );
         }
-        rows = shown;
-        if panel.frames.len() > SHOWN_FRAMES {
-            // The stack is deeper than the room there is: the panel says so
-            // instead of keeping quiet about it.
-            let more = panel.frames.len() - SHOWN_FRAMES;
+        rows = rows.max(shown);
+        if rows_of_variables.len() > SHOWN_VARIABLES {
+            let more = rows_of_variables.len() - SHOWN_VARIABLES;
             scene.push_text(
-                format!("…还有 {more} 帧"),
-                Rect::new(
-                    rect.origin.x + STACK_LEFT + 12.0,
-                    rect.origin.y + ROW_TOP + shown as f32 * ROW_HEIGHT,
-                    (STACK_WIDTH - 12.0).max(1.0),
-                    20.0,
-                ),
-                TextStyle {
-                    clip: viewport,
-                    color: theme.window.description_foreground,
-                    font_size: 13.0,
-                    line_height: 18.0,
-                    family: TextFamily::SansSerif,
-                },
-            );
-            rows += 1;
-        }
-
-        // The variables of the frame that is picked.
-        let heading = match panel.frame {
-            Some(frame) => format!("变量 · {frame}"),
-            None => "变量".to_owned(),
-        };
-        scene.push_text(
-            heading,
-            Rect::new(
-                rect.origin.x + VARIABLE_LEFT,
-                rect.origin.y + HEADING_TOP,
-                (rect.size.width - VARIABLE_LEFT - 12.0).max(1.0),
-                20.0,
-            ),
-            TextStyle {
-                clip: viewport,
-                color: theme.window.text_muted,
-                font_size: 13.0,
-                line_height: 18.0,
-                family: TextFamily::SansSerif,
-            },
-        );
-        if panel.variables.is_empty() {
-            scene.push_text(
-                "没有变量",
+                format!("…还有 {more} 个变量"),
                 Rect::new(
                     rect.origin.x + VARIABLE_LEFT,
-                    rect.origin.y + ROW_TOP,
+                    rect.origin.y + ROW_TOP + shown as f32 * ROW_HEIGHT,
                     (rect.size.width - VARIABLE_LEFT - 12.0).max(1.0),
                     20.0,
                 ),
@@ -1725,54 +1913,25 @@ pub fn draw_panel(
                     family: TextFamily::SansSerif,
                 },
             );
-            rows = rows.max(1);
-        } else {
-            let rows_of_variables = rows_of_variables(panel.variables, panel.children);
-            let shown = rows_of_variables.len().min(SHOWN_VARIABLES);
-            for (index, (variable, depth)) in rows_of_variables.iter().take(shown).enumerate() {
-                // The parts of a variable are one step further to the right:
-                // the person has to see which variable they belong to.
-                let indent = *depth as f32 * 14.0;
-                scene.push_text(
-                    variable.line(),
-                    Rect::new(
-                        rect.origin.x + VARIABLE_LEFT + indent,
-                        rect.origin.y + ROW_TOP + index as f32 * ROW_HEIGHT,
-                        (rect.size.width - VARIABLE_LEFT - 12.0 - indent).max(1.0),
-                        20.0,
-                    ),
-                    TextStyle {
-                        clip: viewport,
-                        color: theme.window.text_soft,
-                        font_size: 13.0,
-                        line_height: 18.0,
-                        family: TextFamily::SansSerif,
-                    },
-                );
-            }
-            rows = rows.max(shown);
-            if rows_of_variables.len() > SHOWN_VARIABLES {
-                let more = rows_of_variables.len() - SHOWN_VARIABLES;
-                scene.push_text(
-                    format!("…还有 {more} 个变量"),
-                    Rect::new(
-                        rect.origin.x + VARIABLE_LEFT,
-                        rect.origin.y + ROW_TOP + shown as f32 * ROW_HEIGHT,
-                        (rect.size.width - VARIABLE_LEFT - 12.0).max(1.0),
-                        20.0,
-                    ),
-                    TextStyle {
-                        clip: viewport,
-                        color: theme.window.description_foreground,
-                        font_size: 13.0,
-                        line_height: 18.0,
-                        family: TextFamily::SansSerif,
-                    },
-                );
-                rows = rows.max(shown + 1);
-            }
+            rows = rows.max(shown + 1);
         }
     }
+    rows
+}
+
+/// Draws what the adapter has said, the newest at the bottom.
+///
+/// The output goes under the two columns, and the room that is left under them
+/// is what the last rows of it take.
+fn draw_the_output(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    rect: codeweaver_render::Rect,
+    panel: &DebugPanel<'_>,
+    theme: &Palette,
+    rows: usize,
+) {
+    use codeweaver_render::{Rect, TextFamily, TextStyle};
 
     // What the adapter has said, the newest at the bottom.
     let y = rect.origin.y + ROW_TOP + rows as f32 * ROW_HEIGHT;

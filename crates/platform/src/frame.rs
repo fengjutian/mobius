@@ -5,6 +5,7 @@
 //! picture, panel by panel, out of the state the window owns.
 
 use crate::*;
+use codeweaver_agent_ui::AgentPanel;
 
 /// The parts of the frame that are not the text body.
 pub(crate) struct Chrome<'a> {
@@ -485,6 +486,7 @@ pub(crate) fn build_scene(
     // The colors of the window come from the theme that is in force:
     // every part of the window is drawn with them.
     let theme = chrome.theme;
+
     // The text of an input method that is being composed belongs to the box
     // that has the keyboard. While the input of the AI conversation has it,
     // the document draws no composition: the composition is in that box.
@@ -512,83 +514,7 @@ pub(crate) fn build_scene(
         .map(|column| column.body)
         .unwrap_or(viewport);
 
-    // A panel that is drawn over the window hides what is under it.
-    //
-    // The renderer draws every rectangle first and every text after it, so a
-    // text that lies under the panel would be drawn *on* it. The window under
-    // the panel is therefore left out of the picture, not covered by it.
-    // The panel that shows what the editor is doing inside covers the
-    // window, the way the settings do.
-    if let Some(panel) = chrome.developer {
-        developer::draw(&mut scene, viewport, size, panel, chrome.developer_lines, theme);
-        return scene;
-    }
-
-    // The panel that lists the commands covers the window, the way the
-    // settings do.
-    if let Some(palette) = chrome.palette {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        command_palette::draw(&mut scene, viewport, palette, &mut ui_measurer, theme);
-        return scene;
-    }
-
-    // The picker of the tasks covers the window too: the person is picking
-    // one of a handful, and the text behind the list is not what they read.
-    if let Some(picker) = chrome.task_picker {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        task_picker::draw(&mut scene, viewport, picker, &mut ui_measurer, theme);
-        return scene;
-    }
-
-    // The list of the terminal profiles covers the window too: the person
-    // is picking one of a handful of shells.
-    if let Some(picker) = chrome.profile_picker {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        profile_picker::draw(&mut scene, viewport, picker, &mut ui_measurer, theme);
-        return scene;
-    }
-
-    // The list of the debug configurations covers the window, the way the
-    // commands do: the person is picking one of a handful, and the text
-    // behind the list is not what they are reading.
-    if let Some(picker) = chrome.launch {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        launch::draw(&mut scene, viewport, size, picker, &mut ui_measurer, theme);
-        return scene;
-    }
-
-    // The panel of the changes covers the window, the way the settings do.
-    if let Some(panel) = chrome.git {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        if chrome.commit.is_some() || chrome.git_box.is_some() {
-            // Only the ground of the panel is drawn while a box is open: the
-            // text of the panel would lie on top of the box.
-            git::draw_background(&mut scene, viewport, theme);
-        } else {
-            git::draw_panel(&mut scene, viewport, size, panel, &mut ui_measurer, theme);
-        }
-        // The box that asks for the message of the commit floats over it.
-        push_rename_box(&mut scene, size, body, chrome.commit, &mut ui_measurer, theme);
-        // The box that asks git something floats over it as well: the name of
-        // a branch and the question about a push are written there.
-        push_rename_box(
-            &mut scene,
-            size,
-            body,
-            chrome.git_box.map(|box_| &box_.input),
-            &mut ui_measurer,
-            theme,
-        );
-        return scene;
-    }
-
-    // The panel that finds text in the files covers the window, the way the
-    // panel of the changes does.
-    if let Some(panel) = chrome.search
-        && chrome.sidebar.section != Section::Builtin(Activity::Search)
-    {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        search::draw_panel(&mut scene, viewport, size, panel, &mut ui_measurer, theme);
+    if push_covering_panels(&mut scene, renderer, size, viewport, body, &chrome, theme) {
         return scene;
     }
 
@@ -603,6 +529,154 @@ pub(crate) fn build_scene(
         .map(|find| find_bar_rect(body, find.replacing()));
     let install_box = chrome.extension_box.map(|_| extension_install_rect(body));
 
+    push_the_chrome_of_the_columns(&mut scene, renderer, viewport, &layout, panes, columns, theme);
+
+    // The text of the columns. Each of them has its own text, its own line
+    // numbers and its own map of the document: a window with two columns
+    // shows two files, not one file twice.
+    // The pages of the editor are drawn first: they are not text, they fill
+    // the column of the tab they belong to, the way VS Code fills it.
+    push_the_preview_and_the_pages(&mut scene, renderer, viewport, &layout, &mut chrome, columns, active_column, theme);
+    push_the_text_of_the_columns(
+        &mut scene, renderer, viewport, &layout, panes, columns, &chrome, active_column, document_preedit, matches, current_match, find_bar, install_box, theme,
+    );
+
+    // The panel of the agent is drawn only when it is open: a closed panel
+    // takes no room from the text.
+    if layout.agent_panel.size.width > 0.0 {
+        push_the_agent_of_the_window(&mut scene, renderer, size, &layout, &chrome, input, theme);
+    }
+
+    // The find bar is drawn in the sans-serif face, so it gets a measurer of
+    // its own.
+    let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+
+    push_the_bars_of_the_window(&mut scene, viewport, &layout, &chrome, &mut ui_measurer, theme);
+    push_the_side_bar(&mut scene, viewport, &layout, &chrome, &mut ui_measurer, theme);
+
+    push_the_status_of_the_window(&mut scene, viewport, size, &layout, &chrome, &mut ui_measurer, theme);
+
+    push_the_boxes_of_the_window(&mut scene, viewport, size, body, install_box, &chrome, &mut ui_measurer, theme);
+    push_the_pickers_of_the_window(&mut scene, viewport, size, body, &chrome, &mut ui_measurer, theme);
+
+    push_the_help_of_the_server(
+        &mut scene, viewport, size, body, panes, columns, active_column, &chrome, &mut ui_measurer, theme,
+    );
+
+    push_the_bottom_panel(&mut scene, viewport, &layout, &chrome, &mut ui_measurer, theme);
+
+    push_the_menu_of_the_window(&mut scene, viewport, &layout, &chrome, &mut ui_measurer, theme);
+
+    scene
+}
+
+/// Draws the panels that cover the window, and says whether one of them
+/// did.
+///
+/// The panel that covers the window is drawn over it, and nothing else of
+/// the window is drawn: the person is looking at the panel.
+fn push_covering_panels(
+    scene: &mut FrameScene,
+    renderer: &mut Renderer,
+    size: Size,
+    viewport: Rect,
+    body: Rect,
+    chrome: &Chrome<'_>,
+    theme: &theme::Palette,
+) -> bool {
+    // A panel that is drawn over the window hides what is under it.
+    //
+    // The renderer draws every rectangle first and every text after it, so a
+    // text that lies under the panel would be drawn *on* it. The window under
+    // the panel is therefore left out of the picture, not covered by it.
+    // The panel that shows what the editor is doing inside covers the
+    // window, the way the settings do.
+    if let Some(panel) = chrome.developer {
+        developer::draw(scene, viewport, size, panel, chrome.developer_lines, theme);
+        return true;
+    }
+
+    // The panel that lists the commands covers the window, the way the
+    // settings do.
+    if let Some(palette) = chrome.palette {
+        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        command_palette::draw(scene, viewport, palette, &mut ui_measurer, theme);
+        return true;
+    }
+
+    // The picker of the tasks covers the window too: the person is picking
+    // one of a handful, and the text behind the list is not what they read.
+    if let Some(picker) = chrome.task_picker {
+        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        task_picker::draw(scene, viewport, picker, &mut ui_measurer, theme);
+        return true;
+    }
+
+    // The list of the terminal profiles covers the window too: the person
+    // is picking one of a handful of shells.
+    if let Some(picker) = chrome.profile_picker {
+        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        profile_picker::draw(scene, viewport, picker, &mut ui_measurer, theme);
+        return true;
+    }
+
+    // The list of the debug configurations covers the window, the way the
+    // commands do: the person is picking one of a handful, and the text
+    // behind the list is not what they are reading.
+    if let Some(picker) = chrome.launch {
+        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        launch::draw(scene, viewport, size, picker, &mut ui_measurer, theme);
+        return true;
+    }
+
+    // The panel of the changes covers the window, the way the settings do.
+    if let Some(panel) = chrome.git {
+        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        if chrome.commit.is_some() || chrome.git_box.is_some() {
+            // Only the ground of the panel is drawn while a box is open: the
+            // text of the panel would lie on top of the box.
+            git::draw_background(scene, viewport, theme);
+        } else {
+            git::draw_panel(scene, viewport, size, panel, &mut ui_measurer, theme);
+        }
+        // The box that asks for the message of the commit floats over it.
+        push_rename_box(scene, size, body, chrome.commit, &mut ui_measurer, theme);
+        // The box that asks git something floats over it as well: the name of
+        // a branch and the question about a push are written there.
+        push_rename_box(
+            scene,
+            size,
+            body,
+            chrome.git_box.map(|box_| &box_.input),
+            &mut ui_measurer,
+            theme,
+        );
+        return true;
+    }
+
+    // The panel that finds text in the files covers the window, the way the
+    // panel of the changes does.
+    if let Some(panel) = chrome.search
+        && chrome.sidebar.section != Section::Builtin(Activity::Search)
+    {
+        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        search::draw_panel(scene, viewport, size, panel, &mut ui_measurer, theme);
+        return true;
+    }
+    false
+}
+
+/// Draws the strip of tabs and the row that says where the file is, for
+/// every column of the window.
+fn push_the_chrome_of_the_columns(
+    scene: &mut FrameScene,
+    renderer: &mut Renderer,
+    viewport: Rect,
+    layout: &WindowLayout,
+    panes: &[EditorPane],
+    columns: &[ColumnData],
+    theme: &theme::Palette,
+) {
     // The chrome of the columns: the strips of tabs and the rows that say where
     // the files are.
     {
@@ -620,7 +694,7 @@ pub(crate) fn build_scene(
                 continue;
             };
             push_the_chrome_of_a_column(
-                &mut scene,
+                scene,
                 viewport,
                 place,
                 &column.tabs,
@@ -631,16 +705,27 @@ pub(crate) fn build_scene(
             );
         }
     }
+}
 
-    // The text of the columns. Each of them has its own text, its own line
-    // numbers and its own map of the document: a window with two columns
-    // shows two files, not one file twice.
-    // The pages of the editor are drawn first: they are not text, they fill
-    // the column of the tab they belong to, the way VS Code fills it.
+/// Draws the preview of the document, and the pages of the editor.
+///
+/// The pages are drawn first: they are not text, they fill the column of
+/// the tab they belong to, the way VS Code fills it.
+#[allow(clippy::too_many_arguments)]
+fn push_the_preview_and_the_pages(
+    scene: &mut FrameScene,
+    renderer: &mut Renderer,
+    viewport: Rect,
+    layout: &WindowLayout,
+    chrome: &mut Chrome<'_>,
+    columns: &[ColumnData],
+    active_column: usize,
+    theme: &theme::Palette,
+) {
     if let Some(preview) = chrome.document_preview.as_deref_mut()
         && let Some(place) = layout.column(active_column)
     {
-        preview.draw(&mut scene, renderer, preview_area(place), theme);
+        preview.draw(scene, renderer, preview_area(place), theme);
     }
     {
         let mut page_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
@@ -650,7 +735,7 @@ pub(crate) fn build_scene(
             };
             match column.kind {
                 TabKind::Welcome => welcome::draw(
-                    &mut scene,
+                    scene,
                     viewport,
                     page_area(place),
                     chrome.recent_projects,
@@ -661,7 +746,7 @@ pub(crate) fn build_scene(
                 TabKind::Settings => {
                     if let Some(page) = chrome.settings_page {
                         settings::draw(
-                            &mut scene,
+                            scene,
                             viewport,
                             page_area(place),
                             page,
@@ -673,7 +758,7 @@ pub(crate) fn build_scene(
                 TabKind::Shortcuts => {
                     if let Some(page) = chrome.shortcuts_page {
                         shortcuts::draw(
-                            &mut scene,
+                            scene,
                             viewport,
                             page_area(place),
                             page,
@@ -686,7 +771,30 @@ pub(crate) fn build_scene(
             }
         }
     }
+}
 
+/// Draws the text of the columns.
+///
+/// Each of them has its own text, its own line numbers and its own map of
+/// the document: a window with two columns shows two files, not one file
+/// twice.
+#[allow(clippy::too_many_arguments)]
+fn push_the_text_of_the_columns(
+    scene: &mut FrameScene,
+    renderer: &mut Renderer,
+    viewport: Rect,
+    layout: &WindowLayout,
+    panes: &mut [EditorPane],
+    columns: &[ColumnData],
+    chrome: &Chrome<'_>,
+    active_column: usize,
+    document_preedit: &str,
+    matches: &[Range<TextOffset>],
+    current_match: Option<usize>,
+    find_bar: Option<Rect>,
+    install_box: Option<Rect>,
+    theme: &theme::Palette,
+) {
     {
         // Only the renderer knows how the text is shaped, so the layout is
         // measured through it.
@@ -733,7 +841,7 @@ pub(crate) fn build_scene(
                     .and_then(|document| panel.marks_of_the_file(document.path()))
             });
             push_the_text_of_a_column(
-                &mut scene,
+                scene,
                 viewport,
                 place,
                 pane,
@@ -760,15 +868,24 @@ pub(crate) fn build_scene(
             scene.push_quad(*line, theme.window.panel_border, viewport);
         }
     }
+}
 
-    // The panel of the agent is drawn only when it is open: a closed panel
-    // takes no room from the text.
+/// Draws the panel of the agent.
+fn push_the_agent_of_the_window(
+    scene: &mut FrameScene,
+    renderer: &mut Renderer,
+    size: Size,
+    layout: &WindowLayout,
+    chrome: &Chrome<'_>,
+    input: &TextInputState,
+    theme: &theme::Palette,
+) {
     if layout.agent_panel.size.width > 0.0 {
         push_agent_panel(
-            &mut scene,
+            scene,
             renderer,
             size,
-            &layout,
+            layout,
             chrome.agent(),
             chrome.agent_error(),
             chrome.agent_history_text(),
@@ -783,17 +900,23 @@ pub(crate) fn build_scene(
             theme,
         );
     }
+}
 
-    // The find bar is drawn in the sans-serif face, so it gets a measurer of
-    // its own.
-    let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-
+/// Draws the menu bar and the bar with the activities.
+fn push_the_bars_of_the_window(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    layout: &WindowLayout,
+    chrome: &Chrome<'_>,
+    ui_measurer: &mut RendererMeasurer,
+    theme: &theme::Palette,
+) {
     menu_bar::draw(
-        &mut scene,
+        scene,
         viewport,
         layout.menu_bar,
         chrome.app_menu.map(|menu| menu.index()),
-        &mut ui_measurer,
+        ui_measurer,
         theme,
     );
 
@@ -811,9 +934,20 @@ pub(crate) fn build_scene(
         chrome.extension_views,
     );
     if layout.activity_bar.size.width > 0.0 {
-        activity_bar::draw(&mut scene, viewport, layout.activity_bar, &bar.items, theme);
-        activity_bar::draw_settings(&mut scene, viewport, layout.activity_bar, theme);
+        activity_bar::draw(scene, viewport, layout.activity_bar, &bar.items, theme);
+        activity_bar::draw_settings(scene, viewport, layout.activity_bar, theme);
     }
+}
+
+/// Draws the section of the side bar that is on screen.
+fn push_the_side_bar(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    layout: &WindowLayout,
+    chrome: &Chrome<'_>,
+    ui_measurer: &mut RendererMeasurer,
+    theme: &theme::Palette,
+) {
     if chrome.sidebar.is_open() && layout.sidebar.size.width > 0.0 {
         // The buttons of the title bar are laid out here: the measurer of the
         // text is the one of the panel.
@@ -821,7 +955,7 @@ pub(crate) fn build_scene(
             layout.sidebar,
             &chrome.sidebar_title,
             chrome.sidebar_actions,
-            &mut ui_measurer,
+            ui_measurer,
         );
         // The caret of a name that is being typed into the tree stands where
         // the next character would go, the way the caret of a box does.
@@ -835,7 +969,7 @@ pub(crate) fn build_scene(
             None
         };
         sidebar::draw(
-            &mut scene,
+            scene,
             viewport,
             layout.sidebar,
             &chrome.sidebar_title,
@@ -844,7 +978,7 @@ pub(crate) fn build_scene(
             name_caret,
             chrome.explorer_focus,
             chrome.explorer_drop_target,
-            &mut ui_measurer,
+            ui_measurer,
             theme,
         );
         // The box that filters the files of the tree stands at the top of the
@@ -854,13 +988,13 @@ pub(crate) fn build_scene(
         {
             let area = sidebar::filter_area(layout.sidebar_content());
             sidebar::draw_filter(
-                &mut scene,
+                scene,
                 viewport,
                 area,
                 filter.text(),
                 filter.caret(),
                 chrome.translator.t("panel.explorer.filter"),
-                &mut ui_measurer,
+                ui_measurer,
                 theme,
             );
         }
@@ -871,23 +1005,34 @@ pub(crate) fn build_scene(
             && let Some(panel) = chrome.search
         {
             search::draw_sidebar_boxes(
-                &mut scene,
+                scene,
                 viewport,
                 panel,
                 layout.sidebar_content(),
-                &mut ui_measurer,
+                ui_measurer,
                 theme,
             );
         }
     }
+}
 
+/// Draws the status bar and the messages that float over the window.
+fn push_the_status_of_the_window(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    size: Size,
+    layout: &WindowLayout,
+    chrome: &Chrome<'_>,
+    ui_measurer: &mut RendererMeasurer,
+    theme: &theme::Palette,
+) {
     // The status bar is at the bottom of the window.
     status_bar::draw(
-        &mut scene,
+        scene,
         viewport,
         layout.status_bar,
         &chrome.status,
-        &mut ui_measurer,
+        ui_measurer,
         theme,
     );
 
@@ -901,30 +1046,43 @@ pub(crate) fn build_scene(
         layout.status_bar.origin.y.max(0.0),
     );
     toast::draw(
-        &mut scene,
+        scene,
         viewport,
         area,
         chrome.toasts,
-        &mut ui_measurer,
+        ui_measurer,
         theme,
     );
     if chrome.toasts.center_open {
         toast::draw_center(
-            &mut scene,
+            scene,
             viewport,
             area,
             chrome.toasts,
-            &mut ui_measurer,
+            ui_measurer,
             theme,
         );
     }
+}
 
+/// Draws the boxes that float over the body of the window.
+#[allow(clippy::too_many_arguments)]
+fn push_the_boxes_of_the_window(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    size: Size,
+    body: Rect,
+    install_box: Option<Rect>,
+    chrome: &Chrome<'_>,
+    ui_measurer: &mut RendererMeasurer,
+    theme: &theme::Palette,
+) {
     // The question the window is asking is drawn last, over everything.
     if let Some(prompt) = chrome.prompt {
-        push_prompt(&mut scene, viewport, size, prompt, theme);
+        push_prompt(scene, viewport, size, prompt, theme);
     }
 
-    push_find_bar(&mut scene, size, body, chrome.find, &mut ui_measurer, theme);
+    push_find_bar(scene, size, body, chrome.find, ui_measurer, theme);
 
     // The box that asks for the new name floats over the body. The box that
     // asks for a command, the box that asks for the condition of a
@@ -932,7 +1090,7 @@ pub(crate) fn build_scene(
     // git something and the box that asks for the path of a folder to add are
     // the same box, and only one of them is open.
     push_rename_box(
-        &mut scene,
+        scene,
         size,
         body,
         chrome
@@ -945,14 +1103,15 @@ pub(crate) fn build_scene(
             .or(chrome.add_folder)
             .or(chrome.save_as)
             .or(chrome.explorer_edit),
-        &mut ui_measurer,
+        ui_measurer,
         theme,
     );
+
     // The comparison of the file on disk with the buffer floats over the body
     // as well: the person is looking at the two versions of the file.
     if let Some(compare) = chrome.compare {
         compare::draw(
-            &mut scene,
+            scene,
             viewport,
             body,
             &compare.path,
@@ -964,54 +1123,84 @@ pub(crate) fn build_scene(
     // over the body, because the difference is what the person is looking at
     // before the name is changed.
     push_rename_preview(
-        &mut scene,
+        scene,
         viewport,
         body,
         chrome.rename_preview,
         theme,
     );
-    if let (Some(input), Some(rect)) = (chrome.extension_box, install_box) {
-        draw_rename_box(&mut scene, viewport, rect, input, &mut ui_measurer, theme);
-    }
 
+    if let (Some(input), Some(rect)) = (chrome.extension_box, install_box) {
+        draw_rename_box(scene, viewport, rect, input, ui_measurer, theme);
+    }
+}
+
+/// Draws the pickers that float over the body of the window.
+fn push_the_pickers_of_the_window(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    size: Size,
+    body: Rect,
+    chrome: &Chrome<'_>,
+    ui_measurer: &mut RendererMeasurer,
+    theme: &theme::Palette,
+) {
     // The box that asks which folder of the workspace is taken out floats over
     // the body as well: it is a list of the roots, and the picked one is the
     // one that goes.
-    push_root_box(&mut scene, size, body, chrome.remove_root, &mut ui_measurer, theme);
+    push_root_box(scene, size, body, chrome.remove_root, ui_measurer, theme);
 
     // The box that asks which extension is taken away floats over the body as
     // well: it is a list of the extensions, and the picked one is the one
     // that goes.
-    push_extension_box(&mut scene, size, body, chrome.extension_pick, &mut ui_measurer, theme);
+    push_extension_box(scene, size, body, chrome.extension_pick, ui_measurer, theme);
 
     // The box that lists the extensions of the markets floats over the body as
     // well: it is a list of what the markets have, and the picked one is the
     // one that is installed.
-    push_market_box(&mut scene, size, body, chrome.market, &mut ui_measurer, theme);
+    push_market_box(scene, size, body, chrome.market, ui_measurer, theme);
 
     // The panel that lists the symbols floats over the body as well.
     if let Some(panel) = chrome.symbol_panel {
         symbol_panel::draw_panel(
-            &mut scene,
+            scene,
             viewport,
             size,
             body,
             panel,
-            &mut ui_measurer,
+            ui_measurer,
             theme,
         );
     }
     if let Some(panel) = chrome.quick_open {
-        quick_open::draw(&mut scene, viewport, body, panel, &mut ui_measurer, theme);
+        quick_open::draw(scene, viewport, body, panel, ui_measurer, theme);
     }
 
     if let Some(menu) = chrome.explorer_menu {
-        explorer_menu::draw(&mut scene, viewport, menu, theme);
+        explorer_menu::draw(scene, viewport, menu, theme);
     }
     if let Some(menu) = chrome.tab_menu {
-        tab_menu::draw(&mut scene, viewport, menu, theme);
+        tab_menu::draw(scene, viewport, menu, theme);
     }
+}
 
+/// Draws the list of the completions and the tips of the server.
+///
+/// They float under the caret. They belong to the column that has the
+/// keyboard: the caret is in that column.
+#[allow(clippy::too_many_arguments)]
+fn push_the_help_of_the_server(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    size: Size,
+    body: Rect,
+    panes: &mut [EditorPane],
+    columns: &[ColumnData],
+    active_column: usize,
+    chrome: &Chrome<'_>,
+    ui_measurer: &mut RendererMeasurer,
+    theme: &theme::Palette,
+) {
     // The list of completions floats under the caret. It belongs to the column
     // that has the keyboard: the caret is in that column.
     let active_tab = columns.get(active_column).and_then(|column| column.tab);
@@ -1021,12 +1210,12 @@ pub(crate) fn build_scene(
         && let Some(point) = pane.view.point_of(pane.editor.caret().0)
     {
         completion::draw(
-            &mut scene,
+            scene,
             Rect::new(0.0, 0.0, size.width, size.height),
             body,
             popup,
             point,
-            &mut ui_measurer,
+            ui_measurer,
             theme,
         );
     }
@@ -1036,7 +1225,7 @@ pub(crate) fn build_scene(
         && let Some(pane) = panes.get_mut(tab)
         && let Some(point) = pane.view.point_of(pane.editor.caret().0)
     {
-        push_hover(&mut scene, viewport, body, point, text, theme);
+        push_hover(scene, viewport, body, point, text, theme);
     }
 
     // The tip of the call the caret is in floats under the caret as well.
@@ -1045,7 +1234,7 @@ pub(crate) fn build_scene(
         && let Some(pane) = panes.get_mut(tab)
         && let Some(point) = pane.view.point_of(pane.editor.caret().0)
     {
-        push_hover(&mut scene, viewport, body, point, text, theme);
+        push_hover(scene, viewport, body, point, text, theme);
     }
 
     // The list of the things the server offers floats under the caret as
@@ -1056,15 +1245,26 @@ pub(crate) fn build_scene(
         && let Some(point) = pane.view.point_of(pane.editor.caret().0)
     {
         code_action::draw(
-            &mut scene,
+            scene,
             Rect::new(0.0, 0.0, size.width, size.height),
             body,
             popup,
             point,
-            &mut ui_measurer,
+            ui_measurer,
             theme,
         );
     }
+}
+
+/// Draws the panel at the bottom of the window.
+fn push_the_bottom_panel(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    layout: &WindowLayout,
+    chrome: &Chrome<'_>,
+    ui_measurer: &mut RendererMeasurer,
+    theme: &theme::Palette,
+) {
     // The console of the debugger takes the bottom of the window while it is
     // open: it is what the person types into, and the panels of the task and
     // of the debugger take the same room.
@@ -1088,49 +1288,49 @@ pub(crate) fn build_scene(
                     body.size.width,
                     (body.size.height - problem_filter::ROW_HEIGHT).max(0.0),
                 );
-                problem_filter::draw(&mut scene, filter_row, chrome.problem_filter, theme);
+                problem_filter::draw(scene, filter_row, chrome.problem_filter, theme);
                 sidebar::draw_rows(
-                    &mut scene,
+                    scene,
                     list,
                     list,
                     chrome.problems,
                     None,
                     false,
                     None,
-                    &mut ui_measurer,
+                    ui_measurer,
                     theme,
                 )
             }
             BottomTab::Output | BottomTab::Terminal => {
-                if let Some(task) = chrome.task_panel {
-                    push_task_panel(&mut scene, body, &task, &mut ui_measurer, theme);
+                if let Some(task) = chrome.task_panel.as_ref() {
+                    push_task_panel(scene, body, task, ui_measurer, theme);
                 } else {
                     let message = if tab == BottomTab::Output { "暂无任务输出" } else { "点击终端标签启动会话" };
-                    bottom_panel::draw_message(&mut scene, body, message, theme);
+                    bottom_panel::draw_message(scene, body, message, theme);
                 }
             }
             BottomTab::DebugConsole => {
                 if let Some(console) = chrome.console {
                     console::draw(
-                        &mut scene,
+                        scene,
                         body,
                         body,
                         console,
                         chrome.console_output,
-                        &mut ui_measurer,
+                        ui_measurer,
                         theme,
                     );
-                } else if let Some(debug) = chrome.debug {
+                } else if let Some(debug) = chrome.debug.as_ref() {
                     debug::draw_panel(
-                        &mut scene,
+                        scene,
                         body,
                         body,
-                        &debug,
+                        debug,
                         theme,
                     );
                 } else {
                     bottom_panel::draw_message(
-                        &mut scene,
+                        scene,
                         body,
                         "启动调试会话后即可查看输出和求值",
                         theme,
@@ -1138,8 +1338,22 @@ pub(crate) fn build_scene(
                 }
             }
         }
-        bottom_panel::draw(&mut scene, panel, tab, chrome.badges.problems, theme);
+        bottom_panel::draw(scene, panel, tab, chrome.badges.problems, theme);
     }
+}
+
+/// Draws the focus border and the menu of the bar.
+///
+/// The menu of the bar floats over everything else: it is what the person
+/// is looking at now.
+fn push_the_menu_of_the_window(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    layout: &WindowLayout,
+    chrome: &Chrome<'_>,
+    ui_measurer: &mut RendererMeasurer,
+    theme: &theme::Palette,
+) {
     if let Some(area) = chrome.focus_bounds
         && area.size.width > 0.0 && area.size.height > 0.0
     {
@@ -1154,16 +1368,14 @@ pub(crate) fn build_scene(
     // is looking at now.
     if let Some(menu) = chrome.app_menu {
         menu_bar::draw_menu(
-            &mut scene,
+            scene,
             viewport,
             layout.menu_bar,
             menu,
-            &mut ui_measurer,
+            ui_measurer,
             theme,
         );
     }
-
-    scene
 }
 
 /// Draws language information beside the caret.
@@ -2806,6 +3018,23 @@ pub(crate) fn push_agent_panel(
         (panel.size.height - header_height - composer_height - 24.0).max(1.0),
     );
 
+    push_the_header_of_the_agent(scene, viewport, panel, header_height, agent, theme);
+    push_the_conversation_of_the_agent(
+        scene, renderer, content, agent, agent_error, agent_history_text, conflict,
+        scroll, scroll_limit, theme,
+    );
+    push_the_composer_of_the_agent(scene, renderer, panel, input, input_focused, preedit, theme);
+}
+
+/// Draws the head of the panel of the agent.
+fn push_the_header_of_the_agent(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    panel: Rect,
+    header_height: f32,
+    agent: Option<&AgentSession>,
+    theme: &theme::Palette,
+) {
     scene.push_quad(panel, theme.window.side_bar_background, viewport);
     scene.push_quad(
         Rect::new(panel.origin.x, panel.origin.y, 1.0, panel.size.height),
@@ -2854,174 +3083,33 @@ pub(crate) fn push_agent_panel(
         theme.window.side_bar_border,
         panel,
     );
+}
 
+/// Draws the conversation of the agent, or the page that asks for a
+/// question.
+#[allow(clippy::too_many_arguments)]
+fn push_the_conversation_of_the_agent(
+    scene: &mut FrameScene,
+    renderer: &mut Renderer,
+    content: Rect,
+    agent: Option<&AgentSession>,
+    agent_error: Option<&str>,
+    agent_history_text: Option<&str>,
+    conflict: Option<&ConflictView>,
+    scroll: &std::cell::Cell<Option<f32>>,
+    scroll_limit: &std::cell::Cell<f32>,
+    theme: &theme::Palette,
+) {
     let (body, conversation_started) = match agent {
         Some(session) => {
             let panel = session.panel();
             let mut body = String::new();
 
-            // The context the user may pick from. It comes first: what the
-            // agent gets to see is the user's decision, and it is made
-            // before the turn starts.
-            if !panel.context.is_empty() {
-                body.push_str(&format!("上下文 · {}\n", panel.context_summary()));
-                for item in panel.context.iter() {
-                    let mut line = format!(
-                        "\n{} {}（{}）",
-                        if item.selected { "[x]" } else { "[ ]" },
-                        item.label(),
-                        item.piece.reason
-                    );
-                    if item.piece.span.lines() > 0 {
-                        line.push_str(&format!(
-                            " · 第 {}–{} 行",
-                            item.piece.span.start + 1,
-                            item.piece.span.end
-                        ));
-                    }
-                    if item.piece.local_only {
-                        line.push_str(" · 仅本机");
-                    }
-                    if item.piece.truncated {
-                        line.push_str(" · 已截断");
-                    }
-                    line.push_str(&format!(" · 约 {} token", item.piece.tokens()));
-                    body.push_str(&line);
-                }
-                body.push('\n');
-            }
-
-            for ((_, path), changes) in &panel.diff_previews {
-                body.push_str(&format!("\n变更预览 {path}\n"));
-                for change in changes.iter().take(12) {
-                    body.push_str(&format!("\n第 {} 行 {}", change.line, change.summary()));
-                    for (mark, lines) in [('-', &change.removed), ('+', &change.added)] {
-                        for line in lines.iter().take(4) {
-                            let text: String = line.trim_end_matches(['\r', '\n']).chars().take(180).collect();
-                            body.push_str(&format!("\n{mark} {text}"));
-                        }
-                    }
-                }
-                body.push('\n');
-            }
-
-            // A change the agent proposes, block by block.
-            //
-            // The keys that decide about it are said here: a change that is
-            // approved but never written is not approved at all, and nobody
-            // can approve what they cannot see the key of.
-            if !panel.pending_diffs.is_empty() {
-                body.push_str(
-                    "\nCtrl+Alt+1 选块 / Ctrl+Alt+A 批准 / Ctrl+Alt+N 拒绝 / Ctrl+Alt+Enter 写入\n",
-                );
-            }
-            for proposal in &panel.pending_diffs {
-                body.push_str(&format!(
-                    "\n变更 {path} · 批准 {approved} / 拒绝 {rejected}\n",
-                    path = proposal.path,
-                    approved = proposal.approved_count(),
-                    rejected = proposal.rejected_count(),
-                ));
-                for (index, hunk) in proposal.hunks.iter().enumerate() {
-                    let mark = match hunk.decision {
-                        HunkDecision::Approved => "+",
-                        HunkDecision::Rejected => "-",
-                        HunkDecision::Pending => " ",
-                    };
-                    body.push_str(&format!(
-                        "\n{mark} 第 {line} 行 {summary}",
-                        line = hunk.line,
-                        summary = hunk.summary(),
-                    ));
-                    for (mark, lines) in [('-', &hunk.removed), ('+', &hunk.added)] {
-                        for line in lines.iter().take(4) {
-                            let text: String = line.trim_end_matches(['\r', '\n']).chars().take(180).collect();
-                            body.push_str(&format!("\n{mark} {text}"));
-                        }
-                    }
-                    let _ = index;
-                }
-            }
-
-            for turn in &panel.history {
-                body.push_str(&format!("\n你：{}\nAI：{}\n", turn.prompt, turn.response));
-            }
-            if !panel.current_prompt.is_empty() {
-                body.push_str(&format!("\n你：{}\nAI：", panel.current_prompt));
-            }
-
-            if !panel.transcript.is_empty() {
-                body.push_str(&panel.transcript);
-            }
-            for tool in &panel.tools {
-                body.push_str(&format!(
-                    "\n[{}] {}",
-                    match tool.status {
-                        ToolStatus::InProgress => "running",
-                        ToolStatus::Completed => "done",
-                        ToolStatus::Failed => "failed",
-                    },
-                    tool.title
-                ));
-            }
-            if let Some(pending) = panel.pending_permission() {
-                body.push_str(&format!(
-                    "\n需要授权：{}（Ctrl+Alt+A 允许 / Ctrl+Alt+N 拒绝）",
-                    pending.title
-                ));
-            }
-            if let Some(conflict) = conflict {
-                body.push_str(&format!(
-                    "\n冲突 {} 处 · 第 {} 处待选（Ctrl+Alt+K 保留我的 / Ctrl+Alt+J 用 Agent 的）",
-                    conflict.total,
-                    conflict.selected + 1
-                ));
-                for item in &conflict.items {
-                    body.push_str(&format!("\n  我的：{}", item.ours));
-                    body.push_str(&format!("\n  Agent：{}", item.theirs));
-                }
-            }
-            if !panel.trace.is_empty() {
-                body.push_str("\n轨迹\n");
-                for entry in &panel.trace {
-                    // The time of the thing says when it happened in the turn:
-                    // a person reading the trail wants to know whether the
-                    // approval came before or after the change.
-                    let when = match entry.at {
-                        Some(at) => format!(" {}ms", at.as_millis()),
-                        None => String::new(),
-                    };
-                    body.push_str(&format!(
-                        "\n[{}]{when} {}",
-                        entry.kind.label(),
-                        entry.detail
-                    ));
-                }
-            }
-            // The audit is the part of the trail that changed something: what
-            // was approved, what was written into the buffer and what was
-            // checked. It is the list a person reads back afterwards.
-            let audit = panel.audit();
-            if !audit.is_empty() {
-                body.push_str("\n审计\n");
-                for entry in audit {
-                    body.push_str(&format!("\n[{}] {}", entry.kind.label(), entry.detail));
-                }
-            }
-            // How long the turn has been running, and how many tokens it used.
-            //
-            // An endpoint that does not report the tokens is said to not
-            // report them: the panel does not show a zero, because a zero
-            // says the turn used nothing, which is not what happened.
-            let mut facts = Vec::new();
-            // The clock of the session is the clock of the turn: it is the
-            // one that was started when the question was sent.
-            if session.is_running() {
-                let elapsed = session.elapsed();
-                facts.push(format!("用时 {:.1}s", elapsed.as_secs_f64()));
-            }
-            facts.push(format!("tokens {}", panel.usage_summary()));
-            body.push_str(&format!("\n{}", facts.join(" · ")));
+            push_the_context_of_the_agent(&mut body, panel);
+            push_the_proposals_of_the_agent(&mut body, panel);
+            push_the_history_of_the_agent(&mut body, panel, conflict);
+            push_the_trace_of_the_agent(&mut body, panel);
+            push_the_facts_of_the_agent(&mut body, session, panel);
             if body.is_empty() {
                 (String::new(), false)
             } else {
@@ -3086,7 +3174,211 @@ pub(crate) fn push_agent_panel(
             },
         );
     }
+}
 
+/// Writes the context of the agent and the previews of its changes into
+/// the text of the conversation.
+fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel) {
+    // The context the user may pick from. It comes first: what the
+    // agent gets to see is the user's decision, and it is made
+    // before the turn starts.
+    if !panel.context.is_empty() {
+        body.push_str(&format!("上下文 · {}\n", panel.context_summary()));
+        for item in panel.context.iter() {
+            let mut line = format!(
+                "\n{} {}（{}）",
+                if item.selected { "[x]" } else { "[ ]" },
+                item.label(),
+                item.piece.reason
+            );
+            if item.piece.span.lines() > 0 {
+                line.push_str(&format!(
+                    " · 第 {}–{} 行",
+                    item.piece.span.start + 1,
+                    item.piece.span.end
+                ));
+            }
+            if item.piece.local_only {
+                line.push_str(" · 仅本机");
+            }
+            if item.piece.truncated {
+                line.push_str(" · 已截断");
+            }
+            line.push_str(&format!(" · 约 {} token", item.piece.tokens()));
+            body.push_str(&line);
+        }
+        body.push('\n');
+    }
+
+    for ((_, path), changes) in &panel.diff_previews {
+        body.push_str(&format!("\n变更预览 {path}\n"));
+        for change in changes.iter().take(12) {
+            body.push_str(&format!("\n第 {} 行 {}", change.line, change.summary()));
+            for (mark, lines) in [('-', &change.removed), ('+', &change.added)] {
+                for line in lines.iter().take(4) {
+                    let text: String = line.trim_end_matches(['\r', '\n']).chars().take(180).collect();
+                    body.push_str(&format!("\n{mark} {text}"));
+                }
+            }
+        }
+        body.push('\n');
+    }
+}
+
+/// Writes the changes that wait for the decision of the user into the text
+/// of the conversation.
+fn push_the_proposals_of_the_agent(body: &mut String, panel: &AgentPanel) {
+    // A change the agent proposes, block by block.
+    //
+    // The keys that decide about it are said here: a change that is
+    // approved but never written is not approved at all, and nobody
+    // can approve what they cannot see the key of.
+    if !panel.pending_diffs.is_empty() {
+        body.push_str(
+            "\nCtrl+Alt+1 选块 / Ctrl+Alt+A 批准 / Ctrl+Alt+N 拒绝 / Ctrl+Alt+Enter 写入\n",
+        );
+    }
+    for proposal in &panel.pending_diffs {
+        body.push_str(&format!(
+            "\n变更 {path} · 批准 {approved} / 拒绝 {rejected}\n",
+            path = proposal.path,
+            approved = proposal.approved_count(),
+            rejected = proposal.rejected_count(),
+        ));
+        for (index, hunk) in proposal.hunks.iter().enumerate() {
+            let mark = match hunk.decision {
+                HunkDecision::Approved => "+",
+                HunkDecision::Rejected => "-",
+                HunkDecision::Pending => " ",
+            };
+            body.push_str(&format!(
+                "\n{mark} 第 {line} 行 {summary}",
+                line = hunk.line,
+                summary = hunk.summary(),
+            ));
+            for (mark, lines) in [('-', &hunk.removed), ('+', &hunk.added)] {
+                for line in lines.iter().take(4) {
+                    let text: String = line.trim_end_matches(['\r', '\n']).chars().take(180).collect();
+                    body.push_str(&format!("\n{mark} {text}"));
+                }
+            }
+            let _ = index;
+        }
+    }
+}
+
+/// Writes the turns of the conversation, the tools of the agent and the
+/// conflicts into the text of the conversation.
+fn push_the_history_of_the_agent(
+    body: &mut String,
+    panel: &AgentPanel,
+    conflict: Option<&ConflictView>,
+) {
+    for turn in &panel.history {
+        body.push_str(&format!("\n你：{}\nAI：{}\n", turn.prompt, turn.response));
+    }
+    if !panel.current_prompt.is_empty() {
+        body.push_str(&format!("\n你：{}\nAI：", panel.current_prompt));
+    }
+
+    if !panel.transcript.is_empty() {
+        body.push_str(&panel.transcript);
+    }
+    for tool in &panel.tools {
+        body.push_str(&format!(
+            "\n[{}] {}",
+            match tool.status {
+                ToolStatus::InProgress => "running",
+                ToolStatus::Completed => "done",
+                ToolStatus::Failed => "failed",
+            },
+            tool.title
+        ));
+    }
+    if let Some(pending) = panel.pending_permission() {
+        body.push_str(&format!(
+            "\n需要授权：{}（Ctrl+Alt+A 允许 / Ctrl+Alt+N 拒绝）",
+            pending.title
+        ));
+    }
+    if let Some(conflict) = conflict {
+        body.push_str(&format!(
+            "\n冲突 {} 处 · 第 {} 处待选（Ctrl+Alt+K 保留我的 / Ctrl+Alt+J 用 Agent 的）",
+            conflict.total,
+            conflict.selected + 1
+        ));
+        for item in &conflict.items {
+            body.push_str(&format!("\n  我的：{}", item.ours));
+            body.push_str(&format!("\n  Agent：{}", item.theirs));
+        }
+    }
+}
+
+/// Writes the trail of the turn and the audit of it into the text of the
+/// conversation.
+fn push_the_trace_of_the_agent(body: &mut String, panel: &AgentPanel) {
+    if !panel.trace.is_empty() {
+        body.push_str("\n轨迹\n");
+        for entry in &panel.trace {
+            // The time of the thing says when it happened in the turn:
+            // a person reading the trail wants to know whether the
+            // approval came before or after the change.
+            let when = match entry.at {
+                Some(at) => format!(" {}ms", at.as_millis()),
+                None => String::new(),
+            };
+            body.push_str(&format!(
+                "\n[{}]{when} {}",
+                entry.kind.label(),
+                entry.detail
+            ));
+        }
+    }
+    // The audit is the part of the trail that changed something: what
+    // was approved, what was written into the buffer and what was
+    // checked. It is the list a person reads back afterwards.
+    let audit = panel.audit();
+    if !audit.is_empty() {
+        body.push_str("\n审计\n");
+        for entry in audit {
+            body.push_str(&format!("\n[{}] {}", entry.kind.label(), entry.detail));
+        }
+    }
+}
+
+/// Writes how long the turn has been running and how many tokens it used
+/// into the text of the conversation.
+fn push_the_facts_of_the_agent(
+    body: &mut String,
+    session: &AgentSession,
+    panel: &AgentPanel,
+) {
+    // How long the turn has been running, and how many tokens it used.
+    //
+    // An endpoint that does not report the tokens is said to not
+    // report them: the panel does not show a zero, because a zero
+    // says the turn used nothing, which is not what happened.
+    let mut facts = Vec::new();
+    // The clock of the session is the clock of the turn: it is the
+    // one that was started when the question was sent.
+    if session.is_running() {
+        let elapsed = session.elapsed();
+        facts.push(format!("用时 {:.1}s", elapsed.as_secs_f64()));
+    }
+    facts.push(format!("tokens {}", panel.usage_summary()));
+    body.push_str(&format!("\n{}", facts.join(" · ")));
+}
+
+/// Draws the box the question of the agent is written in.
+fn push_the_composer_of_the_agent(
+    scene: &mut FrameScene,
+    renderer: &mut Renderer,
+    panel: Rect,
+    input: &RenameBox,
+    input_focused: bool,
+    preedit: &str,
+    theme: &theme::Palette,
+) {
     let (input_box, send_box) = agent_composer_bounds(panel);
     scene.push_quad(input_box, theme.window.input_background, panel);
     scene.push_quad(Rect::new(input_box.origin.x, input_box.origin.y, 1.0, input_box.size.height), theme.window.input_border, panel);
@@ -3161,4 +3453,5 @@ pub(crate) fn push_agent_panel(
         },
     );
 }
+
 

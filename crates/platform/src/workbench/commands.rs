@@ -544,7 +544,28 @@ pub fn the_history_of_the_key(ctrl: bool, shift: bool, letter: char) -> Option<H
 /// commands, the state line and the keys all read it from here.
 pub fn default_registry() -> CommandRegistry {
     let mut registry = CommandRegistry::new();
-    let commands: Vec<Command> = vec![
+    let mut commands: Vec<Command> = Vec::new();
+    commands.extend(the_commands_of_the_workbench());
+    commands.extend(the_commands_of_the_settings());
+    commands.extend(the_commands_of_the_files());
+    commands.extend(the_commands_of_the_explorer());
+    commands.extend(the_commands_of_the_text());
+    commands.extend(the_commands_of_the_editing());
+    commands.extend(the_commands_of_the_panels());
+    commands.extend(the_commands_of_the_terminal());
+    commands.extend(the_commands_of_the_repository());
+    commands.extend(the_commands_of_the_agent());
+    for command in commands {
+        registry
+            .register(command)
+            .expect("no two commands have one id");
+    }
+    registry
+}
+
+/// The commands of the workbench and of the view.
+fn the_commands_of_the_workbench() -> Vec<Command> {
+    vec![
         command("workbench.commandPalette", "命令面板", "视图", "ctrl+shift+p", When::Always),
         command("workbench.quickOpen", "快速打开文件", "文件", "ctrl+p", When::Always),
         command("workbench.newWindow", "新建窗口", "视图", "ctrl+shift+n", When::Always),
@@ -563,6 +584,13 @@ pub fn default_registry() -> CommandRegistry {
         command("workbench.moveTabRight", "把标签页移到右边的栏", "视图", "ctrl+alt+arrowright", When::Always),
         command("workbench.settings", "打开设置", "文件", "ctrl+,", When::Always),
         command("workbench.keybindings", "键盘快捷方式", "文件", "ctrl+k", When::Always),
+    ]
+}
+
+/// The commands that open the settings as they are written down, and the
+/// /// one that filters the files of the tree.
+fn the_commands_of_the_settings() -> Vec<Command> {
+    vec![
         // The three commands that open the settings as they are written down.
         // They have no key: VS Code opens them from the panel of the commands,
         // and a key of their own would be a key two editors do not agree
@@ -584,6 +612,13 @@ pub fn default_registry() -> CommandRegistry {
             "文件",
             When::Always,
         ),
+    ]
+}
+
+/// The commands that save the file, that close the tab and that work with
+/// /// the workspace.
+fn the_commands_of_the_files() -> Vec<Command> {
+    vec![
         command("workbench.save", "保存文件", "文件", "ctrl+s", When::HasFile),
         // The key of "save as" is the one VS Code gives it. The key of the
         // workspace is taken away from it for that: VS Code gives that one
@@ -603,6 +638,12 @@ pub fn default_registry() -> CommandRegistry {
         command("explorer.collapseAll", "折叠资源管理器中的文件夹", "文件", "ctrl+alt+shift+c", When::Always),
         command("explorer.newFile", "资源管理器：新建文件", "文件", "ctrl+alt+shift+n", When::Always),
         command("explorer.newFolder", "资源管理器：新建文件夹", "文件", "ctrl+alt+shift+f", When::Always),
+    ]
+}
+
+/// The commands of the tree of the files.
+fn the_commands_of_the_explorer() -> Vec<Command> {
+    vec![
         // The keys of the Explorer are the keys of the text while the text has
         // them, and the keys of the tree while the tree does: F2 renames the
         // name at the caret, and the file that is picked in the tree.
@@ -636,6 +677,13 @@ pub fn default_registry() -> CommandRegistry {
         ),
         command("explorer.reveal", "资源管理器：定位当前文件", "文件", "alt+shift+e", When::HasFile),
         command("editor.format", "格式化文档", "编辑", "alt+shift+f", When::HasFile),
+    ]
+}
+
+/// The commands of the clipboard, of the undo and of the way the caret
+/// /// moves.
+fn the_commands_of_the_text() -> Vec<Command> {
+    vec![
         // The three commands of the clipboard. The keys are the ones that
         // every program on the machine already uses, so the hands know them.
         command("editor.copy", "复制", "编辑", "ctrl+c", When::Always),
@@ -676,6 +724,13 @@ pub fn default_registry() -> CommandRegistry {
         command("editor.columnSelectRight", "列选择向右", "编辑", "ctrl+shift+alt+arrowright", When::Always),
         command("editor.columnSelectLeft", "列选择向左", "编辑", "ctrl+shift+alt+arrowleft", When::Always),
         command("editor.addWordCursor", "在下一个同样的词上加光标", "编辑", "ctrl+d", When::Always),
+    ]
+}
+
+/// The commands of the indentation, of the lines, of the selection and of
+/// /// the folds.
+fn the_commands_of_the_editing() -> Vec<Command> {
+    vec![
         // The keys of the indentation and of the comments. The tab key puts
         // one step of the indentation in, and the shift+tab key takes it
         // away again — those two are read where the keys of the text are
@@ -711,6 +766,13 @@ pub fn default_registry() -> CommandRegistry {
         command("editor.foldAll", "折叠全部", "编辑", "ctrl+alt+[", When::HasFile),
         command("editor.unfoldAll", "展开全部", "编辑", "ctrl+alt+]", When::HasFile),
         command("editor.toggleFold", "折叠或展开光标所在的区域", "编辑", "ctrl+shift+[", When::HasFile),
+    ]
+}
+
+/// The commands that find something and the ones that open a panel of the
+/// /// window.
+fn the_commands_of_the_panels() -> Vec<Command> {
+    vec![
         command("search.findInFiles", "在工程中搜索", "搜索", "ctrl+shift+f", When::Always),
         command("search.replaceInFiles", "在工程中替换", "搜索", "ctrl+shift+h", When::Always),
         command("workspace.gotoSymbol", "在工作区里找符号", "搜索", "ctrl+shift+o", When::Always),
@@ -722,6 +784,12 @@ pub fn default_registry() -> CommandRegistry {
         command("view.fullscreen", "切换全屏", "视图", "alt+f11", When::Always),
         command("view.problemsPanel", "底部面板：问题", "视图", "alt+shift+p", When::Always),
         command("view.outputPanel", "底部面板：输出", "视图", "alt+shift+u", When::Always),
+    ]
+}
+
+/// The commands of the messages, of the terminal and of the tasks.
+fn the_commands_of_the_terminal() -> Vec<Command> {
+    vec![
         // The commands of the messages. Their ids are the ones of VS Code, so
         // that a key that is written for VS Code finds the same thing here.
         plain_command("notifications.showList", "显示通知", "通知", When::Always),
@@ -742,6 +810,12 @@ pub fn default_registry() -> CommandRegistry {
         // the way they have none in VS Code either.
         plain_command("terminal.new", "新建终端", "终端", When::Always),
         plain_command("terminal.selectProfile", "选择默认终端…", "终端", When::Always),
+    ]
+}
+
+/// The commands of the repository and of the debugger.
+fn the_commands_of_the_repository() -> Vec<Command> {
+    vec![
         command("git.showChanges", "显示源代码管理更改", "源代码管理", "ctrl+shift+g", When::HasRepository),
         command("git.refreshSidebar", "刷新源代码管理侧栏", "源代码管理", "ctrl+alt+g", When::HasRepository),
         command("git.stageAllSidebar", "全部暂存", "源代码管理", "ctrl+alt+s", When::HasRepository),
@@ -765,6 +839,12 @@ pub fn default_registry() -> CommandRegistry {
         command("agent.startTurn", "聚焦 AI 对话输入框", "AI", "ctrl+m", When::Always),
         command("agent.showHistory", "查看 Agent 执行历史", "AI", "ctrl+alt+y", When::Always),
         command("view.agentPanel", "显示或收起 Agent 面板", "视图", "ctrl+shift+m", When::Always),
+    ]
+}
+
+/// The commands of the agent and of the extensions.
+fn the_commands_of_the_agent() -> Vec<Command> {
+    vec![
         // The five questions the editor asks the agent about the place. They
         // are one action with five kinds of material.
         //
@@ -784,13 +864,7 @@ pub fn default_registry() -> CommandRegistry {
         command("extension.install", "安装扩展…", "扩展", "ctrl+alt+e", When::Always),
         command("extension.uninstall", "卸载扩展…", "扩展", "ctrl+alt+x", When::Always),
         command("extension.reload", "重新加载扩展", "扩展", "ctrl+alt+r", When::Always),
-    ];
-    for command in commands {
-        registry
-            .register(command)
-            .expect("no two commands have one id");
-    }
-    registry
+    ]
 }
 
 /// A command with its key and its condition.

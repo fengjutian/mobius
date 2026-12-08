@@ -538,39 +538,81 @@ impl NativeApplication {
     /// Ctrl+Shift+G opens the panel. While the panel is open it takes every
     /// key: nothing may happen behind it that the user cannot see.
     pub(crate) fn handle_git_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        // The box that asks git something takes every key while it is open.
-        if self.git_state.git_box.is_some() {
-            return self.handle_git_box_key(key, text);
+        // The boxes take every key while they are open; the panel that is
+        // not open yet is opened here.
+        if let Some(taken) = self.route_the_git_key(key, text) {
+            return taken;
         }
-        // The box that asks for the message of a commit takes every key
-        // while it is open.
-        if self.git_state.commit_box.is_some() {
-            return self.handle_commit_box_key(key, text);
-        }
-
-        // The panel is not open: Ctrl+Shift+G opens it.
-        if self.git_state.git.is_none() {
-            // A panel that takes every key does not open over another one.
-            if self.a_modal_is_open() {
-                return false;
-            }
-            if !(self.modifiers.control_key() && self.modifiers.shift_key()) {
-                return false;
-            }
-            let Some(letter) = key_letter(key) else {
-                return false;
-            };
-            if !letter.eq_ignore_ascii_case(&'g') {
-                return false;
-            }
-            self.open_git_panel();
-            return true;
-        }
-
         // The panel is open: it takes every key.
         let Some(mut panel) = self.git_state.git.take() else {
             return false;
         };
+        let Some(reread) = self.handle_the_keys_of_the_panel(key, &mut panel) else {
+            // The panel goes away and is not put back.
+            return true;
+        };
+        // The diff of the file that is picked is read again.
+        if reread
+            && let Err(error) = self.load_git_diff(&mut panel)
+        {
+            self.status = Some(format!("差别读不了：{error}"));
+        }
+        self.git_state.git = Some(panel);
+        true
+    }
+
+    /// Sends the key to the box that is open, or opens the panel.
+    ///
+    /// The answer is `None` when the panel of the changes is open: it
+    /// takes the key itself.
+    fn route_the_git_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> Option<bool> {
+        // The box that asks git something takes every key while it is open.
+        if self.git_state.git_box.is_some() {
+            return Some(self.handle_git_box_key(key, text));
+        }
+        // The box that asks for the message of a commit takes every key
+        // while it is open.
+        if self.git_state.commit_box.is_some() {
+            return Some(self.handle_commit_box_key(key, text));
+        }
+        // The panel is not open: Ctrl+Shift+G opens it.
+        if self.git_state.git.is_none() {
+            return Some(self.open_the_panel_with_the_key(key));
+        }
+        None
+    }
+
+    /// Opens the panel of the changes when the key that opens it is pressed.
+    ///
+    /// The answer says whether the panel was opened.
+    fn open_the_panel_with_the_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+        // A panel that takes every key does not open over another one.
+        if self.a_modal_is_open() {
+            return false;
+        }
+        if !(self.modifiers.control_key() && self.modifiers.shift_key()) {
+            return false;
+        }
+        let Some(letter) = key_letter(key) else {
+            return false;
+        };
+        if !letter.eq_ignore_ascii_case(&'g') {
+            return false;
+        }
+        self.open_git_panel();
+        true
+    }
+
+    /// Handles the keys while the panel of the changes is open.
+    ///
+    /// The answer is `None` when the panel was closed and is not put back;
+    /// otherwise it says whether the diff of the file that is picked is
+    /// read again.
+    fn handle_the_keys_of_the_panel<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        panel: &mut GitPanel,
+    ) -> Option<bool> {
         // Whether the diff of the file that is picked is read again.
         let mut reread = true;
         // The keys are in a block of their own: a key that does nothing
@@ -592,7 +634,7 @@ impl NativeApplication {
                 } else {
                     self.status = Some("关掉了改动面板".to_owned());
                     // The panel goes away and is not put back.
-                    return true;
+                    return None;
                 }
             }
             Key::Named(NamedKey::ArrowDown) => {
@@ -605,7 +647,7 @@ impl NativeApplication {
                 // In the branch view the enter key goes to the branch that
                 // is picked.
                 if panel.view() == GitView::Branches {
-                    self.go_to_the_branch(&mut panel);
+                    self.go_to_the_branch(panel);
                     reread = false;
                 } else if panel.view() == GitView::Files {
                     // On the page of the files the enter key opens the pieces
@@ -631,244 +673,318 @@ impl NativeApplication {
                 // The page tells what the keys mean: the files are only
                 // touched on their own page.
                 let view = panel.view();
-                match letter {
-                    Some('s') => {
-                        // The file is staged, and the panel says so at once:
-                        // staging is something a person has to see.
-                        if view == GitView::Hunks {
-                            // On the page of the pieces it is one piece that
-                            // goes into the staging area, not the whole file.
-                            self.stage_the_picked_piece(&mut panel);
-                            reread = false;
-                            break 'keys;
-                        }
-                        if view != GitView::Files {
-                            break 'keys;
-                        }
-                        let picked = panel.selected_entry().map(|entry| entry.path.clone());
-                        let Some(path) = picked else {
-                            self.status = Some("没有文件可以暂存".to_owned());
-                            break 'keys;
-                        };
-                        let root = panel.root.clone();
-                        match git::stage(&root, &path) {
-                            Ok(()) => match self.load_git_panel(&root, GitView::Files) {
-                                Ok(fresh) => {
-                                    panel = fresh;
-                                    reread = false;
-                                    self.status = Some(format!("暂存了 {path}"));
-                                }
-                                Err(error) => {
-                                    self.status =
-                                        Some(format!("暂存了 {path}，但改动读不了：{error}"));
-                                }
-                            },
-                            Err(error) => {
-                                self.status = Some(format!("暂存不了：{error}"));
-                            }
-                        }
-                    }
-                    Some('c') => {
-                        if view != GitView::Files {
-                            break 'keys;
-                        }
-                        self.git_state.commit_box = Some(RenameBox::message("提交说明"));
-                        self.leave_the_commit_history();
-                        self.git_state.commit_box_is_an_amend = false;
-                        self.status = Some("写提交说明，回车确认，Esc 取消，↑↓ 翻旧说明".to_owned());
-                    }
-                    Some('a') => {
-                        // The message of the last commit is changed: the
-                        // commit is made again with the new message.
-                        if view != GitView::Files {
-                            break 'keys;
-                        }
-                        self.git_state.commit_box = Some(RenameBox::message("改提交说明"));
-                        self.leave_the_commit_history();
-                        self.git_state.commit_box_is_an_amend = true;
-                        self.status = Some("写上一次提交的新说明，回车确认，Esc 取消，↑↓ 翻旧说明".to_owned());
-                    }
-                    Some('z') => {
-                        // The changes that are not committed are put away.
-                        if view != GitView::Files {
-                            break 'keys;
-                        }
-                        self.stash_the_changes(&mut panel);
-                        reread = false;
-                    }
-                    Some('x') => {
-                        // What was put away is taken back.
-                        if view != GitView::Files {
-                            break 'keys;
-                        }
-                        self.take_back_the_stash(&mut panel);
-                        reread = false;
-                    }
-                    Some('u') => {
-                        // On the branch page the key means something else:
-                        // the branch is updated from the remote.
-                        if view == GitView::Branches {
-                            self.update_the_branch(&mut panel);
-                            reread = false;
-                            break 'keys;
-                        }
-                        if view == GitView::Hunks {
-                            // On the page of the pieces it is one piece that
-                            // goes out of the staging area.
-                            self.unstage_the_picked_piece(&mut panel);
-                            reread = false;
-                            break 'keys;
-                        }
-                        // The file goes out of the staging area: the file
-                        // itself is not touched, only the index is.
-                        if view != GitView::Files {
-                            break 'keys;
-                        }
-                        let Some(entry) = panel.selected_entry() else {
-                            self.status = Some("没有文件可以取消暂存".to_owned());
-                            break 'keys;
-                        };
-                        let path = entry.path.clone();
-                        let staged = entry.staged;
-                        if !staged {
-                            self.status = Some(format!("{path} 没有暂存"));
-                            break 'keys;
-                        }
-                        let root = panel.root.clone();
-                        match git::unstage(&root, &path) {
-                            Ok(()) => match self.load_git_panel(&root, GitView::Files) {
-                                Ok(fresh) => {
-                                    panel = fresh;
-                                    reread = false;
-                                    self.status = Some(format!("取消暂存 {path}"));
-                                }
-                                Err(error) => {
-                                    self.status =
-                                        Some(format!("取消暂存了 {path}，但改动读不了：{error}"));
-                                }
-                            },
-                            Err(error) => {
-                                self.status = Some(format!("取消暂存不了：{error}"));
-                            }
-                        }
-                    }
-                    Some('l') => {
-                        // The commits of the repository: the panel becomes a
-                        // page of them.
-                        if view != GitView::Files {
-                            break 'keys;
-                        }
-                        let root = panel.root.clone();
-                        match git::commits(&root, 30) {
-                            Ok(commits) => {
-                                let count = commits.len();
-                                panel.commits = commits;
-                                panel.view = GitView::Commits;
-                                panel.selected = 0;
-                                self.status = Some(format!("{count} 个提交"));
-                            }
-                            Err(error) => {
-                                self.status = Some(format!("提交记录读不了：{error}"));
-                            }
-                        }
-                    }
-                    Some('b') => {
-                        // The branches and the remotes: the panel becomes a
-                        // page of them, and back again.
-                        if view == GitView::Branches {
-                            panel.view = GitView::Files;
-                            panel.selected = 0;
-                            self.status = Some("回到改过的文件".to_owned());
-                        } else {
-                            match panel.load_branches() {
-                                Ok(()) => {
-                                    panel.view = GitView::Branches;
-                                    panel.selected = 0;
-                                    self.status = Some("分支与远端".to_owned());
-                                }
-                                Err(error) => {
-                                    self.status = Some(format!("分支读不了：{error}"));
-                                }
-                            }
-                        }
-                    }
-                    Some('m') => {
-                        // The branch that is picked is merged into the branch
-                        // that is checked out.
-                        if view != GitView::Branches {
-                            break 'keys;
-                        }
-                        self.merge_the_picked_branch(&mut panel);
-                        reread = false;
-                    }
-                    Some('r') => {
-                        // The branch that is checked out is put on top of the
-                        // branch that is picked.
-                        if view != GitView::Branches {
-                            break 'keys;
-                        }
-                        self.rebase_onto_the_picked_branch(&mut panel);
-                        reread = false;
-                    }
-                    Some('d') => {
-                        // The three sides of the change between the two
-                        // branches: where they parted, what ours did and what
-                        // theirs did.
-                        if view != GitView::Branches {
-                            break 'keys;
-                        }
-                        self.show_the_three_ways(&mut panel);
-                        reread = false;
-                    }
-                    Some('k') => {
-                        // A merge or a rebase that did not finish is taken
-                        // back.
-                        if view != GitView::Branches {
-                            break 'keys;
-                        }
-                        self.take_back_the_merge(&mut panel);
-                        reread = false;
-                    }
-                    Some('n') => {
-                        // A new branch: the box asks for its name.
-                        if view != GitView::Branches {
-                            break 'keys;
-                        }
-                        self.git_state.git_box = Some(GitBox::new_branch());
-                        self.status =
-                            Some("写新分支的名字，回车确认，Esc 取消".to_owned());
-                    }
-                    Some('f') => {
-                        // What the remotes have is taken; nothing here
-                        // changes.
-                        if view != GitView::Branches {
-                            break 'keys;
-                        }
-                        self.fetch_the_remotes(&mut panel);
-                        reread = false;
-                    }
-                    Some('p') => {
-                        // Pushing cannot be undone from here, so it is asked
-                        // for first.
-                        if view != GitView::Branches {
-                            break 'keys;
-                        }
-                        self.ask_to_push(&panel);
-                    }
-                    _ => {}
+                if self.handle_the_letter_of_the_panel(letter, view, panel, &mut reread) {
+                    break 'keys;
                 }
             }
             _ => {}
         }
         }
-        // The diff of the file that is picked is read again.
-        if reread
-            && let Err(error) = self.load_git_diff(&mut panel)
-        {
-            self.status = Some(format!("差别读不了：{error}"));
+        Some(reread)
+    }
+
+    /// Handles the letter keys of the panel of the changes.
+    ///
+    /// The page tells what the keys mean: the files are only touched on
+    /// their own page.
+    ///
+    /// The answer says whether the keys left the block of the keys: a
+    /// letter that does nothing leaves the block, not the function, so
+    /// that the panel is put back and does not close under the hand of
+    /// the person.
+    fn handle_the_letter_of_the_panel(
+        &mut self,
+        letter: Option<char>,
+        view: GitView,
+        panel: &mut GitPanel,
+        reread: &mut bool,
+    ) -> bool {
+        if self.handle_the_letter_of_the_staging(letter, view, panel, reread) {
+            return true;
         }
-        self.git_state.git = Some(panel);
-        true
+        if self.handle_the_letter_of_the_stash(letter, view, panel, reread) {
+            return true;
+        }
+        if self.handle_the_letter_of_the_branch(letter, view, panel, reread) {
+            return true;
+        }
+        false
+    }
+
+    /// Handles the letters of the staging and of the commit.
+    ///
+    /// The answer says whether the letter left the block of the keys: a
+    /// letter that is not one of these leaves the answer false, and the
+    /// letters that come after are asked too.
+    fn handle_the_letter_of_the_staging(
+        &mut self,
+        letter: Option<char>,
+        view: GitView,
+        panel: &mut GitPanel,
+        reread: &mut bool,
+    ) -> bool {
+        match letter {
+            Some('s') => {
+                // The file is staged, and the panel says so at once:
+                // staging is something a person has to see.
+                if view == GitView::Hunks {
+                    // On the page of the pieces it is one piece that
+                    // goes into the staging area, not the whole file.
+                    self.stage_the_picked_piece(panel);
+                    *reread = false;
+                    return true;
+                }
+                if view != GitView::Files {
+                    return true;
+                }
+                let picked = panel.selected_entry().map(|entry| entry.path.clone());
+                let Some(path) = picked else {
+                    self.status = Some("没有文件可以暂存".to_owned());
+                    return true;
+                };
+                let root = panel.root.clone();
+                match git::stage(&root, &path) {
+                    Ok(()) => match self.load_git_panel(&root, GitView::Files) {
+                        Ok(fresh) => {
+                            *panel = fresh;
+                            *reread = false;
+                            self.status = Some(format!("暂存了 {path}"));
+                        }
+                        Err(error) => {
+                            self.status =
+                                Some(format!("暂存了 {path}，但改动读不了：{error}"));
+                        }
+                    },
+                    Err(error) => {
+                        self.status = Some(format!("暂存不了：{error}"));
+                    }
+                }
+            }
+            Some('c') => {
+                if view != GitView::Files {
+                    return true;
+                }
+                self.git_state.commit_box = Some(RenameBox::message("提交说明"));
+                self.leave_the_commit_history();
+                self.git_state.commit_box_is_an_amend = false;
+                self.status = Some("写提交说明，回车确认，Esc 取消，↑↓ 翻旧说明".to_owned());
+            }
+            Some('a') => {
+                // The message of the last commit is changed: the
+                // commit is made again with the new message.
+                if view != GitView::Files {
+                    return true;
+                }
+                self.git_state.commit_box = Some(RenameBox::message("改提交说明"));
+                self.leave_the_commit_history();
+                self.git_state.commit_box_is_an_amend = true;
+                self.status = Some("写上一次提交的新说明，回车确认，Esc 取消，↑↓ 翻旧说明".to_owned());
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// Handles the letters of the stash and of the history.
+    ///
+    /// The answer says whether the letter left the block of the keys: a
+    /// letter that is not one of these leaves the answer false, and the
+    /// letters that come after are asked too.
+    fn handle_the_letter_of_the_stash(
+        &mut self,
+        letter: Option<char>,
+        view: GitView,
+        panel: &mut GitPanel,
+        reread: &mut bool,
+    ) -> bool {
+        match letter {
+            Some('z') => {
+                // The changes that are not committed are put away.
+                if view != GitView::Files {
+                    return true;
+                }
+                self.stash_the_changes(panel);
+                *reread = false;
+            }
+            Some('x') => {
+                // What was put away is taken back.
+                if view != GitView::Files {
+                    return true;
+                }
+                self.take_back_the_stash(panel);
+                *reread = false;
+            }
+            Some('u') => {
+                // On the branch page the key means something else:
+                // the branch is updated from the remote.
+                if view == GitView::Branches {
+                    self.update_the_branch(panel);
+                    *reread = false;
+                    return true;
+                }
+                if view == GitView::Hunks {
+                    // On the page of the pieces it is one piece that
+                    // goes out of the staging area.
+                    self.unstage_the_picked_piece(panel);
+                    *reread = false;
+                    return true;
+                }
+                // The file goes out of the staging area: the file
+                // itself is not touched, only the index is.
+                if view != GitView::Files {
+                    return true;
+                }
+                let Some(entry) = panel.selected_entry() else {
+                    self.status = Some("没有文件可以取消暂存".to_owned());
+                    return true;
+                };
+                let path = entry.path.clone();
+                let staged = entry.staged;
+                if !staged {
+                    self.status = Some(format!("{path} 没有暂存"));
+                    return true;
+                }
+                let root = panel.root.clone();
+                match git::unstage(&root, &path) {
+                    Ok(()) => match self.load_git_panel(&root, GitView::Files) {
+                        Ok(fresh) => {
+                            *panel = fresh;
+                            *reread = false;
+                            self.status = Some(format!("取消暂存 {path}"));
+                        }
+                        Err(error) => {
+                            self.status =
+                                Some(format!("取消暂存了 {path}，但改动读不了：{error}"));
+                        }
+                    },
+                    Err(error) => {
+                        self.status = Some(format!("取消暂存不了：{error}"));
+                    }
+                }
+            }
+            Some('l') => {
+                // The commits of the repository: the panel becomes a
+                // page of them.
+                if view != GitView::Files {
+                    return true;
+                }
+                let root = panel.root.clone();
+                match git::commits(&root, 30) {
+                    Ok(commits) => {
+                        let count = commits.len();
+                        panel.commits = commits;
+                        panel.view = GitView::Commits;
+                        panel.selected = 0;
+                        self.status = Some(format!("{count} 个提交"));
+                    }
+                    Err(error) => {
+                        self.status = Some(format!("提交记录读不了：{error}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// Handles the letters of the page of the branches.
+    ///
+    /// The answer says whether the letter left the block of the keys: a
+    /// letter that is not one of these leaves the answer false.
+    fn handle_the_letter_of_the_branch(
+        &mut self,
+        letter: Option<char>,
+        view: GitView,
+        panel: &mut GitPanel,
+        reread: &mut bool,
+    ) -> bool {
+        match letter {
+            Some('b') => {
+                // The branches and the remotes: the panel becomes a
+                // page of them, and back again.
+                if view == GitView::Branches {
+                    panel.view = GitView::Files;
+                    panel.selected = 0;
+                    self.status = Some("回到改过的文件".to_owned());
+                } else {
+                    match panel.load_branches() {
+                        Ok(()) => {
+                            panel.view = GitView::Branches;
+                            panel.selected = 0;
+                            self.status = Some("分支与远端".to_owned());
+                        }
+                        Err(error) => {
+                            self.status = Some(format!("分支读不了：{error}"));
+                        }
+                    }
+                }
+            }
+            Some('m') => {
+                // The branch that is picked is merged into the branch
+                // that is checked out.
+                if view != GitView::Branches {
+                    return true;
+                }
+                self.merge_the_picked_branch(panel);
+                *reread = false;
+            }
+            Some('r') => {
+                // The branch that is checked out is put on top of the
+                // branch that is picked.
+                if view != GitView::Branches {
+                    return true;
+                }
+                self.rebase_onto_the_picked_branch(panel);
+                *reread = false;
+            }
+            Some('d') => {
+                // The three sides of the change between the two
+                // branches: where they parted, what ours did and what
+                // theirs did.
+                if view != GitView::Branches {
+                    return true;
+                }
+                self.show_the_three_ways(panel);
+                *reread = false;
+            }
+            Some('k') => {
+                // A merge or a rebase that did not finish is taken
+                // back.
+                if view != GitView::Branches {
+                    return true;
+                }
+                self.take_back_the_merge(panel);
+                *reread = false;
+            }
+            Some('n') => {
+                // A new branch: the box asks for its name.
+                if view != GitView::Branches {
+                    return true;
+                }
+                self.git_state.git_box = Some(GitBox::new_branch());
+                self.status =
+                    Some("写新分支的名字，回车确认，Esc 取消".to_owned());
+            }
+            Some('f') => {
+                // What the remotes have is taken; nothing here
+                // changes.
+                if view != GitView::Branches {
+                    return true;
+                }
+                self.fetch_the_remotes(panel);
+                *reread = false;
+            }
+            Some('p') => {
+                // Pushing cannot be undone from here, so it is asked
+                // for first.
+                if view != GitView::Branches {
+                    return true;
+                }
+                self.ask_to_push(panel);
+            }
+            _ => {}
+        }
+        false
     }
 
     /// Puts the piece of the change that is picked into the staging area.

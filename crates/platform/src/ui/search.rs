@@ -1345,19 +1345,15 @@ fn draw_toggle(
     );
 }
 
-/// Draws the panel of the search.
-pub fn draw_panel(
+/// Draws the box the text of the search is written in.
+fn draw_the_text_box(
     scene: &mut FrameScene,
     viewport: Rect,
-    size: Size,
     panel: &SearchPanel,
+    width: f32,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
-    draw_background(scene, viewport, theme);
-
-    // The box the text is written in.
-    let width = BOX_WIDTH.min((size.width - BOX_LEFT * 2.0).max(1.0));
     draw_box(
         scene,
         viewport,
@@ -1370,8 +1366,17 @@ pub fn draw_panel(
         measurer,
         theme,
     );
+}
 
-    // The buttons that turn the rules of the search on and off.
+/// Draws the buttons that turn the rules of the search on and off.
+fn draw_the_toggles(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    panel: &SearchPanel,
+    width: f32,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
     let toggles = BOX_LEFT + width + 8.0;
     draw_toggle(
         scene,
@@ -1396,12 +1401,17 @@ pub fn draw_panel(
         measurer,
         theme,
     );
+}
 
-    // The box the replacement is written in, when the panel replaces as well
-    // as finds.
-    let room = REPLACE_ROOM
-        * (u8::from(panel.is_replacing()) + u8::from(panel.show_path) + u8::from(panel.show_type))
-            as f32;
+/// Draws the boxes of the replacement, of the path and of the type.
+fn draw_the_other_boxes(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    panel: &SearchPanel,
+    width: f32,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
     // The boxes stand one under the other: each of them takes a room of its
     // own, and the list of the places starts under the last one.
     let mut next_top = REPLACE_TOP;
@@ -1449,8 +1459,17 @@ pub fn draw_panel(
             theme,
         );
     }
+}
 
-    // What the search says.
+/// Draws what the search says.
+fn draw_the_status(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    size: Size,
+    panel: &SearchPanel,
+    room: f32,
+    theme: &Palette,
+) {
     scene.push_text(
         panel.status().to_owned(),
         Rect::new(
@@ -1467,8 +1486,17 @@ pub fn draw_panel(
             family: TextFamily::SansSerif,
         },
     );
+}
 
-    // The places the text was found.
+/// Draws the places the text was found.
+fn draw_the_places(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    size: Size,
+    panel: &SearchPanel,
+    room: f32,
+    theme: &Palette,
+) {
     let list = Rect::new(
         BOX_LEFT,
         LIST_TOP + room + 24.0,
@@ -1531,8 +1559,16 @@ pub fn draw_panel(
             },
         );
     }
+}
 
-    // The keys the panel takes are said at the bottom of it.
+/// Draws the keys the panel takes.
+fn draw_the_keys(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    size: Size,
+    panel: &SearchPanel,
+    theme: &Palette,
+) {
     scene.push_text(
         panel.hint().to_owned(),
         Rect::new(
@@ -1549,6 +1585,41 @@ pub fn draw_panel(
             family: TextFamily::SansSerif,
         },
     );
+}
+
+/// Draws the panel of the search.
+pub fn draw_panel(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    size: Size,
+    panel: &SearchPanel,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
+    draw_background(scene, viewport, theme);
+
+    // The box the text is written in.
+    let width = BOX_WIDTH.min((size.width - BOX_LEFT * 2.0).max(1.0));
+    draw_the_text_box(scene, viewport, panel, width, measurer, theme);
+
+    // The buttons that turn the rules of the search on and off.
+    draw_the_toggles(scene, viewport, panel, width, measurer, theme);
+
+    // The box the replacement is written in, when the panel replaces as well
+    // as finds.
+    let room = REPLACE_ROOM
+        * (u8::from(panel.is_replacing()) + u8::from(panel.show_path) + u8::from(panel.show_type))
+            as f32;
+    draw_the_other_boxes(scene, viewport, panel, width, measurer, theme);
+
+    // What the search says.
+    draw_the_status(scene, viewport, size, panel, room, theme);
+
+    // The places the text was found.
+    draw_the_places(scene, viewport, size, panel, room, theme);
+
+    // The keys the panel takes are said at the bottom of it.
+    draw_the_keys(scene, viewport, size, panel, theme);
 
     let _ = measurer;
 }

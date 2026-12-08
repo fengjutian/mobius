@@ -395,7 +395,21 @@ pub fn catalog_with_secrets(
     themes: &crate::theme::Registry,
     secrets: &[(String, bool)],
 ) -> Vec<Setting> {
-    let mut settings = vec![
+    let mut settings = the_general_settings(values, themes);
+    settings.extend(the_text_settings(values));
+    settings.extend(the_files_settings(values));
+    settings.extend(the_telemetry_settings(values));
+    settings.extend(the_ai_settings(values));
+    settings.extend(the_files_large_settings(values));
+    settings.extend(the_general_language_settings(values));
+    settings.extend(the_ai_acp_settings());
+    settings.extend(the_secret_settings(secrets));
+    settings
+}
+
+/// The settings of the kind `general` that are about the editor itself.
+fn the_general_settings(values: &Values, themes: &crate::theme::Registry) -> Vec<Setting> {
+    vec![
         Setting {
             id: COLOR_THEME.to_owned(),
             title: "颜色主题".to_owned(),
@@ -444,6 +458,12 @@ pub fn catalog_with_secrets(
             },
             default: Value::Flag(true),
         },
+    ]
+}
+
+/// The settings of the kind `text`: the letters and the syntax colours.
+fn the_text_settings(values: &Values) -> Vec<Setting> {
+    vec![
         Setting {
             id: FONT_SIZE.to_owned(),
             title: "字号".to_owned(),
@@ -483,6 +503,12 @@ pub fn catalog_with_secrets(
             },
             default: Value::Number(1_000_000.0),
         },
+    ]
+}
+
+/// The settings of the kind `files` that are about writing the file back.
+fn the_files_settings(values: &Values) -> Vec<Setting> {
+    vec![
         Setting {
             id: AUTO_SAVE.to_owned(),
             title: "自动保存".to_owned(),
@@ -530,6 +556,12 @@ pub fn catalog_with_secrets(
             },
             default: Value::Text(crate::hot_exit::Mode::OnExit.id().to_owned()),
         },
+    ]
+}
+
+/// The settings of the kind `telemetry`.
+fn the_telemetry_settings(values: &Values) -> Vec<Setting> {
+    vec![
         Setting {
             id: TELEMETRY_LEVEL.to_owned(),
             title: "遥测级别".to_owned(),
@@ -554,6 +586,12 @@ pub fn catalog_with_secrets(
             },
             default: Value::Text(crate::telemetry::Level::Off.id().to_owned()),
         },
+    ]
+}
+
+/// The settings of the kind `ai` that are about the models.
+fn the_ai_settings(values: &Values) -> Vec<Setting> {
+    vec![
         Setting {
             id: crate::ai_endpoints::COMPLETION_URL.to_owned(),
             title: "行内补全的端点".to_owned(),
@@ -594,6 +632,12 @@ pub fn catalog_with_secrets(
             },
             default: Value::Text(String::new()),
         },
+    ]
+}
+
+/// The settings of the kind `files` that are about the big files.
+fn the_files_large_settings(values: &Values) -> Vec<Setting> {
+    vec![
         Setting {
             id: LARGE_FILE_OPTIMIZATIONS.to_owned(),
             title: "大文件优化".to_owned(),
@@ -630,6 +674,13 @@ pub fn catalog_with_secrets(
             },
             default: Value::Number(crate::large_file::DEFAULT_MAX_LINES as f64),
         },
+    ]
+}
+
+/// The setting of the kind `general` that is about the language of the
+/// interface.
+fn the_general_language_settings(values: &Values) -> Vec<Setting> {
+    vec![
         Setting {
             id: UI_LANGUAGE.to_owned(),
             title: "界面语言".to_owned(),
@@ -650,7 +701,13 @@ pub fn catalog_with_secrets(
             },
             default: Value::Text("en-US".to_owned()),
         },
-    ];
+    ]
+}
+
+/// The settings of the kind `ai` that are about the program that starts
+/// the conversation.
+fn the_ai_acp_settings() -> Vec<Setting> {
+    let mut settings = Vec::new();
     for (id, title, description) in [
         (crate::agent::COMMAND, "ACP 启动命令", "启动 AI 对话使用的本机程序，例如 node 或可执行文件的完整路径。"),
         (crate::agent::ARGS, "ACP 启动参数", "填写 JSON 字符串数组，例如 [\"D:/agents/acp-server.js\"]。"),
@@ -665,6 +722,12 @@ pub fn catalog_with_secrets(
             default: Value::Text(String::new()),
         });
     }
+    settings
+}
+
+/// The secrets of the person, one row for every one that is in the store.
+fn the_secret_settings(secrets: &[(String, bool)]) -> Vec<Setting> {
+    let mut settings = Vec::new();
     // The secrets of the person are on the same page, in their own kind.
     //
     // There is one row for every secret that is in the store, and one row
@@ -1757,204 +1820,267 @@ fn draw_control(
 ) {
     match control {
         Control::Toggle { value } => {
-            let box_rect = Rect::new(
-                rect.max_x() - 16.0,
-                rect.origin.y + 5.0,
-                16.0,
-                16.0,
-            );
-            scene.push_quad(box_rect, colors.input, viewport);
-            stroke(scene, viewport, box_rect, colors.border);
-            if *value {
-                scene.push_quad(box_rect, colors.accent, viewport);
-                scene.push_text(
-                    "✓".to_owned(),
-                    Rect::new(
-                        box_rect.origin.x,
-                        box_rect.origin.y - 1.0,
-                        box_rect.size.width,
-                        box_rect.size.height,
-                    ),
-                    TextStyle {
-                        clip: viewport,
-                        color: Color::rgb(1.0, 1.0, 1.0),
-                        font_size: 13.0,
-                        line_height: 16.0,
-                        family: TextFamily::SansSerif,
-                    },
-                );
-            }
+            draw_toggle(scene, viewport, rect, value, colors);
         }
         Control::Number { value, .. } => {
-            let text = format!("{}", value.round() as i64);
-            let width = measurer.measure(&text, 13.0).width;
-            scene.push_quad(rect, colors.input, viewport);
-            stroke(scene, viewport, rect, colors.border);
-            scene.push_text(
-                text,
-                Rect::new(
-                    rect.max_x() - width - 10.0,
-                    rect.origin.y + 4.0,
-                    width + 2.0,
-                    CONTROL_HEIGHT,
-                ),
-                TextStyle {
-                    clip: rect,
-                    color: colors.foreground,
-                    font_size: 13.0,
-                    line_height: 18.0,
-                    family: TextFamily::SansSerif,
-                },
-            );
+            draw_number(scene, viewport, rect, value, colors, measurer);
         }
         Control::Choice { options, value } => {
-            let title = options
-                .iter()
-                .find(|option| option.value == *value)
-                .map(|option| option.title.clone())
-                .unwrap_or_else(|| value.clone());
-            scene.push_quad(rect, colors.input, viewport);
-            stroke(scene, viewport, rect, colors.border);
-            scene.push_text(
-                title,
-                Rect::new(
-                    rect.origin.x + 10.0,
-                    rect.origin.y + 4.0,
-                    (rect.size.width - 40.0).max(20.0),
-                    CONTROL_HEIGHT,
-                ),
-                TextStyle {
-                    clip: rect,
-                    color: colors.foreground,
-                    font_size: 13.0,
-                    line_height: 18.0,
-                    family: TextFamily::SansSerif,
-                },
-            );
-            let chevron = Rect::new(
-                rect.max_x() - 22.0,
-                rect.origin.y + 6.0,
-                14.0,
-                14.0,
-            );
-            icons::draw(scene, viewport, chevron, Icon::ChevronDown, colors.description);
+            draw_choice(scene, viewport, rect, options, value, colors);
         }
         Control::Text { value } => {
-            // The text that is written is the text of the box when the box is
-            // being written in, and the text of the setting otherwise.
-            let being_written = written.is_some();
-            let text = written.unwrap_or(value.as_str());
-            scene.push_quad(rect, colors.input, viewport);
-            stroke(scene, viewport, rect, colors.border);
-            let shown = if text.is_empty() { "未设置" } else { text };
-            let color = if text.is_empty() {
-                colors.placeholder
-            } else {
-                colors.foreground
-            };
-            scene.push_text(
-                shown.to_owned(),
-                Rect::new(
-                    rect.origin.x + 10.0,
-                    rect.origin.y + 4.0,
-                    (rect.size.width - 20.0).max(20.0),
-                    CONTROL_HEIGHT,
-                ),
-                TextStyle {
-                    clip: rect,
-                    color,
-                    font_size: 13.0,
-                    line_height: 18.0,
-                    family: TextFamily::SansSerif,
-                },
-            );
-            // The caret of the box that is being written in: the place the
-            // next letter goes.
-            if being_written {
-                let width = measurer.measure(text, 13.0).width;
-                scene.push_quad(
-                    Rect::new(
-                        rect.origin.x + 10.0 + width,
-                        rect.origin.y + 6.0,
-                        1.0,
-                        CONTROL_HEIGHT - 12.0,
-                    ),
-                    colors.foreground,
-                    viewport,
-                );
-            }
+            draw_text(scene, viewport, rect, value, written, colors, measurer);
         }
         Control::Secret { name, is_set } => {
-            // The value of a secret is **not shown**: the box holds dots, or
-            // the words «未设置» when there is no value.
-            let being_written = written.is_some();
-            scene.push_quad(rect, colors.input, viewport);
-            stroke(scene, viewport, rect, colors.border);
-            let dots = "•".repeat(written.unwrap_or("").chars().count());
-            let shown = if being_written {
-                // While the value is being written, it is shown as dots: the
-                // value must not be on the screen while it is typed.
-                dots.clone()
-            } else if *is_set {
-                "••••••••".to_owned()
-            } else {
-                "未设置".to_owned()
-            };
-            let color = if !being_written && !*is_set {
-                colors.placeholder
-            } else {
-                colors.foreground
-            };
-            scene.push_text(
-                shown,
-                Rect::new(
-                    rect.origin.x + 10.0,
-                    rect.origin.y + 4.0,
-                    (rect.size.width - 20.0).max(20.0),
-                    CONTROL_HEIGHT,
-                ),
-                TextStyle {
-                    clip: rect,
-                    color,
-                    font_size: 13.0,
-                    line_height: 18.0,
-                    family: TextFamily::SansSerif,
-                },
-            );
-            // The name of the secret is written next to the box, so that the
-            // person knows which secret they are looking at.
-            scene.push_text(
-                name.clone(),
-                Rect::new(
-                    rect.origin.x + 10.0,
-                    rect.origin.y + 4.0,
-                    (rect.size.width - 20.0).max(20.0),
-                    CONTROL_HEIGHT,
-                ),
-                TextStyle {
-                    clip: rect,
-                    color: colors.description,
-                    font_size: 13.0,
-                    line_height: 18.0,
-                    family: TextFamily::SansSerif,
-                },
-            );
-            // The caret of the box that is being written in: the place the
-            // next letter goes.
-            if being_written {
-                let width = measurer.measure(&dots, 13.0).width;
-                scene.push_quad(
-                    Rect::new(
-                        rect.origin.x + 10.0 + width,
-                        rect.origin.y + 6.0,
-                        1.0,
-                        CONTROL_HEIGHT - 12.0,
-                    ),
-                    colors.foreground,
-                    viewport,
-                );
-            }
+            draw_secret(scene, viewport, rect, name, is_set, written, colors, measurer);
         }
+    }
+}
+
+/// Draws the control that is a switch that is on or off.
+fn draw_toggle(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    rect: Rect,
+    value: &bool,
+    colors: &Colors,
+) {
+    let box_rect = Rect::new(
+        rect.max_x() - 16.0,
+        rect.origin.y + 5.0,
+        16.0,
+        16.0,
+    );
+    scene.push_quad(box_rect, colors.input, viewport);
+    stroke(scene, viewport, box_rect, colors.border);
+    if *value {
+        scene.push_quad(box_rect, colors.accent, viewport);
+        scene.push_text(
+            "✓".to_owned(),
+            Rect::new(
+                box_rect.origin.x,
+                box_rect.origin.y - 1.0,
+                box_rect.size.width,
+                box_rect.size.height,
+            ),
+            TextStyle {
+                clip: viewport,
+                color: Color::rgb(1.0, 1.0, 1.0),
+                font_size: 13.0,
+                line_height: 16.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+    }
+}
+
+/// Draws the control that is a number that is written in a box.
+fn draw_number(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    rect: Rect,
+    value: &f64,
+    colors: &Colors,
+    measurer: &mut dyn TextMeasurer,
+) {
+    let text = format!("{}", value.round() as i64);
+    let width = measurer.measure(&text, 13.0).width;
+    scene.push_quad(rect, colors.input, viewport);
+    stroke(scene, viewport, rect, colors.border);
+    scene.push_text(
+        text,
+        Rect::new(
+            rect.max_x() - width - 10.0,
+            rect.origin.y + 4.0,
+            width + 2.0,
+            CONTROL_HEIGHT,
+        ),
+        TextStyle {
+            clip: rect,
+            color: colors.foreground,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+}
+
+/// Draws the control that is one of a list of choices.
+fn draw_choice(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    rect: Rect,
+    options: &[Choice],
+    value: &str,
+    colors: &Colors,
+) {
+    let title = options
+        .iter()
+        .find(|option| option.value == *value)
+        .map(|option| option.title.clone())
+        .unwrap_or_else(|| value.to_owned());
+    scene.push_quad(rect, colors.input, viewport);
+    stroke(scene, viewport, rect, colors.border);
+    scene.push_text(
+        title,
+        Rect::new(
+            rect.origin.x + 10.0,
+            rect.origin.y + 4.0,
+            (rect.size.width - 40.0).max(20.0),
+            CONTROL_HEIGHT,
+        ),
+        TextStyle {
+            clip: rect,
+            color: colors.foreground,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    let chevron = Rect::new(
+        rect.max_x() - 22.0,
+        rect.origin.y + 6.0,
+        14.0,
+        14.0,
+    );
+    icons::draw(scene, viewport, chevron, Icon::ChevronDown, colors.description);
+}
+
+/// Draws the control that is a text that is written in a box.
+fn draw_text(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    rect: Rect,
+    value: &str,
+    written: Option<&str>,
+    colors: &Colors,
+    measurer: &mut dyn TextMeasurer,
+) {
+    // The text that is written is the text of the box when the box is
+    // being written in, and the text of the setting otherwise.
+    let being_written = written.is_some();
+    let text = written.unwrap_or(value);
+    scene.push_quad(rect, colors.input, viewport);
+    stroke(scene, viewport, rect, colors.border);
+    let shown = if text.is_empty() { "未设置" } else { text };
+    let color = if text.is_empty() {
+        colors.placeholder
+    } else {
+        colors.foreground
+    };
+    scene.push_text(
+        shown.to_owned(),
+        Rect::new(
+            rect.origin.x + 10.0,
+            rect.origin.y + 4.0,
+            (rect.size.width - 20.0).max(20.0),
+            CONTROL_HEIGHT,
+        ),
+        TextStyle {
+            clip: rect,
+            color,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    // The caret of the box that is being written in: the place the
+    // next letter goes.
+    if being_written {
+        let width = measurer.measure(text, 13.0).width;
+        scene.push_quad(
+            Rect::new(
+                rect.origin.x + 10.0 + width,
+                rect.origin.y + 6.0,
+                1.0,
+                CONTROL_HEIGHT - 12.0,
+            ),
+            colors.foreground,
+            viewport,
+        );
+    }
+}
+
+/// Draws the control that is a secret that is written in a box.
+#[allow(clippy::too_many_arguments)]
+fn draw_secret(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    rect: Rect,
+    name: &str,
+    is_set: &bool,
+    written: Option<&str>,
+    colors: &Colors,
+    measurer: &mut dyn TextMeasurer,
+) {
+    // The value of a secret is **not shown**: the box holds dots, or
+    // the words «未设置» when there is no value.
+    let being_written = written.is_some();
+    scene.push_quad(rect, colors.input, viewport);
+    stroke(scene, viewport, rect, colors.border);
+    let dots = "•".repeat(written.unwrap_or("").chars().count());
+    let shown = if being_written {
+        // While the value is being written, it is shown as dots: the
+        // value must not be on the screen while it is typed.
+        dots.clone()
+    } else if *is_set {
+        "••••••••".to_owned()
+    } else {
+        "未设置".to_owned()
+    };
+    let color = if !being_written && !*is_set {
+        colors.placeholder
+    } else {
+        colors.foreground
+    };
+    scene.push_text(
+        shown,
+        Rect::new(
+            rect.origin.x + 10.0,
+            rect.origin.y + 4.0,
+            (rect.size.width - 20.0).max(20.0),
+            CONTROL_HEIGHT,
+        ),
+        TextStyle {
+            clip: rect,
+            color,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    // The name of the secret is written next to the box, so that the
+    // person knows which secret they are looking at.
+    scene.push_text(
+        name.to_owned(),
+        Rect::new(
+            rect.origin.x + 10.0,
+            rect.origin.y + 4.0,
+            (rect.size.width - 20.0).max(20.0),
+            CONTROL_HEIGHT,
+        ),
+        TextStyle {
+            clip: rect,
+            color: colors.description,
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    // The caret of the box that is being written in: the place the
+    // next letter goes.
+    if being_written {
+        let width = measurer.measure(&dots, 13.0).width;
+        scene.push_quad(
+            Rect::new(
+                rect.origin.x + 10.0 + width,
+                rect.origin.y + 6.0,
+                1.0,
+                CONTROL_HEIGHT - 12.0,
+            ),
+            colors.foreground,
+            viewport,
+        );
     }
 }
 

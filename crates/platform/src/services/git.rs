@@ -1681,13 +1681,49 @@ pub fn draw_panel(
     measurer: &mut dyn codeweaver_ui::TextMeasurer,
     theme: &Palette,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use codeweaver_render::Rect;
 
     draw_background(scene, viewport, theme);
 
     // The list of the files that changed, or of the commits, or of the
     // branches.
     let list = Rect::new(16.0, 16.0, LIST_WIDTH, size.height - 60.0);
+    draw_the_head_of_the_list(scene, viewport, list, panel, theme);
+
+    let room = ((list.size.height - 30.0) / ROW_HEIGHT).floor().max(1.0) as usize;
+    if panel.view() == GitView::Branches {
+        draw_the_branches(scene, viewport, list, panel, room, theme);
+    } else if panel.view() == GitView::Commits {
+        draw_the_commits(scene, viewport, list, panel, room, theme);
+    } else if panel.view() == GitView::Hunks {
+        draw_the_hunks(scene, viewport, list, panel, room, theme);
+    } else {
+        draw_the_files(scene, viewport, list, panel, room, theme);
+    }
+
+    // The diff of the file that is picked, or what is known about the branch
+    // or the remote that is picked.
+    let diff = the_diff_of_the_panel(size);
+    let details = the_details_of_the_view(panel);
+
+    draw_the_title_of_the_diff(scene, viewport, diff, panel, theme);
+    draw_the_counts_of_the_change(scene, viewport, diff, panel, measurer, theme);
+    draw_the_lines_of_the_diff(scene, viewport, diff, panel, &details, theme);
+    draw_the_hint(scene, viewport, size, panel, theme);
+
+    let _ = measurer;
+}
+
+/// Draws the title of the list and what the list says when it is empty.
+fn draw_the_head_of_the_list(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    list: codeweaver_render::Rect,
+    panel: &GitPanel,
+    theme: &Palette,
+) {
+    use codeweaver_render::{Rect, TextFamily, TextStyle};
+
     let (title, empty) = match panel.view() {
         GitView::Files => (
             // What was put away is said in the title: the changes that are
@@ -1754,216 +1790,268 @@ pub fn draw_panel(
             },
         );
     }
+}
 
-    let room = ((list.size.height - 30.0) / ROW_HEIGHT).floor().max(1.0) as usize;
-    if panel.view() == GitView::Branches {
-        // The branches, and then the remotes.
-        let shown = panel.branch_items.len().min(room);
-        let first = panel
-            .selected()
-            .saturating_sub(shown.saturating_sub(1))
-            .min(panel.branch_items.len().saturating_sub(1));
-        for (index, item) in panel.branch_items.iter().enumerate().skip(first).take(shown) {
-            let row = index - first;
-            let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
-            if index == panel.selected() {
-                scene.push_quad(
-                    Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
-                    theme.window.list_active_selection_background,
-                    viewport,
-                );
-            }
-            match item {
-                BranchItem::Branch(branch) => {
-                    // The branch that is checked out is in a colour of its
-                    // own and has a mark in front of it: where the program
-                    // is, is something a person has to see.
-                    let (text, color) = if branch.current {
-                        (format!("● {}", branch.name), theme.window.git_added)
-                    } else if branch.remote {
-                        (branch.name.clone(), theme.window.description_foreground)
-                    } else {
-                        (branch.name.clone(), theme.window.list_foreground)
-                    };
-                    push_a_column(
-                        scene,
-                        &text,
-                        Rect::new(list.origin.x, y + 1.0, list.size.width, 20.0),
-                        viewport,
-                        color,
-                    );
-                }
-                BranchItem::Remote(remote) => {
-                    // The name of the remote, and where it is.
-                    push_a_column(
-                        scene,
-                        &remote.name,
-                        Rect::new(list.origin.x, y + 1.0, REMOTE_NAME_WIDTH, 20.0),
-                        viewport,
-                        theme.window.git_modified,
-                    );
-                    push_a_column(
-                        scene,
-                        &remote.fetch_url,
-                        Rect::new(
-                            list.origin.x + REMOTE_NAME_WIDTH + 4.0,
-                            y + 1.0,
-                            (list.size.width - REMOTE_NAME_WIDTH - 8.0).max(1.0),
-                            20.0,
-                        ),
-                        viewport,
-                        theme.window.git_remote,
-                    );
-                }
-            }
-        }
-    } else if panel.view() == GitView::Commits {
-        // The commits, the newest first.
-        let shown = panel.commits.len().min(room);
-        let first = panel
-            .selected()
-            .saturating_sub(shown.saturating_sub(1))
-            .min(panel.commits.len().saturating_sub(1));
-        for (index, commit) in panel.commits.iter().enumerate().skip(first).take(shown) {
-            let row = index - first;
-            let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
-            if index == panel.selected() {
-                scene.push_quad(
-                    Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
-                    theme.window.list_active_selection_background,
-                    viewport,
-                );
-            }
-            // The number that names the commit, in a colour of its own.
-            push_a_column(
-                scene,
-                &commit.id,
-                Rect::new(list.origin.x, y + 1.0, COMMIT_ID_WIDTH, 20.0),
+/// Draws the rows of the branches and of the remotes.
+fn draw_the_branches(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    list: codeweaver_render::Rect,
+    panel: &GitPanel,
+    room: usize,
+    theme: &Palette,
+) {
+    use codeweaver_render::Rect;
+
+    // The branches, and then the remotes.
+    let shown = panel.branch_items.len().min(room);
+    let first = panel
+        .selected()
+        .saturating_sub(shown.saturating_sub(1))
+        .min(panel.branch_items.len().saturating_sub(1));
+    for (index, item) in panel.branch_items.iter().enumerate().skip(first).take(shown) {
+        let row = index - first;
+        let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
+        if index == panel.selected() {
+            scene.push_quad(
+                Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
+                theme.window.list_active_selection_background,
                 viewport,
-                theme.window.git_added,
-            );
-            push_a_column(
-                scene,
-                &commit.message,
-                Rect::new(
-                    list.origin.x + COMMIT_ID_WIDTH + 4.0,
-                    y + 1.0,
-                    (list.size.width - COMMIT_ID_WIDTH - 8.0).max(1.0),
-                    20.0,
-                ),
-                viewport,
-                theme.window.list_foreground,
             );
         }
-    } else if panel.view() == GitView::Hunks {
-        // The pieces of the change of the file that is picked.
-        let shown = panel.hunks.len().min(room);
-        let first = panel
-            .hunk_selected()
-            .saturating_sub(shown.saturating_sub(1))
-            .min(panel.hunks.len().saturating_sub(1));
-        for (index, item) in panel.hunks.iter().enumerate().skip(first).take(shown) {
-            let row = index - first;
-            let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
-            if index == panel.hunk_selected() {
-                scene.push_quad(
-                    Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
-                    theme.window.list_active_selection_background,
+        match item {
+            BranchItem::Branch(branch) => {
+                // The branch that is checked out is in a colour of its
+                // own and has a mark in front of it: where the program
+                // is, is something a person has to see.
+                let (text, color) = if branch.current {
+                    (format!("● {}", branch.name), theme.window.git_added)
+                } else if branch.remote {
+                    (branch.name.clone(), theme.window.description_foreground)
+                } else {
+                    (branch.name.clone(), theme.window.list_foreground)
+                };
+                push_a_column(
+                    scene,
+                    &text,
+                    Rect::new(list.origin.x, y + 1.0, list.size.width, 20.0),
                     viewport,
+                    color,
                 );
             }
-            // Whether the piece is in the staging area is said in a colour of
-            // its own: the two are two different things.
-            let color = if item.staged {
-                theme.window.git_added
-            } else {
-                theme.window.git_modified
-            };
-            push_a_column(
-                scene,
-                if item.staged { "已暂存" } else { "未暂存" },
-                Rect::new(list.origin.x, y + 1.0, HUNK_GROUP_WIDTH, 20.0),
-                viewport,
-                color,
-            );
-            push_a_column(
-                scene,
-                &the_lines_of_the_piece(item),
-                Rect::new(
-                    list.origin.x + HUNK_GROUP_WIDTH + 4.0,
-                    y + 1.0,
-                    HUNK_LINES_WIDTH,
-                    20.0,
-                ),
-                viewport,
-                theme.window.description_foreground,
-            );
-            push_a_column(
-                scene,
-                &item.title,
-                Rect::new(
-                    list.origin.x + HUNK_GROUP_WIDTH + HUNK_LINES_WIDTH + 8.0,
-                    y + 1.0,
-                    (list.size.width - HUNK_GROUP_WIDTH - HUNK_LINES_WIDTH - 12.0).max(1.0),
-                    20.0,
-                ),
-                viewport,
-                theme.window.list_foreground,
-            );
-        }
-    } else {
-        let shown = panel.entries.len().min(room);
-        let first = panel
-            .selected()
-            .saturating_sub(shown.saturating_sub(1))
-            .min(panel.entries.len().saturating_sub(1));
-        for (index, entry) in panel.entries.iter().enumerate().skip(first).take(shown) {
-            let row = index - first;
-            let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
-            if index == panel.selected() {
-                scene.push_quad(
-                    Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
-                    theme.window.list_active_selection_background,
+            BranchItem::Remote(remote) => {
+                // The name of the remote, and where it is.
+                push_a_column(
+                    scene,
+                    &remote.name,
+                    Rect::new(list.origin.x, y + 1.0, REMOTE_NAME_WIDTH, 20.0),
                     viewport,
+                    theme.window.git_modified,
+                );
+                push_a_column(
+                    scene,
+                    &remote.fetch_url,
+                    Rect::new(
+                        list.origin.x + REMOTE_NAME_WIDTH + 4.0,
+                        y + 1.0,
+                        (list.size.width - REMOTE_NAME_WIDTH - 8.0).max(1.0),
+                        20.0,
+                    ),
+                    viewport,
+                    theme.window.git_remote,
                 );
             }
-            // The state of the file is in a colour of its own: a file that is
-            // staged and a file that is not are two different things.
-            let state_color = if entry.staged {
-                theme.window.git_added
-            } else {
-                theme.window.git_modified
-            };
-            push_a_column(
-                scene,
-                &entry.label(),
-                Rect::new(list.origin.x, y + 1.0, LABEL_WIDTH, 20.0),
-                viewport,
-                state_color,
-            );
-            push_a_column(
-                scene,
-                &entry.path,
-                Rect::new(
-                    list.origin.x + LABEL_WIDTH + 4.0,
-                    y + 1.0,
-                    list.size.width - LABEL_WIDTH - 8.0,
-                    20.0,
-                ),
-                viewport,
-                theme.window.list_foreground,
-            );
         }
     }
+}
 
-    // The diff of the file that is picked, or what is known about the branch
-    // or the remote that is picked.
-    let diff = Rect::new(
+/// Draws the rows of the commits.
+fn draw_the_commits(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    list: codeweaver_render::Rect,
+    panel: &GitPanel,
+    room: usize,
+    theme: &Palette,
+) {
+    use codeweaver_render::Rect;
+
+    // The commits, the newest first.
+    let shown = panel.commits.len().min(room);
+    let first = panel
+        .selected()
+        .saturating_sub(shown.saturating_sub(1))
+        .min(panel.commits.len().saturating_sub(1));
+    for (index, commit) in panel.commits.iter().enumerate().skip(first).take(shown) {
+        let row = index - first;
+        let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
+        if index == panel.selected() {
+            scene.push_quad(
+                Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
+                theme.window.list_active_selection_background,
+                viewport,
+            );
+        }
+        // The number that names the commit, in a colour of its own.
+        push_a_column(
+            scene,
+            &commit.id,
+            Rect::new(list.origin.x, y + 1.0, COMMIT_ID_WIDTH, 20.0),
+            viewport,
+            theme.window.git_added,
+        );
+        push_a_column(
+            scene,
+            &commit.message,
+            Rect::new(
+                list.origin.x + COMMIT_ID_WIDTH + 4.0,
+                y + 1.0,
+                (list.size.width - COMMIT_ID_WIDTH - 8.0).max(1.0),
+                20.0,
+            ),
+            viewport,
+            theme.window.list_foreground,
+        );
+    }
+}
+
+/// Draws the rows of the pieces of the change of the file that is picked.
+fn draw_the_hunks(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    list: codeweaver_render::Rect,
+    panel: &GitPanel,
+    room: usize,
+    theme: &Palette,
+) {
+    use codeweaver_render::Rect;
+
+    // The pieces of the change of the file that is picked.
+    let shown = panel.hunks.len().min(room);
+    let first = panel
+        .hunk_selected()
+        .saturating_sub(shown.saturating_sub(1))
+        .min(panel.hunks.len().saturating_sub(1));
+    for (index, item) in panel.hunks.iter().enumerate().skip(first).take(shown) {
+        let row = index - first;
+        let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
+        if index == panel.hunk_selected() {
+            scene.push_quad(
+                Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
+                theme.window.list_active_selection_background,
+                viewport,
+            );
+        }
+        // Whether the piece is in the staging area is said in a colour of
+        // its own: the two are two different things.
+        let color = if item.staged {
+            theme.window.git_added
+        } else {
+            theme.window.git_modified
+        };
+        push_a_column(
+            scene,
+            if item.staged { "已暂存" } else { "未暂存" },
+            Rect::new(list.origin.x, y + 1.0, HUNK_GROUP_WIDTH, 20.0),
+            viewport,
+            color,
+        );
+        push_a_column(
+            scene,
+            &the_lines_of_the_piece(item),
+            Rect::new(
+                list.origin.x + HUNK_GROUP_WIDTH + 4.0,
+                y + 1.0,
+                HUNK_LINES_WIDTH,
+                20.0,
+            ),
+            viewport,
+            theme.window.description_foreground,
+        );
+        push_a_column(
+            scene,
+            &item.title,
+            Rect::new(
+                list.origin.x + HUNK_GROUP_WIDTH + HUNK_LINES_WIDTH + 8.0,
+                y + 1.0,
+                (list.size.width - HUNK_GROUP_WIDTH - HUNK_LINES_WIDTH - 12.0).max(1.0),
+                20.0,
+            ),
+            viewport,
+            theme.window.list_foreground,
+        );
+    }
+}
+
+/// Draws the rows of the files that changed.
+fn draw_the_files(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    list: codeweaver_render::Rect,
+    panel: &GitPanel,
+    room: usize,
+    theme: &Palette,
+) {
+    use codeweaver_render::Rect;
+
+    let shown = panel.entries.len().min(room);
+    let first = panel
+        .selected()
+        .saturating_sub(shown.saturating_sub(1))
+        .min(panel.entries.len().saturating_sub(1));
+    for (index, entry) in panel.entries.iter().enumerate().skip(first).take(shown) {
+        let row = index - first;
+        let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
+        if index == panel.selected() {
+            scene.push_quad(
+                Rect::new(list.origin.x - 4.0, y, list.size.width, ROW_HEIGHT),
+                theme.window.list_active_selection_background,
+                viewport,
+            );
+        }
+        // The state of the file is in a colour of its own: a file that is
+        // staged and a file that is not are two different things.
+        let state_color = if entry.staged {
+            theme.window.git_added
+        } else {
+            theme.window.git_modified
+        };
+        push_a_column(
+            scene,
+            &entry.label(),
+            Rect::new(list.origin.x, y + 1.0, LABEL_WIDTH, 20.0),
+            viewport,
+            state_color,
+        );
+        push_a_column(
+            scene,
+            &entry.path,
+            Rect::new(
+                list.origin.x + LABEL_WIDTH + 4.0,
+                y + 1.0,
+                list.size.width - LABEL_WIDTH - 8.0,
+                20.0,
+            ),
+            viewport,
+            theme.window.list_foreground,
+        );
+    }
+}
+
+/// The place where the diff of the file that is picked is shown.
+fn the_diff_of_the_panel(size: codeweaver_render::Size) -> codeweaver_render::Rect {
+    use codeweaver_render::Rect;
+
+    Rect::new(
         LIST_WIDTH + 32.0,
         16.0,
         (size.width - LIST_WIDTH - 48.0).max(1.0),
         size.height - 60.0,
-    );
+    )
+}
+
+/// What is known about the branch or the remote that is picked.
+fn the_details_of_the_view(panel: &GitPanel) -> Vec<String> {
     let details: Vec<String> = match panel.view() {
         GitView::Branches => {
             // The three sides of the change are shown when the two branches
@@ -2001,6 +2089,19 @@ pub fn draw_panel(
         }
         _ => Vec::new(),
     };
+    details
+}
+
+/// Draws the title of the diff.
+fn draw_the_title_of_the_diff(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    diff: codeweaver_render::Rect,
+    panel: &GitPanel,
+    theme: &Palette,
+) {
+    use codeweaver_render::{Rect, TextFamily, TextStyle};
+
     scene.push_text(
         if panel.view() == GitView::Branches {
             if panel.three_ways.is_some() {
@@ -2020,6 +2121,19 @@ pub fn draw_panel(
             family: TextFamily::SansSerif,
         },
     );
+}
+
+/// Draws how much changed: how many lines were added, how many were
+/// changed and how many were taken away.
+fn draw_the_counts_of_the_change(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    diff: codeweaver_render::Rect,
+    panel: &GitPanel,
+    measurer: &mut dyn codeweaver_ui::TextMeasurer,
+    theme: &Palette,
+) {
+    use codeweaver_render::{Rect, TextFamily, TextStyle};
 
     // How much changed: how many lines were added, how many were changed
     // and how many were taken away. The three numbers are in the colours of
@@ -2054,6 +2168,18 @@ pub fn draw_panel(
             );
         }
     }
+}
+
+/// Draws the lines of the diff, or the lines of the details.
+fn draw_the_lines_of_the_diff(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    diff: codeweaver_render::Rect,
+    panel: &GitPanel,
+    details: &[String],
+    theme: &Palette,
+) {
+    use codeweaver_render::Rect;
 
     let lines: Vec<&str> = if details.is_empty() {
         panel.diff.lines().collect()
@@ -2084,6 +2210,18 @@ pub fn draw_panel(
             color,
         );
     }
+}
+
+/// Draws the keys the panel takes at the bottom of it.
+fn draw_the_hint(
+    scene: &mut codeweaver_render::FrameScene,
+    viewport: codeweaver_render::Rect,
+    size: codeweaver_render::Size,
+    panel: &GitPanel,
+    theme: &Palette,
+) {
+    use codeweaver_render::{Rect, TextFamily, TextStyle};
+
     // The keys the panel takes are said at the bottom of it.
     scene.push_text(
         panel.hint().to_owned(),
@@ -2096,8 +2234,6 @@ pub fn draw_panel(
             family: TextFamily::SansSerif,
         },
     );
-
-    let _ = measurer;
 }
 
 /// The keys the panel of the changes takes.

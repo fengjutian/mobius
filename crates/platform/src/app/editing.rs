@@ -354,9 +354,7 @@ impl NativeApplication {
         if self.press_in_a_menu(cursor, size) {
             return;
         }
-        if self.press_in_the_body(cursor, size, scale_factor) {
-            return;
-        }
+        self.press_in_the_body(cursor, size, scale_factor);
     }
 
     /// Handles a press that a picker takes.
@@ -442,7 +440,23 @@ impl NativeApplication {
     /// The floats over the body, the panels around it and the text of the
     /// document all take the click here. Returns true when the body took the
     /// click.
-    fn press_in_the_body(&mut self, cursor: Point, size: Size, scale_factor: f64) -> bool {
+    fn press_in_the_body(&mut self, cursor: Point, size: Size, scale_factor: f64) {
+        if self.press_in_a_float(cursor, size) {
+            return;
+        }
+        let layout = self.window_layout(size);
+        if self.press_on_the_edges(cursor, size, &layout) {
+            return;
+        }
+        self.press_in_the_content(cursor, &layout, scale_factor);
+    }
+
+    /// Handles a press that a float over the body takes.
+    ///
+    /// The picker of the files and the messages float over the window: while
+    /// one of them is open it takes the click. Returns true when the float
+    /// took the click.
+    fn press_in_a_float(&mut self, cursor: Point, size: Size) -> bool {
         // The picker of the files takes the click while it is open: a click on
         // a row opens that file, and a click outside closes the picker. The
         // document behind it does not get the click.
@@ -456,8 +470,17 @@ impl NativeApplication {
         if self.press_a_message(cursor, size) {
             return true;
         }
-        let layout = self.window_layout(size);
-        if !self.a_modal_is_open() && let Some(edge) = panel_edge_at(&layout, cursor) {
+        false
+    }
+
+    /// Handles a press that the edges of the window take.
+    ///
+    /// The line between the panels, the panel at the bottom, the bar with the
+    /// activities and the bar with the menu sit at the edge of the window: a
+    /// click on one of them belongs to it. Returns true when an edge took the
+    /// click.
+    fn press_on_the_edges(&mut self, cursor: Point, size: Size, layout: &WindowLayout) -> bool {
+        if !self.a_modal_is_open() && let Some(edge) = panel_edge_at(layout, cursor) {
             self.layout_state.resizing_panel = Some(edge);
             if matches!(edge, PanelEdge::Bottom) {
                 self.layout_state.bottom_tab = self.visible_bottom_tab();
@@ -504,7 +527,7 @@ impl NativeApplication {
                     }
                 }
                 None if tab == BottomTab::DebugConsole => {
-                    self.layout_state.console_has_focus = self.debug_state.debug.is_some();
+                    self.layout_state.console_has_focus = self.debug_state.console.is_some();
                     self.agent_state.agent_input_focused = false;
                     self.press_the_debug_panel(cursor, size);
                 }
@@ -538,7 +561,7 @@ impl NativeApplication {
                 self.open_settings();
                 return true;
             }
-            self.press_activity_bar(cursor, &layout);
+            self.press_activity_bar(cursor, layout);
             return true;
         }
         if let Some(renderer) = self.renderer.as_mut()
@@ -550,29 +573,37 @@ impl NativeApplication {
             self.open_app_menu(index);
             return true;
         }
+        false
+    }
+
+    /// Handles a press that the content of the window takes.
+    ///
+    /// The panel of the agent, the columns, the side bar and the text of the
+    /// document are inside the window: a click on one of them belongs to it.
+    fn press_in_the_content(&mut self, cursor: Point, layout: &WindowLayout, scale_factor: f64) {
         if layout.agent_panel.contains(cursor) {
             self.focus_agent_input();
             let (_, send) = agent_composer_bounds(layout.agent_panel);
             if send.contains(cursor) && !self.agent_state.agent_input.text().trim().is_empty() {
                 self.submit_agent_input();
             }
-            return true;
+            return;
         }
         // Which column is the click in? The click gives the keyboard to the
         // column it is in: that is what the person means.
-        let column = self.column_of_the_click(cursor, &layout);
+        let column = self.column_of_the_click(cursor, layout);
         if let Some(column) = column {
             self.layout_state.console_has_focus = false;
             self.layout_state.activity_focus = false;
             self.agent_state.agent_input_focused = false;
             self.take_the_keyboard_from_the_terminal();
             let Some(place) = layout.columns.get(column) else {
-                return true;
+                return;
             };
             // The tab strip stays interactive above built-in pages.
             if place.tab_bar.contains(cursor) {
-                self.press_tab_bar(cursor, column, &layout);
-                return true;
+                self.press_tab_bar(cursor, column, layout);
+                return;
             }
             // A page of the editor is not text: a click in it belongs to the
             // page, not to the document behind it.
@@ -582,43 +613,43 @@ impl NativeApplication {
                 .map(|tab| tab.kind);
             if let Some(kind @ (TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts)) = kind {
                 self.press_the_page(cursor, place, kind);
-                return true;
+                return;
             }
             // The path above the text: a click on a piece of it says where the
             // person wants to be.
             if place.breadcrumbs.contains(cursor) {
-                self.press_breadcrumbs(cursor, column, &layout);
-                return true;
+                self.press_breadcrumbs(cursor, column, layout);
+                return;
             }
             // The strip with the line numbers: the arrow of a region is in it,
             // and a click on the arrow folds the region or opens it again.
             if place.gutter.size.width > 0.0 && place.gutter.contains(cursor) {
-                self.press_gutter(cursor, column, &layout);
-                return true;
+                self.press_gutter(cursor, column, layout);
+                return;
             }
             // The map of the document is on the right of the text: a click on
             // it says where in the file to go.
             if let Some(minimap) = place.minimap
                 && minimap.contains(cursor)
             {
-                self.press_minimap(cursor, column, &layout);
-                return true;
+                self.press_minimap(cursor, column, layout);
+                return;
             }
         }
         if layout.sidebar.size.width > 0.0 && layout.sidebar.contains(cursor) {
             self.press_side_bar(cursor, layout.sidebar, layout.sidebar_content());
-            return true;
+            return;
         }
         // The text of the document is in the column that was clicked.
         let Some(column) = column else {
-            return true;
+            return;
         };
         let Some(place) = layout.columns.get(column) else {
-            return true;
+            return;
         };
         let body = place.body;
         if !body.contains(cursor) {
-            return true;
+            return;
         }
         // The find bar floats over the text: a click on one of its buttons
         // turns a rule of the search on and off, and does not move the caret
@@ -627,14 +658,14 @@ impl NativeApplication {
             && let Some(rule) = find_rule_at(body, self.find.as_ref().is_some_and(|find| find.replacing()), cursor)
         {
             self.toggle_the_rule_of_the_search(rule);
-            return true;
+            return;
         }
         // Alt+click adds another caret; Ctrl+click follows the definition,
         // matching the navigation gesture used by VS Code.
         let follow_definition = self.modifiers.control_key() && !self.modifiers.alt_key();
         let add = self.modifiers.alt_key();
         let Some(tab) = self.groups.front_of(column) else {
-            return true;
+            return;
         };
         let pane = &mut self.panes[tab];
         pane.view.press(
@@ -653,7 +684,6 @@ impl NativeApplication {
         if follow_definition {
             self.request_navigation(NavigationRequest::Definition);
         }
-        true
     }
 
     /// Picks the word under the caret, or the line it is on.

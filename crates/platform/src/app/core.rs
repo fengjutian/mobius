@@ -4,6 +4,101 @@
 
 use super::*;
 
+/// What the editor has before the window is made.
+///
+/// The preparation opens the file that was asked for, reads the settings of
+/// the person and starts the language server. Everything it finds is handed
+/// to the rest of the startup.
+struct ThePreparation {
+    /// The log of this run, when the editor is in development mode.
+    dev_log: Option<Arc<DevLog>>,
+    /// Whether the editor is in development mode.
+    dev: bool,
+    /// The workspace services.
+    workspace: Workspace,
+    /// The root of the project, when a file was opened.
+    project_root: Option<PathBuf>,
+    /// The tabs that are open.
+    tabs: TabBar,
+    /// The pane of every tab.
+    panes: Vec<EditorPane>,
+    /// The language server of the open document, if there is one.
+    server: Option<LspClient>,
+    /// The watcher of the files that are open.
+    detector: ChangeDetector,
+    /// The tree of the files of the project.
+    tree: Option<FileForest>,
+    /// The workspace file that is to be opened.
+    workspace_file_to_open: Option<PathBuf>,
+    /// Where the size of the text is remembered.
+    settings_path: Option<PathBuf>,
+    /// The settings of the person.
+    user_settings: UserSettings,
+    /// The secrets of the person.
+    secrets: secrets::SecretStore,
+    /// How the editor treats the files that are too big.
+    large_file_policy: large_file::LargeFilePolicy,
+    /// The sentences of the interface.
+    translator: i18n::Translator,
+    /// The repository the open file belongs to.
+    repository_root: Option<PathBuf>,
+    /// The roots of the project.
+    the_project: Vec<PathBuf>,
+}
+
+/// What the person has said about the way the editor behaves.
+///
+/// The settings say how big the text is drawn, how the files are saved and
+/// which keys the commands run on.
+struct TheSettings {
+    /// The columns of the window, and the tabs in them.
+    groups: Groups,
+    /// The commands of the editor.
+    commands: CommandRegistry,
+    /// How big the text of the document is drawn.
+    zoom: Zoom,
+    /// The last save or load error, shown in the status line.
+    status: Option<String>,
+    /// The index of the symbols of the project.
+    symbol_index: Option<SymbolIndex>,
+    /// The index of the meaning of the project.
+    semantic_index: Option<codeweaver_workspace::semantic::SemanticIndex>,
+    /// Whether the spaces at the end of a line are taken away.
+    trim_trailing_whitespace: bool,
+    /// How the files are indented.
+    indent: Option<Indent>,
+    /// Whether the indentation is read from the file itself.
+    detect_indentation: bool,
+    /// Whether the file is formatted by the language server when it is saved.
+    format_on_save: bool,
+    /// Whether the line is formatted by the language server while it is typed.
+    format_on_type: bool,
+    /// When the editor saves a file by itself.
+    auto_save_mode: auto_save::Mode,
+    /// How long the editor waits before it saves a file by itself.
+    auto_save_delay: Duration,
+    /// The mode of the work that is not saved.
+    hot_exit_mode: hot_exit::Mode,
+    /// What the editor tells about how it is used.
+    telemetry: telemetry::Telemetry,
+    /// The keys of the person and of the project.
+    changes: keybindings::Changes,
+    /// What could not be read of the keys.
+    keybinding_errors: Vec<String>,
+    /// How many keys the files of the keys have changed.
+    keybindings_changed: usize,
+    /// The state of the machine.
+    device_state: codeweaver_inference::Device,
+    /// The model of the line completion.
+    completion_backend: Option<Arc<dyn codeweaver_inference::completion::CompletionBackend>>,
+    /// The settings of the person.
+    user_settings: UserSettings,
+    /// The secrets of the person.
+    secrets: secrets::SecretStore,
+    /// Where the size of the text is remembered.
+    settings_path: Option<PathBuf>,
+}
+
 impl NativeApplication {
     /// Creates the application, opening `path` when one is given.
     pub fn new(path: Option<PathBuf>) -> Result<Self> {
@@ -28,6 +123,109 @@ impl NativeApplication {
         server_config: Option<ServerConfig>,
         dev_log: Option<PathBuf>,
     ) -> Result<Self> {
+        let preparation = Self::the_preparation(path, server_config, dev_log)?;
+        let settings = Self::the_settings(
+            preparation.user_settings,
+            preparation.secrets,
+            preparation.settings_path,
+            preparation.the_project,
+            preparation.project_root,
+        );
+
+        let mut application = NativeApplication {
+            windows: Vec::new(),
+            tabs_state: NativeApplication::the_tabs_state(preparation.tabs),
+
+            dev_state: NativeApplication::the_dev_state(preparation.dev, preparation.dev_log),
+
+            panels_state: NativeApplication::the_panels_state(),
+
+            layout_state: NativeApplication::the_layout_state(),
+
+            session_state: NativeApplication::the_session_state(),
+
+            settings_state: NativeApplication::the_settings_state(
+                settings.user_settings,
+                settings.changes,
+                settings.secrets,
+                settings.trim_trailing_whitespace,
+                settings.indent,
+                settings.detect_indentation,
+                settings.format_on_save,
+                settings.format_on_type,
+                settings.auto_save_mode,
+                settings.auto_save_delay,
+                settings.hot_exit_mode,
+                preparation.large_file_policy,
+                preparation.translator,
+                settings.settings_path,
+                settings.zoom,
+                settings.telemetry,
+            ),
+
+            extensions_state: NativeApplication::the_extensions_state(),
+
+            tasks_state: NativeApplication::the_tasks_state(),
+
+            language_state: NativeApplication::the_language_state(preparation.server),
+
+            search_state: NativeApplication::the_search_state(
+                settings.symbol_index,
+                settings.semantic_index,
+            ),
+
+            debug_state: NativeApplication::the_debug_state(),
+
+            git_state: NativeApplication::the_git_state(),
+
+            explorer_state: NativeApplication::the_explorer_state(preparation.tree),
+
+            agent_state: NativeApplication::the_agent_state(settings.device_state),
+
+            front_window: None,
+            new_window_is_wanted: false,
+            window: None,
+            renderer: None,
+            fault: fault::DeviceLoss::from_env(),
+            input: TextInputState::default(),
+            modifiers: ModifiersState::default(),
+            workspace: preparation.workspace,
+            status: settings.status,
+            toasts: toast::Toasts::default(),
+            cursor: None,
+            clicks: Clicks::default(),
+            wheel_remainder: 0.0,
+            window_focused: true,
+            pinned_paths: Default::default(),
+            find: None,
+            panes: preparation.panes,
+            groups: settings.groups,
+            detector: preparation.detector,
+            workspace_undo: workspace_undo::WorkspaceUndo::new(),
+            commands: settings.commands,
+            theme: theme::builtin::registry().default_theme().clone(),
+            inline: inline::Inline::with_backend(settings.completion_backend),
+            gpu_gate: gpu_gate::GpuGate::open(),
+            gpu: None,
+        };
+
+        Self::the_finishing(
+            &mut application,
+            preparation.repository_root,
+            preparation.workspace_file_to_open,
+            settings.keybindings_changed,
+            settings.keybinding_errors,
+        );
+        Ok(application)
+    }
+
+    /// Prepares the editor: the file that was asked for is opened, the
+    /// settings of the person are read and the language server is started.
+    fn the_preparation(
+        path: Option<PathBuf>,
+        server_config: Option<ServerConfig>,
+        dev_log: Option<PathBuf>,
+    ) -> Result<ThePreparation> {
         // The log is opened before anything else happens, so that what
         // happens while the editor starts is in it too. It is also what the
         // `tracing` subscriber of this run writes its lines into.
@@ -158,6 +356,37 @@ impl NativeApplication {
             panes[0].server_version = Some(panes[0].editor.version());
         }
 
+        Ok(ThePreparation {
+            dev_log,
+            dev,
+            workspace,
+            project_root,
+            tabs,
+            panes,
+            server,
+            detector,
+            tree,
+            workspace_file_to_open,
+            settings_path,
+            user_settings,
+            secrets,
+            large_file_policy,
+            translator,
+            repository_root,
+            the_project,
+        })
+    }
+
+    /// Reads what the person has said: how big the text is drawn, how the
+    /// files are saved, which keys the commands run on and what the machine
+    /// can do.
+    fn the_settings(
+        user_settings: UserSettings,
+        secrets: secrets::SecretStore,
+        settings_path: Option<PathBuf>,
+        the_project: Vec<PathBuf>,
+        project_root: Option<PathBuf>,
+    ) -> TheSettings {
         // The window starts with one column, and that column shows the file
         // that is open.
         let mut groups = Groups::new();
@@ -296,305 +525,42 @@ impl NativeApplication {
         let completion_backend =
             ai_endpoints::the_completion_backend_on(&user_settings, device_state);
 
-        let mut application = NativeApplication {
-            windows: Vec::new(),
-            tabs_state: TabsState {
-                tabs,
-                pinned_tabs: Default::default(),
-                preview_tabs: Default::default(),
-                closed_tabs: Vec::new(),
-                tab_menu: None,
-                app_menu: None,
-                tab_drag: None,
-                closing_all_tabs: false,
-                closing_the_window: false,
-                close_the_window_is_wanted: false,
-            },
-
-            dev_state: DevState {
-                dev,
-                dev_log,
-                developer: None,
-                logged_status: None,
-                export_picture: None,
-            },
-
-            panels_state: PanelsState {
-                prompt: None,
-                compare: None,
-                save_as_box: None,
-                add_folder_box: None,
-                remove_root_box: None,
-                rename_box: None,
-                command_box: None,
-                pending_diff: None,
-                selected_hunk: 0,
-                selected_context: 0,
-                conflicts: None,
-            },
-
-            layout_state: LayoutState {
-                sidebar_width: layout::SIDEBAR_WIDTH,
-                agent_width: None,
-                bottom_height: None,
-                bottom_tab: None,
-                bottom_hidden: false,
-                split_ratios: Vec::new(),
-                zen_mode: false,
-                centered_layout: false,
-                fullscreen: false,
-                resizing_panel: None,
-                minimap_drag: None,
-                sidebar: SideBar::default(),
-                problem_scroll: 0,
-                problem_filter: problem_filter::ProblemFilter::new(),
-                console_has_focus: false,
-                activity_focus: false,
-            },
-
-            session_state: SessionState {
-                recent_projects: Vec::new(),
-                recent: recent::Recent::default(),
-                commit_messages: commit_messages::CommitMessages::default(),
-                restoring_window: false,
-                last_remembered_state: String::new(),
-                open_workspace: None,
-                last_title: None,
-                session_path: None,
-                session_saving_failed: false,
-                layout_written: std::cell::RefCell::new(None),
-                window_made_at: None,
-            },
-
-            settings_state: SettingsState {
-                settings_page: None,
-                shortcuts_page: None,
-                user_settings,
-                user_keybindings: changes.bindings.clone(),
-                secrets,
-                policy: HighlightPolicy::default(),
-                trim_trailing_whitespace,
-                indent,
-                detect_indentation,
-                format_on_save,
-                format_on_type,
-                formatted_at: None,
-                save_after_format: false,
-                auto_save_mode,
-                auto_save_delay,
-                auto_save_timer: auto_save::Timer::default(),
-                auto_save_editor_focused: true,
-                hot_exit_folder: None,
-                hot_exit_written_at: None,
-                hot_exit_mode,
-                large_file_policy,
-                translator,
-                settings_in_force: workspace_settings::Resolved::default(),
-                settings_path,
-                keybindings_path: None,
-                zoom,
-                user_zoom: zoom,
-                telemetry,
-                telemetry_written_at: None,
-            },
-
-            extensions_state: ExtensionsState {
-                extensions: Vec::new(),
-                extension_folder: None,
-                extension_store: extensions::Store::default(),
-                extension_store_path: None,
-                extension_errors: Vec::new(),
-                extension_hosts: std::collections::BTreeMap::new(),
-                extension_contrib: extension_contrib::Contributions::default(),
-                theme_registry: theme::builtin::registry(),
-                extension_processes: Vec::new(),
-                extension_net: extension_net::Answers::new(),
-                extension_host_program: extension_host::HostProgram::from_env(),
-                extension_host_problem: None,
-                extension_commands: Vec::new(),
-                extension_views: Vec::new(),
-                extension_pictures: std::collections::BTreeMap::new(),
-                extension_picture_ids: std::collections::BTreeMap::new(),
-                extension_view_items: std::collections::HashMap::new(),
-                extension_menu_buttons: Vec::new(),
-                extension_box: None,
-                extension_pick_box: None,
-                market_box: None,
-                loading_market: None,
-                installing_extension: None,
-            },
-
-            tasks_state: TasksState {
-                task: None,
-                task_output: TaskOutput::default(),
-                task_title: String::new(),
-                task_panel: false,
-                task_definitions: tasks_json::Tasks::default(),
-                task_picker: None,
-                profile_picker: None,
-                matchers: Vec::new(),
-                problems: Vec::new(),
-                queue: VecDeque::new(),
-                terminals: Vec::new(),
-                terminal_tabs: Vec::new(),
-                terminal_note: String::new(),
-                active_terminal: 0,
-                terminal_last_command: String::new(),
-                terminal_command: String::new(),
-                terminal_has_focus: false,
-            },
-
-            language_state: LanguageState {
-                server,
-                server_generation: 1,
-                inlay_hints: Default::default(),
-                semantic_tokens: semantic_tokens::SemanticTokens::new(),
-                code_lenses: code_lens::CodeLenses::new(),
-                signature_help: signature_help::SignatureHelp::new(),
-                diagnostics: std::collections::HashMap::new(),
-                navigation_request: None,
-                navigation_back: Vec::new(),
-                navigation_forward: Vec::new(),
-                hover_pending: false,
-                hover: None,
-                highlight_request: None,
-                highlight_asked: None,
-                outline_request: None,
-                workspace_symbol_request: None,
-                workspace_symbol_asked: None,
-                completion: None,
-                snippet: None,
-                completion_asked: Vec::new(),
-                completion_request: None,
-                completion_origin: None,
-                actions: None,
-                action_target: None,
-                formatting: None,
-                on_type_formatting: None,
-                on_type_off: false,
-                preparing_rename: None,
-                rename_preview: None,
-                renaming: None,
-                document_preview: None,
-            },
-
-            search_state: SearchState {
-                search: None,
-                search_needle: String::new(),
-                search_hits: Vec::new(),
-                collapsed_search_files: Default::default(),
-                search_index: search::SharedIndex::default(),
-                semantic_index: search::SharedSemanticIndex::of(semantic_index),
-                symbol_panel: None,
-                symbol_index,
-                quick_open: None,
-                palette: None,
-                replace_review: None,
-                command_history: Vec::new(),
-            },
-
-            debug_state: DebugSessionState {
-                debug_adapter: None,
-                debug: None,
-                breakpoints: Breakpoints::default(),
-                breakpoint_box: None,
-                breakpoint_question: BreakpointQuestion::Condition,
-                breakpoint_box_line: None,
-                debug_expression: None,
-                function_box: None,
-                watch_box: None,
-                console: None,
-                completions_asked: None,
-                launch_picker: None,
-                last_frame_click: None,
-            },
-
-            git_state: GitState {
-                git: None,
-                git_box: None,
-                git_clone_result: None,
-                current_branch: None,
-                source_control: None,
-                commit_box: None,
-                commit_box_is_an_amend: false,
-                commit_box_history: None,
-                commit_box_saved: None,
-                waiting_for_the_message: false,
-            },
-
-            explorer_state: ExplorerState {
-                tree,
-                folder_opened_explicitly: false,
-                folder_picker: None,
-                explorer_selection: Vec::new(),
-                explorer_anchor: None,
-                explorer_focus: false,
-                explorer_deleted: Vec::new(),
-                explorer_clipboard: None,
-                explorer_drag: None,
-                explorer_drop_target: None,
-                last_explorer_directory_click: None,
-                explorer_refresh_at: None,
-                explorer_scroll: 0,
-                explorer_edit: None,
-                explorer_menu: None,
-                expanded_paths: Vec::new(),
-                badges: BTreeMap::new(),
-                badges_result: None,
-                badges_asked_at: None,
-                explorer_filter: None,
-                filtered_tree: None,
-                filtered_needle: String::new(),
-            },
-
-            agent_state: AgentState {
-                agent: None,
-                starting_agent: None,
-                agent_error: None,
-                agent_input: RenameBox::message("询问 AI"),
-                agent_input_focused: false,
-                agent_scroll: std::cell::Cell::new(None),
-                agent_scroll_limit: std::cell::Cell::new(0.0),
-                agent_history: None,
-                agent_history_path: None,
-                agent_history_text: None,
-                agent_panel_open: false,
-                agent_turn: None,
-                pending_material: Vec::new(),
-                context_is_local_only: false,
-                context_cache: context::Cache::new(),
-                device_state,
-                device_state_asked_at: None,
-                endpoint: None,
-            },
-
-            front_window: None,
-            new_window_is_wanted: false,
-            window: None,
-            renderer: None,
-            fault: fault::DeviceLoss::from_env(),
-            input: TextInputState::default(),
-            modifiers: ModifiersState::default(),
-            workspace,
-            status,
-            toasts: toast::Toasts::default(),
-            cursor: None,
-            clicks: Clicks::default(),
-            wheel_remainder: 0.0,
-            window_focused: true,
-            pinned_paths: Default::default(),
-            find: None,
-            panes,
+        TheSettings {
             groups,
-            detector,
-            workspace_undo: workspace_undo::WorkspaceUndo::new(),
             commands,
-            theme: theme::builtin::registry().default_theme().clone(),
-            inline: inline::Inline::with_backend(completion_backend),
-            gpu_gate: gpu_gate::GpuGate::open(),
-            gpu: None,
-        };
+            zoom,
+            status,
+            symbol_index,
+            semantic_index,
+            trim_trailing_whitespace,
+            indent,
+            detect_indentation,
+            format_on_save,
+            format_on_type,
+            auto_save_mode,
+            auto_save_delay,
+            hot_exit_mode,
+            telemetry,
+            changes,
+            keybinding_errors,
+            keybindings_changed,
+            device_state,
+            completion_backend,
+            user_settings,
+            secrets,
+            settings_path,
+        }
+    }
 
+    /// Finishes the startup: the crumbs, the branch, the theme, the
+    /// workspace and the extensions are put in place.
+    fn the_finishing(
+        application: &mut NativeApplication,
+        repository_root: Option<PathBuf>,
+        workspace_file_to_open: Option<PathBuf>,
+        keybindings_changed: usize,
+        keybinding_errors: Vec<String>,
+    ) {
         // The path of the file that is on screen is worked out once here and
         // then kept: the root of the project is found by walking up the disk,
         // and the path does not change by itself.
@@ -645,7 +611,6 @@ impl NativeApplication {
                 application.note(error);
             }
         }
-        Ok(application)
     }
 
     pub fn run(mut self) -> Result<()> {
@@ -747,5 +712,348 @@ impl NativeApplication {
     /// that the list of completions can be looked at without a keyboard.
     pub fn open_completion(&mut self) {
         self.request_completion(lsp::CompletionTrigger::Invoked);
+    }
+}
+
+/// The states of the parts of the editor.
+///
+/// Every state is made by a function of its own: the literal of the
+/// application says what belongs to the state, and nothing else.
+mod states {
+    use super::*;
+
+    impl NativeApplication {
+        /// The tabs state of the editor.
+        pub(super) fn the_tabs_state(tabs: TabBar) -> TabsState {
+            TabsState {
+                tabs,
+                pinned_tabs: Default::default(),
+                preview_tabs: Default::default(),
+                closed_tabs: Vec::new(),
+                tab_menu: None,
+                app_menu: None,
+                tab_drag: None,
+                closing_all_tabs: false,
+                closing_the_window: false,
+                close_the_window_is_wanted: false,
+            }
+        }
+
+        /// The dev state of the editor.
+        pub(super) fn the_dev_state(dev: bool, dev_log: Option<Arc<DevLog>>) -> DevState {
+            DevState {
+                dev,
+                dev_log,
+                developer: None,
+                logged_status: None,
+                export_picture: None,
+            }
+        }
+
+        /// The panels state of the editor.
+        pub(super) fn the_panels_state() -> PanelsState {
+            PanelsState {
+                prompt: None,
+                compare: None,
+                save_as_box: None,
+                add_folder_box: None,
+                remove_root_box: None,
+                rename_box: None,
+                command_box: None,
+                pending_diff: None,
+                selected_hunk: 0,
+                selected_context: 0,
+                conflicts: None,
+            }
+        }
+
+        /// The layout state of the editor.
+        pub(super) fn the_layout_state() -> LayoutState {
+            LayoutState {
+                sidebar_width: layout::SIDEBAR_WIDTH,
+                agent_width: None,
+                bottom_height: None,
+                bottom_tab: None,
+                bottom_hidden: false,
+                split_ratios: Vec::new(),
+                zen_mode: false,
+                centered_layout: false,
+                fullscreen: false,
+                resizing_panel: None,
+                minimap_drag: None,
+                sidebar: SideBar::default(),
+                problem_scroll: 0,
+                problem_filter: problem_filter::ProblemFilter::new(),
+                console_has_focus: false,
+                activity_focus: false,
+            }
+        }
+
+        /// The session state of the editor.
+        pub(super) fn the_session_state() -> SessionState {
+            SessionState {
+                recent_projects: Vec::new(),
+                recent: recent::Recent::default(),
+                commit_messages: commit_messages::CommitMessages::default(),
+                restoring_window: false,
+                last_remembered_state: String::new(),
+                open_workspace: None,
+                last_title: None,
+                session_path: None,
+                session_saving_failed: false,
+                layout_written: std::cell::RefCell::new(None),
+                window_made_at: None,
+            }
+        }
+
+        /// The settings state of the editor.
+        #[allow(clippy::too_many_arguments)]
+        pub(super) fn the_settings_state(
+            user_settings: UserSettings,
+            changes: keybindings::Changes,
+            secrets: secrets::SecretStore,
+            trim_trailing_whitespace: bool,
+            indent: Option<Indent>,
+            detect_indentation: bool,
+            format_on_save: bool,
+            format_on_type: bool,
+            auto_save_mode: auto_save::Mode,
+            auto_save_delay: Duration,
+            hot_exit_mode: hot_exit::Mode,
+            large_file_policy: large_file::LargeFilePolicy,
+            translator: i18n::Translator,
+            settings_path: Option<PathBuf>,
+            zoom: Zoom,
+            telemetry: telemetry::Telemetry
+        ) -> SettingsState {
+            SettingsState {
+                settings_page: None,
+                shortcuts_page: None,
+                user_settings,
+                user_keybindings: changes.bindings.clone(),
+                secrets,
+                policy: HighlightPolicy::default(),
+                trim_trailing_whitespace,
+                indent,
+                detect_indentation,
+                format_on_save,
+                format_on_type,
+                formatted_at: None,
+                save_after_format: false,
+                auto_save_mode,
+                auto_save_delay,
+                auto_save_timer: auto_save::Timer::default(),
+                auto_save_editor_focused: true,
+                hot_exit_folder: None,
+                hot_exit_written_at: None,
+                hot_exit_mode,
+                large_file_policy,
+                translator,
+                settings_in_force: workspace_settings::Resolved::default(),
+                settings_path,
+                keybindings_path: None,
+                zoom,
+                user_zoom: zoom,
+                telemetry,
+                telemetry_written_at: None,
+            }
+        }
+
+        /// The extensions state of the editor.
+        pub(super) fn the_extensions_state() -> ExtensionsState {
+            ExtensionsState {
+                extensions: Vec::new(),
+                extension_folder: None,
+                extension_store: extensions::Store::default(),
+                extension_store_path: None,
+                extension_errors: Vec::new(),
+                extension_hosts: std::collections::BTreeMap::new(),
+                extension_contrib: extension_contrib::Contributions::default(),
+                theme_registry: theme::builtin::registry(),
+                extension_processes: Vec::new(),
+                extension_net: extension_net::Answers::new(),
+                extension_host_program: extension_host::HostProgram::from_env(),
+                extension_host_problem: None,
+                extension_commands: Vec::new(),
+                extension_views: Vec::new(),
+                extension_pictures: std::collections::BTreeMap::new(),
+                extension_picture_ids: std::collections::BTreeMap::new(),
+                extension_view_items: std::collections::HashMap::new(),
+                extension_menu_buttons: Vec::new(),
+                extension_box: None,
+                extension_pick_box: None,
+                market_box: None,
+                loading_market: None,
+                installing_extension: None,
+            }
+        }
+
+        /// The tasks state of the editor.
+        pub(super) fn the_tasks_state() -> TasksState {
+            TasksState {
+                task: None,
+                task_output: TaskOutput::default(),
+                task_title: String::new(),
+                task_panel: false,
+                task_definitions: tasks_json::Tasks::default(),
+                task_picker: None,
+                profile_picker: None,
+                matchers: Vec::new(),
+                problems: Vec::new(),
+                queue: VecDeque::new(),
+                terminals: Vec::new(),
+                terminal_tabs: Vec::new(),
+                terminal_note: String::new(),
+                active_terminal: 0,
+                terminal_last_command: String::new(),
+                terminal_command: String::new(),
+                terminal_has_focus: false,
+            }
+        }
+
+        /// The language state of the editor.
+        pub(super) fn the_language_state(server: Option<LspClient>) -> LanguageState {
+            LanguageState {
+                server,
+                server_generation: 1,
+                inlay_hints: Default::default(),
+                semantic_tokens: semantic_tokens::SemanticTokens::new(),
+                code_lenses: code_lens::CodeLenses::new(),
+                signature_help: signature_help::SignatureHelp::new(),
+                diagnostics: std::collections::HashMap::new(),
+                navigation_request: None,
+                navigation_back: Vec::new(),
+                navigation_forward: Vec::new(),
+                hover_pending: false,
+                hover: None,
+                highlight_request: None,
+                highlight_asked: None,
+                outline_request: None,
+                workspace_symbol_request: None,
+                workspace_symbol_asked: None,
+                completion: None,
+                snippet: None,
+                completion_asked: Vec::new(),
+                completion_request: None,
+                completion_origin: None,
+                actions: None,
+                action_target: None,
+                formatting: None,
+                on_type_formatting: None,
+                on_type_off: false,
+                preparing_rename: None,
+                rename_preview: None,
+                renaming: None,
+                document_preview: None,
+            }
+        }
+
+        /// The search state of the editor.
+        pub(super) fn the_search_state(
+            symbol_index: Option<SymbolIndex>,
+            semantic_index: Option<codeweaver_workspace::semantic::SemanticIndex>
+        ) -> SearchState {
+            SearchState {
+                search: None,
+                search_needle: String::new(),
+                search_hits: Vec::new(),
+                collapsed_search_files: Default::default(),
+                search_index: search::SharedIndex::default(),
+                semantic_index: search::SharedSemanticIndex::of(semantic_index),
+                symbol_panel: None,
+                symbol_index,
+                quick_open: None,
+                palette: None,
+                replace_review: None,
+                command_history: Vec::new(),
+            }
+        }
+
+        /// The debug state of the editor.
+        pub(super) fn the_debug_state() -> DebugSessionState {
+            DebugSessionState {
+                debug_adapter: None,
+                debug: None,
+                breakpoints: Breakpoints::default(),
+                breakpoint_box: None,
+                breakpoint_question: BreakpointQuestion::Condition,
+                breakpoint_box_line: None,
+                debug_expression: None,
+                function_box: None,
+                watch_box: None,
+                console: None,
+                completions_asked: None,
+                launch_picker: None,
+                last_frame_click: None,
+            }
+        }
+
+        /// The git state of the editor.
+        pub(super) fn the_git_state() -> GitState {
+            GitState {
+                git: None,
+                git_box: None,
+                git_clone_result: None,
+                current_branch: None,
+                source_control: None,
+                commit_box: None,
+                commit_box_is_an_amend: false,
+                commit_box_history: None,
+                commit_box_saved: None,
+                waiting_for_the_message: false,
+            }
+        }
+
+        /// The explorer state of the editor.
+        pub(super) fn the_explorer_state(tree: Option<FileForest>) -> ExplorerState {
+            ExplorerState {
+                tree,
+                folder_opened_explicitly: false,
+                folder_picker: None,
+                explorer_selection: Vec::new(),
+                explorer_anchor: None,
+                explorer_focus: false,
+                explorer_deleted: Vec::new(),
+                explorer_clipboard: None,
+                explorer_drag: None,
+                explorer_drop_target: None,
+                last_explorer_directory_click: None,
+                explorer_refresh_at: None,
+                explorer_scroll: 0,
+                explorer_edit: None,
+                explorer_menu: None,
+                expanded_paths: Vec::new(),
+                badges: BTreeMap::new(),
+                badges_result: None,
+                badges_asked_at: None,
+                explorer_filter: None,
+                filtered_tree: None,
+                filtered_needle: String::new(),
+            }
+        }
+
+        /// The agent state of the editor.
+        pub(super) fn the_agent_state(device_state: codeweaver_inference::Device) -> AgentState {
+            AgentState {
+                agent: None,
+                starting_agent: None,
+                agent_error: None,
+                agent_input: RenameBox::message("询问 AI"),
+                agent_input_focused: false,
+                agent_scroll: std::cell::Cell::new(None),
+                agent_scroll_limit: std::cell::Cell::new(0.0),
+                agent_history: None,
+                agent_history_path: None,
+                agent_history_text: None,
+                agent_panel_open: false,
+                agent_turn: None,
+                pending_material: Vec::new(),
+                context_is_local_only: false,
+                context_cache: context::Cache::new(),
+                device_state,
+                device_state_asked_at: None,
+                endpoint: None,
+            }
+        }
     }
 }

@@ -466,6 +466,15 @@ pub fn draw(
     draw_rows(scene, viewport, panel, rows, name_caret, focus, drop_target, measurer, theme);
 }
 
+/// Draws the rows of the side bar.
+///
+/// Every row is drawn in the same order: the ground of the row, the
+/// guides of the tree, the field of the name that is being typed, the
+/// mark of the entry, the name itself, the caret in it, and the text
+/// that stands on the right of the row.
+///
+/// The rows that run a command are drawn as buttons: they are the
+/// actions the section offers, and not entries of the tree.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_rows(
     scene: &mut FrameScene,
@@ -483,59 +492,13 @@ pub fn draw_rows(
 ) {
     for row in rows {
         if matches!(&row.action, Action::RunCommand(id) if matches!(id.as_str(), "workspace.openFolder" | "git.clone")) {
-            scene.push_quad(row.rect, theme.window.button_background, panel);
-            let width = measurer.measure(&row.title, 12.0).width.ceil().min(row.rect.size.width);
-            scene.push_text(
-                &row.title,
-                Rect::new(
-                    row.rect.origin.x + (row.rect.size.width - width) / 2.0,
-                    row.rect.origin.y + 3.0,
-                    width,
-                    16.0,
-                ),
-                TextStyle {
-                    clip: row.rect,
-                    color: theme.window.button_foreground,
-                    font_size: 12.0,
-                    line_height: 16.0,
-                    family: TextFamily::SansSerif,
-                },
-            );
+            draw_command_row(scene, panel, row, measurer, theme);
             continue;
         }
-        // A row that is picked has the ground of the selection: the color of
-        // the one that is in force while the section has the keyboard, and a
-        // quieter one while it does not, the way VS Code draws a list it is
-        // not writing in.
-        if row.selected {
-            scene.push_quad(
-                row.rect,
-                if focus {
-                    theme.window.list_active_selection_background
-                } else {
-                    theme.window.list_inactive_selection_background
-                },
-                panel,
-            );
-        }
-        // The row a file that is being dragged would land in has the ground of
-        // a place where a file may be put.
-        if let Some(target) = drop_target
-            && the_path_of_the_row(&row.action) == Some(target)
-        {
-            scene.push_quad(row.rect, theme.window.list_drop_background, panel);
-        }
+        draw_selection_ground(scene, panel, row, focus, theme);
+        draw_drop_ground(scene, panel, row, drop_target, theme);
         let indent = codeweaver_ui::tree::indent_x(row.rect.origin.x + PADDING, row.depth, INDENT);
-        // Thin hierarchy guides make a deep tree readable without spending
-        // more horizontal room on exaggerated indentation.
-        for level in 0..row.depth {
-            let x = panel.origin.x + PADDING + level as f32 * INDENT + GUIDE_INSET;
-            scene.push_quad(
-                Rect::new(x, row.rect.origin.y, 1.0, row.rect.size.height),
-                theme.window.side_bar_border,
-                panel,
-            );
-        }
+        draw_hierarchy_guides(scene, panel, row, theme);
         let path = file_path(&row.action);
         let editing = matches!(&row.action, Action::Editing(_));
         let tree_entry =
@@ -556,127 +519,316 @@ pub fn draw_rows(
             (panel.max_x() - name_x - PADDING + 4.0).max(1.0),
             ROW_HEIGHT - 2.0,
         );
-        if editing {
-            scene.push_quad(field, theme.window.input_background, panel);
-            scene.push_quad(
-                Rect::new(field.origin.x, field.origin.y, 1.0, field.size.height),
-                theme.window.focus_border,
-                panel,
-            );
-            scene.push_quad(
-                Rect::new(field.origin.x, field.origin.y, field.size.width, 1.0),
-                theme.window.focus_border,
-                panel,
-            );
-            scene.push_quad(
-                Rect::new(field.origin.x, field.max_y() - 1.0, field.size.width, 1.0),
-                theme.window.focus_border,
-                panel,
-            );
-        }
+        draw_editing_field(scene, panel, editing, field, theme);
         if row.directory {
-            // A row that is being named has no arrow yet: there is nothing
-            // under it to open.
-            if !editing {
-                let marker = if row.expanded {
-                    icons::Icon::ChevronDown
-                } else {
-                    icons::Icon::ChevronRight
-                };
-                icons::draw(
-                    scene,
-                    panel,
-                    Rect::new(indent, row.rect.origin.y + 5.0, DISCLOSURE_WIDTH, 12.0),
-                    marker,
-                    // The color of the name of a directory.
-                    theme.window.side_bar_directory_foreground,
-                );
-            }
-            if tree_entry {
-                icons::draw(
-                    scene, panel,
-                    Rect::new(icon_x, row.rect.origin.y + (ROW_HEIGHT - file_icons::SIZE) / 2.0,
-                        file_icons::SIZE, file_icons::SIZE),
-                    if row.expanded { icons::Icon::FolderOpened } else { icons::Icon::Folder },
-                    theme.window.file_icon_setting,
-                );
-            }
+            draw_directory_icon(scene, panel, row, indent, icon_x, editing, tree_entry, theme);
         } else if let Some(path) = path {
-            // The mark of the file says what kind of file it is.
-            file_icons::draw_path(
-                scene,
-                panel,
-                Rect::new(
-                    icon_x,
-                    row.rect.origin.y + (ROW_HEIGHT - file_icons::SIZE) / 2.0,
-                    file_icons::SIZE,
-                    file_icons::SIZE,
-                ),
-                path,
-                theme,
-            );
+            draw_file_icon(scene, panel, row, icon_x, path, theme);
         }
-        scene.push_text(
-            row.title.clone(),
+        draw_row_title(scene, panel, row, name_x, field, editing, focus, theme);
+        draw_editing_caret(scene, row, editing, name_x, field, name_caret, measurer, theme);
+        draw_row_detail(scene, viewport, panel, row, measurer, theme);
+    }
+}
+
+/// Draws a row that runs a command as a button.
+///
+/// The row that opens a folder and the row that clones a repository are not
+/// entries of the tree: they are the actions the section offers, and a
+/// button says so.
+fn draw_command_row(
+    scene: &mut FrameScene,
+    panel: Rect,
+    row: &Row,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
+    scene.push_quad(row.rect, theme.window.button_background, panel);
+    let width = measurer.measure(&row.title, 12.0).width.ceil().min(row.rect.size.width);
+    scene.push_text(
+        &row.title,
+        Rect::new(
+            row.rect.origin.x + (row.rect.size.width - width) / 2.0,
+            row.rect.origin.y + 3.0,
+            width,
+            16.0,
+        ),
+        TextStyle {
+            clip: row.rect,
+            color: theme.window.button_foreground,
+            font_size: 12.0,
+            line_height: 16.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+}
+
+/// Draws the ground of a row that is picked.
+///
+/// The ground tells the person that the row is the one that is in force.
+fn draw_selection_ground(
+    scene: &mut FrameScene,
+    panel: Rect,
+    row: &Row,
+    focus: bool,
+    theme: &Palette,
+) {
+    // A row that is picked has the ground of the selection: the color of
+    // the one that is in force while the section has the keyboard, and a
+    // quieter one while it does not, the way VS Code draws a list it is
+    // not writing in.
+    if row.selected {
+        scene.push_quad(
+            row.rect,
+            if focus {
+                theme.window.list_active_selection_background
+            } else {
+                theme.window.list_inactive_selection_background
+            },
+            panel,
+        );
+    }
+}
+
+/// Draws the ground of the row a file that is being dragged would land in.
+///
+/// The ground says that a file may be put there.
+fn draw_drop_ground(
+    scene: &mut FrameScene,
+    panel: Rect,
+    row: &Row,
+    drop_target: Option<&Path>,
+    theme: &Palette,
+) {
+    // The row a file that is being dragged would land in has the ground of
+    // a place where a file may be put.
+    if let Some(target) = drop_target
+        && the_path_of_the_row(&row.action) == Some(target)
+    {
+        scene.push_quad(row.rect, theme.window.list_drop_background, panel);
+    }
+}
+
+/// Draws the lines that show how deep a row stands in the tree.
+///
+/// The lines are thin: they are there to make a deep tree readable, and not
+/// to spend the room of the names on them.
+fn draw_hierarchy_guides(
+    scene: &mut FrameScene,
+    panel: Rect,
+    row: &Row,
+    theme: &Palette,
+) {
+    // Thin hierarchy guides make a deep tree readable without spending
+    // more horizontal room on exaggerated indentation.
+    for level in 0..row.depth {
+        let x = panel.origin.x + PADDING + level as f32 * INDENT + GUIDE_INSET;
+        scene.push_quad(
+            Rect::new(x, row.rect.origin.y, 1.0, row.rect.size.height),
+            theme.window.side_bar_border,
+            panel,
+        );
+    }
+}
+
+/// Draws the field the name that is being typed is written in.
+///
+/// The field has the ground of an input, and the caret stands where the next
+/// character will go.
+fn draw_editing_field(
+    scene: &mut FrameScene,
+    panel: Rect,
+    editing: bool,
+    field: Rect,
+    theme: &Palette,
+) {
+    if editing {
+        scene.push_quad(field, theme.window.input_background, panel);
+        scene.push_quad(
+            Rect::new(field.origin.x, field.origin.y, 1.0, field.size.height),
+            theme.window.focus_border,
+            panel,
+        );
+        scene.push_quad(
+            Rect::new(field.origin.x, field.origin.y, field.size.width, 1.0),
+            theme.window.focus_border,
+            panel,
+        );
+        scene.push_quad(
+            Rect::new(field.origin.x, field.max_y() - 1.0, field.size.width, 1.0),
+            theme.window.focus_border,
+            panel,
+        );
+    }
+}
+
+/// Draws the marks of a directory: the arrow that opens it and its icon.
+///
+/// A row that is being named has no arrow yet: there is nothing under it to
+/// open.
+#[allow(clippy::too_many_arguments)]
+fn draw_directory_icon(
+    scene: &mut FrameScene,
+    panel: Rect,
+    row: &Row,
+    indent: f32,
+    icon_x: f32,
+    editing: bool,
+    tree_entry: bool,
+    theme: &Palette,
+) {
+    // A row that is being named has no arrow yet: there is nothing
+    // under it to open.
+    if !editing {
+        let marker = if row.expanded {
+            icons::Icon::ChevronDown
+        } else {
+            icons::Icon::ChevronRight
+        };
+        icons::draw(
+            scene,
+            panel,
+            Rect::new(indent, row.rect.origin.y + 5.0, DISCLOSURE_WIDTH, 12.0),
+            marker,
+            // The color of the name of a directory.
+            theme.window.side_bar_directory_foreground,
+        );
+    }
+    if tree_entry {
+        icons::draw(
+            scene, panel,
+            Rect::new(icon_x, row.rect.origin.y + (ROW_HEIGHT - file_icons::SIZE) / 2.0,
+                file_icons::SIZE, file_icons::SIZE),
+            if row.expanded { icons::Icon::FolderOpened } else { icons::Icon::Folder },
+            theme.window.file_icon_setting,
+        );
+    }
+}
+
+/// Draws the mark of a file: it says what kind of file it is.
+fn draw_file_icon(
+    scene: &mut FrameScene,
+    panel: Rect,
+    row: &Row,
+    icon_x: f32,
+    path: &Path,
+    theme: &Palette,
+) {
+    // The mark of the file says what kind of file it is.
+    file_icons::draw_path(
+        scene,
+        panel,
+        Rect::new(
+            icon_x,
+            row.rect.origin.y + (ROW_HEIGHT - file_icons::SIZE) / 2.0,
+            file_icons::SIZE,
+            file_icons::SIZE,
+        ),
+        path,
+        theme,
+    );
+}
+
+/// Draws the name of the row.
+///
+/// The name of a directory and the name of a file are told apart by their
+/// color.
+#[allow(clippy::too_many_arguments)]
+fn draw_row_title(
+    scene: &mut FrameScene,
+    panel: Rect,
+    row: &Row,
+    name_x: f32,
+    field: Rect,
+    editing: bool,
+    focus: bool,
+    theme: &Palette,
+) {
+    scene.push_text(
+        row.title.clone(),
+        Rect::new(
+            name_x,
+            row.rect.origin.y + 3.0,
+            (row.rect.max_x() - name_x - PADDING).max(1.0),
+            18.0,
+        ),
+        TextStyle {
+            clip: if editing { field } else { panel },
+            // The name of a directory and the name of a file are told
+            // apart by their color.
+            color: if editing {
+                theme.window.input_foreground
+            } else if row.selected && focus {
+                theme.window.list_active_selection_foreground
+            } else if row.directory {
+                theme.window.side_bar_directory_foreground
+            } else {
+                theme.window.side_bar_file_foreground
+            },
+            font_size: 13.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+}
+
+/// Draws the caret that stands in the name that is being typed.
+#[allow(clippy::too_many_arguments)]
+fn draw_editing_caret(
+    scene: &mut FrameScene,
+    row: &Row,
+    editing: bool,
+    name_x: f32,
+    field: Rect,
+    name_caret: Option<usize>,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
+    if editing {
+        let caret = name_caret.unwrap_or(row.title.len()).min(row.title.len());
+        let before = row.title.get(..caret).unwrap_or(&row.title);
+        let width = measurer.measure(before, 13.0).width;
+        scene.push_overlay_quad(
             Rect::new(
-                name_x,
-                row.rect.origin.y + 3.0,
-                (row.rect.max_x() - name_x - PADDING).max(1.0),
-                18.0,
+                name_x + width + 1.0,
+                row.rect.origin.y + 4.0,
+                1.0,
+                ROW_HEIGHT - 8.0,
+            ),
+            theme.window.editor_cursor_foreground,
+            field,
+        );
+    }
+}
+
+/// Draws the text that stands on the right of the row.
+fn draw_row_detail(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    panel: Rect,
+    row: &Row,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
+    if !row.detail.is_empty() {
+        let width = measurer.measure(&row.detail, 12.0).width;
+        scene.push_text(
+            row.detail.clone(),
+            Rect::new(
+                panel.max_x() - PADDING - width,
+                row.rect.origin.y + 4.0,
+                width + 2.0,
+                16.0,
             ),
             TextStyle {
-                clip: if editing { field } else { panel },
-                // The name of a directory and the name of a file are told
-                // apart by their color.
-                color: if editing {
-                    theme.window.input_foreground
-                } else if row.selected && focus {
-                    theme.window.list_active_selection_foreground
-                } else if row.directory {
-                    theme.window.side_bar_directory_foreground
-                } else {
-                    theme.window.side_bar_file_foreground
-                },
-                font_size: 13.0,
-                line_height: 18.0,
+                clip: viewport,
+                // The color of the text on the right of a row.
+                color: theme.window.side_bar_detail_foreground,
+                font_size: 12.0,
+                line_height: 16.0,
                 family: TextFamily::SansSerif,
             },
         );
-        if editing {
-            let caret = name_caret.unwrap_or(row.title.len()).min(row.title.len());
-            let before = row.title.get(..caret).unwrap_or(&row.title);
-            let width = measurer.measure(before, 13.0).width;
-            scene.push_overlay_quad(
-                Rect::new(
-                    name_x + width + 1.0,
-                    row.rect.origin.y + 4.0,
-                    1.0,
-                    ROW_HEIGHT - 8.0,
-                ),
-                theme.window.editor_cursor_foreground,
-                field,
-            );
-        }
-        if !row.detail.is_empty() {
-            let width = measurer.measure(&row.detail, 12.0).width;
-            scene.push_text(
-                row.detail.clone(),
-                Rect::new(
-                    panel.max_x() - PADDING - width,
-                    row.rect.origin.y + 4.0,
-                    width + 2.0,
-                    16.0,
-                ),
-                TextStyle {
-                    clip: viewport,
-                    // The color of the text on the right of a row.
-                    color: theme.window.side_bar_detail_foreground,
-                    font_size: 12.0,
-                    line_height: 16.0,
-                    family: TextFamily::SansSerif,
-                },
-            );
-        }
     }
 }
 

@@ -590,7 +590,7 @@ impl NativeApplication {
             };
             // The agent works in the directory of the open file, so its
             // context is the file the user is actually looking at.
-            if !self.settings_state.user_settings.text(agent::CWD).is_some_and(|cwd| !cwd.trim().is_empty())
+            if self.settings_state.user_settings.text(agent::CWD).is_none_or(|cwd| cwd.trim().is_empty())
                 && let Some(document) = self.panes[front_tab(&self.groups)].document.as_ref()
                 && let Some(directory) = document.path().parent()
             {

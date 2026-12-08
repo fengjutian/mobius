@@ -174,7 +174,50 @@ pub fn parse(text: &str) -> Loaded {
         };
     };
 
-    let workspace = match object.get("workspace") {
+    let workspace = workspace_in(object, &mut errors);
+
+    let files = files_in(object, &mut errors);
+
+    let mut columns = columns_in(object, &files, &mut errors);
+
+    // A file that is open is in some column: a file written without columns
+    // is one column with everything in it, not a window with nothing on
+    // screen.
+    if columns.is_empty() && !files.is_empty() {
+        columns.push(Column {
+            tabs: (0..files.len()).collect(),
+            front: 0,
+        });
+    }
+
+    let shape = shape_in(object, &columns, &mut errors);
+
+    let active = active_in(object, &columns, &mut errors);
+
+    let expanded = expanded_in(object, &mut errors);
+
+    Loaded {
+        session: Session {
+            workspace,
+            files,
+            columns,
+            active,
+            shape,
+            expanded,
+        },
+        errors,
+    }
+}
+
+/// Reads the workspace of the user out of the file.
+///
+/// A path that is a string and is not empty is the workspace; anything
+/// else is named, and nothing is remembered of it.
+fn workspace_in(
+    object: &serde_json::Map<String, Value>,
+    errors: &mut Vec<String>,
+) -> Option<String> {
+    match object.get("workspace") {
         None | Some(Value::Null) => None,
         Some(Value::String(path)) if !path.is_empty() => Some(path.clone()),
         Some(Value::String(_)) => None,
@@ -182,8 +225,17 @@ pub fn parse(text: &str) -> Loaded {
             errors.push("workspace 不是一个路径字符串，没有用上".to_owned());
             None
         }
-    };
+    }
+}
 
+/// Reads the files that were open out of the file.
+///
+/// Every file is read on its own: one that is wrong is named, and the
+/// rest are read still.
+fn files_in(
+    object: &serde_json::Map<String, Value>,
+    errors: &mut Vec<String>,
+) -> Vec<OpenFile> {
     let mut files: Vec<OpenFile> = Vec::new();
     match object.get("files") {
         None => {}
@@ -194,8 +246,8 @@ pub fn parse(text: &str) -> Loaded {
                     Value::String(path) => (Some(path.as_str()), None, None),
                     Value::Object(entry) => {
                         let path = entry.get("path").and_then(Value::as_str);
-                        let caret = number_in(entry, "caret", number, &mut errors);
-                        let scroll = number_in(entry, "scroll", number, &mut errors);
+                        let caret = number_in(entry, "caret", number, errors);
+                        let scroll = number_in(entry, "scroll", number, errors);
                         (path, caret, scroll)
                     }
                     _ => (None, None, None),
@@ -217,7 +269,19 @@ pub fn parse(text: &str) -> Loaded {
         }
         Some(_) => errors.push("files 不是一个列表".to_owned()),
     }
+    files
+}
 
+/// Reads the columns of the window out of the file.
+///
+/// A tab names a place in the list of the files, so a tab that points to
+/// a file that is not there is named. The columns are read in the order
+/// they are written.
+fn columns_in(
+    object: &serde_json::Map<String, Value>,
+    files: &[OpenFile],
+    errors: &mut Vec<String>,
+) -> Vec<Column> {
     let mut columns: Vec<Column> = Vec::new();
     match object.get("columns") {
         None => {}
@@ -284,25 +348,27 @@ pub fn parse(text: &str) -> Loaded {
         }
         Some(_) => errors.push("columns 不是一个列表".to_owned()),
     }
+    columns
+}
 
-    // A file that is open is in some column: a file written without columns
-    // is one column with everything in it, not a window with nothing on
-    // screen.
-    if columns.is_empty() && !files.is_empty() {
-        columns.push(Column {
-            tabs: (0..files.len()).collect(),
-            front: 0,
-        });
-    }
-
+/// Reads the shape of the columns out of the file.
+///
+/// The shape is the only place that says how many columns the window
+/// had: a shape that does not fit the columns is named, and the columns
+/// are put back as a row.
+fn shape_in(
+    object: &serde_json::Map<String, Value>,
+    columns: &[Column],
+    errors: &mut Vec<String>,
+) -> Option<Shape> {
     // The shape of the columns: which one is beside which, and which one is
     // under which. A file that says nothing about it is put back as a row of
     // columns — that is the shape every window can show.
-    let shape = match object.get("shape") {
+    match object.get("shape") {
         None | Some(Value::Null) => None,
         Some(value) => {
             let mut leaves = 0;
-            match shape_of(value, &mut leaves, &mut errors) {
+            match shape_of(value, &mut leaves, errors) {
                 Some(shape) if leaves == columns.len() => Some(shape),
                 Some(_) => {
                     errors.push(format!(
@@ -314,8 +380,18 @@ pub fn parse(text: &str) -> Loaded {
                 None => None,
             }
         }
-    };
+    }
+}
 
+/// Reads the column that had the keyboard out of the file.
+///
+/// A number that is not there means the first column; a number that points
+/// to a column that is not there is named, and the first column is used.
+fn active_in(
+    object: &serde_json::Map<String, Value>,
+    columns: &[Column],
+    errors: &mut Vec<String>,
+) -> usize {
     let active = match object.get("active") {
         None => 0,
         Some(value) => match value.as_u64() {
@@ -326,7 +402,7 @@ pub fn parse(text: &str) -> Loaded {
             }
         },
     };
-    let active = if columns.is_empty() {
+    if columns.is_empty() {
         0
     } else if active >= columns.len() {
         errors.push(format!(
@@ -336,8 +412,16 @@ pub fn parse(text: &str) -> Loaded {
         0
     } else {
         active
-    };
+    }
+}
 
+/// Reads the directories that were open in the file panel out of the file.
+///
+/// A directory that is written twice is named, and kept once.
+fn expanded_in(
+    object: &serde_json::Map<String, Value>,
+    errors: &mut Vec<String>,
+) -> Vec<String> {
     let mut expanded: Vec<String> = Vec::new();
     match object.get("expanded") {
         None => {}
@@ -361,19 +445,9 @@ pub fn parse(text: &str) -> Loaded {
         }
         Some(_) => errors.push("expanded 不是一个列表".to_owned()),
     }
-
-    Loaded {
-        session: Session {
-            workspace,
-            files,
-            columns,
-            active,
-            shape,
-            expanded,
-        },
-        errors,
-    }
+    expanded
 }
+
 
 /// Reads the shape of the columns, and counts the columns it says.
 ///
