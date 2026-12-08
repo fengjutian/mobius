@@ -20,9 +20,14 @@ use codeweaver_agent_ui::{AgentPanel, ContextItem};
 pub const COMMAND: &str = "ai.acpCommand";
 pub const ARGS: &str = "ai.acpArgs";
 pub const CWD: &str = "ai.acpCwd";
+pub const PROVIDER: &str = "ai.chatProvider";
+pub const BASE_URL: &str = "ai.chatBaseUrl";
+pub const MODEL: &str = "ai.chatModel";
+pub const DEEPSEEK_KEY: &str = "ai.deepseekApiKey";
+pub const MINIMAX_KEY: &str = "ai.minimaxApiKey";
 
 pub fn is_endpoint_setting(id: &str) -> bool {
-    matches!(id, COMMAND | ARGS | CWD)
+    matches!(id, COMMAND | ARGS | CWD | PROVIDER | BASE_URL | MODEL | DEEPSEEK_KEY | MINIMAX_KEY)
 }
 
 /// How the editor finds the agent endpoint.
@@ -88,8 +93,17 @@ pub struct AgentSession {
 
 impl AgentSession {
     /// Starts the endpoint and opens a session.
+    #[cfg(test)]
     pub fn start(settings: &EndpointSettings) -> Result<Self, String> {
-        let config = EndpointConfig::new(settings.program.clone(), settings.args.clone());
+        Self::start_with_env(settings, Vec::new())
+    }
+
+    pub(crate) fn start_with_env(
+        settings: &EndpointSettings,
+        env: Vec<(String, String)>,
+    ) -> Result<Self, String> {
+        let mut config = EndpointConfig::new(settings.program.clone(), settings.args.clone());
+        config.env = env;
         let client = Client::start(&config).map_err(|error| error.to_string())?;
         let session = client
             .new_session(&settings.cwd)

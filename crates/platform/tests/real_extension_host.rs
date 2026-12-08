@@ -145,6 +145,7 @@ fn the_extension(folder: &Path) -> Installed {
             keybindings: Vec::new(),
             configurations: Vec::new(),
             debuggers: Vec::new(),
+            language_servers: Vec::new(),
             task_definitions: Vec::new(),
         },
         enabled: true,

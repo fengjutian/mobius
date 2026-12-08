@@ -421,10 +421,27 @@ pub fn catalog_with_secrets(
     settings.extend(the_text_settings(values));
     settings.extend(the_files_settings(values));
     settings.extend(the_telemetry_settings(values));
+    settings.extend(the_ai_chat_settings());
+    for (id, title) in [
+        (crate::agent::DEEPSEEK_KEY, "DeepSeek API Key"),
+        (crate::agent::MINIMAX_KEY, "MiniMax API Key"),
+    ] {
+        settings.push(Setting {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            description: "保存在本机机密库。留空并保存可删除。".to_owned(),
+            category: "ai".to_owned(),
+            control: Control::Secret {
+                name: id.to_owned(),
+                is_set: secrets.iter().any(|(name, set)| name == id && *set),
+            },
+            default: Value::Flag(false),
+        });
+    }
+    settings.extend(the_ai_acp_settings());
     settings.extend(the_ai_settings(values));
     settings.extend(the_files_large_settings(values));
     settings.extend(the_general_language_settings(values));
-    settings.extend(the_ai_acp_settings());
     settings.extend(the_secret_settings(secrets));
     settings
 }
@@ -797,15 +814,26 @@ fn the_general_language_settings(values: &Values) -> Vec<Setting> {
     ]
 }
 
-/// The settings of the kind `ai` that are about the program that starts
-/// the conversation.
+/// The provider settings for AI conversations.
+fn the_ai_chat_settings() -> Vec<Setting> {
+    ai_text_settings(&[
+        (crate::agent::PROVIDER, "AI 对话供应商", "填写 deepseek 或 minimax-cn。留空沿用 ACP 运行时配置。"),
+        (crate::agent::BASE_URL, "AI 对话 API 基础地址", "留空使用供应商默认地址。DeepSeek 使用 https://api.deepseek.com，MiniMax 中国站使用 https://api.minimaxi.com/anthropic。"),
+        (crate::agent::MODEL, "AI 对话模型", "例如 DeepSeek 的 deepseek-flash 或 MiniMax 的 MiniMax-M3。"),
+    ])
+}
+
 fn the_ai_acp_settings() -> Vec<Setting> {
-    let mut settings = Vec::new();
-    for (id, title, description) in [
+    ai_text_settings(&[
         (crate::agent::COMMAND, "ACP 启动命令", "启动 AI 对话使用的本机程序，例如 node 或可执行文件的完整路径。"),
         (crate::agent::ARGS, "ACP 启动参数", "填写 JSON 字符串数组，例如 [\"D:/agents/acp-server.js\"]。"),
         (crate::agent::CWD, "ACP 工作目录", "留空时使用当前文件所在目录，未打开文件时使用编辑器的工作目录。"),
-    ] {
+    ])
+}
+
+fn ai_text_settings(rows: &[(&str, &str, &str)]) -> Vec<Setting> {
+    let mut settings = Vec::new();
+    for &(id, title, description) in rows {
         settings.push(Setting {
             id: id.to_owned(),
             title: title.to_owned(),
@@ -827,6 +855,9 @@ fn the_secret_settings(secrets: &[(String, bool)]) -> Vec<Setting> {
     // for writing a new one. The value of a secret is never in the row: the
     // box shows dots, and the name of the secret is what is written.
     for (name, is_set) in secrets {
+        if matches!(name.as_str(), crate::agent::DEEPSEEK_KEY | crate::agent::MINIMAX_KEY) {
+            continue;
+        }
         settings.push(Setting {
             id: SECRETS.to_owned(),
             title: "机密".to_owned(),
@@ -2367,8 +2398,19 @@ mod tests {
         for id in [crate::agent::COMMAND, crate::agent::ARGS, crate::agent::CWD] {
             assert!(shown(&page, id));
         }
+        for id in [
+            crate::agent::PROVIDER,
+            crate::agent::BASE_URL,
+            crate::agent::MODEL,
+            crate::agent::DEEPSEEK_KEY,
+            crate::agent::MINIMAX_KEY,
+        ] {
+            assert!(shown(&page, id));
+        }
         page.set_scope(Scope::Workspace);
         assert!(!shown(&page, crate::agent::COMMAND));
+        assert!(!shown(&page, crate::agent::PROVIDER));
+        assert!(!shown(&page, crate::agent::DEEPSEEK_KEY));
         assert!(shown(&page, crate::ai_endpoints::COMPLETION_URL));
     }
 
@@ -2403,7 +2445,7 @@ mod tests {
     #[test]
     fn writing_in_the_search_box_narrows_the_list_down() {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-        assert_eq!(page.visible().len(), 28);
+        assert_eq!(page.visible().len(), 33);
         page.type_text("字号");
         let visible = page.visible();
         assert_eq!(visible.len(), 1);
@@ -2510,7 +2552,7 @@ mod tests {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.type_text("字号");
         page.clear_search();
-        assert_eq!(page.visible().len(), 28);
+        assert_eq!(page.visible().len(), 33);
     }
 
     #[test]

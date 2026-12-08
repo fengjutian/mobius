@@ -71,10 +71,32 @@ pub fn load(name: &str, _bytes: &[u8]) -> Result<Grammar, String> {
 mod tests {
     use super::*;
 
+    /// The bytes of a Wasm module that does nothing.
+    ///
+    /// It is the smallest thing that is a module: the magic number, the
+    /// version, and the empty section of the types. Written out by hand
+    /// because the point of the test is that the runtime reads **bytes**,
+    /// not a file.
+    const AN_EMPTY_MODULE: &[u8] = &[
+        0x00, 0x61, 0x73, 0x6d, // the magic number
+        0x01, 0x00, 0x00, 0x00, // the version
+    ];
+
     #[test]
     fn a_module_that_is_not_wasm_says_why() {
         let said = load("mylang", b"this is not a module");
         assert!(said.is_err(), "the reason is said");
         assert!(said.unwrap_err().contains("mylang"), "the name is said");
+    }
+
+    #[cfg(feature = "wasm-grammar")]
+    #[test]
+    fn a_module_without_the_language_says_why() {
+        // The module is a module, but it has no grammar of `mylang` in it:
+        // the reason has to say which language was wanted.
+        let said = load("mylang", AN_EMPTY_MODULE);
+        assert!(said.is_err(), "the reason is said");
+        let said = said.unwrap_err();
+        assert!(said.contains("mylang"), "the name is said: {said}");
     }
 }

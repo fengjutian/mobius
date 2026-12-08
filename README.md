@@ -99,6 +99,15 @@ cargo run -- path/to/file.rs
 编辑器通过 ACP（JSON-RPC 2.0 over stdio）接入 CodeWeaver 的 agent endpoint。
 打开「设置 → 用户 → AI」，填写 ACP 启动命令（例如 `node`）、启动参数（JSON 字符串数组，例如 `["D:/github/DocuFlowAI/codeweaver-hermes-lab/dist/runners/acp-server.js"]`）和可选的工作目录。保存后，下次启动 AI 对话会话时读取设置。
 
+使用本仓库的 ACP 运行时时，也可在同一页配置 AI 对话供应商：
+
+| 供应商 | API 基础地址（可留空） | 模型 | API Key 字段 |
+| --- | --- | --- | --- |
+| `deepseek` | `https://api.deepseek.com` | `deepseek-flash` | DeepSeek API Key |
+| `minimax-cn` | `https://api.minimaxi.com/anthropic` | `MiniMax-M3` | MiniMax API Key |
+
+先在 `codeweaver-hermes-lab` 运行 `npm run build` 更新 ACP 运行时。API Key 由本机机密库保存。修改后重启编辑器，下一次发问会使用新配置启动 ACP 会话。
+
 从终端启动时也可以通过环境变量提供默认配置：
 
 ```powershell

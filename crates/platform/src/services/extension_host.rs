@@ -998,6 +998,7 @@ mod tests {
                 languages: Vec::new(),
                 snippets: Vec::new(),
                 grammars: Vec::new(),
+                language_servers: Vec::new(),
                 keybindings: Vec::new(),
                 configurations: Vec::new(),
                 debuggers: Vec::new(),

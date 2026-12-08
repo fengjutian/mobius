@@ -128,8 +128,16 @@ pub struct LanguageInfo {
 /// The state of the registry.
 #[derive(Default)]
 struct State {
-    /// The languages that are known, by their name.
-    languages: HashMap<Arc<str>, Arc<LanguageInfo>>,
+    /// The languages that are known, **in the order they were added**.
+    ///
+    /// The order matters: the built-in languages are there first, so a file
+    /// that the editor knows by its extension is still that language, even
+    /// when an extension says the same extension for a language of its own.
+    ///
+    /// A table would not keep the order, and the order is the rule.
+    languages: Vec<Arc<LanguageInfo>>,
+    /// Where each language is in that list, by its name.
+    by_name: HashMap<Arc<str>, usize>,
     /// The grammars that are waiting to be loaded, by the name of the
     /// language.
     ///
@@ -153,7 +161,8 @@ impl Registry {
     /// The language of that name, when it is known.
     fn get(&self, name: &str) -> Option<Arc<LanguageInfo>> {
         let state = self.state.lock().expect("the lock of the registry is not poisoned");
-        state.languages.get(name).cloned()
+        let at = state.by_name.get(name).copied()?;
+        state.languages.get(at).cloned()
     }
 
     /// Adds a language to the registry.
@@ -164,10 +173,13 @@ impl Registry {
     /// reason is said.
     fn add(&self, info: LanguageInfo) -> Result<(), String> {
         let mut state = self.state.lock().expect("the lock of the registry is not poisoned");
-        if state.languages.contains_key(&info.name) {
+        if state.by_name.contains_key(&info.name) {
             return Err(format!("语言 {} 已经有人了", info.name));
         }
-        state.languages.insert(info.name.clone(), Arc::new(info));
+        let name = info.name.clone();
+        state.languages.push(Arc::new(info));
+        let at = state.languages.len() - 1;
+        state.by_name.insert(name, at);
         Ok(())
     }
 
@@ -193,7 +205,10 @@ impl Registry {
     /// Puts the grammar of a language in place.
     fn set_the_grammar(&self, name: &str, grammar: Grammar) {
         let mut state = self.state.lock().expect("the lock of the registry is not poisoned");
-        if let Some(info) = state.languages.get_mut(name) {
+        let Some(at) = state.by_name.get(name).copied() else {
+            return;
+        };
+        if let Some(info) = state.languages.get_mut(at) {
             let info = Arc::make_mut(info);
             info.grammar = Some(grammar);
         }
@@ -204,22 +219,36 @@ impl Registry {
     /// A built-in language is not taken away: it is not the extension's.
     fn forget_the_extension(&self, extension: &str) {
         let mut state = self.state.lock().expect("the lock of the registry is not poisoned");
-        let names: Vec<Arc<str>> = state
+        for name in state
             .languages
             .iter()
-            .filter(|(_, info)| info.extension.as_deref() == Some(extension))
-            .map(|(name, _)| name.clone())
-            .collect();
-        for name in names {
-            state.languages.remove(&name);
+            .filter(|info| info.extension.as_deref() == Some(extension))
+            .map(|info| info.name.clone())
+            .collect::<Vec<_>>()
+        {
             state.pending.remove(&name);
         }
+        // The languages that stay keep their place: the order of them is the
+        // order they were added in, and it is what decides which language a
+        // file belongs to.
+        let kept: Vec<Arc<LanguageInfo>> = state
+            .languages
+            .iter()
+            .filter(|info| info.extension.as_deref() != Some(extension))
+            .cloned()
+            .collect();
+        let mut by_name: HashMap<Arc<str>, usize> = HashMap::with_capacity(kept.len());
+        for (at, info) in kept.iter().enumerate() {
+            by_name.insert(info.name.clone(), at);
+        }
+        state.languages = kept;
+        state.by_name = by_name;
     }
 
     /// The names of the languages that are known.
     fn names(&self) -> Vec<Arc<str>> {
         let state = self.state.lock().expect("the lock of the registry is not poisoned");
-        state.languages.keys().cloned().collect()
+        state.languages.iter().map(|info| info.name.clone()).collect()
     }
 }
 
@@ -282,6 +311,54 @@ fn the_aliases_of(name: &str) -> Vec<String> {
     }
 }
 
+/// The key of an extension, the way it is compared.
+///
+/// The extension may be written with the dot or without it: `.rs` and `rs`
+/// are the same extension, and the person who writes the name of an
+/// extension in a manifest should not have to remember which way it goes.
+///
+/// The key is the one **with** the dot, in small letters. Every extension
+/// that is compared goes through here, so the two sides of the comparison
+/// are always written the same way.
+fn the_extension_key(extension: &str) -> Option<String> {
+    let trimmed = extension.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lowered = trimmed.to_lowercase();
+    Some(if lowered.starts_with('.') {
+        lowered
+    } else {
+        format!(".{lowered}")
+    })
+}
+
+/// The language of the files with that extension, when it is known.
+///
+/// The extension may be written with the dot or without it: `.rs` and `rs`
+/// are the same extension. This is how a file that is in a language an
+/// extension brought is recognized: the editor asks by the extension of the
+/// file, and the registry says which language it is.
+///
+/// The **first** language that says the extension wins. Two extensions that
+/// say the same extension are a mistake in one of them, and the one that
+/// was read first is the one that counts.
+pub fn language_of_the_extension(extension: &str) -> Option<LanguageId> {
+    let wanted = the_extension_key(extension)?;
+    let state = the_registry().state.lock().expect("the lock of the registry is not poisoned");
+    // The languages are looked at in the order they were added: the built-in
+    // ones are there first, so an extension does not take a file away from
+    // the editor.
+    let found = state.languages.iter().find(|info| {
+        info.extensions
+            .iter()
+            .any(|one| the_extension_key(one).as_deref() == Some(wanted.as_str()))
+    })?;
+    Some(LanguageId {
+        name: found.name.clone(),
+    })
+}
+
 /// The information of a language, when it is known.
 pub fn info_of(language: &LanguageId) -> Option<Arc<LanguageInfo>> {
     the_registry().get(&language.name)
@@ -341,8 +418,13 @@ pub fn add_a_language(
         return Err("语言没有名字".to_owned());
     }
     let name: Arc<str> = Arc::from(name);
+    // The extensions are kept **with the dot**, however the manifest wrote
+    // them: the file tree and the search panel read them as they are, and a
+    // list where half of the entries have a dot and half do not is a list
+    // that is wrong in half of its entries.
     let extensions: Vec<Arc<str>> = extensions
         .iter()
+        .filter_map(|extension| the_extension_key(extension))
         .map(|extension| Arc::from(extension.as_str()))
         .collect();
     let info = LanguageInfo {
@@ -432,7 +514,7 @@ mod tests {
             vec!["(comment) @comment".to_owned()],
             Vec::new(),
             None,
-            "one.extension",
+            "extension.of.the.first.test",
         )
         .expect("the language is added");
         assert_eq!(language.name(), name);
@@ -442,14 +524,14 @@ mod tests {
         assert_eq!(info.extensions.len(), 1);
         assert_eq!(info.extensions[0].as_ref(), ".alot");
         assert_eq!(info.line_comment.as_ref(), Some(&"#".into()));
-        assert_eq!(info.extension.as_ref(), Some(&"one.extension".into()));
+        assert_eq!(info.extension.as_ref(), Some(&"extension.of.the.first.test".into()));
         // The queries are there, and the grammar is not: there was no file of
         // a grammar to load.
         assert_eq!(queries_of(&language).len(), 1);
         assert!(grammar_of(&language).is_none());
 
         // The extension goes away, and the language goes with it.
-        forget_an_extension("one.extension");
+        forget_an_extension("extension.of.the.first.test");
         assert!(language_of(name).is_none());
     }
 
@@ -466,9 +548,65 @@ mod tests {
             Vec::new(),
             Vec::new(),
             None,
-            "one.extension",
+            "extension.of.the.second.test",
         )
         .expect_err("the name is taken");
         assert!(said.contains("rust"), "got {said}");
+    }
+
+    #[test]
+    fn a_file_is_recognized_by_its_extension() {
+        // The built-in languages are found by the extension of the file, the
+        // same way they always were.
+        assert_eq!(
+            language_of_the_extension(".rs").map(|one| one.name().to_owned()),
+            Some("rust".to_owned())
+        );
+        assert_eq!(
+            language_of_the_extension(".py").map(|one| one.name().to_owned()),
+            Some("python".to_owned())
+        );
+        // The extension may be written with or without the dot.
+        assert_eq!(
+            language_of_the_extension("go").map(|one| one.name().to_owned()),
+            Some("go".to_owned())
+        );
+        assert!(language_of_the_extension(".nothing").is_none());
+        assert!(language_of_the_extension("").is_none());
+    }
+
+    #[test]
+    fn a_file_of_a_language_an_extension_brings_is_recognized() {
+        let name = "a-language-with-an-extension-of-its-own";
+        add_a_language(
+            name,
+            "A Language With An Extension Of Its Own",
+            vec![".mine".to_owned()],
+            None,
+            None,
+            Vec::new(),
+            Vec::new(),
+            None,
+            "extension.of.the.third.test",
+        )
+        .expect("the language is added");
+        assert_eq!(
+            language_of_the_extension(".mine").map(|one| one.name().to_owned()),
+            Some(name.to_owned())
+        );
+        // The manifest of the extension may write the extension without the
+        // dot: it is the same extension.
+        assert_eq!(
+            language_of_the_extension("mine").map(|one| one.name().to_owned()),
+            Some(name.to_owned())
+        );
+        // The built-in languages are still found: an extension does not take
+        // the files of the editor away.
+        assert_eq!(
+            language_of_the_extension(".rs").map(|one| one.name().to_owned()),
+            Some("rust".to_owned())
+        );
+        forget_an_extension("extension.of.the.third.test");
+        assert!(language_of_the_extension(".mine").is_none());
     }
 }

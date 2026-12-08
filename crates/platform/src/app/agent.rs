@@ -598,9 +598,16 @@ impl NativeApplication {
             }
             // The endpoint is started on a thread of its own: a program that
             // has to start a runtime is a wait the window cannot take.
+            let env = match self.chat_provider_environment() {
+                Ok(env) => env,
+                Err(error) => {
+                    self.agent_state.agent_error = Some(error);
+                    return false;
+                }
+            };
             let (sender, result) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                let _ = sender.send(AgentSession::start(&settings).map_err(|error| error.to_string()));
+                let _ = sender.send(AgentSession::start_with_env(&settings, env));
             });
             self.agent_state.starting_agent = Some(StartingAgent {
                 submitted_draft: None,
@@ -613,6 +620,34 @@ impl NativeApplication {
         }
 
         self.send_agent_prompt(&prompt)
+    }
+
+    fn chat_provider_environment(&self) -> Result<Vec<(String, String)>, String> {
+        let setting = |id| {
+            self.settings_state.user_settings.text(id).map(str::trim)
+                .filter(|value| !value.is_empty())
+        };
+        let Some(provider) = setting(agent::PROVIDER) else {
+            return Ok(Vec::new());
+        };
+        let (secret, variable) = match provider {
+            "deepseek" => (agent::DEEPSEEK_KEY, "DEEPSEEK_API_KEY"),
+            "minimax-cn" => (agent::MINIMAX_KEY, "MINIMAX_CN_API_KEY"),
+            _ => return Err("AI 对话供应商请填写 deepseek 或 minimax-cn。".to_owned()),
+        };
+        let model = setting(agent::MODEL).ok_or("请填写 AI 对话模型。")?;
+        let mut env = vec![
+            ("CODEWEAVER_ACP_RUNTIME_ID".to_owned(), "pi-local".to_owned()),
+            ("PI_PROVIDER".to_owned(), provider.to_owned()),
+            ("PI_MODEL".to_owned(), model.to_owned()),
+            ("PI_BASE_URL".to_owned(), setting(agent::BASE_URL).unwrap_or_default().to_owned()),
+        ];
+        if let Some(key) = self.settings_state.secrets.get(secret) {
+            env.push((variable.to_owned(), key.trim().to_owned()));
+        } else if std::env::var(variable).ok().is_none_or(|key| key.trim().is_empty()) {
+            return Err("请在设置 → 用户 → AI 中填写对应供应商的 API Key。".to_owned());
+        }
+        Ok(env)
     }
 
     pub(crate) fn send_agent_prompt(&mut self, prompt: &str) -> bool {
