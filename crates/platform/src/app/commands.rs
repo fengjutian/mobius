@@ -455,6 +455,16 @@ impl NativeApplication {
             "editor.deleteLines" => self.delete_the_lines(),
             "editor.insertCursorAbove" => self.add_a_cursor_vertically(-1),
             "editor.insertCursorBelow" => self.add_a_cursor_vertically(1),
+            // The three commands that VS Code gives the keys of the lines to.
+            "editor.insertLineBelow" => self.insert_a_line_below(),
+            "editor.insertLineAbove" => self.insert_a_line_above(),
+            "editor.insertCursorAtEndOfEachLine" => self.add_a_cursor_at_the_end_of_every_line(),
+            "editor.gotoLine" => self.open_the_box_of_the_line(),
+            "editor.selectAll" => self.select_the_whole_document(),
+            // The quick fix is the code action of the server: it is the same
+            // thing under the name VS Code uses in its menu.
+            "editor.quickFix" => self.request_code_action(),
+            "editor.openWith" => self.open_the_file_with_another_program(),
             "editor.expandSelection" => self.grow_the_selection(),
             "editor.shrinkSelection" => self.shrink_the_selection(),
             "editor.documentPreview" => {
@@ -534,6 +544,14 @@ impl NativeApplication {
             "debug.toggleBreakpoint" => self.toggle_breakpoint(),
             "debug.start" => self.start_debug_session(),
             "debug.stop" => self.stop_debug_session(),
+            // The continuing on its own: the F5 key says it too, but the
+            // command is there for the panel of the commands.
+            "debug.continue" => self.continue_debug(),
+            // The three steps of the program. The keys are the ones of the
+            // table: F8 goes over the call, F11 into it, Shift+F11 out of it.
+            "debug.stepOver" => self.step_debug(DebugStep::Over),
+            "debug.stepInto" => self.step_debug(DebugStep::In),
+            "debug.stepOut" => self.step_debug(DebugStep::Out),
             "debug.evaluate" => self.ask_for_an_expression(),
             "debug.console" => self.open_console(),
             "debug.pick" => self.open_launch_picker(),

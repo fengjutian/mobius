@@ -216,6 +216,7 @@ use editor_view::{
 use extension_box::ExtensionBox;
 use market_box::{MarketBox, MarketItem, MarketState};
 use explorer_menu::{Action as ExplorerMenuAction, ExplorerMenu};
+use editor_menu::{Action as EditorMenuAction, EditorMenu};
 use activity_bar::{Activity, Badges, Section, SideBar};
 use find::{FindBar, FindField};
 use clicks::Clicks;
@@ -1507,6 +1508,11 @@ struct MinimapDrag {
 pub struct PanelsState {
     /// The question the window is asking the user, if it is asking one.
     prompt: Option<Prompt>,
+    /// The menu of the right button of the editor, when it is open.
+    ///
+    /// It floats over the text, the way the menu of the right button floats
+    /// over the text in VS Code. Only one menu is open at a time.
+    editor_menu: Option<EditorMenu>,
     /// The comparison of the file on disk with the buffer, when it is shown.
     ///
     /// The file was changed on disk while it was open: the two versions are
@@ -2236,6 +2242,41 @@ fn reveal_in_the_file_manager(path: &Path) -> Result<(), String> {
         };
         std::process::Command::new("xdg-open")
             .arg(folder)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// Opens a file with the program the machine uses for it.
+///
+/// The editor does not open it: the program of the machine does, the way the
+/// file manager opens a picture when it is double-clicked. The file may not
+/// be text at all, and the machine knows better than the editor does.
+fn open_with_the_default_program(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // `start` is a command of the command line and not a program of its
+        // own, so it is run by the shell: the empty quotes after it are the
+        // title of the window that opens, and not the name of the program.
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/c", "start", ""]).arg(path);
+        command.creation_flags(0x0800_0000);
+        command.spawn().map(|_| ()).map_err(|error| error.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
             .spawn()
             .map(|_| ())
             .map_err(|error| error.to_string())

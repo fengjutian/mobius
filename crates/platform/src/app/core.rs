@@ -842,6 +842,7 @@ mod states {
         pub(super) fn the_panels_state() -> PanelsState {
             PanelsState {
                 prompt: None,
+                editor_menu: None,
                 compare: None,
                 save_as_box: None,
                 add_folder_box: None,

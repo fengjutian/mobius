@@ -213,6 +213,17 @@ impl QuickOpen {
         }
     }
 
+    /// Puts other text into the box.
+    ///
+    /// The first character says what the list shows: a `:` at the start asks
+    /// for a line of the file that is open. The box of the jump to a line
+    /// opens with it, so that the person is asked for a number and not for a
+    /// file.
+    pub fn set_the_text(&mut self, text: &str) {
+        self.input.set_text(text);
+        self.filter();
+    }
+
     /// Whether the list has nothing to show.
     pub fn is_empty(&self) -> bool { self.len() == 0 }
 

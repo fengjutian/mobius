@@ -264,6 +264,12 @@ impl NativeApplication {
             self.tabs_state.app_menu = None;
             if !self.press_tab_context_menu(window.scale_factor()) {
                 self.press_explorer_context_menu(window.scale_factor());
+                // The tree of the files has a menu of its own; where it did
+                // not open one, the text of the document has one, the way it
+                // has in VS Code.
+                if self.explorer_state.explorer_menu.is_none() {
+                    self.press_editor_context_menu(window.scale_factor());
+                }
             }
             window.request_redraw();
         }
@@ -432,6 +438,12 @@ impl NativeApplication {
             return true;
         }
         if self.handle_explorer_menu_key(&event.logical_key.as_ref()) {
+            window.request_redraw();
+            return true;
+        }
+        // The menu of the editor takes every key while it is open: the
+        // arrows walk its items and Enter runs the one that is pointed at.
+        if self.handle_editor_menu_key(&event.logical_key.as_ref()) {
             window.request_redraw();
             return true;
         }
@@ -1016,6 +1028,7 @@ rename_preview: self.language_state.rename_preview.as_ref(),
                 explorer_drop_target: self.explorer_state.explorer_drop_target.as_deref(),
                 explorer_menu: self.explorer_state.explorer_menu.as_ref(),
                 tab_menu: self.tabs_state.tab_menu.as_ref(),
+                editor_menu: self.panels_state.editor_menu.as_ref(),
                 app_menu: self.tabs_state.app_menu.as_ref(),
                 remove_root: self.panels_state.remove_root_box.as_ref(),
                 extension_box: self.extensions_state.extension_box.as_ref(),

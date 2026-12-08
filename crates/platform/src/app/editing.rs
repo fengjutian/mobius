@@ -433,12 +433,92 @@ impl NativeApplication {
         false
     }
 
+    /// Opens the menu of the right button of the editor.
+    ///
+    /// The menu floats over the text, at the place where the button was
+    /// pressed, the way the menu of the right button floats over the text in
+    /// VS Code. The column that was pointed at takes the keyboard, so that
+    /// the commands of the menu act on the document that was pointed at and
+    /// not on another one.
+    pub(crate) fn press_editor_context_menu(&mut self, scale_factor: f64) -> bool {
+        let Some(cursor) = self.cursor else { return false; };
+        let size = self.window_size(scale_factor);
+        let layout = self.window_layout(size);
+        let Some(column) = layout.column_at(cursor) else {
+            self.panels_state.editor_menu = None;
+            return false;
+        };
+        let Some(place) = layout.columns.get(column) else {
+            self.panels_state.editor_menu = None;
+            return false;
+        };
+        // The menu belongs to the text of the document: the bar of the tabs,
+        // the path above the text and the margin are not the text, and they
+        // have their own right button.
+        if !place.body.contains(cursor) {
+            self.panels_state.editor_menu = None;
+            return false;
+        }
+        self.groups.activate(column);
+        self.panels_state.editor_menu = Some(EditorMenu::new(cursor));
+        self.tabs_state.tab_menu = None;
+        self.explorer_state.explorer_menu = None;
+        true
+    }
+
+    /// Runs the command of the item that was picked in the menu of the editor.
+    ///
+    /// The menu itself does nothing: it says the name of the command, and the
+    /// command is run the way every other command is run — the same way
+    /// whether the key was pressed, the item of the panel of the commands was
+    /// picked, or this item of this menu was.
+    pub(crate) fn run_editor_menu_action(&mut self, action: EditorMenuAction) {
+        let id = action.command();
+        self.run_named_command(id);
+    }
+
+    /// Handles the keys of the menu of the editor.
+    ///
+    /// While the menu is open it takes every key: a key that is typed into
+    /// the document behind it is not a key of the menu. The arrows walk the
+    /// items, Enter runs the one that is pointed at, and Esc closes the menu.
+    pub(crate) fn handle_editor_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+        let Some(mut menu) = self.panels_state.editor_menu.take() else { return false; };
+        match key {
+            Key::Named(NamedKey::Escape) => {}
+            Key::Named(NamedKey::ArrowDown) => {
+                menu.select_next();
+                self.panels_state.editor_menu = Some(menu);
+            }
+            Key::Named(NamedKey::ArrowUp) => {
+                menu.select_previous();
+                self.panels_state.editor_menu = Some(menu);
+            }
+            Key::Named(NamedKey::Enter) => {
+                let action = menu.selected();
+                self.run_editor_menu_action(action);
+            }
+            _ => self.panels_state.editor_menu = Some(menu),
+        }
+        true
+    }
+
     /// Handles a press that a menu takes.
     ///
-    /// The menu of the bar that is open, the menu of a tab and the menu of the
-    /// explorer lie over the window: while one of them is open it takes the
-    /// click. Returns true when the menu took the click.
+    /// The menu of the bar that is open, the menu of a tab, the menu of the
+    /// explorer and the menu of the editor lie over the window: while one of
+    /// them is open it takes the click. Returns true when the menu took the
+    /// click.
     fn press_in_a_menu(&mut self, cursor: Point, size: Size) -> bool {
+        // The menu of the editor floats over the text, so it is the one that
+        // is on top: it is asked first.
+        if let Some(menu) = self.panels_state.editor_menu.take() {
+            let viewport = Rect::new(0.0, 0.0, size.width, size.height);
+            if let Some(action) = menu.hit(cursor, viewport) {
+                self.run_editor_menu_action(action);
+            }
+            return true;
+        }
         // The menu of the bar that is open takes the click: a click on one of
         // its things runs that thing, a click on another title opens that
         // menu, and a click anywhere else closes the menu.
@@ -1597,6 +1677,111 @@ impl NativeApplication {
         let tab = front_tab(&self.groups);
         if let Err(error) = self.panes[tab].editor.outdent_lines(&indent) {
             self.status = Some(format!("缩进没有成功：{error}"));
+        }
+    }
+
+    /// 在光标所在的那一行下面插一行。
+    ///
+    /// Ctrl+Enter 走这条路：手想在一个块的中间加一行的时候，按的就是这个
+    /// 键。这一行在光标处被切开，新行照抄原来的缩进，光标站在新行的末尾。
+    pub(crate) fn insert_a_line_below(&mut self) {
+        let tab = front_tab(&self.groups);
+        let result = self.panes[tab].editor.insert_line_below();
+        self.after_the_edit_was_made(result, "这一行插不进去");
+    }
+
+    /// 在光标所在的那一行上面插一行。
+    ///
+    /// Ctrl+Shift+Enter 走这条路：原来那一行整个往下挪，新行照抄它的缩进，
+    /// 光标站在新行的末尾。
+    pub(crate) fn insert_a_line_above(&mut self) {
+        let tab = front_tab(&self.groups);
+        let result = self.panes[tab].editor.insert_line_above();
+        self.after_the_edit_was_made(result, "这一行插不进去");
+    }
+
+    /// 在每一行的末尾放一个光标。
+    ///
+    /// VS Code 给这个键：Ctrl+Shift+L。这样打一个字，每一行的末尾都跟着
+    /// 变——排序行的那条命令就把键让给了它。
+    pub(crate) fn add_a_cursor_at_the_end_of_every_line(&mut self) {
+        let tab = front_tab(&self.groups);
+        let result = self.panes[tab].editor.add_cursors_at_the_line_ends();
+        if let Err(error) = result {
+            self.status = Some(format!("光标放不到行尾：{error}"));
+            return;
+        }
+        self.status = Some("每一行的末尾都有一个光标了".to_owned());
+    }
+
+    /// 选中整个文档。
+    pub(crate) fn select_the_whole_document(&mut self) {
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        let end = TextOffset(pane.editor.buffer().len().0);
+        pane.editor.select_range(TextOffset(0), end);
+    }
+
+    /// Opens the box that asks for the line to go to.
+    ///
+    /// Ctrl+G 走这条路。盒子就是快速打开的那个：开头的 `:` 让它问的是行号
+    /// 而不是文件名，这正是 VS Code 的 Ctrl+G 做的事。
+    pub(crate) fn open_the_box_of_the_line(&mut self) {
+        let lines = self.the_lines_of_the_open_file();
+        if lines.is_empty() {
+            self.status = Some("没有打开的文件，不知道往哪儿跳".to_owned());
+            return;
+        }
+        self.take_the_keyboard_from_the_terminal();
+        let roots = self.the_roots_to_search();
+        let worktree = self.explorer_state.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
+        let mut panel = QuickOpen::with_worktree_and_recent(
+            roots,
+            &worktree,
+            self.session_state.recent.the_files(),
+            None,
+        );
+        // The lines first, then the `:`: the box has to know the lines before
+        // it is asked for the number, or the list has nothing to show.
+        panel.set_the_lines(lines);
+        panel.set_the_text(":");
+        self.search_state.quick_open = Some(panel);
+        self.status = Some("写下行的号，回车就跳过去".to_owned());
+    }
+
+    /// 用机器上的程序打开这个文件。
+    ///
+    /// VS Code 的菜单里有这一条：文件不一定是给编辑器看的，看图片和改图片的
+    /// 程序各有各的用处。编辑器把文件交给机器，由机器决定用哪个程序打开它。
+    pub(crate) fn open_the_file_with_another_program(&mut self) {
+        let Some(path) = self.panes[front_tab(&self.groups)]
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf())
+        else {
+            self.status = Some("这个标签页里没有文件".to_owned());
+            return;
+        };
+        match open_with_the_default_program(&path) {
+            Ok(()) => self.status = Some(format!("交给机器打开了：{}", path.display())),
+            Err(error) => self.status = Some(format!("打不开：{error}")),
+        }
+    }
+
+    /// 文本改了之后要做的事。
+    ///
+    /// 服务器得听见新的文字——它的回答是关于屏幕上的文字的——标签页也得知道
+    /// 自己脏了。没有成功的时候，人得知道为什么。
+    fn after_the_edit_was_made(&mut self,
+        result: Result<(), codeweaver_text::ApplyError>,
+        what: &str,
+    ) {
+        match result {
+            Ok(()) => {
+                self.tell_server_about_the_change();
+                self.sync_dirty_flags();
+            }
+            Err(error) => self.status = Some(format!("{what}：{error}")),
         }
     }
 

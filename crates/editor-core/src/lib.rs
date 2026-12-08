@@ -374,6 +374,140 @@ impl Editor {
         self.replace_ranges(ranges, "")
     }
 
+    /// 在光标所在的那一行下面插一行。
+    ///
+    /// 这一行在光标处被切开：光标前的文字留在原行，光标后的文字搬到新行
+    /// 去。新行照抄原来那一行的缩进，所以写出来的代码还是原来的样子，
+    /// 光标站在新行的末尾。
+    ///
+    /// 每一个光标都对自己的那一行做这件事，整件事是文本的一次变化：一次撤销
+    /// 就把它们全拿回来。
+    pub fn insert_line_below(&mut self) -> Result<(), ApplyError> {
+        let (edits, carets) = self.the_lines_below_the_carets();
+        if edits.is_empty() {
+            return Ok(());
+        }
+        self.replace_edits(edits)?;
+        self.put_the_carets(&carets);
+        Ok(())
+    }
+
+    /// 在光标所在的那一行上面插一行。
+    ///
+    /// 原来那一行整个往下挪，文字和缩进都不变，新行照抄它的缩进。光标站在
+    /// 新行的末尾，也就是缩进后面，那儿正是人想写上一行的地方。
+    ///
+    /// 每一个光标都对自己的那一行做这件事，整件事是文本的一次变化：一次撤销
+    /// 就把它们全拿回来。
+    pub fn insert_line_above(&mut self) -> Result<(), ApplyError> {
+        let (edits, carets) = self.the_lines_above_the_carets();
+        if edits.is_empty() {
+            return Ok(());
+        }
+        self.replace_edits(edits)?;
+        self.put_the_carets(&carets);
+        Ok(())
+    }
+
+    /// 在每一个光标下面放一行的那些改动，以及跟着这些改动走的那些光标。
+    ///
+    /// 光标是在这里算出来的，不交给改动去算：新行的末尾不是改动的末尾，
+    /// 光标后面的文字跟着一起下来了。
+    fn the_lines_below_the_carets(&self) -> (Vec<(Range<TextOffset>, String)>, Vec<TextOffset>) {
+        let mut edits = Vec::new();
+        let mut carets = Vec::new();
+        // 每一行的改动都排在前面那一行的后面，所以前面长出来多少，后面的
+        // 光标就要往后挪多少。
+        let mut shift = 0isize;
+        for (line, offsets) in self.the_lines_of_the_carets() {
+            let range = self.buffer.line_range(line);
+            let text = self.buffer.slice(range.clone());
+            let indent = self.indent_of_the_line(line);
+            // 这一行在每一个光标处被切开，光标之间的那些段落就成了各自的行。
+            let mut bounds = Vec::with_capacity(offsets.len() + 2);
+            bounds.push(0usize);
+            for offset in &offsets {
+                bounds.push(offset.0 - range.start.0);
+            }
+            bounds.push(text.len());
+
+            let mut new_text = String::new();
+            new_text.push_str(&text[bounds[0]..bounds[1]]);
+            let mut ends = Vec::with_capacity(offsets.len());
+            for piece in 1..=offsets.len() {
+                new_text.push('\n');
+                new_text.push_str(&indent);
+                new_text.push_str(&text[bounds[piece]..bounds[piece + 1]]);
+                ends.push(new_text.len());
+            }
+            for end in ends {
+                let caret = range.start.0 as isize + shift + end as isize;
+                carets.push(TextOffset(caret as usize));
+            }
+            shift += new_text.len() as isize - (range.end.0 - range.start.0) as isize;
+            edits.push((range, new_text));
+        }
+        (edits, carets)
+    }
+
+    /// 在每一个光标上面放一行的那些改动，以及跟着这些改动走的那些光标。
+    ///
+    /// 新行放在原行的前面，原行的文字一个字也不动，只是往下挪了。
+    fn the_lines_above_the_carets(&self) -> (Vec<(Range<TextOffset>, String)>, Vec<TextOffset>) {
+        let mut edits = Vec::new();
+        let mut carets = Vec::new();
+        let mut shift = 0isize;
+        for (line, offsets) in self.the_lines_of_the_carets() {
+            let range = self.buffer.line_range(line);
+            let text = self.buffer.slice(range.clone());
+            let indent = self.indent_of_the_line(line);
+            let mut new_text = String::new();
+            let mut ends = Vec::with_capacity(offsets.len());
+            for _ in &offsets {
+                new_text.push_str(&indent);
+                new_text.push('\n');
+                // 光标站在新行缩进后面，也就是那行换行符的前面。
+                ends.push(new_text.len() - 1);
+            }
+            new_text.push_str(&text);
+            for end in ends {
+                let caret = range.start.0 as isize + shift + end as isize;
+                carets.push(TextOffset(caret as usize));
+            }
+            shift += new_text.len() as isize - (range.end.0 - range.start.0) as isize;
+            edits.push((range, new_text));
+        }
+        (edits, carets)
+    }
+
+    /// 光标都在哪几行上，每一行上又有哪几个光标。
+    ///
+    /// 光标是按文字的顺序排着的，所以同一行上的光标在名单里是挨着的。
+    fn the_lines_of_the_carets(&self) -> Vec<(usize, Vec<TextOffset>)> {
+        let mut lines: Vec<(usize, Vec<TextOffset>)> = Vec::new();
+        for selection in &self.selections {
+            let caret = selection.head(&self.buffer);
+            let line = self.buffer.line_of_offset(caret.0);
+            if let Some((current, offsets)) = lines.last_mut()
+                && *current == line
+            {
+                offsets.push(caret);
+                continue;
+            }
+            lines.push((line, vec![caret]));
+        }
+        lines
+    }
+
+    /// 一行开头的那些空白，也就是这一行的缩进。
+    ///
+    /// 空格和制表符都算缩进：文件是怎么写的，就怎么认。
+    fn indent_of_the_line(&self, line: usize) -> String {
+        let text = self.buffer.line_text(line);
+        let trimmed = text.trim_start_matches([' ', '\t']);
+        text[..text.len() - trimmed.len()].to_owned()
+    }
+
     /// Extends every selection one character to the left.
     ///
     /// The anchor of a selection stays where it is and its head moves, which
@@ -559,6 +693,32 @@ impl Editor {
             }
             self.selections.insert(position, selection);
         }
+    }
+
+    /// 在每一行的末尾放一个光标。
+    ///
+    /// 有选区的时候，选区碰到的那些行的末尾各放一个；没有选区的时候，文件
+    /// 的每一行末尾都放一个。第一行的光标就是原来那个光标，其余的是添上去
+    /// 的。
+    ///
+    /// 这些光标都是空的，什么也没有选中，所以接下来打一个字，是所有这些行
+    /// 的末尾一起变。
+    pub fn add_cursors_at_the_line_ends(&mut self) -> Result<(), ApplyError> {
+        let selected = self
+            .selections
+            .iter()
+            .any(|selection| !selection.is_empty(&self.buffer));
+        let lines = if selected {
+            self.lines_of_the_selections()
+        } else {
+            (0..self.buffer.line_count()).collect()
+        };
+        let carets: Vec<TextOffset> = lines
+            .iter()
+            .map(|line| self.buffer.line_range(*line).end)
+            .collect();
+        self.set_carets(&carets);
+        Ok(())
     }
 
     /// Drops every caret but the primary one.
@@ -1617,5 +1777,118 @@ mod tests {
         ]);
         editor.paste_text("X\nY").expect("the text goes in");
         assert_eq!(editor.text(), "X Y c");
+    }
+
+    fn editor_with(text: &str, caret: usize) -> Editor {
+        let mut editor = Editor::new(text);
+        editor.select_range(TextOffset(caret), TextOffset(caret));
+        editor
+    }
+
+    #[test]
+    fn a_line_below_the_caret_is_cut_at_the_caret() {
+        let mut editor = editor_with("one two three", 4);
+        editor.insert_line_below().expect("the line goes in");
+        assert_eq!(editor.text(), "one \ntwo three");
+        assert_eq!(editor.caret(), TextOffset(14));
+    }
+
+    #[test]
+    fn the_new_line_takes_the_indentation_of_the_line_it_came_from() {
+        let mut editor = editor_with("    one two", 8);
+        editor.insert_line_below().expect("the line goes in");
+        assert_eq!(editor.text(), "    one \n    two");
+        assert_eq!(editor.caret(), TextOffset(16));
+    }
+
+    #[test]
+    fn a_line_below_the_end_of_a_line_is_an_empty_line() {
+        let mut editor = editor_with("one\ntwo", 3);
+        editor.insert_line_below().expect("the line goes in");
+        assert_eq!(editor.text(), "one\n\ntwo");
+        assert_eq!(editor.caret(), TextOffset(4));
+    }
+
+    #[test]
+    fn the_selected_text_is_split_over_the_two_lines() {
+        let mut editor = Editor::new("one two");
+        editor.select_range(TextOffset(4), TextOffset(5));
+        editor.insert_line_below().expect("the line goes in");
+        assert_eq!(editor.text(), "one t\nwo");
+        assert_eq!(editor.caret(), TextOffset(8));
+    }
+
+    #[test]
+    fn a_line_above_the_caret_leaves_the_line_below_it_alone() {
+        let mut editor = editor_with("one\ntwo", 4);
+        editor.insert_line_above().expect("the line goes in");
+        assert_eq!(editor.text(), "one\n\ntwo");
+        assert_eq!(editor.caret(), TextOffset(4));
+    }
+
+    #[test]
+    fn the_new_line_above_takes_the_indentation_of_the_line_below_it() {
+        let mut editor = editor_with("    one\ntwo", 4);
+        editor.insert_line_above().expect("the line goes in");
+        assert_eq!(editor.text(), "    \n    one\ntwo");
+        assert_eq!(editor.caret(), TextOffset(4));
+    }
+
+    #[test]
+    fn every_caret_gets_a_line_of_its_own_below_it() {
+        let mut editor = Editor::new("one\ntwo\n");
+        editor.set_selection_ranges(&[TextOffset(3)..TextOffset(3), TextOffset(7)..TextOffset(7)]);
+        editor.insert_line_below().expect("the lines go in");
+        assert_eq!(editor.text(), "one\n\ntwo\n\n");
+        assert_eq!(editor.carets(), vec![TextOffset(4), TextOffset(9)]);
+    }
+
+    #[test]
+    fn every_caret_gets_a_line_of_its_own_above_it() {
+        let mut editor = Editor::new("one\ntwo\n");
+        editor.set_selection_ranges(&[TextOffset(3)..TextOffset(3), TextOffset(7)..TextOffset(7)]);
+        editor.insert_line_above().expect("the lines go in");
+        assert_eq!(editor.text(), "\none\n\ntwo\n");
+        assert_eq!(editor.carets(), vec![TextOffset(0), TextOffset(5)]);
+    }
+
+    #[test]
+    fn the_line_below_is_one_step_of_the_undo_history() {
+        let mut editor = editor_with("one\ntwo", 4);
+        editor.insert_line_below().expect("the line goes in");
+        editor.undo().expect("the undo goes through");
+        assert_eq!(editor.text(), "one\ntwo");
+    }
+
+    #[test]
+    fn every_line_of_the_file_gets_a_caret_at_its_end() {
+        let mut editor = editor_with("one\ntwo\nthree", 0);
+        editor
+            .add_cursors_at_the_line_ends()
+            .expect("the carets go in");
+        assert_eq!(
+            editor.carets(),
+            vec![TextOffset(3), TextOffset(7), TextOffset(13)]
+        );
+    }
+
+    #[test]
+    fn the_lines_the_selection_touches_get_a_caret_at_their_end() {
+        let mut editor = Editor::new("one\ntwo\nthree\nfour");
+        editor.select_range(TextOffset(0), TextOffset(7));
+        editor
+            .add_cursors_at_the_line_ends()
+            .expect("the carets go in");
+        assert_eq!(editor.carets(), vec![TextOffset(3), TextOffset(7)]);
+    }
+
+    #[test]
+    fn typing_at_the_line_ends_writes_at_all_of_them() {
+        let mut editor = editor_with("one\ntwo", 0);
+        editor
+            .add_cursors_at_the_line_ends()
+            .expect("the carets go in");
+        editor.insert("!").expect("the text goes in");
+        assert_eq!(editor.text(), "one!\ntwo!");
     }
 }

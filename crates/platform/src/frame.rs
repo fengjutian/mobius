@@ -119,6 +119,8 @@ pub(crate) struct Chrome<'a> {
     pub(crate) explorer_menu: Option<&'a ExplorerMenu>,
     /// The context menu of an editor tab.
     pub(crate) tab_menu: Option<&'a TabMenu>,
+    /// The menu of the right button of the editor.
+    pub(crate) editor_menu: Option<&'a EditorMenu>,
     /// The menu of the bar that is open.
     pub(crate) app_menu: Option<&'a MenuState>,
     /// The box that asks which folder of the workspace is taken out.
@@ -1199,6 +1201,9 @@ fn push_the_pickers_of_the_window(
     }
     if let Some(menu) = chrome.tab_menu {
         tab_menu::draw(scene, viewport, menu, theme);
+    }
+    if let Some(menu) = chrome.editor_menu {
+        editor_menu::draw(scene, viewport, menu, theme);
     }
 }
 

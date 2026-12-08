@@ -1081,6 +1081,11 @@ impl NativeApplication {
     }
 
     /// Walks the program one step.
+    ///
+    /// The command table is the one that asks for a step: the keys of the
+    /// debugger are not hardcoded here anymore. Until that table calls
+    /// this, nothing in the crate does, and the lint would say so.
+    #[allow(dead_code)]
     pub(crate) fn step_debug(&mut self, step: DebugStep) {
         let message = match self.debug_state.debug.as_ref() {
             None => Some("没有调试会话".to_owned()),
@@ -1129,6 +1134,7 @@ impl NativeApplication {
         }
     }
 
+    /// Collects what the adapter has said.
     ///
     /// The adapter talks on a thread of its own, so what it says is
     /// collected once per frame, the way the output of the task is.
