@@ -8267,9 +8267,9 @@ fn the_git_push_says_so_when_there_is_no_remote() {
 #[test]
 fn the_command_box_asks_for_a_command_and_remembers_it() {
     let mut app = NativeApplication::new(None).expect("the application starts");
-    // Ctrl+Shift+U is the key of the command that asks for a command.
-    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
-    assert!(app.run_the_command_of_the_key(&character("u")));
+    // The box is opened by the command: the key it had, Ctrl+Shift+U, belongs
+    // to the output panel now, the way it does in VS Code.
+    assert!(app.run_named_command("terminal.runCommand"));
     assert!(app.panels_state.command_box.is_some(), "the box asks for a command");
     app.modifiers = ModifiersState::default();
 
@@ -8293,8 +8293,7 @@ fn the_command_box_asks_for_a_command_and_remembers_it() {
 
     // The next time the box opens, the command is there: the up key
     // walks the history.
-    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
-    assert!(app.run_the_command_of_the_key(&character("u")));
+    assert!(app.run_named_command("terminal.runCommand"));
     app.modifiers = ModifiersState::default();
     app.handle_command_key(&named(NamedKey::ArrowUp), None);
     let typed = app.panels_state.command_box
@@ -8308,8 +8307,7 @@ fn the_command_box_asks_for_a_command_and_remembers_it() {
 #[test]
 fn a_command_that_is_not_written_is_not_run() {
     let mut app = NativeApplication::new(None).expect("the application starts");
-    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
-    assert!(app.run_the_command_of_the_key(&character("u")));
+    assert!(app.run_named_command("terminal.runCommand"));
     app.modifiers = ModifiersState::default();
 
     app.handle_command_key(&named(NamedKey::Enter), None);
@@ -8321,8 +8319,7 @@ fn a_command_that_is_not_written_is_not_run() {
 #[test]
 fn the_command_box_takes_every_key_while_it_is_open() {
     let mut app = NativeApplication::new(None).expect("the application starts");
-    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
-    assert!(app.run_the_command_of_the_key(&character("u")));
+    assert!(app.run_named_command("terminal.runCommand"));
     app.modifiers = ModifiersState::default();
 
     // A key that is not the box's is swallowed by the box: the document
@@ -10936,11 +10933,13 @@ fn the_agent_panel_is_opened_and_closed_with_its_key() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
 
-    assert!(app.run_the_command_of_the_key(&character("m")));
+    // Ctrl+Shift+Y is the key of the panel of the agent: Ctrl+Shift+M belongs
+    // to the problems panel now, the way it does in VS Code.
+    assert!(app.run_the_command_of_the_key(&character("y")));
     let layout = app.window_layout(Size::new(1280.0, 800.0));
     assert!(layout.agent_panel.size.width > 0.0, "the panel is open");
 
-    assert!(app.run_the_command_of_the_key(&character("m")));
+    assert!(app.run_the_command_of_the_key(&character("y")));
     let layout = app.window_layout(Size::new(1280.0, 800.0));
     assert_eq!(layout.agent_panel.size.width, 0.0, "the panel is closed again");
 }
@@ -14463,7 +14462,8 @@ fn the_right_button_of_the_editor_opens_a_menu_of_what_can_be_done() {
 fn the_files_that_were_opened_lately_are_listed() {
     let path = scratch("recent-file.txt");
     fs::write(&path, "one\n").unwrap();
-    let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    assert!(app.open_file(&path));
 
     assert!(app.run_named_command("file.openRecent"));
     let list = app

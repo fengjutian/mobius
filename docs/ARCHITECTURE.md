@@ -100,17 +100,26 @@ trait，由 `platform` 用 `Renderer::measure_text` 实现并注入。换行只�
 
 ```text
 FrameScene
-  clips[]
-  quads[]
-  shadows[]
-  glyph_runs[]
-  images[]（待实现）
+  clear                 窗口底色
+  quads[]               正文层矩形，每个自带 clip
+  images[]              图片层，按 ImageId 引用渲染器的纹理注册表
+  glyph_runs[]          正文层文字
+  overlay_quads[]       正文之上：菜单、浮层
+  overlay_glyph_runs[]  浮层文字
 ```
 
+场景是可丢弃的纯数据：`ImageId` 只是一个名字，纹理由渲染器的 `TextureRegistry`
+持有，因此构建一帧不产生 GPU 资源。绘制顺序固定为矩形 → 图片 → 正文文字 →
+浮层矩形 → 浮层文字，所以浮层能盖住它下面的文字，反之不行。
+
+裁剪由每个图元携带（`Quad::clip` / `GlyphRun::clip`），没有场景级的 `clips[]`；
+图元在入队时就与 clip 求交，完全被裁掉的不进入场景。颜色是主题的 sRGB 值，
+surface 是 sRGB 格式时在入队处转成线性（`Color::to_linear`）。
+
 UI 层负责状态、布局、命中测试、焦点和无障碍树；渲染层只负责批处理、图集、GPU
-资源缓存和提交。当前矩形通过实例缓冲批量提交，裁剪由每个图元携带；文字由
-cosmic-text shaping，并通过 glyphon 的 GPU atlas 缓存字形。该边界使 UI 测试不依赖
-GPU，也使渲染 benchmark 可以使用合成场景。
+资源缓存和提交。当前矩形通过实例缓冲批量提交；文字由 cosmic-text shaping，并通过
+glyphon 的 GPU atlas 缓存字形。该边界使 UI 测试不依赖 GPU，也使渲染 benchmark
+可以使用合成场景。
 
 ## GPU 与 AI 资源
 
