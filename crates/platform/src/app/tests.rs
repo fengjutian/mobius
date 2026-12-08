@@ -4616,7 +4616,7 @@ fn the_work_of_one_project_is_not_put_back_in_another() {
     fs::write(&other_file, "b\n").unwrap();
 
     // The work of the other project is kept in the other project's folder.
-    let other_folder = hot_exit::folder_for(&backups, &[other.clone()]);
+    let other_folder = hot_exit::folder_for(&backups, std::slice::from_ref(&other));
     hot_exit::write(&other_folder, &other_file, "the work of the other project\n", 1)
         .expect("the backup is written");
 
@@ -4630,7 +4630,7 @@ fn the_work_of_one_project_is_not_put_back_in_another() {
         one_folder, other_folder,
         "the two projects keep their work in two folders"
     );
-    assert_eq!(one_folder, hot_exit::folder_for(&backups, &[one.clone()]));
+    assert_eq!(one_folder, hot_exit::folder_for(&backups, std::slice::from_ref(&one)));
 
     let restored = app.restore_the_hot_exit();
 

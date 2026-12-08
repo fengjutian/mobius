@@ -1194,6 +1194,10 @@ mod tests {
             "notifications.toggleList",
             "notifications.clearAll",
             "notifications.toggleDoNotDisturbMode",
+            // The view that says what the window is in words has no key, the
+            // way VS Code gives its own accessible view none: it is reached
+            // from the command panel.
+            "workbench.showAccessibilityView",
         ];
         assert!(
             registry.all().iter().all(|command| {

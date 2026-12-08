@@ -76,7 +76,9 @@
 | 第 17 批 | P2-13 DAP：异常断点 · 日志点 · restart · watch 面板 | ✅ 已补 |
 | 第 18 批 | P2-14 扩展贡献点：keybindings · configuration · debuggers · taskDefinitions | ✅ 已补 |
 | 第 19 批 | P2-15 Toast：角上的消息 · 自动过期 · 通知中心 | ✅ 已补 |
-| 未动 | P2-16 ～ P2-23 | ⬜ 未做 |
+| 第 20 批 | P2-16 面包屑符号 · P2-17 可访问性层 · P2-18 四个语言能力 | ✅ 已补 |
+| 第 21 批 | P2-19 行尾策略 · P2-20 目录级监听 · P2-21 热退出隔离 | ✅ 已补 |
+| 第 22 批 | P2-22 格式化时机 · P2-23 save participant | ✅ 已补 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -115,7 +117,9 @@
 
 做了六条：P2-3（fuzzy 与最近使用）、P2-1（改键落盘）、P2-2（context key 与 when 表达式）、
 P2-8（设置作用域：Folder 层 + settings.json 原文入口）、P2-5（文件树）与 P2-4（快速打开的前缀）。
-P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-15 也已补上，剩下的 P2-16 ～ P2-23 一条未动。
+P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-15 也已补上。**P2-16 ～ P2-23 也已经补上**
+（第 20～22 批）：面包屑的符号、可访问性层、四个语言能力、行尾策略、目录级监听、
+热退出的工程隔离、格式化时机、扩展的保存钩子。这份清单里的每一条现在都是 ✅。
 
 | # | 差距 | 我们的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|---|
@@ -134,14 +138,14 @@ P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-15 也已补上，剩下的 P2-16 ～
 | P2-13 | **DAP 缺异常断点、日志点、restart、source** | `crates/dap/src/lib.rs:617-843` 的请求方法里没有 `setExceptionBreakpoints`/`setFunctionBreakpoints`/`setDataBreakpoints`/`restart`；无 watch 面板 | ✅ **异常断点**：适配器在握手里说它能抓哪些异常（`capabilities.exceptionBreakpointFilters`），调试侧栏**照它说的列**（`☑`/`☐`，点一下开关），开哪些会发给适配器，**它不认的名字说出来**；**日志点**：断点上按 **Ctrl+Alt+F9** 写一句「记什么」，程序**不停**在那儿、只把这句话写下来（侧栏断点行写着「记「…」」）；**函数断点**：侧栏「函数断点 · 点这里加」写函数名；**监视**：侧栏「监视 · 点这里加」写表达式，程序**每停一次**就把值算出来显示在旁边；**restart**：命令「**重新启动调试**」（Ctrl+Shift+F5），能不能重启是适配器说了算，说不行就把原因说出来；`source` 协议层本来就有（栈帧与断点都带文件） | `vs/workbench/contrib/debug/browser/debugService.ts:1235` |
 | P2-14 | **扩展贡献点窄** | `crates/extensions/src/compat.rs:371` 只有 commands/views/menus/themes/languages/snippets/grammars；没有 keybindings/configuration/debuggers/taskDefinitions | ✅ **四种新贡献点都读了**（清单的字段名跟 VS Code 一样）：**键位**（`contributes.keybindings`）放在扩展自己的命令上，**人自己写的键最大**；**设置**（`contributes.configuration`）进设置页自己的「扩展」分类里，改了写进用户的 `settings.json`，种类改不了的**说出来**；**调试器**（`contributes.debuggers`）由 `launch.json` 里的 `"type"` 点名，谁带来那种种类谁来调，`type` 也发给适配器；**任务类型**（`contributes.taskDefinitions`）由 `tasks.json` 里的 `"type"` 点名，任务自己的字段**交给扩展**，`required` 里的字段少了就说出来 | `vs/workbench/services/extensions/common/extensionsRegistry.ts` |
 | P2-15 | **无 Toast / 通知中心** | 原来：所有反馈都走状态栏单行 `self.status`（`lib.rs:2002` `refuse`）；`toast`/`notification` 在 `crates/platform/src` 零命中 | ✅ **角上的消息**（`crates/platform/src/ui/toast.rs`）：编辑器说的话浮在窗口右下角，**最多三条**，**按种类自动过期**（提示 10 秒 / 警告 12 秒 / 错误 15 秒，与 VS Code 的 `PURGE_TIMEOUT` 一样）；左边一道颜色条加图标说清多严重，右上角一个叉关掉它；**消息上可以带按钮**，按钮写的是**命令 id**，按下就跑那条命令；**通知中心**：状态栏最右边一个**铃铛**（有没读过的消息时是 `bell-dot`，不打扰时是 `bell-slash`），点开是**所有消息的列表**（新的在上面），`↑`/`↓` 走，`Enter` 跑选中那条的第一个按钮，`Esc` 关掉，列表上有「**全部清除**」与「**不打扰**」两个按钮；`refuse()`（编辑器拒绝一件事）现在**同时**升起一条错误消息；命令 id 与 VS Code 一样（`notifications.showList` / `notifications.hideList` / `notifications.toggleList` / `notifications.clearAll` / `notifications.toggleDoNotDisturbMode`） | `vs/workbench/browser/parts/notifications/notificationsToasts.ts` |
-| P2-16 | **面包屑只有路径，没有符号层级** | `crates/platform/src/editor/breadcrumbs.rs:1` 的 `Crumb` 只有 label/path/file | — | `vs/workbench/browser/parts/editor/breadcrumbsModel.ts` |
-| P2-17 | **没有可访问性层** | `crates/platform/src` 搜 `accessibility`/`aria-label` 零命中；渲染是自绘 `FrameScene`，无语义树 | — | `vs/platform/accessibility/browser/accessibleView.ts` |
-| P2-18 | **四个语言能力缺席** | `textDocument/documentLink`、`textDocument/foldingRange`、`textDocument/selectionRange`、`textDocument/documentColor` 全部零命中（折叠目前只靠 Tree-sitter） | — | `vs/editor/contrib/links/browser/getLinks.ts` |
-| P2-19 | **没有 `files.eol`、没有 insertFinalNewline/trimFinalNewlines** | `crates/workspace/src/lib.rs:99` `LineEnding{Lf,Crlf}`；`files.eol` 零命中；混合行尾不提示（`workspace/src/lib.rs:441` 明确断言不重写） | — | `vs/workbench/contrib/files/browser/files.contribution.ts:238` |
-| P2-20 | **没有真正的目录级文件监听** | `crates/workspace/src/watch.rs:18` 注释明说「不监视目录，也不找新文件」；只轮询已打开文件的 len+mtime | — | `vs/platform/files/node/watcher.ts` |
-| P2-21 | **热退出没有窗口会话隔离** | `crates/platform/src/config/hot_exit.rs:128` 备份按文件平铺在一个目录，`read_all` 读回**全部**备份 → 任何窗口启动都会恢复所有窗口的未保存内容 | — | `vs/workbench/services/workingCopy/common/workingCopyBackupService.ts` |
-| P2-22 | **格式化的时机不对** | `lib.rs:3127` 先写盘、**之后**再格式化并二次写盘（`lib.rs:3140`）；而二次写盘保存的是「当前活动标签」`lib.rs:7299`，期间切标签页就会存错文件 | — | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts`（格式化在写入前） |
-| P2-23 | **没有 save participant / 扩展保存钩子** | `willSave`/`didSave`/`saveParticipant` 全仓零命中 | — | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts` |
+| P2-16 | **面包屑只有路径，没有符号层级** | `crates/platform/src/editor/breadcrumbs.rs:1` 的 `Crumb` 只有 label/path/file | ✅ 路径后面接**符号链**：`textDocument/documentSymbol` 说的符号树里，包含光标那一行的最外层到最内层（文件 › 类型 › 方法）；点一段就跳到它的名字那一行。服务器不说符号时，这一行还是路径 | `vs/workbench/browser/parts/editor/breadcrumbsModel.ts` |
+| P2-17 | **没有可访问性层** | `crates/platform/src` 搜 `accessibility`/`aria-label` 零命中；渲染是自绘 `FrameScene`，无语义树 | ✅ 窗口有一棵**语义树**（角色 / 名字 / 值 / 位置 / 键盘在哪），命令 `workbench.showAccessibilityView` 把它写成文字开成一页（只读）；布局 JSON 里也写着同一棵树，窗口级检查能读。**读屏软件的桥（UIA / AT-SPI）还没有**：树是那条桥要的接口，桥本身不在这一版 | `vs/platform/accessibility/browser/accessibleView.ts` |
+| P2-18 | **四个语言能力缺席** | `textDocument/documentLink`、`textDocument/foldingRange`、`textDocument/selectionRange`、`textDocument/documentColor` 全部零命中 | ✅ 四个都接上：**折叠**（服务器说的区域也是行号旁的箭头）、**链接**（Ctrl+单击打开：`file:` 开文件，`http(s)` 交给系统浏览器，别的地址不运行）、**按层选区**（扩展/收缩选区先问服务器给的链）、**颜色**（光标在颜色上时状态栏写 `#rrggbb`） | `vs/editor/contrib/links/browser/getLinks.ts` |
+| P2-19 | **没有 `files.eol`、没有 insertFinalNewline/trimFinalNewlines** | `crates/workspace/src/lib.rs:99` `LineEnding{Lf,Crlf}`；`files.eol` 零命中；混合行尾不提示 | ✅ 三个设置都生效（用户 / 文件夹 / 工作区三层）：`files.eol` 定写盘用的行尾，`files.insertFinalNewline` 补最后一个换行，`files.trimFinalNewlines` 删末尾空行（先删后补，两个一起开就是「末尾恰好一个换行」）；**混合行尾**在打开时就说，保存时**原样写回**，不改成一种 | `vs/workbench/contrib/files/browser/files.contribution.ts:238` |
+| P2-20 | **没有真正的目录级文件监听** | `crates/workspace/src/watch.rs:18` 注释明说「不监视目录，也不找新文件」；只轮询已打开文件的 len+mtime | ✅ 目录里的名字每 2 秒比一次（`crates/workspace/src/dirwatch.rs`）：**只比树读过的那几个目录**（根 + 展开过的），新出现的 / 不见了的写进状态栏（一个说名字，多个说个数），树跟着重读。面板没开着也照样比 | `vs/platform/files/node/watcher.ts` |
+| P2-21 | **热退出没有窗口会话隔离** | `crates/platform/src/config/hot_exit.rs:128` 备份按文件平铺在一个目录，`read_all` 读回**全部**备份 → 任何窗口启动都会恢复所有窗口的未保存内容 | ✅ 备份按**工程**分目录：`hot-exit/<工程根目录的哈希>/`（没有工程时是 `hot-exit/no-project/`），和语义索引的缓存同一个命名法。打开一个工程只读回**那个工程**的备份；别的工程的备份原地不动 | `vs/workbench/services/workingCopy/common/workingCopyBackupService.ts` |
+| P2-22 | **格式化的时机不对** | `lib.rs:3127` 先写盘、**之后**再格式化并二次写盘（`lib.rs:3140`）；而二次写盘保存的是「当前活动标签」`lib.rs:7299`，期间切标签页就会存错文件 | ✅ 手动保存**先格式化再写**（最多等 300 ms）：写一次，写下去的就是服务器排好的样子；等不到就先写、答案到了再写**那一个标签**（不是「当前标签」）。服务器跟不上后面的标签时**说出来**，不假装排过 | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts`（格式化在写入前） |
+| P2-23 | **没有 save participant / 扩展保存钩子** | `willSave`/`didSave`/`saveParticipant` 全仓零命中 | ✅ 编辑器在写盘**前**给声明的扩展发 `save/willSave`（地址、路径、**要写的文本**、`save`），写盘**后**发 `save/didSave`；只发给声明了 `workspace.read` / `workspace.write` 的**进程**扩展（Wasm 模块没有钩子，编辑器说清楚）。**扩展改文本的 participant 还没有**：钩子是通知，不是编辑 | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts` |
 
 ---
 
@@ -165,7 +169,15 @@ P2-9 Git hunk 级 · P2-10 提交信息框 · P2-11 任务系统 · P2-12 终端
 见下面「调试：异常断点、日志点、监视与重新启动」，扩展的四种新贡献点
 见下面「扩展：键位、设置、调试器与任务类型」，角上的消息与通知中心
 见下面「通知：角上的消息与通知中心」。
-剩下：P2-16～P2-23（面包屑 · 可访问性 · 语言能力 · 文件监听 · 热退出隔离 · 格式化时机 · save participant）。
+
+**第 4 批（最后一公里）**
+P2-16～P2-23：**这八条已补**——面包屑的符号链、可访问性层与可访问性视图、四个语言能力、
+行尾策略、目录级监听、热退出的工程隔离、格式化时机、扩展的保存钩子，见下面「最后一公里：
+符号、可访问性、语言能力、行尾、监听、热退出、格式化与保存钩子」。
+
+**这份清单里没有剩下的事了。** 清单之外的差距（P0/P1/P2 都不是）记在别处：GPU 与 AI 的
+验收数字在 [GPU_AI_ROADMAP.md](GPU_AI_ROADMAP.md)，扩展契约里没做的在
+[EXTENSION_API.md](EXTENSION_API.md) 的「当前未实现」。
 
 ---
 
@@ -972,3 +984,151 @@ P2-5 剩下的几样补上了，做法记在这里，后来的人别当成 bug�
 - **拖拽复制**：拖的时候按住 **Ctrl**（Windows/Linux）或 **Alt**（macOS）是**复制**不是移动，
   这跟 VS Code 一样（`vs/workbench/contrib/files/browser/views/explorerViewer.ts` 的
   `isCopy`）。放下去的那一行有高亮底色（`list.dropBackground`），人一眼看得见文件落在哪。
+
+---
+
+## 最后一公里：符号、可访问性、语言能力、行尾、监听、热退出、格式化与保存钩子
+
+这是 P2-16 ～ P2-23 的做法。**行为对不上 VS Code 的地方都写在每一条里**，
+后来的人可以直接照着改，也别把它当成 bug。
+
+### 面包屑的符号（P2-16）
+
+路径后面接符号链，链是从服务器给的**符号树**里挑出来的：包含光标那一行的最外层到最内层。
+点击一段就打开它指向的那一行——`Crumb` 多了一个 `line`，是路径和符号的分别：路径的 `line`
+是 `None`，符号的是行号（一基）。
+
+- **什么时候问**：文件打开时、切到它时问一次 `textDocument/documentSymbol`。答案同时给
+  大纲面板与这一行，`OutlineRequest` 说这一次是给谁的（`panel: true/false`）。
+- **什么时候重算**：光标换到另一行时才重算链（`pane.crumb_line` 记着上次算的是哪一行）。
+  同一个函数里挪光标，链没有变，不重算。
+- **服务器不说符号时**：这一行还是路径，没有空格子也没有「正在加载」。
+- **和 VS Code 不一样**：VS Code 的面包屑是一层一层**下拉**（点类型可以选兄弟类型），
+  这里点一段是**跳**到那一行。下拉要有菜单，这一轮没有做。
+
+### 可访问性层（P2-17）
+
+窗口的语义树在 `crates/platform/src/accessibility.rs`：`Role`（窗口 / 菜单栏 / 工具栏 /
+面板 / 树 / 列表 / 编辑器 / 文字 / 状态栏 / 一组）、名字、值、位置、键盘在哪、子节点。
+`NativeApplication::the_accessibility_tree()` 每次问的时候重新算——窗口每敲一个键就变了。
+
+三处用它：
+
+1. **可访问性视图**（命令 `workbench.showAccessibilityView`，**没有键**，从命令面板进）：
+   把树写成缩进的文字开成一页，**只读**。它是窗口那一瞬间的照片。
+2. **布局 JSON**：`the_numbers_of_the_layout` 多一个 `accessibility`，里面是 `parts`（几个
+   部分）和 `text`（同一棵树）。窗口级检查读它，不必知道树是怎么搭的。
+3. **树本身**：`Node::at(point)` 回答「这一点下面是什么」，`Node::the_focused()` 回答
+   「键盘在哪儿、怎么走到的」。
+
+**没有做**：读屏软件的桥。Windows 要 UIA、别的系统要 AT-SPI，桥需要一个平台依赖
+（accesskit），这一版的仓库里没有它。树是桥要的接口，桥不在；**别的编辑器（Zed）也没有
+这层桥**，所以这不是漏做了一步，是这一步还没开始。
+
+### 四个语言能力（P2-18）
+
+四个请求都走 `Client` 的 `request_document_*`，答案走一条**共用的路**
+（`drain_documents`）：答案是哪个问题，`DocumentQuery` 说着。`ServerCapabilities`
+多读五个字段：`documentFormattingProvider`、`documentLinkProvider`、
+`foldingRangeProvider`、`selectionRangeProvider`、`colorProvider`。
+
+- **折叠**：服务器说的行区间（`foldingRange`）变成行号旁的箭头，与语法树给的那些
+  **并在一起**（同一个区间只画一个箭头）。树看不见的区域（比如一段 `#region`）也能折了。
+  文本改了以后服务器的区间会先留着旧的，等下一次问回来再换——区间是按行说的，行号漂了
+  最多让箭头晚一次刷新。
+- **链接**：`Ctrl+单击`先看光标下有没有 `documentLink`。`file:` 的开文件；`http(s)` 的交给
+  系统（`services/opener.rs`，起程序**不等它**、输出接空）；别的协议**一律不运行**——
+  地址是从文档里来的，不是从人手里来的。
+- **按层选区**：`Shift+Alt+→/←`（扩展/收缩）先问服务器要光标处的 `selectionRange` 链
+  （最多等 120 ms）；有链就按链走，没有就还是语法树那套规则。
+- **颜色**：`documentColor` 的区间里，光标落上去时状态栏写 `#rrggbb`（有透明度时写八位 +
+  百分比）。**没有色块**：色块要画在行号旁边，那要改 `frame.rs` 的 gutter 绘制；这一轮
+  先让颜色「说得出」。
+
+**什么时候问**：文件打开时、保存之后。打字过程中不问——三个答案都是关于整个文档的，
+每敲一个键问一次只会让服务器忙。**和 VS Code 不一样**：VS Code 在文档变化后增量地问，
+这里是在两个明确的时刻问。
+
+### 行尾策略（P2-19）
+
+三个设置：`files.eol`（`"\n"` / `"\r\n"` / `"auto"`）、`files.insertFinalNewline`、
+`files.trimFinalNewlines`。三层设置（用户 / 文件夹 / 工作区）都认，设置页里也有。
+
+- **写盘用哪个行尾**：`Eol::Auto` 用文件打开时的那个；写了具体值就用那个值，**文档记住它**，
+  下一次保存还用同一个。
+- **末尾的换行**：`trimFinalNewlines` 先删掉末尾所有空行（只留最后一行），
+  `insertFinalNewline` 再补一个。两个一起开 = 末尾**恰好一个**换行。两个都是**一次事务**，
+  一次 Ctrl+Z 回退；屏幕上的文本也跟着变，存下去的就是屏幕上看到的。
+- **混合行尾**：文件里有两种行尾时，**打开就说**「两种行尾都有：保存时按原来的写法写回去」。
+  这种文件**不会被改成一种**：`files.eol` 写了具体值也不改——把 `\r\n` 换成 `\n` 会重写
+  没人碰过的行，而哪一行该是哪种行尾没有诚实的答案。保存时它原样写回（`\r` 留在行尾，
+  与打开时一致）。
+- **保存为**也遵守 `files.eol`：新文件的第一个行尾就是设置说的那个。
+
+**和 VS Code 不一样**：VS Code 会把混合行尾统一成多数派的那个；这里不统一，只说。
+
+### 目录级监听（P2-20）
+
+`crates/workspace/src/dirwatch.rs` 的 `DirectoryWatcher` 每 2 秒看一次**树读过的目录**
+（根，以及展开过的目录），把名字与上一次比：
+
+- 新出现的名字 → 「文件树：X 出现了」；不见了的 → 「文件树：X 不在了」；
+  多个就数个数字（「多了 3 个」），一行能读完。
+- 有变化就让树重读（`FileForest::refresh`），选中和锚点里已经不存在的路径清掉。
+- **只比读过的目录**：没展开的目录没人看，整棵树每两秒读一遍是大项目付不起的价。
+- **面板没开着也比**：原来只有「文件」面板在屏幕上时才刷新，现在不是了——面板关着，
+  树仍然是树的真相。
+
+**和 VS Code 不一样**：VS Code 用系统的文件通知（`ReadDirectoryChangesW` 一类），
+这里是轮询，延迟最多 2 秒，开销是每次读那几个目录的名字。
+
+### 热退出的工程隔离（P2-21）
+
+备份按**工程**分目录：`%APPDATA%\CodeWeaver\hot-exit\<工程根目录的哈希>\`。
+哈希与语义索引的缓存是同一个函数（`codeweaver_workspace::cache::the_name_of`），
+所以一个工程在备份里和在缓存里是同一个名字。没有工程的窗口用 `no-project`。
+
+- 打开一个工程，**只读回那个工程**的备份；别的工程的备份原地不动。
+- 工程变了（打开文件夹、打开工作区、树挪到某个目录）→ `project_roots` 跟着变，
+  备份的落点跟着变。
+- 工程的根是**真实路径**（`canonicalize`），同一个文件夹的两种写法是一个工程。
+
+**没有做**：同一个工程的两个窗口仍然共用一个备份目录（同一个工程的工作本来就该一起回来）；
+窗口自己的会话（标签、分屏）还是按窗口存的，这部分没有变。
+
+### 格式化的时机（P2-22）
+
+手动保存时，**先格式化再写盘**：
+
+1. 服务器支持 `documentFormattingProvider` 时，请求**整个文档**的格式化（不是选区）。
+2. 答案最多等 `THE_WAIT_FOR_THE_FORMATTING`（300 ms）：等到就**先改进缓冲区**（一次事务），
+   再写盘——**只写一次**，写下去的就是排好的样子。
+3. 等不到就先写现在的文本，答案到了再写**那一个标签**（`save_after_format: Option<TabId>`，
+   不再是「当前活动标签」——期间切了标签也不会存错文件）。
+4. 保存的是**后面的标签**时，服务器没跟这个文档：**说出来**（「切到它再保存就会排版」），
+   不假装排过。
+
+**代价**：保存最多多等 300 ms（只在 `editor.formatOnSave` 开着、服务器说它会格式化时）。
+VS Code 的格式化也在写盘前，但它等的是异步的保存流程；这里用一个小等待换「只写一次」。
+
+### 保存钩子（P2-23）
+
+编辑器在写盘前给扩展发 `save/willSave`：`{uri, path, text, reason}`，`text` 是**将要写下去
+的文本**；写盘后发 `save/didSave`：`{uri, path}`。
+
+- 只发给声明了 `workspace.read` 或 `workspace.write` 的扩展：保存是文件的消息，读不了
+  文件的扩展不该听到。
+- 只发给**进程**扩展：Wasm 模块的对话是一次一问，没有地方放一条它没问过的通知；
+  发给它会被拒，编辑器说得清楚。
+- **不等回答**：保存不等扩展，扩展慢了是扩展的事。
+
+**和 VS Code 不一样**：VS Code 的 `onWillSaveTextDocument` 可以让扩展**改文本**
+（save participant）。这里的钩子是**通知**，不是编辑：要改文本的扩展得跑一条命令、
+通过 `editor/replaceSelection` 改，再等下一次保存。做「扩展在保存时改文本」要一条
+「答案带回编辑」的请求，这一轮没有做。
+
+### 同步文档
+
+- [EXTENSION_API.md](EXTENSION_API.md) 的协议部分补了两条通知；
+- [README](../README.md) 的「当前状态」补了这一批；
+- 布局 JSON 多了 `accessibility`，窗口级检查可以读；没有新增窗口级脚本。

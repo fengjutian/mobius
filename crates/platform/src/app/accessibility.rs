@@ -24,9 +24,11 @@ impl NativeApplication {
         let layout = self.window_layout(self.window_size(scale_factor));
         let mut parts = Vec::new();
 
-        parts.push(
-            accessibility::Node::new(accessibility::Role::MenuBar, "菜单", layout.menu_bar),
-        );
+        parts.push(accessibility::Node::new(
+            accessibility::Role::MenuBar,
+            "菜单",
+            layout.menu_bar,
+        ));
 
         // The side bar: the activities and the panel that is picked. The rows
         // of the panel are not all put in — a tree of ten thousand files said
@@ -34,9 +36,17 @@ impl NativeApplication {
         // many rows it has.
         if layout.sidebar.size.width > 0.0 {
             let title = self.sidebar_title();
-            let rows = self.explorer_state.tree.as_ref().map_or_else(Vec::new, |tree| {
-                tree.nodes().iter().take(40).map(|node| (node.name.clone(), node.path.clone())).collect()
-            });
+            let rows = self
+                .explorer_state
+                .tree
+                .as_ref()
+                .map_or_else(Vec::new, |tree| {
+                    tree.nodes()
+                        .iter()
+                        .take(40)
+                        .map(|node| (node.name.clone(), node.path.clone()))
+                        .collect()
+                });
             let children: Vec<accessibility::Node> = rows
                 .into_iter()
                 .map(|(name, _path)| {
@@ -62,11 +72,8 @@ impl NativeApplication {
                 .get(tab)
                 .map(|tab| tab.title.clone())
                 .unwrap_or_else(|| "编辑器".to_owned());
-            let mut text = accessibility::Node::new(
-                accessibility::Role::TextEditor,
-                title,
-                column.body,
-            );
+            let mut text =
+                accessibility::Node::new(accessibility::Role::TextEditor, title, column.body);
             let line = pane.editor.buffer().line_of_offset(pane.editor.caret().0);
             let said = pane
                 .editor
@@ -86,13 +93,11 @@ impl NativeApplication {
         // The panel at the bottom, the panel of the agent, and the line that
         // says what the editor is doing.
         if layout.bottom_panel.size.height > 0.0 {
-            parts.push(
-                accessibility::Node::new(
-                    accessibility::Role::Pane,
-                    "底部面板",
-                    layout.bottom_panel,
-                ),
-            );
+            parts.push(accessibility::Node::new(
+                accessibility::Role::Pane,
+                "底部面板",
+                layout.bottom_panel,
+            ));
         }
         if layout.agent_panel.size.width > 0.0 {
             parts.push(accessibility::Node::new(
@@ -110,12 +115,7 @@ impl NativeApplication {
         accessibility::Node::new(
             accessibility::Role::Window,
             "Möbius Editor",
-            Rect::new(
-                0.0,
-                0.0,
-                layout.size.width,
-                layout.size.height,
-            ),
+            Rect::new(0.0, 0.0, layout.size.width, layout.size.height),
         )
         .with_children(parts)
     }
@@ -138,6 +138,9 @@ impl NativeApplication {
         self.groups.add(index);
         self.activate_tab(index);
         self.refresh_crumbs_of(index);
-        self.status = Some(format!("可访问性视图：窗口里有 {} 个部分", text.lines().count()));
+        self.status = Some(format!(
+            "可访问性视图：窗口里有 {} 个部分",
+            text.lines().count()
+        ));
     }
 }

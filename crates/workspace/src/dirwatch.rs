@@ -99,11 +99,7 @@ impl DirectoryWatcher {
 /// when the tree has read it: a directory that was never opened has no names
 /// to compare.
 fn the_directories_of(tree: &FileForest) -> Vec<PathBuf> {
-    let mut directories: Vec<PathBuf> = tree
-        .roots()
-        .into_iter()
-        .map(Path::to_path_buf)
-        .collect();
+    let mut directories: Vec<PathBuf> = tree.roots().into_iter().map(Path::to_path_buf).collect();
     for node in tree.nodes() {
         if node.kind != NodeKind::Directory || !node.expanded {
             continue;
@@ -224,7 +220,7 @@ mod tests {
         let inner = root.join("inner");
         fs::create_dir_all(&inner).unwrap();
         let mut tree = FileForest::single(root.clone());
-        tree.expand_paths(&[inner.clone()]);
+        tree.expand_paths(std::slice::from_ref(&inner));
         let mut watcher = DirectoryWatcher::new();
         watcher.look(&tree);
 

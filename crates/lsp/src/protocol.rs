@@ -1998,6 +1998,86 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_links_of_a_document_are_read() {
+        let links = read_document_links(serde_json::json!([
+            { "range": { "start": { "line": 0, "character": 4 }, "end": { "line": 0, "character": 9 } },
+              "target": "https://example.org" },
+            { "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 3 } } }
+        ]))
+        .expect("the links are read");
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].target.as_deref(), Some("https://example.org"));
+        assert!(links[1].target.is_none(), "a link may be resolved later");
+    }
+
+    #[test]
+    fn a_server_that_says_nothing_about_links_says_nothing() {
+        assert_eq!(
+            read_document_links(serde_json::Value::Null).expect("nothing is not an error"),
+            Vec::new()
+        );
+        assert!(read_document_links(serde_json::json!("nope")).is_err());
+    }
+
+    #[test]
+    fn the_folding_ranges_of_a_document_are_read() {
+        let ranges = read_folding_ranges(serde_json::json!([
+            { "startLine": 0, "endLine": 4, "kind": "region" },
+            { "startLine": 5, "endLine": 2 }
+        ]))
+        .expect("the ranges are read");
+        assert_eq!(ranges.len(), 1, "a range that runs backwards says nothing");
+        assert_eq!(ranges[0].start_line, 0);
+        assert_eq!(ranges[0].end_line, 4);
+        assert_eq!(ranges[0].kind.as_deref(), Some("region"));
+    }
+
+    #[test]
+    fn the_parts_a_place_is_in_are_a_chain() {
+        let ranges = read_selection_ranges(serde_json::json!([
+            { "range": { "start": { "line": 3, "character": 0 }, "end": { "line": 3, "character": 4 } },
+              "parent": { "range": { "start": { "line": 2, "character": 0 }, "end": { "line": 4, "character": 0 } },
+                "parent": { "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 9, "character": 0 } } } } }
+        ]))
+        .expect("the ranges are read");
+        let chain = ranges[0].chain();
+        assert_eq!(chain.len(), 3);
+        assert_eq!(chain[0].start.line, 3, "the smallest part comes first");
+        assert_eq!(chain[2].end.line, 9, "the largest part comes last");
+    }
+
+    #[test]
+    fn the_colours_of_a_document_are_read() {
+        let colours = read_color_information(serde_json::json!([
+            { "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 7 } },
+              "color": { "red": 1.0, "green": 0.5, "blue": 0.0 } }
+        ]))
+        .expect("the colours are read");
+        assert_eq!(colours.len(), 1);
+        assert_eq!(colours[0].color.channels(), (255, 128, 0, 255));
+    }
+
+    #[test]
+    fn a_capability_that_says_yes_is_a_capability() {
+        let capabilities: ServerCapabilities = serde_json::from_str(
+            r#"{"documentFormattingProvider":true,
+                "documentLinkProvider":{"resolveProvider":true},
+                "foldingRangeProvider":true,
+                "selectionRangeProvider":{},
+                "colorProvider":false}"#,
+        )
+        .expect("the capabilities are read");
+        assert!(capabilities.supports_document_formatting());
+        assert!(capabilities.supports_document_links());
+        assert!(capabilities.supports_folding_ranges());
+        assert!(capabilities.supports_selection_ranges());
+        assert!(
+            !capabilities.supports_colors(),
+            "a server that says no does not do it"
+        );
+    }
+
+    #[test]
     fn a_path_becomes_a_uri() {
         assert_eq!(
             file_uri(Path::new("C:/Users/ferris/main.rs")),
