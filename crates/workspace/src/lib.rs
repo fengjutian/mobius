@@ -111,11 +111,16 @@ pub enum LineEnding {
 }
 
 impl LineEnding {
-    /// The ending of a text, when it is written with one ending throughout.
+    /// The ending of a text, and whether it mixes two endings.
     ///
     /// A file that mixes `\n` and `\r\n` is read as it is: turning it into a
-    /// file of one ending would rewrite lines nobody touched.
-    fn of(text: &str) -> Self {
+    /// file of one ending would rewrite lines nobody touched. The second half
+    /// of the answer says that this happened, so that the person can be told
+    /// before the file is written back with one ending.
+    ///
+    /// A file with no line breaks does not mix anything: its ending is the
+    /// one the editor counts by, `\n`, and nothing is said about it.
+    pub fn of_with_mixed(text: &str) -> (Self, bool) {
         let bytes = text.as_bytes();
         let mut crlf = false;
         let mut lone_lf = false;
@@ -126,7 +131,7 @@ impl LineEnding {
                     if bytes.get(index + 1) != Some(&b'\n') {
                         // A carriage return that is not a line break: the text
                         // is not a plain Windows text, so it is left alone.
-                        return LineEnding::Lf;
+                        return (LineEnding::Lf, false);
                     }
                     crlf = true;
                     index += 2;
@@ -138,10 +143,18 @@ impl LineEnding {
                 _ => index += 1,
             }
         }
-        if crlf && !lone_lf {
-            LineEnding::Crlf
-        } else {
-            LineEnding::Lf
+        match (crlf, lone_lf) {
+            (true, true) => (LineEnding::Lf, true),
+            (true, false) => (LineEnding::Crlf, false),
+            _ => (LineEnding::Lf, false),
+        }
+    }
+
+    /// The name of the ending, the way a person reads it.
+    pub fn name(self) -> &'static str {
+        match self {
+            LineEnding::Lf => "LF",
+            LineEnding::Crlf => "CRLF",
         }
     }
 
@@ -158,6 +171,87 @@ impl LineEnding {
         match self {
             LineEnding::Lf => text.to_owned(),
             LineEnding::Crlf => text.replace('\n', "\r\n"),
+        }
+    }
+}
+
+/// Which line ending a file is written with, as the person asked for it.
+///
+/// The setting is `files.eol`, and its values are VS Code's: `"\n"`, `"\r\n"`
+/// and `"auto"`. `auto` is the ending the file had when it was opened, which
+/// the editor reads for itself; the other two say what the file is to be
+/// written with whoever wrote it before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Eol {
+    /// Keep the ending the file had when it was opened.
+    #[default]
+    Auto,
+    /// Write the file with `\n`.
+    Lf,
+    /// Write the file with `\r\n`.
+    Crlf,
+}
+
+impl Eol {
+    /// The names the setting takes, the way VS Code writes them.
+    pub const IDS: [&'static str; 3] = ["auto", "\n", "\r\n"];
+
+    /// Reads the setting.
+    ///
+    /// `None` means the text is not one of the three names: a setting that is
+    /// written wrong must be named, and must not be taken for `auto`.
+    ///
+    /// The two endings are written in the file of the settings as the ending
+    /// itself — the way VS Code writes them — and they are read back here
+    /// without trimming: trimming a newline leaves nothing to read.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "\n" => return Some(Eol::Lf),
+            "\r\n" => return Some(Eol::Crlf),
+            _ => {}
+        }
+        match text.trim() {
+            "auto" => Some(Eol::Auto),
+            "\\n" | "lf" | "LF" => Some(Eol::Lf),
+            "\\r\\n" | "crlf" | "CRLF" => Some(Eol::Crlf),
+            _ => None,
+        }
+    }
+
+    /// The name of the setting, the way it is written down.
+    ///
+    /// The two endings are written as the ending itself, which is what VS Code
+    /// writes and what a file of settings that works there contains.
+    pub fn id(self) -> &'static str {
+        match self {
+            Eol::Auto => "auto",
+            Eol::Lf => "\n",
+            Eol::Crlf => "\r\n",
+        }
+    }
+
+    /// The name of the setting, for the person.
+    ///
+    /// The endings are spelled out: a box that shows a line break shows
+    /// nothing at all, and a choice that cannot be read is a choice nobody
+    /// can make.
+    pub fn label(self) -> &'static str {
+        match self {
+            Eol::Auto => "自动（跟文件原来的）",
+            Eol::Lf => "LF（\\n）",
+            Eol::Crlf => "CRLF（\\r\\n）",
+        }
+    }
+
+    /// The ending a file is written with.
+    ///
+    /// `opened` is the ending the file had when it was opened, which is what
+    /// `auto` means.
+    pub fn line_ending(self, opened: LineEnding) -> LineEnding {
+        match self {
+            Eol::Auto => opened,
+            Eol::Lf => LineEnding::Lf,
+            Eol::Crlf => LineEnding::Crlf,
         }
     }
 }
@@ -305,6 +399,11 @@ pub struct Document {
     fingerprint: Fingerprint,
     /// The line endings the file is written with.
     line_ending: LineEnding,
+    /// Whether the file had both endings when it was opened.
+    ///
+    /// A file that mixes them is written back with one ending, so the person
+    /// is told: lines nobody touched are rewritten.
+    mixed_endings: bool,
     /// The encoding the file is written in.
     ///
     /// The file is written back in the encoding it was read in: a file that
@@ -339,6 +438,21 @@ impl Document {
     /// The line endings the file is written with.
     pub fn line_ending(&self) -> LineEnding {
         self.line_ending
+    }
+
+    /// Whether the file had both endings when it was opened.
+    pub fn mixed_endings(&self) -> bool {
+        self.mixed_endings
+    }
+
+    /// Says which ending the file is written with.
+    ///
+    /// The setting `files.eol` decides this: when it names an ending, the file
+    /// is written with that one, and the document remembers it. The text of
+    /// the buffer is not changed by this: the editor only ever holds one kind
+    /// of line break, and the ending belongs to the file.
+    pub fn set_line_ending(&mut self, ending: LineEnding) {
+        self.line_ending = ending;
     }
 
     /// The encoding the file is written in.
@@ -394,13 +508,14 @@ impl Workspace {
     pub fn open(&self, path: &Path) -> Result<Document, WorkspaceError> {
         let bytes = read_bytes(path)?;
         let (text, encoding) = Encoding::decode(&bytes);
-        let line_ending = LineEnding::of(&text);
+        let (line_ending, mixed_endings) = LineEnding::of_with_mixed(&text);
         let fingerprint = Fingerprint::of(path)?;
         Ok(Document {
             path: path.to_path_buf(),
             saved_text: line_ending.to_the_editor(&text),
             fingerprint,
             line_ending,
+            mixed_endings,
             encoding,
         })
     }
@@ -484,6 +599,7 @@ impl Workspace {
             saved_text: String::new(),
             fingerprint: Fingerprint { len: 0, modified: None },
             line_ending: LineEnding::default(),
+            mixed_endings: false,
             encoding: Encoding::default(),
         }
     }
@@ -653,6 +769,10 @@ mod tests {
         let mut document = workspace.open(&path).unwrap();
 
         assert_eq!(document.line_ending(), LineEnding::Lf);
+        assert!(
+            document.mixed_endings(),
+            "the file had both endings when it was opened"
+        );
         assert_eq!(document.saved_text(), original);
 
         workspace.save(&mut document, original).unwrap();
@@ -661,6 +781,68 @@ mod tests {
             original.as_bytes(),
             "a file of mixed endings is not rewritten"
         );
+    }
+
+    #[test]
+    fn the_ending_a_file_is_written_with_can_be_changed() {
+        let path = scratch("eol-convert.txt");
+        fs::write(&path, "one\ntwo\n").unwrap();
+        let workspace = Workspace::detached();
+        let mut document = workspace.open(&path).unwrap();
+        assert!(!document.mixed_endings());
+
+        // The person asked for CRLF in the settings: the file is written that
+        // way, and the document remembers it for the writes after this one.
+        document.set_line_ending(LineEnding::Crlf);
+        workspace.save(&mut document, "one\ntwo\n").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"one\r\ntwo\r\n");
+        assert_eq!(document.line_ending(), LineEnding::Crlf);
+
+        document.set_line_ending(LineEnding::Lf);
+        workspace.save(&mut document, "one\ntwo\n").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"one\ntwo\n");
+    }
+
+    #[test]
+    fn the_setting_of_the_line_ending_takes_the_names_vs_code_uses() {
+        assert_eq!(Eol::parse("auto"), Some(Eol::Auto));
+        assert_eq!(Eol::parse("\n"), Some(Eol::Lf));
+        assert_eq!(Eol::parse("\\n"), Some(Eol::Lf));
+        assert_eq!(Eol::parse("\r\n"), Some(Eol::Crlf));
+        assert_eq!(Eol::parse("\\r\\n"), Some(Eol::Crlf));
+        assert_eq!(Eol::parse("crlf"), Some(Eol::Crlf));
+        assert_eq!(Eol::parse("windows"), None, "a value that is written wrong is not auto");
+
+        assert_eq!(Eol::Auto.id(), "auto");
+        assert_eq!(Eol::Lf.id(), "\n");
+        assert_eq!(Eol::Crlf.id(), "\r\n");
+        assert!(Eol::Auto.label().contains("自动"));
+        assert!(Eol::Lf.label().contains("LF"));
+        for eol in [Eol::Auto, Eol::Lf, Eol::Crlf] {
+            assert_eq!(
+                Eol::parse(eol.id()),
+                Some(eol),
+                "every name is read back as the ending it names"
+            );
+        }
+    }
+
+    #[test]
+    fn the_setting_of_the_line_ending_says_what_a_file_is_written_with() {
+        assert_eq!(Eol::Auto.line_ending(LineEnding::Crlf), LineEnding::Crlf);
+        assert_eq!(Eol::Auto.line_ending(LineEnding::Lf), LineEnding::Lf);
+        assert_eq!(Eol::Lf.line_ending(LineEnding::Crlf), LineEnding::Lf);
+        assert_eq!(Eol::Crlf.line_ending(LineEnding::Lf), LineEnding::Crlf);
+    }
+
+    #[test]
+    fn a_file_of_one_ending_does_not_say_it_mixes_them() {
+        let path = scratch("one-ending.txt");
+        fs::write(&path, "one\r\ntwo\r\n").unwrap();
+        let document = Workspace::detached().open(&path).unwrap();
+
+        assert!(!document.mixed_endings());
+        assert_eq!(document.line_ending(), LineEnding::Crlf);
     }
 
     #[test]

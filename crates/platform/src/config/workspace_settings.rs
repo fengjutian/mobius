@@ -35,6 +35,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::zoom::{Zoom, DEFAULT_FONT_SIZE};
+use codeweaver_workspace::Eol;
 
 /// The name of the setting that says how big the text is.
 pub const FONT_SIZE: &str = "editor.fontSize";
@@ -73,6 +74,18 @@ pub const INSERT_SPACES: &str = "editor.insertSpaces";
 /// file itself.
 pub const DETECT_INDENTATION: &str = "editor.detectIndentation";
 
+/// The name of the setting that says which line ending a file is written
+/// with.
+pub const EOL: &str = "files.eol";
+
+/// The name of the setting that says whether a line break is put at the end
+/// of the file when it is saved.
+pub const INSERT_FINAL_NEWLINE: &str = "files.insertFinalNewline";
+
+/// The name of the setting that says whether the empty lines at the end of the
+/// file are taken away when it is saved.
+pub const TRIM_FINAL_NEWLINES: &str = "files.trimFinalNewlines";
+
 /// The name of the folder the settings of a folder live in.
 ///
 /// This is the way VS Code keeps them: a folder has settings of its own in
@@ -98,6 +111,9 @@ const KNOWN: &[&str] = &[
     TAB_SIZE,
     INSERT_SPACES,
     DETECT_INDENTATION,
+    EOL,
+    INSERT_FINAL_NEWLINE,
+    TRIM_FINAL_NEWLINES,
 ];
 
 /// The settings of one layer.
@@ -175,6 +191,23 @@ impl Settings {
         match value.trim().parse::<f32>() {
             Ok(pixels) => Ok(Some(Zoom::of(pixels / DEFAULT_FONT_SIZE * 100.0))),
             Err(_) => Err(format!("{FONT_SIZE}（{value}）不是一个数字，没有用上")),
+        }
+    }
+
+    /// The line ending this layer asks for, when it says something about it.
+    ///
+    /// A value that is not one of the three names is **named**: a file that
+    /// is written with the wrong ending because a setting was misspelled is
+    /// worse than a setting that does nothing.
+    pub fn eol(&self) -> Result<Option<Eol>, String> {
+        let Some(value) = self.get(EOL) else {
+            return Ok(None);
+        };
+        match Eol::parse(value) {
+            Some(eol) => Ok(Some(eol)),
+            None => Err(format!(
+                "{EOL}（{value}）不是 auto、\\n 或 \\r\\n，没有用上"
+            )),
         }
     }
 
@@ -414,6 +447,13 @@ pub struct Resolved {
     /// Whether the indentation is read from the file itself, if the workspace
     /// says so.
     pub detect_indentation: Option<bool>,
+    /// Which line ending the layers say a file is written with.
+    pub eol: Option<Eol>,
+    /// Whether the layers say a line break is put at the end of the file.
+    pub insert_final_newline: Option<bool>,
+    /// Whether the layers say the empty lines at the end of the file are
+    /// taken away.
+    pub trim_final_newlines: Option<bool>,
 }
 
 impl Resolved {
@@ -510,10 +550,21 @@ pub fn resolve(
     a_switch!(resolved, layers, TRIM_TRAILING_WHITESPACE, trim_trailing_whitespace);
     a_switch!(resolved, layers, INSERT_SPACES, insert_spaces);
     a_switch!(resolved, layers, DETECT_INDENTATION, detect_indentation);
+    a_switch!(resolved, layers, INSERT_FINAL_NEWLINE, insert_final_newline);
+    a_switch!(resolved, layers, TRIM_FINAL_NEWLINES, trim_final_newlines);
 
     // The texts.
     a_text!(resolved, layers, AUTO_SAVE, auto_save);
     a_text!(resolved, layers, COLOR_THEME, color_theme);
+
+    // The text that says which ending a file is written with. It is read like
+    // a text, and then it is turned into the ending it names: a value that is
+    // not one of the names is named, and the layer below it is asked.
+    let eol = the_value_of(&layers, &mut resolved.errors, |layer| layer.eol());
+    if let Some((eol, source)) = eol {
+        resolved.eol = Some(eol);
+        remember(&mut resolved, EOL, source);
+    }
 
     // The numbers.
     let delay = the_value_of(&layers, &mut resolved.errors, |layer| {
@@ -639,12 +690,60 @@ mod tests {
             (TAB_SIZE, "4"),
             (INSERT_SPACES, "true"),
             (DETECT_INDENTATION, "true"),
+            (EOL, "\r\n"),
+            (INSERT_FINAL_NEWLINE, "true"),
+            (TRIM_FINAL_NEWLINES, "true"),
         ]);
         assert!(
             layer.unknown().is_empty(),
             "every one of them is known: {:?}",
             layer.unknown()
         );
+    }
+
+    #[test]
+    fn the_line_ending_of_the_workspace_is_read() {
+        let layer = settings(&[(EOL, "\r\n")]);
+        assert_eq!(
+            layer.eol().expect("the ending is read"),
+            Some(Eol::Crlf),
+            "the ending is written as the ending itself"
+        );
+        let layer = settings(&[(EOL, "auto")]);
+        assert_eq!(layer.eol().expect("the ending is read"), Some(Eol::Auto));
+    }
+
+    #[test]
+    fn a_line_ending_that_is_not_one_of_the_names_is_named() {
+        let layer = settings(&[(EOL, "windows")]);
+        let said = layer.eol().expect_err("it is not an ending the editor has");
+        assert!(said.contains("files.eol"), "got {said}");
+        assert!(said.contains("windows"), "got {said}");
+    }
+
+    #[test]
+    fn a_layer_that_says_nothing_about_the_ending_leaves_it_alone() {
+        let layer = settings(&[(FONT_SIZE, "16")]);
+        assert_eq!(layer.eol().expect("the ending is read"), None);
+    }
+
+    #[test]
+    fn the_ending_of_the_workspace_wins_over_the_one_of_the_folder() {
+        let folder = settings(&[(EOL, "\n")]);
+        let workspace = settings(&[(EOL, "\r\n")]);
+        let resolved = resolve(Zoom::default(), Some(&folder), Some(&workspace));
+
+        assert_eq!(resolved.eol, Some(Eol::Crlf));
+        assert!(resolved.fixed_by_the_workspace.contains(&EOL));
+    }
+
+    #[test]
+    fn the_end_of_the_file_is_read_from_the_layers() {
+        let workspace = settings(&[(INSERT_FINAL_NEWLINE, "true"), (TRIM_FINAL_NEWLINES, "true")]);
+        let resolved = resolve(Zoom::default(), None, Some(&workspace));
+
+        assert_eq!(resolved.insert_final_newline, Some(true));
+        assert_eq!(resolved.trim_final_newlines, Some(true));
     }
 
     #[test]
@@ -781,11 +880,11 @@ mod tests {
     #[test]
     fn the_settings_the_editor_does_not_know_are_named_in_every_layer() {
         let folder = settings(&[("editor.wordWrap", "on")]);
-        let workspace = settings(&[("files.eol", "\n")]);
+        let workspace = settings(&[("files.encoding", "utf8bom")]);
         let resolved = resolve(Zoom::of(120.0), Some(&folder), Some(&workspace));
         assert_eq!(
             resolved.unknown,
-            vec!["editor.wordWrap".to_owned(), "files.eol".to_owned()]
+            vec!["editor.wordWrap".to_owned(), "files.encoding".to_owned()]
         );
     }
 

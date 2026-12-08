@@ -48,20 +48,51 @@ impl NativeApplication {
             self.status = Some(format!("保存失败：{error}"));
             return;
         }
+        // The end of the file is put in the shape the person asked for, the
+        // same way: the empty lines go first, and the one line break comes
+        // after them, so that a file that ends with three empty lines ends
+        // with one line break and not with two.
+        if self.settings_state.trim_final_newlines
+            && let Err(error) = self.panes[index].editor.trim_final_newlines()
+        {
+            self.status = Some(format!("保存失败：{error}"));
+            return;
+        }
+        if self.settings_state.insert_final_newline
+            && let Err(error) = self.panes[index].editor.insert_final_newline()
+        {
+            self.status = Some(format!("保存失败：{error}"));
+            return;
+        }
         let Some(mut document) = self.panes[index].document.take() else {
             self.status = Some("这个标签还没有文件".to_owned());
             return;
         };
+        // Which ending the file is written with. A file that mixes two
+        // endings is left as it is: rewriting it would change lines nobody
+        // touched, and there is no honest way to say which of the two the
+        // mixed lines belong to.
+        let mut mixed = false;
+        if document.mixed_endings() {
+            mixed = true;
+        } else {
+            document.set_line_ending(self.settings_state.eol.line_ending(document.line_ending()));
+        }
         let text = self.panes[index].editor.text();
         match self.workspace.save(&mut document, &text) {
             Ok(()) => {
                 self.status = Some(format!("已保存 {}", document.display_path()));
+                if mixed && self.settings_state.eol != Eol::Auto {
+                    self.note(
+                        "这个文件里两种行尾都有，没有被改成一种：文件原本怎么写，现在还怎么写",
+                    );
+                }
                 // The file is watched from its new state.
                 self.detector.watch(document.path(), document.fingerprint());
                 // The work is on the disk now: the backup of it is only in
                 // the way.
-                if let Some(folder) = self.settings_state.hot_exit_folder.as_ref() {
-                    let _ = hot_exit::remove(folder, document.path());
+                if let Some(folder) = self.the_folder_of_the_backups() {
+                    let _ = hot_exit::remove(&folder, document.path());
                 }
                 // The file is formatted after it is written, and the formatted
                 // text is written again: a file that is saved is saved, even
@@ -157,6 +188,20 @@ impl NativeApplication {
         self.settings_state.hot_exit_folder = Some(folder);
     }
 
+    /// The folder the backups of this window's project live in.
+    ///
+    /// The backups are kept per project: a window that opens one project does
+    /// not put back the work of another. A window without a project keeps its
+    /// work in the folder of the windows without a project.
+    pub fn the_folder_of_the_backups(&self) -> Option<PathBuf> {
+        let base = self
+            .settings_state
+            .hot_exit_folder
+            .clone()
+            .or_else(hot_exit::folder)?;
+        Some(hot_exit::folder_for(&base, &self.session_state.project_roots))
+    }
+
     /// Writes the work that is not saved into the folder of the backups.
     ///
     /// It is done every few seconds, and only when there is something to
@@ -165,7 +210,7 @@ impl NativeApplication {
         if self.settings_state.hot_exit_mode == hot_exit::Mode::Off {
             return false;
         }
-        let Some(folder) = self.settings_state.hot_exit_folder.clone() else {
+        let Some(folder) = self.the_folder_of_the_backups() else {
             return false;
         };
         let now = Instant::now();
@@ -228,6 +273,21 @@ impl NativeApplication {
                 let name = workspace.name.clone();
                 let count = workspace.roots.len();
                 self.session_state.open_workspace = Some(workspace);
+                // The project the window is working on is the folders of the
+                // workspace: the backups of the work that is not saved are
+                // kept per project.
+                self.session_state.project_roots = self
+                    .session_state
+                    .open_workspace
+                    .as_ref()
+                    .map(|workspace| {
+                        workspace
+                            .roots
+                            .iter()
+                            .map(|root| root.path.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 // The settings of the workspace are in force from now on: the
                 // size of the text may be the size of the workspace.
                 self.apply_the_settings_of_the_workspace();
@@ -363,6 +423,21 @@ impl NativeApplication {
             .detect_indentation
             .or(user.flag(settings::DETECT_INDENTATION))
             .unwrap_or(true);
+        // Which ending the files are written with, and what is done to the
+        // end of a file when it is saved. A layer that says something wrong
+        // is named: the editor keeps the user's value, and says so.
+        let eol = resolved
+            .eol
+            .or_else(|| user.text(workspace_settings::EOL).and_then(Eol::parse))
+            .unwrap_or(Eol::Auto);
+        let insert_final_newline = resolved
+            .insert_final_newline
+            .or(user.flag(workspace_settings::INSERT_FINAL_NEWLINE))
+            .unwrap_or(false);
+        let trim_final_newlines = resolved
+            .trim_final_newlines
+            .or(user.flag(workspace_settings::TRIM_FINAL_NEWLINES))
+            .unwrap_or(false);
         let indent = match (tab_size, insert_spaces) {
             (Some(tab_size), insert_spaces) => Some(Indent {
                 tab_size,
@@ -380,6 +455,9 @@ impl NativeApplication {
         self.settings_state.trim_trailing_whitespace = trim_trailing_whitespace;
         self.settings_state.indent = indent;
         self.settings_state.detect_indentation = detect_indentation;
+        self.settings_state.eol = eol;
+        self.settings_state.insert_final_newline = insert_final_newline;
+        self.settings_state.trim_final_newlines = trim_final_newlines;
         self.settings_state.auto_save_mode = auto_save::Mode::parse(auto_save.as_deref());
         self.settings_state.auto_save_delay = Duration::from_millis(auto_save_delay);
         if let Some(id) = color_theme {
@@ -525,6 +603,12 @@ impl NativeApplication {
             trim_trailing_whitespace: self.settings_state.trim_trailing_whitespace,
             format_on_save: self.settings_state.format_on_save,
             format_on_type: self.settings_state.format_on_type,
+            tab_size: self.settings_state.indent.map(|indent| indent.tab_size as f64).unwrap_or(4.0),
+            insert_spaces: self.settings_state.indent.map(|indent| indent.insert_spaces).unwrap_or(true),
+            detect_indentation: self.settings_state.detect_indentation,
+            eol: self.settings_state.eol.id().to_owned(),
+            insert_final_newline: self.settings_state.insert_final_newline,
+            trim_final_newlines: self.settings_state.trim_final_newlines,
             color_theme: self.theme.id.clone(),
             auto_save: self.settings_state.auto_save_mode.id().to_owned(),
             auto_save_delay: self.settings_state.auto_save_delay.as_millis() as f64,
@@ -903,6 +987,50 @@ impl NativeApplication {
             settings::FORMAT_ON_TYPE => {
                 if let Some(flag) = value.flag() {
                     self.settings_state.format_on_type = flag;
+                }
+            }
+            settings::TAB_SIZE => {
+                if let Some(size) = value.number() {
+                    let size = size.clamp(1.0, 16.0) as usize;
+                    let mut indent = self.settings_state.indent.unwrap_or(Indent {
+                        tab_size: size,
+                        insert_spaces: true,
+                    });
+                    indent.tab_size = size;
+                    self.settings_state.indent = Some(indent);
+                }
+            }
+            settings::INSERT_SPACES => {
+                if let Some(flag) = value.flag() {
+                    let mut indent = self.settings_state.indent.unwrap_or_default();
+                    indent.insert_spaces = flag;
+                    self.settings_state.indent = Some(indent);
+                }
+            }
+            settings::DETECT_INDENTATION => {
+                if let Some(flag) = value.flag() {
+                    self.settings_state.detect_indentation = flag;
+                }
+            }
+            settings::EOL => {
+                if let SettingValue::Text(text) = value
+                    && let Some(eol) = Eol::parse(text)
+                {
+                    self.settings_state.eol = eol;
+                    // The files that are open are written with the new ending
+                    // the next time they are saved: the ending is a property
+                    // of the file, and the document learns it when it is
+                    // written.
+                }
+            }
+            settings::INSERT_FINAL_NEWLINE => {
+                if let Some(flag) = value.flag() {
+                    self.settings_state.insert_final_newline = flag;
+                }
+            }
+            settings::TRIM_FINAL_NEWLINES => {
+                if let Some(flag) = value.flag() {
+                    self.settings_state.trim_final_newlines = flag;
                 }
             }
             settings::COLOR_THEME => {

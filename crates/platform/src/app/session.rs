@@ -257,6 +257,20 @@ impl NativeApplication {
             .map(|root| (root.name.clone(), root.path.clone()))
             .collect();
         self.explorer_state.tree = Some(FileForest::many(roots));
+        // The project is the folders of the workspace: a folder that was
+        // added or taken out is a different project.
+        self.session_state.project_roots = self
+            .session_state
+            .open_workspace
+            .as_ref()
+            .map(|workspace| {
+                workspace
+                    .roots
+                    .iter()
+                    .map(|root| root.path.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
         // The tree is made again, so the folders that were open are opened
         // again: the tree is put back the way it was left.
         self.open_the_folders_that_were_open();
@@ -304,6 +318,9 @@ impl NativeApplication {
             }
         };
         self.explorer_state.tree = Some(FileForest::single(path.clone()));
+        // The project the window is working on is the folder that was opened:
+        // the work that is not saved is kept under that project's own name.
+        self.session_state.project_roots = vec![path.clone()];
         self.open_the_folders_that_were_open();
         self.explorer_state.folder_opened_explicitly = true;
         self.explorer_state.explorer_selection.clear();

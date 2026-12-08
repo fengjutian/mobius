@@ -557,6 +557,101 @@ pub struct DocumentHighlight {
     pub kind: Option<DocumentHighlightKind>,
 }
 
+/// A place a document links to.
+///
+/// The link is a range of the text and the place it points at. A server may
+/// answer with the place already filled in, or with nothing — and then the
+/// editor asks it again when the person presses the link
+/// (`documentLink/resolve`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentLink {
+    /// The part of the document that is the link.
+    pub range: Range,
+    /// Where it points, when the server says it now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// What the link says about itself when the pointer is over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+}
+
+/// A part of a document that can be folded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoldingRange {
+    /// The first line of the part, counted from zero.
+    #[serde(default, rename = "startLine")]
+    pub start_line: u32,
+    /// The last line of the part, counted from zero.
+    #[serde(default, rename = "endLine")]
+    pub end_line: u32,
+    /// What kind of part it is: `comment`, `region`, `imports`…
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// The part of a document a place is in, and the parts that hold that part.
+///
+/// The ranges are nested: the first one is the smallest thing the place is
+/// in, and every parent is a larger thing. That is what "expand the
+/// selection" walks through.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionRange {
+    /// The part of the document.
+    pub range: Range,
+    /// The larger part that holds this one, when the server says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Box<SelectionRange>>,
+}
+
+impl SelectionRange {
+    /// The ranges of the chain, from the smallest to the largest.
+    pub fn chain(&self) -> Vec<Range> {
+        let mut ranges = vec![self.range];
+        let mut parent = self.parent.as_deref();
+        while let Some(range) = parent {
+            ranges.push(range.range);
+            parent = range.parent.as_deref();
+        }
+        ranges
+    }
+}
+
+/// A colour, as the protocol writes it: four numbers between 0 and 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Color {
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+    #[serde(default = "the_alpha_by_default")]
+    pub alpha: f32,
+}
+
+fn the_alpha_by_default() -> f32 {
+    1.0
+}
+
+impl Color {
+    /// The colour as 8-bit channels, the way the editor draws it.
+    pub fn channels(&self) -> (u8, u8, u8, u8) {
+        let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+        (
+            channel(self.red),
+            channel(self.green),
+            channel(self.blue),
+            channel(self.alpha),
+        )
+    }
+}
+
+/// A colour a document paints with, and where it says so.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColorInformation {
+    /// The part of the document that holds the colour.
+    pub range: Range,
+    /// The colour itself.
+    pub color: Color,
+}
+
 /// A document the server knows about.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextDocumentIdentifier {
@@ -1343,8 +1438,92 @@ pub fn read_workspace_symbols(value: serde_json::Value) -> Result<Vec<SymbolInfo
     Ok(symbols)
 }
 
-/// The answer of a request that asks which places of a document hold the same
-/// word.
+/// Reads the links of a document.
+pub fn read_document_links(value: serde_json::Value) -> Result<Vec<DocumentLink>, String> {
+    let Some(entries) = as_a_list_or_nothing(&value, "links")? else {
+        return Ok(Vec::new());
+    };
+    let mut links = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let link: DocumentLink = serde_json::from_value(entry).map_err(|error| {
+            format!("the server answered with a link that could not be read: {error}")
+        })?;
+        links.push(link);
+    }
+    Ok(links)
+}
+
+/// Reads the parts of a document that can be folded.
+pub fn read_folding_ranges(value: serde_json::Value) -> Result<Vec<FoldingRange>, String> {
+    let Some(entries) = as_a_list_or_nothing(&value, "folding ranges")? else {
+        return Ok(Vec::new());
+    };
+    let mut ranges = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let range: FoldingRange = serde_json::from_value(entry).map_err(|error| {
+            format!("the server answered with a folding range that could not be read: {error}")
+        })?;
+        // A range that ends before it starts says nothing: the editor cannot
+        // fold a part that runs backwards.
+        if range.end_line < range.start_line {
+            continue;
+        }
+        ranges.push(range);
+    }
+    Ok(ranges)
+}
+
+/// Reads the chains of parts the places of a document are in.
+pub fn read_selection_ranges(value: serde_json::Value) -> Result<Vec<SelectionRange>, String> {
+    let Some(entries) = as_a_list_or_nothing(&value, "selection ranges")? else {
+        return Ok(Vec::new());
+    };
+    let mut ranges = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let range: SelectionRange = serde_json::from_value(entry).map_err(|error| {
+            format!("the server answered with a selection range that could not be read: {error}")
+        })?;
+        ranges.push(range);
+    }
+    Ok(ranges)
+}
+
+/// Reads the colours a document paints with.
+pub fn read_color_information(value: serde_json::Value) -> Result<Vec<ColorInformation>, String> {
+    let Some(entries) = as_a_list_or_nothing(&value, "colours")? else {
+        return Ok(Vec::new());
+    };
+    let mut colours = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let colour: ColorInformation = serde_json::from_value(entry).map_err(|error| {
+            format!("the server answered with a colour that could not be read: {error}")
+        })?;
+        colours.push(colour);
+    }
+    Ok(colours)
+}
+
+/// The list a server answered with, or nothing when it said nothing.
+///
+/// `null` is how a server says that it has nothing to say; anything that is
+/// not a list is an answer that cannot be used, and the reason says what was
+/// being read.
+fn as_a_list_or_nothing(
+    value: &serde_json::Value,
+    what: &str,
+) -> Result<Option<Vec<serde_json::Value>>, String> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    match value.as_array() {
+        Some(entries) => Ok(Some(entries.clone())),
+        None => Err(format!(
+            "the server answered with {what} that could not be read"
+        )),
+    }
+}
+
+/// Reads the places of a document that hold the same word.
 pub fn read_document_highlights(
     value: serde_json::Value,
 ) -> Result<Vec<DocumentHighlight>, String> {
@@ -1500,6 +1679,21 @@ pub struct ServerCapabilities {
     /// word.
     #[serde(default, rename = "documentHighlightProvider")]
     pub document_highlight_provider: Option<serde_json::Value>,
+    /// Whether the server formats a whole document.
+    #[serde(default, rename = "documentFormattingProvider")]
+    pub document_formatting_provider: Option<serde_json::Value>,
+    /// Whether the server points at the places a document links to.
+    #[serde(default, rename = "documentLinkProvider")]
+    pub document_link_provider: Option<serde_json::Value>,
+    /// Whether the server says which parts of a document can be folded.
+    #[serde(default, rename = "foldingRangeProvider")]
+    pub folding_range_provider: Option<serde_json::Value>,
+    /// Whether the server says which part of a document the caret is in.
+    #[serde(default, rename = "selectionRangeProvider")]
+    pub selection_range_provider: Option<serde_json::Value>,
+    /// Whether the server says which colours a document paints with.
+    #[serde(default, rename = "colorProvider")]
+    pub color_provider: Option<serde_json::Value>,
 }
 
 impl ServerCapabilities {
@@ -1537,6 +1731,34 @@ impl ServerCapabilities {
     /// word.
     pub fn supports_document_highlights(&self) -> bool {
         self.document_highlight_provider.is_some()
+    }
+
+    /// Whether the server formats a whole document.
+    ///
+    /// The server may say it with `true` or with an object of options; both
+    /// mean that it does the work.
+    pub fn supports_document_formatting(&self) -> bool {
+        says_yes(self.document_formatting_provider.as_ref())
+    }
+
+    /// Whether the server points at the places a document links to.
+    pub fn supports_document_links(&self) -> bool {
+        says_yes(self.document_link_provider.as_ref())
+    }
+
+    /// Whether the server says which parts of a document can be folded.
+    pub fn supports_folding_ranges(&self) -> bool {
+        says_yes(self.folding_range_provider.as_ref())
+    }
+
+    /// Whether the server says which part of a document the caret is in.
+    pub fn supports_selection_ranges(&self) -> bool {
+        says_yes(self.selection_range_provider.as_ref())
+    }
+
+    /// Whether the server says which colours a document paints with.
+    pub fn supports_colors(&self) -> bool {
+        says_yes(self.color_provider.as_ref())
     }
 
     /// The legend of the semantic tokens the server paints with.

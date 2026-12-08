@@ -188,7 +188,7 @@ use codeweaver_syntax::{Foldable, Language, Syntax};
 use codeweaver_text::{Bias, BufferVersion, TextOffset};
 use codeweaver_ui::TextMeasurer;
 use codeweaver_workspace::{
-    ChangeDetector, Document, ExternalChange, FileForest, SearchHit, SymbolEntry, Workspace,
+    ChangeDetector, Document, Eol, ExternalChange, FileForest, SearchHit, SymbolEntry, Workspace,
     index::SymbolIndex,
 };
 use codeweaver_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
@@ -1218,6 +1218,16 @@ pub struct SettingsState {
     indent: Option<Indent>,
     /// Whether the indentation is read from the file itself.
     detect_indentation: bool,
+    /// Which line ending a file is written with.
+    ///
+    /// `Eol::Auto` keeps the ending the file had when it was opened; the
+    /// other two name the ending the person asked for.
+    eol: Eol,
+    /// Whether a line break is put at the end of the file when it is saved.
+    insert_final_newline: bool,
+    /// Whether the empty lines at the end of the file are taken away when it
+    /// is saved.
+    trim_final_newlines: bool,
     /// Whether the file is formatted by the language server when it is saved.
     format_on_save: bool,
     /// Whether the line is formatted by the language server while it is
@@ -1232,8 +1242,13 @@ pub struct SettingsState {
     /// would say the same thing twice, and the second answer would be a
     /// change of the text that nobody asked for.
     formatted_at: Option<u64>,
-    /// Whether the file is written again when the formatting comes.
-    save_after_format: bool,
+    /// The file that is to be written again when its formatting comes.
+    ///
+    /// A save that could not wait for the server writes the file as it is and
+    /// puts the tab here: when the answer arrives, that tab is formatted and
+    /// written again. The tab is named, not the one in front: the person may
+    /// have moved on to another file while the server was working.
+    save_after_format: Option<TabId>,
     /// When the editor saves a file by itself.
     auto_save_mode: auto_save::Mode,
     /// How long the editor waits before it saves a file by itself.
@@ -1334,6 +1349,13 @@ pub struct SessionState {
     /// messages are kept per repository: a message is about the code of
     /// that repository.
     commit_messages: commit_messages::CommitMessages,
+    /// The roots of the project the window is working on.
+    ///
+    /// A project is told from another by its roots: the backups of the work
+    /// that is not saved live in a folder of their own for each project, so
+    /// that a window that opens one project does not put back the work of
+    /// another.
+    project_roots: Vec<PathBuf>,
     /// Whether the editor is putting a window back right now.
     ///
     /// The files of a window that is put back are not files that were opened

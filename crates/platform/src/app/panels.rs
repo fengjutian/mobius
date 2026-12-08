@@ -509,6 +509,11 @@ impl NativeApplication {
             Some(document) => document,
             None => self.workspace.a_new_document(path),
         };
+        // The new file is written with the ending the person asked for; a
+        // file that mixes two endings keeps them, the way a save does.
+        if !document.mixed_endings() {
+            document.set_line_ending(self.settings_state.eol.line_ending(document.line_ending()));
+        }
         match self.workspace.save_as(&mut document, path, &text) {
             Ok(()) => {
                 self.panes[index].document = Some(document);

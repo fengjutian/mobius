@@ -139,6 +139,29 @@ enum Pending {
     Places(PlaceQuery, Sender<(PlaceQuery, Result<Vec<Location>, LspError>)>),
     /// The places of a document that hold the same word.
     Highlights(Sender<Result<Vec<DocumentHighlight>, LspError>>),
+    /// The answer of a request about a document that is a list of things.
+    ///
+    /// The question is carried with the answer: the links of a document, the
+    /// parts that can be folded, the parts a place is in and the colours it
+    /// paints with are four different answers.
+    Document(DocumentQuery, Sender<(DocumentQuery, Result<Value, LspError>)>),
+}
+
+/// What the editor asked about a document.
+///
+/// The four answers have nothing in common but their shape: a list of things
+/// about the document. The question is carried with the answer, so that the
+/// editor knows what it is reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DocumentQuery {
+    /// Where the document links to.
+    Links,
+    /// Which parts of the document can be folded.
+    FoldingRanges,
+    /// Which parts of the document the places are in.
+    SelectionRanges,
+    /// Which colours the document paints with.
+    Colors,
 }
 
 /// The document that was opened before the handshake was done.
@@ -219,6 +242,16 @@ pub struct Abilities {
     /// Whether the server can say which places of a document hold the same
     /// word.
     pub document_highlights: bool,
+    /// Whether the server formats a whole document.
+    pub formatting: bool,
+    /// Whether the server points at the places a document links to.
+    pub document_links: bool,
+    /// Whether the server says which parts of a document can be folded.
+    pub folding_ranges: bool,
+    /// Whether the server says which part of a document the caret is in.
+    pub selection_ranges: bool,
+    /// Whether the server says which colours a document paints with.
+    pub colors: bool,
 }
 
 impl Abilities {
@@ -289,6 +322,31 @@ impl Abilities {
         self.document_highlights
     }
 
+    /// Whether the server formats a whole document.
+    pub fn supports_formatting(&self) -> bool {
+        self.formatting
+    }
+
+    /// Whether the server points at the places a document links to.
+    pub fn supports_document_links(&self) -> bool {
+        self.document_links
+    }
+
+    /// Whether the server says which parts of a document can be folded.
+    pub fn supports_folding_ranges(&self) -> bool {
+        self.folding_ranges
+    }
+
+    /// Whether the server says which part of a document the caret is in.
+    pub fn supports_selection_ranges(&self) -> bool {
+        self.selection_ranges
+    }
+
+    /// Whether the server says which colours a document paints with.
+    pub fn supports_colors(&self) -> bool {
+        self.colors
+    }
+
     /// The legend of the semantic tokens the server paints with.
     pub fn semantic_tokens_legend(&self) -> Option<&SemanticTokensLegend> {
         self.semantic_tokens.as_ref()
@@ -325,6 +383,11 @@ impl Default for Abilities {
             implementations: false,
             references: false,
             document_highlights: false,
+            formatting: false,
+            document_links: false,
+            folding_ranges: false,
+            selection_ranges: false,
+            colors: false,
         }
     }
 }
@@ -388,6 +451,9 @@ pub struct Client {
     highlights: Receiver<Result<Vec<DocumentHighlight>, LspError>>,
     /// Where the answers of the document highlight requests go.
     highlight_sender: Sender<Result<Vec<DocumentHighlight>, LspError>>,
+    documents: Receiver<(DocumentQuery, Result<Value, LspError>)>,
+    /// Where the answers of the other requests about a document go.
+    document_sender: Sender<(DocumentQuery, Result<Value, LspError>)>,
     running: Arc<AtomicBool>,
     /// Whether the handshake is done.
     ready: Arc<AtomicBool>,
@@ -443,6 +509,7 @@ impl Client {
         let (workspace_symbol_sender, workspace_symbols) = channel();
         let (place_sender, places) = channel();
         let (highlight_sender, highlights) = channel();
+        let (document_sender, documents) = channel();
         let client_completions = completion_sender.clone();
         let client_responses = response_sender.clone();
         let client_formattings = formatting_sender.clone();
@@ -460,6 +527,7 @@ impl Client {
         let client_workspace_symbols = workspace_symbol_sender.clone();
         let client_places = place_sender.clone();
         let client_highlights = highlight_sender.clone();
+        let client_documents = document_sender.clone();
         let pending: Arc<Mutex<HashMap<i64, Pending>>> = Arc::new(Mutex::new(HashMap::new()));
         let next_id = Arc::new(Mutex::new(1));
         let running = Arc::new(AtomicBool::new(true));
@@ -541,6 +609,8 @@ impl Client {
             place_sender: client_places,
             highlights,
             highlight_sender: client_highlights,
+            documents,
+            document_sender: client_documents,
             running,
             ready,
             abilities,
@@ -1361,6 +1431,110 @@ impl Client {
         Ok(id)
     }
 
+    /// Asks the server where the document links to.
+    ///
+    /// The answer arrives later: it is in [`Client::drain_documents`], as a
+    /// [`DocumentQuery::Links`].
+    pub fn request_document_links(&self, uri: &str) -> Result<i64, LspError> {
+        if !self.supports_document_links() {
+            return Err(LspError::Protocol(
+                "the server does not say where the document links to".to_owned(),
+            ));
+        }
+        self.request_document(
+            DocumentQuery::Links,
+            "textDocument/documentLink",
+            json!({ "textDocument": TextDocumentIdentifier { uri: uri.to_owned() } }),
+        )
+    }
+
+    /// Asks the server which parts of the document can be folded.
+    pub fn request_folding_ranges(&self, uri: &str) -> Result<i64, LspError> {
+        if !self.supports_folding_ranges() {
+            return Err(LspError::Protocol(
+                "the server does not say which parts can be folded".to_owned(),
+            ));
+        }
+        self.request_document(
+            DocumentQuery::FoldingRanges,
+            "textDocument/foldingRange",
+            json!({ "textDocument": TextDocumentIdentifier { uri: uri.to_owned() } }),
+        )
+    }
+
+    /// Asks the server which parts of the document the places are in.
+    ///
+    /// The answer is a chain of ranges for every place, from the smallest
+    /// thing to the largest.
+    pub fn request_selection_ranges(
+        &self,
+        uri: &str,
+        positions: &[Position],
+    ) -> Result<i64, LspError> {
+        if !self.supports_selection_ranges() {
+            return Err(LspError::Protocol(
+                "the server does not say which part a place is in".to_owned(),
+            ));
+        }
+        let positions: Vec<Value> = positions
+            .iter()
+            .map(|position| json!({ "line": position.line, "character": position.character }))
+            .collect();
+        self.request_document(
+            DocumentQuery::SelectionRanges,
+            "textDocument/selectionRange",
+            json!({
+                "textDocument": TextDocumentIdentifier { uri: uri.to_owned() },
+                "positions": positions,
+            }),
+        )
+    }
+
+    /// Asks the server which colours the document paints with.
+    pub fn request_document_colors(&self, uri: &str) -> Result<i64, LspError> {
+        if !self.supports_colors() {
+            return Err(LspError::Protocol(
+                "the server does not say which colours the document uses".to_owned(),
+            ));
+        }
+        self.request_document(
+            DocumentQuery::Colors,
+            "textDocument/documentColor",
+            json!({ "textDocument": TextDocumentIdentifier { uri: uri.to_owned() } }),
+        )
+    }
+
+    /// Sends a request about a document, and says where the answer goes.
+    fn request_document(
+        &self,
+        query: DocumentQuery,
+        method: &str,
+        params: Value,
+    ) -> Result<i64, LspError> {
+        let id = self.next_id();
+        self.pending
+            .lock()
+            .expect("the pending lock is not poisoned")
+            .insert(
+                id,
+                Pending::Document(query, self.document_sender.clone()),
+            );
+        let message = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        if let Err(error) = self.write(&message) {
+            self.pending
+                .lock()
+                .expect("the pending lock is not poisoned")
+                .remove(&id);
+            return Err(error);
+        }
+        Ok(id)
+    }
+
     /// Asks the server about the places of things.
     ///
     /// The four questions have the same shape, so they share one way in.
@@ -1397,6 +1571,15 @@ impl Client {
             return Err(error);
         }
         Ok(id)
+    }
+
+    /// The answers of the requests about a document that arrived since the
+    /// last call.
+    ///
+    /// The answer is the raw value of the server: the four lists are read
+    /// where they are used.
+    pub fn drain_documents(&self) -> Vec<(DocumentQuery, Result<Value, LspError>)> {
+        self.documents.try_iter().collect()
     }
 
     /// Returns every event that arrived since the last call.
@@ -1642,6 +1825,41 @@ impl Client {
             .is_some_and(|abilities| abilities.supports_document_highlights())
     }
 
+    /// Whether the server formats a whole document.
+    pub fn supports_formatting(&self) -> bool {
+        self.abilities
+            .get()
+            .is_some_and(|abilities| abilities.supports_formatting())
+    }
+
+    /// Whether the server points at the places a document links to.
+    pub fn supports_document_links(&self) -> bool {
+        self.abilities
+            .get()
+            .is_some_and(|abilities| abilities.supports_document_links())
+    }
+
+    /// Whether the server says which parts of a document can be folded.
+    pub fn supports_folding_ranges(&self) -> bool {
+        self.abilities
+            .get()
+            .is_some_and(|abilities| abilities.supports_folding_ranges())
+    }
+
+    /// Whether the server says which part of a document the caret is in.
+    pub fn supports_selection_ranges(&self) -> bool {
+        self.abilities
+            .get()
+            .is_some_and(|abilities| abilities.supports_selection_ranges())
+    }
+
+    /// Whether the server says which colours a document paints with.
+    pub fn supports_colors(&self) -> bool {
+        self.abilities
+            .get()
+            .is_some_and(|abilities| abilities.supports_colors())
+    }
+
     /// The next id of a request.
     fn next_id(&self) -> i64 {
         let mut next = self
@@ -1757,6 +1975,11 @@ fn handshake(
             implementations: capabilities.supports_implementations(),
             references: capabilities.supports_references(),
             document_highlights: capabilities.supports_document_highlights(),
+            formatting: capabilities.supports_document_formatting(),
+            document_links: capabilities.supports_document_links(),
+            folding_ranges: capabilities.supports_folding_ranges(),
+            selection_ranges: capabilities.supports_selection_ranges(),
+            colors: capabilities.supports_colors(),
             sync_kind: capabilities.text_document_sync,
             inlay_hints: matches!(
                 capabilities.inlay_hint_provider,
@@ -1896,6 +2119,9 @@ fn read_loop(
             }
             Pending::Highlights(sender) => {
                 let _ = sender.send(Err(LspError::Closed));
+            }
+            Pending::Document(query, sender) => {
+                let _ = sender.send((query, Err(LspError::Closed)));
             }
             Pending::Completion(_) => {}
         }
@@ -2038,6 +2264,12 @@ fn dispatch(
                     let _ = sender.send(outcome.and_then(|value| {
                         crate::protocol::read_document_highlights(value).map_err(LspError::Protocol)
                     }));
+                }
+                Pending::Document(query, sender) => {
+                    // The answer is read where it is used: the four lists are
+                    // read into their own shapes there, and a list that cannot
+                    // be read is said out loud there too.
+                    let _ = sender.send((query, outcome));
                 }
                 Pending::Answer(sender) => {
                     let _ = sender.send(outcome);

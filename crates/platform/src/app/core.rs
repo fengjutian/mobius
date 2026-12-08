@@ -44,6 +44,12 @@ struct ThePreparation {
     repository_root: Option<PathBuf>,
     /// The roots of the project.
     the_project: Vec<PathBuf>,
+    /// Whether the file the editor started on mixes two line endings.
+    ///
+    /// A file that mixes them is kept as it is when it is saved, and the
+    /// person is told: the lines of the file are not all the same, and that
+    /// is not something to find out after saving.
+    mixed_endings: bool,
 }
 
 /// What the person has said about the way the editor behaves.
@@ -69,6 +75,13 @@ struct TheSettings {
     indent: Option<Indent>,
     /// Whether the indentation is read from the file itself.
     detect_indentation: bool,
+    /// Which line ending a file is written with.
+    eol: Eol,
+    /// Whether a line break is put at the end of the file when it is saved.
+    insert_final_newline: bool,
+    /// Whether the empty lines at the end of the file are taken away when it
+    /// is saved.
+    trim_final_newlines: bool,
     /// Whether the file is formatted by the language server when it is saved.
     format_on_save: bool,
     /// Whether the line is formatted by the language server while it is typed.
@@ -124,6 +137,10 @@ impl NativeApplication {
         dev_log: Option<PathBuf>,
     ) -> Result<Self> {
         let preparation = Self::the_preparation(path, server_config, dev_log)?;
+        // The roots of the project are kept before the settings read them:
+        // the backups of the work that is not saved are kept per project, and
+        // the folder of the backups needs them.
+        let project_roots = preparation.the_project.clone();
         let settings = Self::the_settings(
             preparation.user_settings,
             preparation.secrets,
@@ -142,7 +159,7 @@ impl NativeApplication {
 
             layout_state: NativeApplication::the_layout_state(),
 
-            session_state: NativeApplication::the_session_state(),
+            session_state: NativeApplication::the_session_state(project_roots),
 
             settings_state: NativeApplication::the_settings_state(
                 settings.user_settings,
@@ -151,6 +168,9 @@ impl NativeApplication {
                 settings.trim_trailing_whitespace,
                 settings.indent,
                 settings.detect_indentation,
+                settings.eol,
+                settings.insert_final_newline,
+                settings.trim_final_newlines,
                 settings.format_on_save,
                 settings.format_on_type,
                 settings.auto_save_mode,
@@ -209,6 +229,9 @@ impl NativeApplication {
             gpu: None,
         };
 
+        if preparation.mixed_endings {
+            application.say_the_file_mixes_its_endings();
+        }
         Self::the_finishing(
             &mut application,
             preparation.repository_root,
@@ -289,6 +312,7 @@ impl NativeApplication {
         // The project the file belongs to: the cache of that project is read
         // back before the window is there.
         let the_project = the_roots_of_the_project(path.as_deref());
+        let mut mixed_endings = false;
         match path {
             Some(path) if workspace_file::is_workspace_file(&path) => {
                 let tab = tabs.open_scratch("untitled");
@@ -301,8 +325,8 @@ impl NativeApplication {
                     .map_err(|error| anyhow::anyhow!("could not open {}: {error}", path.display()))?;
                 // The language of the file decides how the text is highlighted.
                 let language = Language::from_path(opened.path());
-                let tab = tabs.open(path.clone(), shell::title_of(&path));
-                let mut pane = EditorPane::opened(tab, opened, language);
+                mixed_endings = opened.mixed_endings();
+                let tab = tabs.open(path.clone(), shell::title_of(&path));                let mut pane = EditorPane::opened(tab, opened, language);
                 let text = pane.editor.text();
                 let bytes = text.len() as u64;
                 let lines = pane.editor.buffer().line_count();
@@ -374,6 +398,7 @@ impl NativeApplication {
             translator,
             repository_root,
             the_project,
+            mixed_endings,
         })
     }
 
@@ -451,11 +476,34 @@ impl NativeApplication {
             }),
             (None, None) => None,
         };
+        // Which line ending the files are written with, and what is done to
+        // the end of the file when it is saved. A value that is not one of
+        // the endings the editor has is said out loud, and the file keeps its
+        // own ending: a setting that is written wrong must not silently
+        // rewrite every file of the project.
+        let eol = match user_settings.text(workspace_settings::EOL) {
+            Some(text) => match Eol::parse(text) {
+                Some(eol) => eol,
+                None => {
+                    settings_errors.push(format!(
+                        "{}（{text}）不是 auto、\\n 或 \\r\\n，没有用上",
+                        workspace_settings::EOL
+                    ));
+                    Eol::Auto
+                }
+            },
+            None => Eol::Auto,
+        };
+        let insert_final_newline = user_settings
+            .flag(workspace_settings::INSERT_FINAL_NEWLINE)
+            .unwrap_or(false);
+        let trim_final_newlines = user_settings
+            .flag(workspace_settings::TRIM_FINAL_NEWLINES)
+            .unwrap_or(false);
         // Whether the file is formatted by the server when it is saved.
         let format_on_save = user_settings
             .flag(settings::FORMAT_ON_SAVE)
-            .unwrap_or(false);
-        // Whether the line is formatted by the server while it is typed. It
+            .unwrap_or(false);        // Whether the line is formatted by the server while it is typed. It
         // is on unless the person says otherwise.
         let format_on_type = user_settings
             .flag(settings::FORMAT_ON_TYPE)
@@ -535,6 +583,9 @@ impl NativeApplication {
             trim_trailing_whitespace,
             indent,
             detect_indentation,
+            eol,
+            insert_final_newline,
+            trim_final_newlines,
             format_on_save,
             format_on_type,
             auto_save_mode,
@@ -659,10 +710,14 @@ impl NativeApplication {
         if self.settings_state.hot_exit_mode == hot_exit::Mode::Off {
             return 0;
         }
-        let Some(folder) = self.settings_state.hot_exit_folder.clone().or_else(hot_exit::folder) else {
+        // The backups are kept per project, in a folder of their own: the
+        // work of the projects that were open in other windows stays there.
+        if self.settings_state.hot_exit_folder.is_none() {
+            self.settings_state.hot_exit_folder = hot_exit::folder();
+        }
+        let Some(folder) = self.the_folder_of_the_backups() else {
             return 0;
         };
-        self.settings_state.hot_exit_folder = Some(folder.clone());
         let mut restored = 0;
         let mut changed = 0;
         for backup in hot_exit::read_all(&folder) {
@@ -790,11 +845,12 @@ mod states {
         }
 
         /// The session state of the editor.
-        pub(super) fn the_session_state() -> SessionState {
+        pub(super) fn the_session_state(project_roots: Vec<PathBuf>) -> SessionState {
             SessionState {
                 recent_projects: Vec::new(),
                 recent: recent::Recent::default(),
                 commit_messages: commit_messages::CommitMessages::default(),
+                project_roots,
                 restoring_window: false,
                 last_remembered_state: String::new(),
                 open_workspace: None,
@@ -815,6 +871,9 @@ mod states {
             trim_trailing_whitespace: bool,
             indent: Option<Indent>,
             detect_indentation: bool,
+            eol: Eol,
+            insert_final_newline: bool,
+            trim_final_newlines: bool,
             format_on_save: bool,
             format_on_type: bool,
             auto_save_mode: auto_save::Mode,
@@ -836,10 +895,13 @@ mod states {
                 trim_trailing_whitespace,
                 indent,
                 detect_indentation,
+                eol,
+                insert_final_newline,
+                trim_final_newlines,
                 format_on_save,
                 format_on_type,
                 formatted_at: None,
-                save_after_format: false,
+                save_after_format: None,
                 auto_save_mode,
                 auto_save_delay,
                 auto_save_timer: auto_save::Timer::default(),

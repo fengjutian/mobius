@@ -11,6 +11,19 @@ impl NativeApplication {
         &mut self.panes[front_tab(&self.groups)]
     }
 
+    /// Says that the file that is open mixes two line endings.
+    ///
+    /// A file like that is written back as it came: turning it into a file of
+    /// one ending would change lines nobody touched. The person is told
+    /// rather than left to find out after a save.
+    pub(crate) fn say_the_file_mixes_its_endings(&mut self) {
+        let said = "这个文件里两种行尾都有：保存时按原来的写法写回去";
+        self.status = Some(match self.status.take() {
+            Some(existing) if !existing.is_empty() => format!("{existing}；{said}"),
+            _ => said.to_owned(),
+        });
+    }
+
     /// The view of the text on screen.
     pub fn view(&self) -> &EditorView {
         &self.panes[front_tab(&self.groups)].view
@@ -78,8 +91,11 @@ impl NativeApplication {
         };
         let language = self.the_language_of(opened.path());
         // A file that is not written in UTF-8 says so: the person has to know
-        // that the text they see is not the text the bytes spell out.
+        // that the text they see is not the text the bytes spell out. A file
+        // that mixes two line endings says so too: the editor keeps it as it
+        // is, and the person has to know that the lines are not all the same.
         let encoding = opened.encoding();
+        let mixed_endings = opened.mixed_endings();
         let mut pane = EditorPane::opened(tab, opened, language);
         // The queries of the extensions are added to the ones of the
         // language: an extension colours more of the language.
@@ -103,6 +119,8 @@ impl NativeApplication {
                 path.display(),
                 encoding.name()
             ));
+        } else if mixed_endings {
+            self.say_the_file_mixes_its_endings();
         }
         // The file is watched, so a change behind the editor's back is
         // noticed instead of being overwritten.

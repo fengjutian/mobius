@@ -198,6 +198,46 @@ impl Editor {
         }
         self.replace_edits(edits)
     }
+
+    /// Takes the empty lines at the end of the file away.
+    ///
+    /// This is what `files.trimFinalNewlines` does: a file that ends with
+    /// three empty lines ends with its last line and nothing after it. The
+    /// line break of the last line goes too — the ending is put back on by
+    /// [`Editor::insert_final_newline`] when the person asked for one, so
+    /// that the two settings can be used one at a time.
+    ///
+    /// A text that is all line breaks becomes empty: there is no line left to
+    /// keep.
+    ///
+    /// The change is one step of the undo history.
+    pub fn trim_final_newlines(&mut self) -> Result<(), ApplyError> {
+        let length = self.buffer.len();
+        let text = self.buffer.slice(TextOffset(0)..length);
+        let kept = text.trim_end_matches(['\n', '\r']).len();
+        if kept == length.0 {
+            return Ok(());
+        }
+        self.replace_edits(vec![(TextOffset(kept)..length, String::new())])
+    }
+
+    /// Puts one line break at the end of the file when it does not have one.
+    ///
+    /// This is what `files.insertFinalNewline` does. An empty file stays
+    /// empty: there is no last line to end.
+    ///
+    /// The change is one step of the undo history.
+    pub fn insert_final_newline(&mut self) -> Result<(), ApplyError> {
+        let length = self.buffer.len();
+        if length.0 == 0 {
+            return Ok(());
+        }
+        let text = self.buffer.slice(TextOffset(0)..length);
+        if text.ends_with('\n') {
+            return Ok(());
+        }
+        self.replace_edits(vec![(length..length, "\n".to_owned())])
+    }
 }
 
 /// How many bytes of the indentation of a line can be taken away.
@@ -299,5 +339,53 @@ mod tests {
         editor.indent_lines(&Indent::default()).expect("the lines are indented");
         editor.undo().expect("the undo goes through");
         assert_eq!(editor.text(), "one\n");
+    }
+
+    #[test]
+    fn the_final_line_breaks_are_taken_away() {
+        let mut editor = Editor::new("one\n\n\n");
+        editor.trim_final_newlines().expect("the end is trimmed");
+        assert_eq!(editor.text(), "one");
+    }
+
+    #[test]
+    fn a_file_with_one_line_break_keeps_nothing_after_the_line() {
+        let mut editor = Editor::new("one\n");
+        editor.trim_final_newlines().expect("the end is trimmed");
+        assert_eq!(editor.text(), "one");
+
+        // A text that is only line breaks has no line left to keep.
+        let mut blank = Editor::new("\n\n");
+        blank.trim_final_newlines().expect("the end is trimmed");
+        assert_eq!(blank.text(), "");
+    }
+
+    #[test]
+    fn the_final_line_break_is_put_back() {
+        let mut editor = Editor::new("one");
+        editor.insert_final_newline().expect("the break goes in");
+        assert_eq!(editor.text(), "one\n");
+    }
+
+    #[test]
+    fn a_file_that_already_ends_with_a_line_break_is_not_given_another() {
+        let mut editor = Editor::new("one\n\n");
+        editor.insert_final_newline().expect("nothing to do");
+        assert_eq!(editor.text(), "one\n\n");
+    }
+
+    #[test]
+    fn an_empty_file_gets_no_line_break() {
+        let mut editor = Editor::new("");
+        editor.insert_final_newline().expect("nothing to do");
+        assert_eq!(editor.text(), "");
+    }
+
+    #[test]
+    fn the_end_of_the_file_is_one_step_of_the_undo_history() {
+        let mut editor = Editor::new("one\n\n\n");
+        editor.trim_final_newlines().expect("the end is trimmed");
+        editor.undo().expect("the undo goes through");
+        assert_eq!(editor.text(), "one\n\n\n");
     }
 }

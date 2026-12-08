@@ -116,6 +116,26 @@ pub fn folder() -> Option<PathBuf> {
     })
 }
 
+/// The name of the folder the backups of a window without a project live in.
+pub const NO_PROJECT: &str = "no-project";
+
+/// The folder the backups of one project live in.
+///
+/// Every project has a folder of its own, named after its roots the way the
+/// caches of a project are named ([`codeweaver_workspace::cache`]). That is
+/// what keeps the work of one window out of another window's editor: a window
+/// that opens a project reads the backups of **that** project, and the work
+/// of the projects that were open in other windows is left where it is.
+///
+/// A window without a project keeps its work in `no-project`: there is
+/// nothing to tell one such window from another, so they share one folder.
+pub fn folder_for(base: &Path, roots: &[PathBuf]) -> PathBuf {
+    if roots.is_empty() {
+        return base.join(NO_PROJECT);
+    }
+    base.join(codeweaver_workspace::cache::the_name_of(roots))
+}
+
 /// The name of the file a backup is kept in.
 ///
 /// The path of a file cannot be the name of a file on Windows, so the name

@@ -439,6 +439,9 @@ impl NativeApplication {
         // that was open lets go of the tree: the tree is that folder now, not
         // the folders of the workspace.
         self.explorer_state.tree = Some(FileForest::single(crumb.path.clone()));
+        // The project is now that folder: the backups of the work that is not
+        // saved follow the project.
+        self.session_state.project_roots = vec![crumb.path.clone()];
         self.open_the_folders_that_were_open();
         self.session_state.open_workspace = None;
         // The workspace lets go of the settings as well: the size of the text

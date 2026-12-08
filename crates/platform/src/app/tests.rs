@@ -1811,6 +1811,107 @@ fn the_spaces_at_the_end_of_a_line_are_taken_away_when_the_file_is_saved() {
 }
 
 #[test]
+fn the_line_ending_of_the_setting_is_what_the_file_is_written_with() {
+    let directory = scratch_dir("eol-setting");
+    let file = directory.join("main.txt");
+    fs::write(&file, "one\ntwo\n").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    // The file was written with line feeds; the person asked for CRLF.
+    app.settings_state.eol = Eol::Crlf;
+
+    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    app.save_tab(tab);
+
+    assert_eq!(fs::read(&file).unwrap(), b"one\r\ntwo\r\n");
+    assert!(!app.panes[0].is_dirty(), "the buffer and the file are the same text");
+}
+
+#[test]
+fn a_file_that_mixes_its_endings_is_not_given_one() {
+    let directory = scratch_dir("eol-mixed");
+    let file = directory.join("main.txt");
+    fs::write(&file, "one\r\ntwo\n").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    assert!(
+        app.status.as_deref().is_some_and(|said| said.contains("两种行尾")),
+        "the editor says the file mixes two endings: {:?}",
+        app.status
+    );
+    // The person asked for CRLF, but the file is not one ending through and
+    // through: rewriting it would change a line nobody touched.
+    app.settings_state.eol = Eol::Crlf;
+
+    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    app.save_tab(tab);
+
+    assert_eq!(fs::read(&file).unwrap(), b"one\r\ntwo\n");
+}
+
+#[test]
+fn the_empty_lines_at_the_end_are_taken_away_when_the_file_is_saved() {
+    let directory = scratch_dir("trim-final-newlines");
+    let file = directory.join("main.txt");
+    fs::write(&file, "one\n\n\n").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    app.settings_state.trim_final_newlines = true;
+
+    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    app.save_tab(tab);
+
+    assert_eq!(fs::read_to_string(&file).unwrap(), "one");
+    assert_eq!(app.editor().text(), "one", "the screen says what the file says");
+}
+
+#[test]
+fn a_line_break_is_put_at_the_end_of_the_file_when_it_is_saved() {
+    let directory = scratch_dir("insert-final-newline");
+    let file = directory.join("main.txt");
+    fs::write(&file, "one").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    app.settings_state.insert_final_newline = true;
+
+    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    app.save_tab(tab);
+
+    assert_eq!(fs::read_to_string(&file).unwrap(), "one\n");
+}
+
+#[test]
+fn the_two_ends_of_the_file_settings_work_together() {
+    // The empty lines go first and the one line break comes after them: a
+    // file that ends with three empty lines ends with one line break.
+    let directory = scratch_dir("end-of-file-both");
+    let file = directory.join("main.txt");
+    fs::write(&file, "one\n\n\n").unwrap();
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    app.settings_state.trim_final_newlines = true;
+    app.settings_state.insert_final_newline = true;
+
+    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    app.save_tab(tab);
+
+    assert_eq!(fs::read_to_string(&file).unwrap(), "one\n");
+}
+
+#[test]
+fn the_setting_of_the_line_ending_is_written_down_and_read_back() {
+    let mut app = app_with_body("one\n");
+    let directory = scratch_dir("eol-setting-written");
+    app.settings_state.settings_path = Some(directory.join("settings.json"));
+    app.put_the_setting(settings::EOL, &SettingValue::Text("\r\n".to_owned()));
+    assert_eq!(app.settings_state.eol, Eol::Crlf);
+    assert_eq!(
+        app.settings_state.user_settings.get(settings::EOL),
+        Some(&serde_json::Value::from("\r\n")),
+        "the ending is written into the file of the settings"
+    );
+
+    // The value is read back when the settings are worked out again.
+    app.apply_the_settings_of_the_workspace();
+    assert_eq!(app.settings_state.eol, Eol::Crlf);
+}
+
+#[test]
 fn the_copy_key_without_a_selection_says_so() {
     let mut app = app_with_body("one two");
     app.modifiers = ModifiersState::CONTROL;
@@ -4059,7 +4160,8 @@ fn the_work_that_is_not_saved_is_kept_in_a_backup() {
 
     app.pump_hot_exit();
 
-    let written = hot_exit::read_all(&backups);
+    let folder = app.the_folder_of_the_backups().expect("there is a folder");
+    let written = hot_exit::read_all(&folder);
     assert_eq!(written.len(), 1, "the work is in a backup");
     assert_eq!(written[0].path, file);
     assert_eq!(written[0].text, "edited original\n");
@@ -4086,7 +4188,7 @@ fn nothing_is_kept_when_the_work_is_not_kept() {
     app.pump_hot_exit();
 
     assert!(
-        hot_exit::read_all(&backups).is_empty(),
+        hot_exit::read_all(&app.the_folder_of_the_backups().expect("there is a folder")).is_empty(),
         "nothing is kept when the person says nothing is kept"
     );
 }
@@ -4097,8 +4199,13 @@ fn the_work_that_was_not_saved_is_put_back_into_the_editor() {
     let backups = directory.join("backups");
     let file = directory.join("file.txt");
     fs::write(&file, "original\n").unwrap();
-    hot_exit::write(&backups, &file, "the work that was not saved\n", 1)
-        .expect("the backup is written");
+    hot_exit::write(
+        &hot_exit::folder_for(&backups, &[]),
+        &file,
+        "the work that was not saved\n",
+        1,
+    )
+    .expect("the backup is written");
 
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.set_hot_exit_folder(backups);
@@ -4120,11 +4227,55 @@ fn the_work_that_was_not_saved_is_put_back_into_the_editor() {
 }
 
 #[test]
+fn the_work_of_one_project_is_not_put_back_in_another() {
+    let directory = scratch_dir("hot-exit-project-isolation");
+    let backups = directory.join("backups");
+    let one = scratch_project("hot-exit-project-one");
+    let other = scratch_project("hot-exit-project-two");
+    let one_file = one.join("a.txt");
+    let other_file = other.join("b.txt");
+    fs::write(&one_file, "a\n").unwrap();
+    fs::write(&other_file, "b\n").unwrap();
+
+    // The work of the other project is kept in the other project's folder.
+    let other_folder = hot_exit::folder_for(&backups, &[other.clone()]);
+    hot_exit::write(&other_folder, &other_file, "the work of the other project\n", 1)
+        .expect("the backup is written");
+
+    // A window that opens the first project reads the first project's folder,
+    // and only that one.
+    let mut app = NativeApplication::new(Some(one_file.clone())).expect("the application starts");
+    app.set_hot_exit_folder(backups.clone());
+    app.settings_state.hot_exit_mode = hot_exit::Mode::OnExit;
+    let one_folder = app.the_folder_of_the_backups().expect("there is a folder");
+    assert_ne!(
+        one_folder, other_folder,
+        "the two projects keep their work in two folders"
+    );
+    assert_eq!(one_folder, hot_exit::folder_for(&backups, &[one.clone()]));
+
+    let restored = app.restore_the_hot_exit();
+
+    assert_eq!(restored, 0, "the other project's work is not put back");
+    assert_eq!(app.editor().text(), "a\n", "the file on the disk is what is open");
+    assert!(
+        other_folder.join(hot_exit::file_name_of(&other_file)).is_file(),
+        "the other project's backup is still there"
+    );
+}
+
+#[test]
 fn a_backup_of_a_file_that_is_gone_is_not_put_back() {
     let directory = scratch_dir("hot-exit-gone");
     let backups = directory.join("backups");
     let gone = directory.join("gone.txt");
-    hot_exit::write(&backups, &gone, "the work\n", 1).expect("the backup is written");
+    hot_exit::write(
+        &hot_exit::folder_for(&backups, &[]),
+        &gone,
+        "the work\n",
+        1,
+    )
+    .expect("the backup is written");
 
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.set_hot_exit_folder(backups);
@@ -4145,7 +4296,7 @@ fn a_file_that_was_changed_while_the_work_was_in_the_backup_is_said_out_loud() {
     // The backup was made when the file was last changed at the time one
     // — a file that was changed after that is a file that somebody else
     // had a hand in.
-    fs::create_dir_all(&backups).unwrap();
+    fs::create_dir_all(hot_exit::folder_for(&backups, &[])).unwrap();
     let data = serde_json::to_vec(&serde_json::json!({
         "path": file.to_string_lossy().into_owned(),
         "text": "the work that was not saved\n",
@@ -4153,7 +4304,11 @@ fn a_file_that_was_changed_while_the_work_was_in_the_backup_is_said_out_loud() {
         "mtime": 1,
     }))
     .unwrap();
-    fs::write(backups.join(hot_exit::file_name_of(&file)), data).unwrap();
+    fs::write(
+        hot_exit::folder_for(&backups, &[]).join(hot_exit::file_name_of(&file)),
+        data,
+    )
+    .unwrap();
 
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.set_hot_exit_folder(backups);
@@ -4178,8 +4333,9 @@ fn a_saved_file_is_not_kept_anymore() {        let directory = scratch_dir("hot-
     app.editor_mut().insert("edited ").unwrap();
     app.sync_dirty_flags();
     app.pump_hot_exit();
+    let folder = app.the_folder_of_the_backups().expect("there is a folder");
     assert_eq!(
-        hot_exit::read_all(&backups).len(),
+        hot_exit::read_all(&folder).len(),
         1,
         "the work is in a backup"
     );
@@ -4187,7 +4343,7 @@ fn a_saved_file_is_not_kept_anymore() {        let directory = scratch_dir("hot-
     app.save_tab(active_tab(&app));
 
     assert!(
-        hot_exit::read_all(&backups).is_empty(),
+        hot_exit::read_all(&folder).is_empty(),
         "the work is on the disk now, so the backup is not needed"
     );
 }

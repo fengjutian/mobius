@@ -62,6 +62,15 @@ pub const INSERT_SPACES: &str = "editor.insertSpaces";
 /// The name of the setting that says whether the indentation is read from the
 /// file itself.
 pub const DETECT_INDENTATION: &str = "editor.detectIndentation";
+/// The name of the setting that says which line ending a file is written
+/// with.
+pub const EOL: &str = "files.eol";
+/// The name of the setting that says whether a line break is put at the end
+/// of the file when it is saved.
+pub const INSERT_FINAL_NEWLINE: &str = "files.insertFinalNewline";
+/// The name of the setting that says whether the empty lines at the end of the
+/// file are taken away when it is saved.
+pub const TRIM_FINAL_NEWLINES: &str = "files.trimFinalNewlines";
 
 /// Whether the server formats the line that is being typed.
 ///
@@ -337,6 +346,19 @@ pub struct Values {
     pub format_on_save: bool,
     /// Whether the language server formats the line while it is typed.
     pub format_on_type: bool,
+    /// How many columns one step of the indentation takes.
+    pub tab_size: f64,
+    /// Whether the indentation is written with spaces.
+    pub insert_spaces: bool,
+    /// Whether the indentation is read from the file itself.
+    pub detect_indentation: bool,
+    /// Which line ending a file is written with.
+    pub eol: String,
+    /// Whether a line break is put at the end of the file when it is saved.
+    pub insert_final_newline: bool,
+    /// Whether the empty lines at the end of the file are taken away when it
+    /// is saved.
+    pub trim_final_newlines: bool,
     /// The id of the theme the editor is drawn with.
     pub color_theme: String,
     /// When the editor saves a file by itself.
@@ -503,6 +525,39 @@ fn the_text_settings(values: &Values) -> Vec<Setting> {
             },
             default: Value::Number(1_000_000.0),
         },
+        Setting {
+            id: TAB_SIZE.to_owned(),
+            title: "缩进宽度".to_owned(),
+            description: "按一次 Tab 缩进几个字符。".to_owned(),
+            category: "text".to_owned(),
+            control: Control::Number {
+                value: values.tab_size,
+                min: 1.0,
+                max: 16.0,
+                step: 1.0,
+            },
+            default: Value::Number(4.0),
+        },
+        Setting {
+            id: INSERT_SPACES.to_owned(),
+            title: "用空格缩进".to_owned(),
+            description: "缩进的时候写空格，而不是制表符。".to_owned(),
+            category: "text".to_owned(),
+            control: Control::Toggle {
+                value: values.insert_spaces,
+            },
+            default: Value::Flag(true),
+        },
+        Setting {
+            id: DETECT_INDENTATION.to_owned(),
+            title: "按文件自己猜缩进".to_owned(),
+            description: "打开文件时看它怎么写缩进，就照着它的宽度和空格来。".to_owned(),
+            category: "text".to_owned(),
+            control: Control::Toggle {
+                value: values.detect_indentation,
+            },
+            default: Value::Flag(true),
+        },
     ]
 }
 
@@ -555,6 +610,44 @@ fn the_files_settings(values: &Values) -> Vec<Setting> {
                 value: values.hot_exit.clone(),
             },
             default: Value::Text(crate::hot_exit::Mode::OnExit.id().to_owned()),
+        },
+        Setting {
+            id: EOL.to_owned(),
+            title: "换行符".to_owned(),
+            description: "文件写回磁盘时用什么换行。自动就是照文件原来的写法，不改动它。".to_owned(),
+            category: "files".to_owned(),
+            control: Control::Choice {
+                options: codeweaver_workspace::Eol::IDS
+                    .iter()
+                    .filter_map(|id| codeweaver_workspace::Eol::parse(id))
+                    .map(|eol| Choice {
+                        value: eol.id().to_owned(),
+                        title: eol.label().to_owned(),
+                    })
+                    .collect(),
+                value: values.eol.clone(),
+            },
+            default: Value::Text(codeweaver_workspace::Eol::Auto.id().to_owned()),
+        },
+        Setting {
+            id: INSERT_FINAL_NEWLINE.to_owned(),
+            title: "文件末尾留一个换行".to_owned(),
+            description: "保存时，如果最后一行没有换行，就给它补一个。".to_owned(),
+            category: "files".to_owned(),
+            control: Control::Toggle {
+                value: values.insert_final_newline,
+            },
+            default: Value::Flag(false),
+        },
+        Setting {
+            id: TRIM_FINAL_NEWLINES.to_owned(),
+            title: "保存时删掉末尾的空行".to_owned(),
+            description: "文件末尾多余的空行在保存时被删掉，只留最后一行。".to_owned(),
+            category: "files".to_owned(),
+            control: Control::Toggle {
+                value: values.trim_final_newlines,
+            },
+            default: Value::Flag(false),
         },
     ]
 }
@@ -2121,6 +2214,12 @@ mod tests {
             trim_trailing_whitespace: false,
             format_on_save: false,
             format_on_type: true,
+            tab_size: 4.0,
+            insert_spaces: true,
+            detect_indentation: true,
+            eol: "\n".to_owned(),
+            insert_final_newline: false,
+            trim_final_newlines: false,
             color_theme: "Dark 2026".to_owned(),
             auto_save: "off".to_owned(),
             auto_save_delay: 1000.0,
