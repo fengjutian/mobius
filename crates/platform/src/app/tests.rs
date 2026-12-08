@@ -14181,3 +14181,38 @@ fn the_context_keys_follow_the_box_that_is_open() {
         "the box takes the input"
     );
 }
+
+#[test]
+fn the_limits_of_the_modules_of_the_extensions_come_from_the_settings() {
+    let mut app = app_with_file("wasm-limits");
+    let path = scratch_dir("wasm-limits").join("settings.json");
+    fs::write(
+        &path,
+        r#"{"extensions.wasmCpuBudget": 1000, "extensions.wasmMemoryMb": 8}"#,
+    )
+    .expect("the settings are written");
+    app.settings_state.user_settings = UserSettings::read(Some(path));
+
+    let limits = app.the_wasm_limits();
+    assert_eq!(limits.cpu_budget, 1000, "the budget is the one of the person");
+    assert_eq!(limits.memory_bytes, 8 * 1024 * 1024, "the memory is the one of the person");
+}
+
+#[test]
+fn the_limits_of_the_modules_cannot_be_loosened_by_the_settings() {
+    let mut app = app_with_file("wasm-limits-looser");
+    let path = scratch_dir("wasm-limits-looser").join("settings.json");
+    fs::write(
+        &path,
+        r#"{"extensions.wasmCpuBudget": 100000000000000000, "extensions.wasmMemoryMb": 100000}"#,
+    )
+    .expect("the settings are written");
+    app.settings_state.user_settings = UserSettings::read(Some(path));
+
+    // The ceiling of the editor is the ceiling: a number in the settings may
+    // make the limits smaller, never larger.
+    let defaults = extension_host::WasmLimits::default();
+    let limits = app.the_wasm_limits();
+    assert_eq!(limits.cpu_budget, defaults.cpu_budget);
+    assert_eq!(limits.memory_bytes, defaults.memory_bytes);
+}

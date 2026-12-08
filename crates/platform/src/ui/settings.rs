@@ -2410,12 +2410,29 @@ mod tests {
     fn the_kinds_of_settings_are_the_ones_that_have_settings() {
         let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         let categories = page.categories();
-        assert_eq!(categories.len(), 5);
+        assert_eq!(categories.len(), 6);
         assert_eq!(categories[0], ("general".to_owned(), "常规"));
         assert_eq!(categories[1], ("text".to_owned(), "文本编辑器"));
         assert_eq!(categories[2], ("files".to_owned(), "文件"));
         assert_eq!(categories[3], ("telemetry".to_owned(), "遥测"));
         assert_eq!(categories[4], ("ai".to_owned(), "AI"));
+        // The limits of the modules of the extensions are of their own kind:
+        // they are about the extensions, and not about the editor itself.
+        assert_eq!(categories[5], ("extensions".to_owned(), "扩展"));
+    }
+
+    #[test]
+    fn the_limits_of_the_modules_of_the_extensions_are_in_the_settings() {
+        let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+        let limits = crate::extension_host::WasmLimits::default();
+        let cpu = page.setting(WASM_CPU_BUDGET).expect("the budget is there");
+        assert_eq!(cpu.control.value(), Value::Number(limits.cpu_budget as f64));
+        assert_eq!(cpu.category, "extensions");
+        let memory = page.setting(WASM_MEMORY_MB).expect("the memory is there");
+        assert_eq!(
+            memory.control.value(),
+            Value::Number((limits.memory_bytes / (1024 * 1024)) as f64)
+        );
     }
 
     #[test]
@@ -2494,7 +2511,7 @@ mod tests {
     #[test]
     fn writing_in_the_search_box_narrows_the_list_down() {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-        assert_eq!(page.visible().len(), 33);
+        assert_eq!(page.visible().len(), 35);
         page.type_text("字号");
         let visible = page.visible();
         assert_eq!(visible.len(), 1);
@@ -2601,7 +2618,7 @@ mod tests {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.type_text("字号");
         page.clear_search();
-        assert_eq!(page.visible().len(), 33);
+        assert_eq!(page.visible().len(), 35);
     }
 
     #[test]
@@ -2614,7 +2631,7 @@ mod tests {
         assert!(layout.list.contains(Point { x: 600.0, y: 100.0 }));
         // The search box is above the tree, not inside it.
         assert!(layout.search.max_y() <= layout.tree.origin.y);
-        assert_eq!(page.categories().len(), 5, "the tree has the kinds of settings");
+        assert_eq!(page.categories().len(), 6, "the tree has the kinds of settings");
     }
 
     #[test]

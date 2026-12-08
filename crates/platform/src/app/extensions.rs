@@ -80,7 +80,7 @@ impl NativeApplication {
     /// editor is the ceiling, and a number in the settings does not make the
     /// editor more generous than it was built to be. A number that is not a
     /// number is not a number at all: the default stands where it stands.
-    fn the_wasm_limits(&self) -> extension_host::WasmLimits {
+    pub(crate) fn the_wasm_limits(&self) -> extension_host::WasmLimits {
         let defaults = extension_host::WasmLimits::default();
         let cpu = self
             .settings_state
