@@ -1,5 +1,5 @@
 ---
-import { Braces, Cable, Github, Layers3, Terminal, Workflow } from "lucide-react";
+import { Braces, Cable, Github, Layers3, Moon, Sun, Terminal, Workflow } from "lucide-react";
 import { Button } from "../components/ui/button";
 import QuickStart from "../components/QuickStart";
 import logoUrl from "../assets/logo.png?url";
@@ -10,6 +10,14 @@ const repo = "https://github.com/fengjutian/WorkEdit";
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <script is:inline>
+    (() => {
+      try {
+        const saved = localStorage.getItem("theme");
+        if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+      } catch { }
+    })();
+  </script>
   <link rel="icon" type="image/png" href={logoUrl} />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Möbius Editor（麦比乌斯编辑器），基于 Rust 的原生代码编辑器，集成代码编辑、项目调试与 Agent 协作。" />
@@ -18,7 +26,7 @@ const repo = "https://github.com/fengjutian/WorkEdit";
 <body>
   <header><nav class="shell" aria-label="主导航">
     <a class="brand" href="#"><img src={logoUrl} width="28" height="28" alt="" /> Möbius Editor</a>
-    <div class="nav-links"><a href="#features">特性</a><a href="#start">快速上手</a><a href={repo} aria-label="GitHub 仓库"><Github size={19} /></a></div>
+    <div class="nav-links"><a href="#features">特性</a><a href="#start">快速上手</a><a href={repo} aria-label="GitHub 仓库"><Github size={19} /></a><button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换到浅色主题" title="切换主题"><Sun class="sun" size={17} aria-hidden="true" /><Moon class="moon" size={17} aria-hidden="true" /></button></div>
   </nav></header>
   <main class="shell">
     <section class="hero" aria-labelledby="headline">
@@ -103,5 +111,22 @@ const repo = "https://github.com/fengjutian/WorkEdit";
     </section>
   </main>
   <footer class="shell"><span>Möbius Editor · 麦比乌斯编辑器</span><a href={repo}>GitHub</a></footer>
+  <script is:inline>
+    (() => {
+      const root = document.documentElement;
+      const toggle = document.getElementById("theme-toggle");
+      const sync = () => {
+        const light = root.dataset.theme === "light";
+        toggle.setAttribute("aria-label", light ? "切换到深色主题" : "切换到浅色主题");
+      };
+      toggle.addEventListener("click", () => {
+        const next = root.dataset.theme === "light" ? "dark" : "light";
+        root.dataset.theme = next;
+        try { localStorage.setItem("theme", next); } catch { }
+        sync();
+      });
+      sync();
+    })();
+  </script>
 </body>
 </html>
