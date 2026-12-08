@@ -600,9 +600,10 @@ impl NativeApplication {
 
     /// Handles the keys of the box that asks for a command.
     ///
-    /// The box is opened by the command route (Ctrl+Shift+U). While it is
-    /// open it takes every key: a command that is typed into the document is
-    /// not a command.
+    /// The box is opened by the command `terminal.runCommand` — the key it
+    /// had, Ctrl+Shift+U, belongs to the panel of the output now, the way it
+    /// does in VS Code. While it is open it takes every key: a command that is
+    /// typed into the document is not a command.
     pub(crate) fn handle_command_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut box_) = self.panels_state.command_box.take() else {
             // The box is not open: the command route opens it.

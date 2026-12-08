@@ -12,3 +12,6 @@ reqwest_client = { path = "../reqwest-client" }
 serde_json.workspace = true
 tempfile = "3.20"
 zip.workspace = true
+
+[lints]
+workspace = true

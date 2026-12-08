@@ -31,3 +31,6 @@ wat = "1"
 [[bin]]
 name = "fake-extension-host"
 path = "src/bin/fake_extension_host.rs"
+
+[lints]
+workspace = true

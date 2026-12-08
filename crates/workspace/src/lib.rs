@@ -417,7 +417,7 @@ impl Workspace {
         // back with the encoding it was read in, so a file that changes its
         // encoding does not change for no reason.
         let encoding = Encoding::detect_or(&bytes, self.encoding);
-        Ok(self.the_document_of(path, &bytes, encoding)?)
+        self.the_document_of(path, &bytes, encoding)
     }
 
     /// Reads a file with an encoding that is named for this file alone.
@@ -429,7 +429,7 @@ impl Workspace {
     /// this is a file that does know.
     pub fn open_with(&self, path: &Path, encoding: Encoding) -> Result<Document, WorkspaceError> {
         let bytes = read_bytes(path)?;
-        Ok(self.the_document_of(path, &bytes, encoding)?)
+        self.the_document_of(path, &bytes, encoding)
     }
 
     /// The document of a file whose bytes have been read.

@@ -79,6 +79,7 @@
 | 第 20 批 | P2-16 面包屑符号 · P2-17 可访问性层 · P2-18 四个语言能力 | ✅ 已补 |
 | 第 21 批 | P2-19 行尾策略 · P2-20 目录级监听 · P2-21 热退出隔离 | ✅ 已补 |
 | 第 22 批 | P2-22 格式化时机 · P2-23 save participant | ✅ 已补 |
+| 第 23 批 | I-1 调试继续与单步 · I-2 编辑区右键菜单 · I-3 插行 · I-4 键位对齐 · I-5 鼠标手势 · I-6 悬停自动弹 · I-7 打开最近 · I-8 以其他编码重新打开 | ✅ 已补 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -146,6 +147,27 @@ P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-15 也已补上。**P2-16 ～ P2-23 �
 | P2-21 | **热退出没有窗口会话隔离** | `crates/platform/src/config/hot_exit.rs:128` 备份按文件平铺在一个目录，`read_all` 读回**全部**备份 → 任何窗口启动都会恢复所有窗口的未保存内容 | ✅ 备份按**工程**分目录：`hot-exit/<工程根目录的哈希>/`（没有工程时是 `hot-exit/no-project/`），和语义索引的缓存同一个命名法。打开一个工程只读回**那个工程**的备份；别的工程的备份原地不动 | `vs/workbench/services/workingCopy/common/workingCopyBackupService.ts` |
 | P2-22 | **格式化的时机不对** | `lib.rs:3127` 先写盘、**之后**再格式化并二次写盘（`lib.rs:3140`）；而二次写盘保存的是「当前活动标签」`lib.rs:7299`，期间切标签页就会存错文件 | ✅ 手动保存**先格式化再写**（最多等 300 ms）：写一次，写下去的就是服务器排好的样子；等不到就先写、答案到了再写**那一个标签**（不是「当前标签」）。服务器跟不上后面的标签时**说出来**，不假装排过 | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts`（格式化在写入前） |
 | P2-23 | **没有 save participant / 扩展保存钩子** | `willSave`/`didSave`/`saveParticipant` 全仓零命中 | ✅ 编辑器在写盘**前**给声明的扩展发 `save/willSave`（地址、路径、**要写的文本**、`save`），写盘**后**发 `save/didSave`；只发给声明了 `workspace.read` / `workspace.write` 的**进程**扩展（Wasm 模块没有钩子，编辑器说清楚）。**扩展改文本的 participant 还没有**：钩子是通知，不是编辑 | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts` |
+
+---
+
+## 第 23 批：交互差距（2026-12-08）
+
+这一批补的是**盘点出来的交互差距**：8 组、11 项。每一项都对着仓库里 vendored 的
+VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
+
+| # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
+|---|---|---|---|---|
+| I-1 | **调试没有「继续」** | `crates/dap/src/lib.rs:712` 有 `continue_()`，platform 零调用；F8 键是「结束调试」 | ✅ **F5 是开始也是继续**：程序停在断点上时按 F5 就是让它接着跑（`app/debug.rs:1105` `continue_debug`）。**单步搬进命令表**：F8 跳过 / F11 进去 / Shift+F11 出来 / Shift+F5 结束；调试器里写死的那几个键删掉了——命令表才是认它们的地方，改键才改得动 | `vs/workbench/contrib/debug/browser/debugService.ts` |
+| I-2 | **编辑区右键无菜单** | 原来只给标签页与资源管理器开右键菜单 | ✅ 编辑区里按右键浮出菜单（`crates/platform/src/ui/editor_menu.rs`）：剪切 / 复制 / 粘贴 / 全选 / 格式化文档 / 切换行注释 / 转到定义 / 查找所有引用 / 重命名 / 快速修复 / 重构 / 打开方式。菜单只给命令的名字，命令照常用命令表跑；`↑`/`↓` 走，`Enter` 跑，`Esc` 关 | `vs/editor/contrib/contextmenu/browser/contextmenuController.ts` |
+| I-3 | **Ctrl+Enter / Ctrl+Shift+Enter 插行没有** | `Enter` 只做自动缩进，两个组合键没人认 | ✅ 两个键都通。**语义照 VS Code 的 `lineInsertAfter` / `lineInsertBefore`**（`vscode-main/src/vs/editor/common/cursor/cursorTypeEditOperations.ts:690`）：在**行尾**按回车，文字**不被切开**，新行是空的、只有照抄过来的缩进；上面插行时缩进抄的是**上面那一行**的，最上面一行没有上面可以抄，光标就不动。`editor-core` 里三个方法：`insert_line_below`（`lib.rs:383`）/ `insert_line_above`（`lib.rs:402`）/ `add_cursors_at_the_line_ends`（`lib.rs:718`） | `vs/editor/contrib/linesOperations/browser/linesOperations.ts:683` |
+| I-4 | **键位与 VS Code 撞车** | Ctrl+Shift+L=排序行、Ctrl+Shift+M=Agent 面板、Ctrl+Shift+U=运行命令、Ctrl+Shift+T=终端、**没有 Ctrl+G** | ✅ **VS Code 的键优先**：Ctrl+Shift+L=在每行末尾加光标（排序行让位到命令面板）、Ctrl+Shift+M=问题面板、Ctrl+Shift+U=输出面板、Ctrl+Shift+T=恢复关闭的标签页、终端=**Ctrl+`**、**Ctrl+G=转到行**。本编辑器自己的功能让位：Agent 面板挪到 Ctrl+Shift+Y，运行命令框（VS Code 也没有键）只留在命令面板里 | VS Code 默认键位（`vs/workbench/browser/parts/...` 的 keybindings 贡献点） |
+| I-5 | **鼠标手势缺** | Alt+单击加光标本来就有；没有 Shift+Alt 拖拽列选、Ctrl+滚轮缩放、中键粘贴 | ✅ 三样都补上：**Shift+Alt 拖**是列选（框里的每一行取同样的几列，`app/editing.rs:1835`）、**Ctrl+滚轮**在正文上缩放字号（缩放的是人的字号，状态栏说清楚）、**中键**把剪贴板贴到**指针指着的地方**，不是光标那里（`app/editing.rs:2134`） | `vs/editor/browser/...`（列选与滚轮缩放） |
+| I-6 | **悬停提示不自动弹** | `request_hover` 只有一个调用点（键盘） | ✅ **指针停在文字上不动**，编辑器就去问服务器指针下面是什么（`app/language.rs:1412`），提示画在**指针**那里；键盘问的那个仍画在光标旁。问过的地方不再问第二次 | `vs/editor/contrib/hover/browser/hoverController.ts` |
+| I-7 | **没有「打开最近」** | 最近打开的文件只用来给快速打开排序 | ✅ File 菜单里多一条「**打开最近…**」：一份浮在正文上的名单（`crates/platform/src/ui/list_box.rs`），按打开的先后排，`↑`/`↓` 挑，`Enter` 打开，`Esc` 关 | VS Code 的 File 菜单 → Open Recent |
+| I-8 | **没有「以其他编码重新打开」** | 只有全局的 `files.encoding` 设置，改了会影响所有文件 | ✅ File 菜单里多一条「**以其他编码重新打开…**」：列出所有编码，挑一个就按它把**这一个文件**重读一遍（`app/panels.rs:317` → `workspace` 的 `open_with`）；**全局设置不动**——这一次的读法只是这一个文件的 | `vs/workbench/services/textfile/common/encoding.ts` |
+
+> 说明：I-4 让本编辑器自己的两个功能让了位（Agent 面板、运行命令框）。这是
+> 「VS Code 的键优先」这条规矩的直接后果，不是漏做：两个功能都还在命令面板里。
 
 ---
 

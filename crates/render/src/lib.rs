@@ -1375,7 +1375,7 @@ pub const PRESENT_MODE_VARIABLE: &str = "CODEWEAVER_PRESENT_MODE";
 /// queues. The waiting mode is the default, and a mode the surface does not
 /// offer is not used: asking for it would fail to configure the surface.
 fn present_mode(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::PresentMode {
-    let asked = std::env::var(PRESENT_MODE_VARIABLE).ok();
+    let asked = codeweaver_env::text(PRESENT_MODE_VARIABLE);
     let wanted = asked
         .as_deref()
         .and_then(parse_present_mode)

@@ -1225,7 +1225,7 @@ mod tests {
     /// 单步的键归命令表管了：调试器不再拿它们，Shift+F11 也是。
     #[test]
     fn the_stepping_keys_are_not_taken_anymore() {
-        let mut app = NativeApplication::new(None).expect("the application starts");
+        let app = NativeApplication::new(None).expect("the application starts");
 
         // F8 是单步跳过，F11 是单步进去：它们是命令表里的命令，不再是调试器
         // 写死的键。

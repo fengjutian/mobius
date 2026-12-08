@@ -473,6 +473,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "codeweaver-env"
+version = "0.12.0"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
 name = "codeweaver-extension-host"
 version = "0.12.0"
 dependencies = [
@@ -566,6 +573,7 @@ name = "codeweaver-render"
 version = "0.12.0"
 dependencies = [
  "bytemuck",
+ "codeweaver-env",
  "glyphon",
  "pollster",
  "thiserror 2.0.21",

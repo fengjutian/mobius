@@ -45,3 +45,6 @@ wasm-grammar = ["dep:wasmtime", "tree-sitter/wasm"]
 [[bench]]
 name = "highlight"
 harness = false
+
+[lints]
+workspace = true

@@ -20,8 +20,6 @@
 //! is keep the room for it, so that the textures of the window do not take
 //! the memory the model needs.
 
-use std::env;
-
 /// What a stretch of memory is used for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Use {
@@ -109,16 +107,16 @@ impl Quotas {
     pub fn from_env() -> Quotas {
         let total = device_megabytes();
         let mut quotas = Quotas::scaled_to(total);
-        if let Some(value) = number(GLYPH_VARIABLE) {
+        if let Some(value) = codeweaver_env::number(GLYPH_VARIABLE) {
             quotas.glyphs = value * MEGABYTE;
         }
-        if let Some(value) = number(IMAGE_VARIABLE) {
+        if let Some(value) = codeweaver_env::number(IMAGE_VARIABLE) {
             quotas.images = value * MEGABYTE;
         }
-        if let Some(value) = number(MODEL_VARIABLE) {
+        if let Some(value) = codeweaver_env::number(MODEL_VARIABLE) {
             quotas.model = value * MEGABYTE;
         }
-        if let Some(value) = number(SCRATCH_VARIABLE) {
+        if let Some(value) = codeweaver_env::number(SCRATCH_VARIABLE) {
             quotas.scratch = value * MEGABYTE;
         }
         quotas
@@ -339,15 +337,7 @@ pub fn atlas_side_for(quota_bytes: u64, channels: usize) -> u32 {
 /// gigabytes of the table of the ADR. The drill of the faults needs it: the
 /// memory is full at 95% of it.
 pub fn device_megabytes() -> u64 {
-    number(MEMORY_VARIABLE).unwrap_or(4096)
-}
-
-/// The number the environment says, if it says one.
-fn number(variable: &str) -> Option<u64> {
-    env::var(variable)
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
+    codeweaver_env::number(MEMORY_VARIABLE).unwrap_or(4096)
 }
 
 #[cfg(test)]

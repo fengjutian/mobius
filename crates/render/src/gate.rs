@@ -46,10 +46,10 @@ impl Limits {
     /// the red line may raise them, but it has to say that it did.
     pub fn from_env() -> Self {
         let mut limits = Limits::default();
-        if let Some(value) = number("CODEWEAVER_GATE_P95_MS") {
+        if let Some(value) = codeweaver_env::float("CODEWEAVER_GATE_P95_MS") {
             limits.p95_ms = value;
         }
-        if let Some(value) = number("CODEWEAVER_GATE_LATE_RATE") {
+        if let Some(value) = codeweaver_env::float("CODEWEAVER_GATE_LATE_RATE") {
             limits.late_rate = value;
         }
         limits
@@ -189,14 +189,6 @@ impl Numbers {
         }
         self.late as f32 / self.frames as f32
     }
-}
-
-/// The number the environment says, if it says one.
-fn number(variable: &str) -> Option<f32> {
-    std::env::var(variable)
-        .ok()
-        .and_then(|value| value.trim().parse::<f32>().ok())
-        .filter(|value| value.is_finite() && *value > 0.0)
 }
 
 #[cfg(test)]

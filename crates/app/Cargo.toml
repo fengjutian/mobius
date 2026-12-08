@@ -12,3 +12,5 @@ codeweaver-extensions = { path = "../extensions" }
 codeweaver-lsp = { path = "../lsp" }
 codeweaver-platform = { path = "../platform" }
 
+[lints]
+workspace = true

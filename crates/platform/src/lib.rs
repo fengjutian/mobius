@@ -114,7 +114,7 @@ mod fault;
 mod frame;
 use frame::*;
 #[cfg(test)]
-#[path = "app/tests.rs"]
+#[path = "app/tests/mod.rs"]
 mod tests;
 
 #[path = "app/tabs.rs"]
@@ -659,7 +659,7 @@ pub struct AgentState {
     ///
     /// It starts **closed**: the panel is a third of the window, and a panel
     /// that says "not configured" on every run is a third of the window the
-    /// text does not get. `Ctrl+Shift+M` opens it, and a turn of the agent
+    /// text does not get. `Ctrl+Shift+Y` opens it, and a turn of the agent
     /// opens it on its own.
     agent_panel_open: bool,
     /// The question that was asked of the agent, when one is on its way.

@@ -61,3 +61,5 @@ zip.workspace = true
 name = "editor_frame"
 harness = false
 
+[lints]
+workspace = true

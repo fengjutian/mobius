@@ -7,13 +7,13 @@
 #
 # What the check proves, in the window and not in a unit test:
 #
-# 1. Ctrl+Shift+T opens the terminal, and the terminal has the keyboard: the
+# 1. Ctrl+` opens the terminal, and the terminal has the keyboard: the
 #    caret stands in the line that is being typed.
 # 2. What is typed goes into the terminal and not into the document.
 # 3. Enter runs it, and what the shell said is in the panel.
 # 4. Esc gives the keyboard back to the document: the caret is gone, the
 #    terminal is still there.
-# 5. Ctrl+Shift+T takes the keyboard back.
+# 5. Ctrl+` takes the keyboard back.
 #
 # The keys are injected into the system, the way a keyboard would, because the
 # window reads the state of the modifiers from the keyboard itself.
@@ -127,6 +127,9 @@ $VK_CONTROL = 0x11
 $VK_RETURN = 0x0D
 $VK_ESCAPE = 0x1B
 $VK_T = 0x54
+# The key under the escape: the terminal opens with it, the way VS Code opens
+# the terminal.
+$VK_BACKQUOTE = 0xC0
 
 
 # The colours the check looks for.
@@ -488,9 +491,9 @@ try {
         $previous = Focus-Editor $handle
         Start-Sleep -Seconds 2
 
-        # Ctrl+Shift+T opens the terminal, and the terminal has the keyboard.
+        # Ctrl+` opens the terminal, and the terminal has the keyboard.
         $previous = Focus-Editor $handle
-        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_T
+        Send-Chord @($VK_CONTROL) $VK_BACKQUOTE
         Start-Sleep -Seconds 3
 
         $openShot = Save-Window $handle $shotOpen
@@ -566,9 +569,9 @@ try {
         Write-Host "the terminal has a caret in it after the escape key: $gone"
         Check 'the escape key gives the keyboard back' (-not $gone) 'the terminal has no caret in it'
 
-        # Ctrl+Shift+T takes the keyboard back.
+        # Ctrl+` takes the keyboard back.
         $previous = Focus-Editor $handle
-        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_T
+        Send-Chord @($VK_CONTROL) $VK_BACKQUOTE
         Start-Sleep -Seconds 2
 
         $againShot = Save-Window $handle (Join-Path $logs 'terminal-again.png')

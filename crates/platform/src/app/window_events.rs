@@ -664,12 +664,13 @@ impl NativeApplication {
             return true;
         }
         // The box that asks for a command takes every key while it is
-        // open. It is opened by the command route (Ctrl+Shift+U).
+        // open. It is opened by the command (terminal.runCommand): the key
+        // it had belongs to the panel of the output now.
         if self.handle_command_key(&event.logical_key.as_ref(), event.text.as_deref()) {
             window.request_redraw();
             return true;
         }
-        // Ctrl+Shift+T opens the terminal. While the terminal has the
+        // Ctrl+` opens the terminal. While the terminal has the
         // focus, what is typed goes into it.
         if self.handle_terminal_key(&event.logical_key.as_ref(), event.text.as_deref()) {
             window.request_redraw();

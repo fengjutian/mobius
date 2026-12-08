@@ -36,7 +36,7 @@ pub enum Action {
     /// 修掉光标下这个问题。
     QuickFix,
     /// 对光标下这块代码做重构。
-    CodeAction,
+    Refactor,
     /// 换一个程序打开这个文件。
     OpenWith,
 }
@@ -55,7 +55,7 @@ const ACTIONS: [Action; 12] = [
     Action::FindReferences,
     Action::Rename,
     Action::QuickFix,
-    Action::CodeAction,
+    Action::Refactor,
     Action::OpenWith,
 ];
 
@@ -76,7 +76,7 @@ impl Action {
             Self::FindReferences => "editor.findReferences",
             Self::Rename => "editor.rename",
             Self::QuickFix => "editor.quickFix",
-            Self::CodeAction => "editor.codeAction",
+            Self::Refactor => "editor.codeAction",
             Self::OpenWith => "editor.openWith",
         }
     }
@@ -96,7 +96,7 @@ impl Action {
             Self::FindReferences => "查找所有引用",
             Self::Rename => "重命名",
             Self::QuickFix => "快速修复…",
-            Self::CodeAction => "重构…",
+            Self::Refactor => "重构…",
             Self::OpenWith => "打开方式…",
         }
     }

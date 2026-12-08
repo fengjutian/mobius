@@ -7,3 +7,6 @@ rust-version.workspace = true
 description = "Unified diff parsing, hunk level application, and three way merge for the CodeWeaver editor"
 
 [dependencies]
+
+[lints]
+workspace = true

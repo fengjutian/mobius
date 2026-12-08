@@ -461,7 +461,7 @@ mod tests {
                 command: "terminal.open".to_owned(),
                 title: "打开终端".to_owned(),
                 category: "终端".to_owned(),
-                key: "Ctrl+Shift+T".to_owned(),
+                key: "Ctrl+`".to_owned(),
             },
         ]
     }

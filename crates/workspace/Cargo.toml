@@ -24,3 +24,6 @@ windows = { workspace = true, features = [
     "Win32_Security_Cryptography",
     "Win32_System_Memory",
 ] }
+
+[lints]
+workspace = true

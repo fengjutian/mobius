@@ -8,6 +8,7 @@ members = [
     "crates/dap",
     "crates/diff",
     "crates/editor-core",
+    "crates/env",
     "crates/extension-host",
     "crates/extensions",
     "crates/http-client",
@@ -32,6 +33,31 @@ version = "0.12.0"
 edition = "2024"
 license = "Proprietary"
 rust-version = "1.96"
+
+# The floor of the lints every crate accepts.
+#
+# CI runs `cargo clippy --all-targets -- -D warnings`, so a warning is already a
+# failure. These entries are the ones worth writing down in the manifest rather
+# than leaving implicit: they are the mistakes the editor is most likely to make
+# again, and a `deny` cannot be silenced by an `#[allow]` in an unrelated module.
+#
+# The list is deliberately short. A lint that fires on the code that is there
+# today is a change of behaviour hidden in a configuration file, so each of these
+# is clean at the time it was added.
+[workspace.lints.rust]
+# An `unsafe fn` must say which of its operations are unsafe.
+unsafe_op_in_unsafe_fn = "deny"
+# A `Result` that is dropped is a failure that was not read.
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+# `dbg!` left in a build is a print statement in the wrong place.
+dbg_macro = "deny"
+# `todo!` and `unimplemented!` panic when they are reached.
+todo = "deny"
+unimplemented = "deny"
+# A forgotten destructor is not a way to keep a resource alive.
+mem_forget = "deny"
 
 [workspace.dependencies]
 anyhow = "1.0.100"

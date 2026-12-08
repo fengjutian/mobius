@@ -10,3 +10,5 @@ codeweaver-text = { path = "../text" }
 regex = "=1.13.1"
 thiserror.workspace = true
 
+[lints]
+workspace = true

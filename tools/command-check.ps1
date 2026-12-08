@@ -6,7 +6,8 @@
 #
 # What the check proves, in the window and not in a unit test:
 #
-# 1. Ctrl+Shift+U opens the box that asks for a command.
+# 1. The panel of the commands opens the box that asks for a command: the box
+#    has no key of its own any more, the way it has none in VS Code.
 # 2. The command that is typed goes into the box, not into the document.
 # 3. Enter runs it, and what it said is in the output panel.
 # 4. The command is kept: the next time the box opens, the up key brings it
@@ -119,7 +120,7 @@ $VK_SHIFT = 0x10
 $VK_CONTROL = 0x11
 $VK_RETURN = 0x0D
 $VK_UP = 0x26
-$VK_U = 0x55
+$VK_P = 0x50
 
 # The colours the check looks for.
 #
@@ -395,9 +396,15 @@ try {
         $previous = Focus-Editor $handle
         Start-Sleep -Seconds 2
 
-        # Ctrl+Shift+U opens the box that asks for a command.
+        # The panel of the commands opens the box that asks for a command. The
+        # id of the command is written there, because the name of it is
+        # Chinese and the keys of this check are letters.
         $previous = Focus-Editor $handle
-        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_U
+        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_P
+        Start-Sleep -Seconds 2
+        Send-Text 'terminal.runcommand'
+        Start-Sleep -Seconds 2
+        Send-Key $VK_RETURN
         Start-Sleep -Seconds 2
 
         $boxShot = Save-Window $handle $shotBox
@@ -440,7 +447,11 @@ try {
         # The command is kept: the next time the box opens, the up key
         # brings it back.
         $previous = Focus-Editor $handle
-        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_U
+        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_P
+        Start-Sleep -Seconds 2
+        Send-Text 'terminal.runcommand'
+        Start-Sleep -Seconds 2
+        Send-Key $VK_RETURN
         Start-Sleep -Seconds 2
         $previous = Focus-Editor $handle
         Send-Key $VK_UP

@@ -85,15 +85,9 @@ impl Budget {
     /// The budget a run was asked for, through `CODEWEAVER_GPU_BUDGET_MS`.
     pub fn from_env() -> Self {
         let default = Self::default();
-        let Ok(value) = std::env::var("CODEWEAVER_GPU_BUDGET_MS") else {
+        let Some(single) = codeweaver_env::float("CODEWEAVER_GPU_BUDGET_MS") else {
             return default;
         };
-        let Ok(single) = value.trim().parse::<f32>() else {
-            return default;
-        };
-        if !single.is_finite() || single <= 0.0 {
-            return default;
-        }
         Self {
             single_submit_ms: single,
             realtime_ms: single,

@@ -43,12 +43,12 @@ const CAPACITY: usize = WINDOW * 2;
 
 /// Whether this run was asked to measure.
 pub fn requested() -> bool {
-    std::env::var_os(PATH_VARIABLE).is_some()
+    codeweaver_env::is_set(PATH_VARIABLE)
 }
 
 /// The place the reports go, if the run was asked for them.
 pub fn path() -> Option<PathBuf> {
-    std::env::var_os(PATH_VARIABLE).map(PathBuf::from)
+    codeweaver_env::text(PATH_VARIABLE).map(PathBuf::from)
 }
 
 /// The value at `p` (0.0–1.0) of a set of samples.
@@ -87,11 +87,7 @@ pub fn report_line(frames: u64, samples: &mut [f32], late: u64, adapter: &str) -
 
 /// The interval of the screen, in milliseconds.
 pub fn interval_ms() -> f32 {
-    std::env::var(INTERVAL_VARIABLE)
-        .ok()
-        .and_then(|value| value.trim().parse::<f32>().ok())
-        .filter(|value| value.is_finite() && *value > 0.0)
-        .unwrap_or(DEFAULT_INTERVAL_MS)
+    codeweaver_env::float(INTERVAL_VARIABLE).unwrap_or(DEFAULT_INTERVAL_MS)
 }
 
 /// The two timestamps of one render pass.
