@@ -2052,6 +2052,32 @@ fn the_status_bar_says_the_encoding_of_the_file() {
 }
 
 #[test]
+fn a_text_that_the_encoding_cannot_hold_is_not_written() {
+    let directory = scratch_dir("gbk-cannot-hold");
+    let file = directory.join("main.txt");
+    // The bytes of "你好" in GBK.
+    let bytes = vec![0xC4, 0xE3, 0xBA, 0xC3];
+    fs::write(&file, &bytes).unwrap();
+
+    let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
+    // GBK has no emoji, and the file is not written with one in it.
+    app.editor_mut().insert("\u{1F600}").unwrap();
+    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    app.save_tab(tab);
+
+    assert!(
+        app.status.as_deref().is_some_and(|said| said.contains("GBK")),
+        "the editor says what the file is written in: {:?}",
+        app.status
+    );
+    assert_eq!(
+        fs::read(&file).unwrap(),
+        bytes,
+        "the file is left alone: nothing is written that the file cannot hold"
+    );
+}
+
+#[test]
 fn the_setting_of_the_encoding_is_written_down_and_read_back() {
     let mut app = app_with_body("one\n");
     let directory = scratch_dir("encoding-setting-written");

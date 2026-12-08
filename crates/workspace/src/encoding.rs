@@ -113,13 +113,13 @@ impl Encoding {
             Encoding::Utf8Bom => "utf8bom",
             Encoding::Utf16Le => "utf16le",
             Encoding::Utf16Be => "utf16be",
-            Encoding::Latin1 => "latin1",
+            Encoding::Latin1 => "iso88591",
             Encoding::Windows1252 => "windows1252",
             Encoding::Gbk => "gbk",
-            Encoding::ShiftJis => "shift_jis",
-            Encoding::Big5 => "big5",
-            Encoding::EucJp => "euc-jp",
-            Encoding::EucKr => "euc-kr",
+            Encoding::ShiftJis => "shiftjis",
+            Encoding::Big5 => "cp950",
+            Encoding::EucJp => "eucjp",
+            Encoding::EucKr => "euckr",
         }
     }
 
@@ -136,12 +136,12 @@ impl Encoding {
             "utf16le" | "utf_16_le" => Encoding::Utf16Le,
             "utf16be" | "utf_16_be" => Encoding::Utf16Be,
             "latin1" | "iso88591" | "iso_8859_1" => Encoding::Latin1,
-            "windows1252" | "cp1252" => Encoding::Windows1252,
+            "windows1252" | "windows_1252" | "cp1252" => Encoding::Windows1252,
             "gbk" | "gb2312" | "cp936" => Encoding::Gbk,
-            "shift_jis" | "sjis" | "cp932" => Encoding::ShiftJis,
-            "big5" | "cp950" => Encoding::Big5,
-            "euc_jp" | "eucjp" => Encoding::EucJp,
-            "euc_kr" | "euckr" | "cp949" => Encoding::EucKr,
+            "shiftjis" | "shift_jis" | "sjis" | "cp932" => Encoding::ShiftJis,
+            "big5" | "cp950" | "big5hkscs" => Encoding::Big5,
+            "eucjp" | "euc_jp" => Encoding::EucJp,
+            "euckr" | "euc_kr" | "cp949" => Encoding::EucKr,
             _ => return None,
         })
     }
@@ -162,13 +162,13 @@ impl Encoding {
             ("utf8bom", "UTF-8 with a byte-order mark"),
             ("utf16le", "UTF-16 (little endian)"),
             ("utf16be", "UTF-16 (big endian)"),
-            ("gbk", "GBK（中文）"),
-            ("shift_jis", "Shift_JIS（日文）"),
-            ("big5", "Big5（繁体中文）"),
-            ("euc-jp", "EUC-JP"),
-            ("euc-kr", "EUC-KR（韩文）"),
+            ("gbk", "GBK（简体中文）"),
+            ("shiftjis", "Shift_JIS（日文）"),
+            ("cp950", "Big5（繁体中文）"),
+            ("eucjp", "EUC-JP（日文）"),
+            ("euckr", "EUC-KR（韩文）"),
             ("windows1252", "Windows-1252（西欧）"),
-            ("latin1", "单字节（每个字节一个字符）"),
+            ("iso88591", "Latin-1（每个字节一个字符）"),
         ]
     }
 
@@ -185,9 +185,7 @@ impl Encoding {
         match self {
             Encoding::Utf8 | Encoding::Utf8Bom | Encoding::Utf16Le | Encoding::Utf16Be => true,
             Encoding::Latin1 => text.chars().all(|character| (character as u32) < 0x100),
-            Encoding::Windows1252 => {
-                text.chars().all(|character| windows_1252_holds(character))
-            }
+            Encoding::Windows1252 => text.chars().all(windows_1252_holds),
             other => {
                 let bytes = other.encode(text);
                 other.decode(&bytes) == text
@@ -278,6 +276,20 @@ impl Encoding {
         }
     }
 
+    /// Whether this encoding is one of the ones the Han text is written in.
+    ///
+    /// These are the encodings that cannot tell each other apart: the same
+    /// two bytes are a Chinese character in one of them and a different
+    /// Chinese character in the next. The Japanese one is not among them:
+    /// the kana of the Japanese text are a sign of their own, and the
+    /// detector can see them.
+    pub fn holds_han_text(&self) -> bool {
+        matches!(
+            self,
+            Encoding::Gbk | Encoding::Big5 | Encoding::EucJp | Encoding::EucKr
+        )
+    }
+
     /// The encoding of a file, when nobody says what it is.
     ///
     /// A byte-order mark is believed without question. A file that is valid
@@ -314,16 +326,36 @@ impl Encoding {
         if let Some(encoding) = chosen {
             return encoding;
         }
-        if let Some(encoding) = the_detector_says(bytes) {
-            return encoding;
-        }
-        // The detector could not tell, and what it says would be a Western
-        // encoding. On a machine whose own code page is a CJK one, the file
-        // is much more likely to be in that code page than in a Western one.
-        if let Some(encoding) = the_code_page_of_this_machine()
-            && encoding.reads_every_byte_of(bytes)
-        {
-            return encoding;
+        // The detector is asked, and only the encodings of Chinese, Japanese
+        // and Korean text are taken from it. The ones of a single byte are
+        // not: the editor has one of its own that loses nothing, and a
+        // Western file is read as that. A file the detector says is Western
+        // is a file whose bytes are one character each — the file opens, and
+        // the person sees what the bytes say.
+        if let Some(detected) = the_detector_says(bytes) {
+            // The machine's own code page breaks the tie when the detector
+            // has little to go on. The bytes of a short Chinese file read as
+            // Korean or as Big5 just as well as they read as Chinese, and
+            // the detector has nothing to tell them apart; the machine knows
+            // which one its own files are written in.
+            //
+            // The machine is asked **only** when the detector named one of
+            // the encodings of the Han text. A file the detector says is
+            // Japanese keeps its answer: the kana of the Japanese text tell
+            // it apart from the Chinese one, and the machine would only
+            // take that away. A file the detector says is Western stays
+            // Western as well: on a Chinese machine the code page would read
+            // a French file perfectly well, and turn it into Chinese.
+            if let Some(machine) = the_code_page_of_this_machine()
+                && machine != detected
+                && machine.holds_han_text()
+                && detected.holds_han_text()
+                && the_evidence_is_thin(bytes)
+                && machine.reads_every_byte_of(bytes)
+            {
+                return machine;
+            }
+            return detected;
         }
         // Nothing is known: every byte is a character. The file opens, and
         // the person sees what the bytes say.
@@ -502,6 +534,30 @@ fn windows_1252_of(character: char) -> u8 {
 /// written in.
 const THE_SAMPLE: usize = 32 * 1024;
 
+/// How many bytes of a file the detector needs before its word counts for
+/// more than the machine's own code page.
+///
+/// The detector counts characters and looks at how common they are. With a
+/// handful of characters there is nothing to count: the bytes of a short
+/// Chinese file read as Korean or as Big5 just as well as they read as
+/// Chinese, and the detector picks one of them at random. Six bytes are
+/// about three characters of Chinese text, and from there on the detector
+/// knows what it is looking at.
+const THE_BYTES_OF_EVIDENCE: usize = 6;
+
+/// Whether the file has too little in it for the detector to be trusted.
+///
+/// Only the bytes that are not plain ASCII are counted: they are the ones
+/// the detector has an opinion about.
+fn the_evidence_is_thin(bytes: &[u8]) -> bool {
+    let counted = bytes
+        .iter()
+        .take(THE_SAMPLE)
+        .filter(|byte| **byte >= 0x80)
+        .count();
+    counted < THE_BYTES_OF_EVIDENCE
+}
+
 /// What the detector says the file is written in.
 ///
 /// Only the encodings of Chinese, Japanese and Korean text are taken from
@@ -544,13 +600,13 @@ fn the_code_page_of_this_machine() -> Option<Encoding> {
         // Windows use, and so the one that the files of that machine are
         // written in.
         let code_page = unsafe { windows::Win32::Globalization::GetACP() };
-        return match code_page {
+        match code_page {
             936 => Some(Encoding::Gbk),
             932 => Some(Encoding::ShiftJis),
             950 => Some(Encoding::Big5),
             949 => Some(Encoding::EucKr),
             _ => None,
-        };
+        }
     }
     #[cfg(not(windows))]
     {
@@ -581,7 +637,9 @@ mod tests {
     fn in_gbk(text: &str) -> Vec<u8> {
         let mut encoder = encoding_rs::GBK.new_encoder();
         let mut bytes = Vec::with_capacity(room_for(&encoder, text.len()));
-        encoder.encode_from_utf8_to_vec_without_replacement(text, &mut bytes, true);
+        let (outcome, _) =
+            encoder.encode_from_utf8_to_vec_without_replacement(text, &mut bytes, true);
+        assert_eq!(outcome, EncoderResult::InputEmpty, "the text fits in GBK");
         bytes
     }
 
@@ -589,52 +647,58 @@ mod tests {
     fn in_shift_jis(text: &str) -> Vec<u8> {
         let mut encoder = encoding_rs::SHIFT_JIS.new_encoder();
         let mut bytes = Vec::with_capacity(room_for(&encoder, text.len()));
-        encoder.encode_from_utf8_to_vec_without_replacement(text, &mut bytes, true);
+        let (outcome, _) =
+            encoder.encode_from_utf8_to_vec_without_replacement(text, &mut bytes, true);
+        assert_eq!(outcome, EncoderResult::InputEmpty, "the text fits in Shift_JIS");
         bytes
     }
 
     #[test]
-    fn what_the_detector_says_about_real_texts() {
+    fn a_file_of_real_text_is_read_as_what_it_is_written_in() {
         let chinese = "这是一段普通的中文说明文字，用来说明文件里写的是什么。\
                        编码不对的时候，这些字就会变成一堆问号或者方块。";
         let japanese = "これは普通の日本語の文章です。ファイルの中身が utf8 でない\
                         ときは、文字がすべて質問符になってしまいます。";
         let korean = "이것은 일반적인 한국어 문장입니다. 파일의 인코딩이\
                        잘못되어 있으면 글자가 모두 물음표가 됩니다.";
-        let russian = "Это обычный русский текст для проверки определения\
-                       кодировки в редакторе.";
-        for (name, text) in [
-            ("chinese", chinese),
-            ("japanese", japanese),
-            ("korean", korean),
-            ("russian", russian),
-        ] {
-            for (encoding_name, standard) in [
-                ("gbk", encoding_rs::GBK),
-                ("shift_jis", encoding_rs::SHIFT_JIS),
-                ("euc_kr", encoding_rs::EUC_KR),
-                ("big5", encoding_rs::BIG5),
-                ("euc_jp", encoding_rs::EUC_JP),
-                ("windows_1252", encoding_rs::WINDOWS_1252),
-            ] {
-                let mut encoder = standard.new_encoder();
-                let mut bytes = Vec::with_capacity(room_for(&encoder, text.len()));
-                let (outcome, _) =
-                    encoder.encode_from_utf8_to_vec_without_replacement(text, &mut bytes, true);
-                if outcome != EncoderResult::InputEmpty {
-                    continue;
-                }
-                let mut detector = chardetng::EncodingDetector::new(
-                    chardetng::Iso2022JpDetection::Deny,
-                );
-                detector.feed(&bytes, true);
-                let said = detector.guess(None, chardetng::Utf8Detection::Deny);
-                println!(
-                    "{name} in {encoding_name} -> detector says {}",
-                    said.name()
-                );
-            }
-        }
+        // The detector knows these apart: there is enough text in them for
+        // it to see which characters are common.
+        assert_eq!(Encoding::detect(&in_gbk(chinese)), Encoding::Gbk);
+        assert_eq!(
+            Encoding::detect(&in_shift_jis(japanese)),
+            Encoding::ShiftJis
+        );
+        let mut encoder = encoding_rs::EUC_KR.new_encoder();
+        let mut bytes = Vec::with_capacity(room_for(&encoder, korean.len()));
+        let (outcome, _) =
+            encoder.encode_from_utf8_to_vec_without_replacement(korean, &mut bytes, true);
+        assert_eq!(outcome, EncoderResult::InputEmpty, "the text fits in EUC-KR");
+        assert_eq!(Encoding::detect(&bytes), Encoding::EucKr);
+    }
+
+    #[test]
+    fn a_short_chinese_file_is_read_as_gbk_on_a_chinese_machine() {
+        // The bytes of "你好" in GBK: two characters, and the detector has
+        // nothing to tell them apart from the Korean and the Big5 ones.
+        let bytes = vec![0xC4, 0xE3, 0xBA, 0xC3];
+        assert_eq!(
+            Encoding::detect(&bytes),
+            Encoding::Gbk,
+            "the machine's own code page breaks the tie"
+        );
+    }
+
+    #[test]
+    fn a_western_file_is_not_read_as_chinese() {
+        // The bytes of "café" in Latin-1, and a French sentence with more.
+        let bytes = vec![b'c', b'a', b'f', 0xE9, b' ', b'c', b'r', 0xE8, b'm', b'e'];
+        assert_eq!(
+            Encoding::detect(&bytes),
+            Encoding::Latin1,
+            "a file of the west stays a file of the west"
+        );
+        let latin = Encoding::Latin1.decode(&bytes);
+        assert_eq!(latin, "café crème");
     }
 
     #[test]

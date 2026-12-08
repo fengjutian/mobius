@@ -90,7 +90,7 @@
 | P0-4 | **「保存时删除行尾空格」是空开关** | 设置读进来了（`lib.rs:1636`）、设置页也显示了（`lib.rs:5419`），但保存路径 `lib.rs:3126` 直接写 `editor.text()` | ✅ 保存时真的裁；开关关着就不裁 | `vs/workbench/contrib/codeEditor/browser/saveParticipants.ts:58` |
 | P0-5 | **没有 Save As** | `Workspace::save_as` 定义在 `crates/workspace/src/lib.rs:305`，**零调用者** | ✅ `Ctrl+Shift+S` 另存为；另存后标签页改指新文件 | `vs/workbench/services/workingCopy/common/workingCopyFileService.ts` |
 | P0-6 | **冲突解决没有「比较/另存」** | `lib.rs:285` 文案只有「R 重新加载 · S 保留我的修改 · I 先不管」 | ✅ 冲突提示多两个键：**C 比较**（浮层双栏 diff）、**A 另存为** | `vs/workbench/contrib/files/browser/fileActions.ts:496` |
-| P0-7 | **非 UTF-8 文件直接打不开** | `crates/workspace/src/lib.rs:349` `decode_utf8` 只剥 UTF-8 BOM，其余报 `NotUtf8` | ✅ 认 UTF-8 / UTF-8 BOM / UTF-16 LE / UTF-16 BE，其余按 Latin-1 打开；保存时用同一个编码 | `vs/workbench/services/textfile/common/encoding.ts` |
+| P0-7 | **非 UTF-8 文件直接打不开** | `crates/workspace/src/lib.rs:349` `decode_utf8` 只剥 UTF-8 BOM，其余报 `NotUtf8` | ✅ 认 UTF-8 / UTF-8 BOM / UTF-16 LE / UTF-16 BE / Latin-1 / Windows-1252 / **GBK** / **Shift_JIS** / Big5 / EUC-JP / EUC-KR（`encoding_rs` + `chardetng`，本机代码页打破平局）；`files.encoding` 设置的名字与 VS Code 一样；保存时用同一个编码，装不下就拒绝写盘 | `vs/workbench/services/textfile/common/encoding.ts` |
 
 ## P1：打字时那半秒
 
@@ -249,11 +249,26 @@ VS Code 的光标重做是 Ctrl+Shift+U，本编辑器那个键给了「运行�
 
 - **另存为拒绝覆盖已存在的别的文件**（`WorkspaceError::AlreadyThere`）。这跟
   VS Code 的「弹窗问你要不要覆盖」不同——我们直接不覆盖，安全优先。
-- 编码识别是**手工**的：UTF-8 / UTF-8 BOM / UTF-16 LE BOM / UTF-16 BE BOM，
-  其余一律按 Latin-1 打开。**GBK、Shift-JIS 等没有覆盖**：那需要 charset
-  检测库，本轮没有引入新依赖。
-- Latin-1 装不下文本时**拒绝写盘**（`WorkspaceError::CannotBeWritten`），
-  绝不静默丢字。
+- 编码在 [workspace/src/encoding.rs](../crates/workspace/src/encoding.rs) 里，
+  用的是 Mozilla 的 `encoding_rs`（WHATWG 编解码表，Firefox 在用）加
+  `chardetng`（Firefox 用的那个检测器）。认的编码：
+  **UTF-8 / UTF-8 BOM / UTF-16 LE / UTF-16 BE / Latin-1 / Windows-1252 /
+  GBK / Shift_JIS / Big5 / EUC-JP / EUC-KR**。
+- 判断的顺序：**BOM 说了算** → 合法 UTF-8 就是 UTF-8 → **人指定的编码**
+  （`files.encoding`）→ 检测器 → Latin-1 兜底（每个字节一个字符，一个字都不丢）。
+- **本机的代码页在检测器证据不足时打破平局**：短文件里 GBK / Big5 /
+  EUC-KR 的字节互相读得通，检测器没有话说；中文 Windows 知道自己
+  的文件是 GBK 写的，就由它说了算。检测器说了**日语**（假名是特征）或
+  **西方文字**时不动——否则一台中文机器会把法文文件读成中文。
+- `files.encoding` 设置的**名字跟 VS Code 一样**（`gbk` / `shiftjis` /
+  `euckr` / `cp950` / `windows1252` / `iso88591` …），写给那个编辑器的
+  `settings.json` 在这里也能用。三层作用域：工作区 > 文件夹 > 用户。
+- 编码装不下文本时**拒绝写盘**（`WorkspaceError::CannotBeWritten`），
+  绝不静默丢字。文件**读出来再写回去还是同一段文字**才写。
+- 状态栏右边**写着当前文件是什么编码**；打开非 UTF-8 的文件时会说一句
+  「这个文件是用 GBK 写的：保存时还是用这个编码」。
+- **还没有** VS Code 的「以其他编码重新打开…」（`workbench.action.files.reopenWithEncoding`）：
+  猜错了只能改 `files.encoding` 再重新打开文件，没有一个一次性的、单文件的开关。
 - 回收站走 Windows 的 `SHFileOperationW` + `FOF_ALLOWUNDO`，并用
   `SHQueryRecycleBinW` 判断该盘有没有回收站，以便如实告诉用户「进了回收站」
   还是「永久删除」。非 Windows 平台回退为直接删除。

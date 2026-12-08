@@ -141,7 +141,18 @@ impl NativeApplication {
                 }
             }
             Err(error) => {
-                self.status = Some(format!("保存失败：{error}"));
+                // A file that cannot hold the text is not written, and the
+                // person is told what to do about it: the encoding is a
+                // setting, and the setting can be changed.
+                self.status = Some(match &error {
+                    codeweaver_workspace::WorkspaceError::CannotBeWritten { encoding, .. } => {
+                        format!(
+                            "保存失败：这个文件是 {} 写的，装不下现在的文字。改设置里的「文件编码」，或者把文件另存成 UTF-8。",
+                            encoding.name()
+                        )
+                    }
+                    _ => format!("保存失败：{error}"),
+                });
                 tracing::error!("could not save the document: {error}");
                 // The mistake is written down when the person allows it. The
                 // name of the file is not: what went wrong is enough.

@@ -82,7 +82,7 @@ pub const EOL: &str = "files.eol";
 ///
 /// It is the name VS Code uses, so a `settings.json` written for that editor
 /// works here too. The value is the name of the encoding — `gbk`,
-/// `shift_jis` — or `auto`, which means that the editor works it out from
+/// `shiftjis` — or `auto`, which means that the editor works it out from
 /// the file itself.
 pub const ENCODING: &str = "files.encoding";
 
@@ -945,7 +945,7 @@ mod tests {
         );
         // The name is the one VS Code uses, so a settings file written for
         // that editor works here too.
-        let layer = settings(&[(ENCODING, "shift_jis")]);
+        let layer = settings(&[(ENCODING, "shiftjis")]);
         assert_eq!(
             layer.encoding().expect("the encoding is read"),
             Some(Encoding::ShiftJis)
