@@ -231,7 +231,7 @@ impl NativeApplication {
     pub(crate) fn drag_body(&mut self, scale_factor: f64) {
         // The box of text that is being pulled: the corner that moves follows
         // the pointer, and every line of the box takes the same columns.
-        if self.drag_a_column_box(scale_factor) {
+        if self.drag_a_column_box(self.window_size(scale_factor)) {
             return;
         }
         if self.layout_state.minimap_drag.is_some() && let Some(cursor) = self.cursor {

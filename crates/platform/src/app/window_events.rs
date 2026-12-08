@@ -180,7 +180,7 @@ impl NativeApplication {
         // brings the tip of the thing it is on. The window wakes up every
         // hundred milliseconds anyway, and that is when the question is
         // asked.
-        self.remember_where_the_pointer_rests(point, scale_factor);
+        self.remember_where_the_pointer_rests(point, size);
         window.request_redraw();
     }
 
@@ -188,8 +188,8 @@ impl NativeApplication {
     ///
     /// The hover is asked for when the pointer has not moved for a moment:
     /// the person is looking at something, and the tip of it is wanted.
-    fn remember_where_the_pointer_rests(&mut self, point: Point, scale_factor: f64) {
-        match self.the_place_under_the_pointer(point, scale_factor) {
+    fn remember_where_the_pointer_rests(&mut self, point: Point, size: Size) {
+        match self.the_place_under_the_pointer(point, size) {
             Some((offset, local)) => {
                 // The pointer is at the same place as before: the moment it
                 // stopped there is the one that was remembered.
@@ -300,7 +300,7 @@ impl NativeApplication {
             // pointer is, the way it does in VS Code on the machines that
             // have a middle button.
             if let Some(cursor) = self.cursor {
-                self.paste_at_the_pointer(cursor, window.scale_factor());
+                self.paste_at_the_pointer(cursor, size);
             }
             window.request_redraw();
         } else if button == MouseButton::Right && state == ElementState::Pressed {
@@ -313,7 +313,7 @@ impl NativeApplication {
                 // not open one, the text of the document has one, the way it
                 // has in VS Code.
                 if self.explorer_state.explorer_menu.is_none() {
-                    self.press_editor_context_menu(window.scale_factor());
+                    self.press_editor_context_menu(size);
                 }
             }
             window.request_redraw();

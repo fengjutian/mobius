@@ -440,9 +440,8 @@ impl NativeApplication {
     /// VS Code. The column that was pointed at takes the keyboard, so that
     /// the commands of the menu act on the document that was pointed at and
     /// not on another one.
-    pub(crate) fn press_editor_context_menu(&mut self, scale_factor: f64) -> bool {
+    pub(crate) fn press_editor_context_menu(&mut self, size: Size) -> bool {
         let Some(cursor) = self.cursor else { return false; };
-        let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
         let Some(column) = layout.column_at(cursor) else {
             self.panels_state.editor_menu = None;
@@ -1782,9 +1781,8 @@ impl NativeApplication {
     pub(crate) fn the_place_under_the_pointer(
         &self,
         cursor: Point,
-        scale_factor: f64,
+        size: Size,
     ) -> Option<(usize, Point)> {
-        let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
         let column = layout.column_at(cursor)?;
         if column != self.groups.active() {
@@ -1834,11 +1832,10 @@ impl NativeApplication {
     ///
     /// 动的是那个跟着指针走的角：每一行都取同样的几列，框就这么大了。拉完
     /// 之后框还在，人还可以用键盘接着改它。
-    pub(crate) fn drag_a_column_box(&mut self, scale_factor: f64) -> bool {
+    pub(crate) fn drag_a_column_box(&mut self, size: Size) -> bool {
         let Some(cursor) = self.cursor else {
             return false;
         };
-        let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
         let Some(column) = layout.column_at(cursor) else {
             return false;
@@ -2134,8 +2131,7 @@ impl NativeApplication {
     ///
     /// 中键走这条路：VS Code 在有中键的机器上把剪贴板里的东西贴到指针指着的
     /// 地方，而不是贴到光标那里。光标先走到指针那儿，文字才贴在那里。
-    pub(crate) fn paste_at_the_pointer(&mut self, cursor: Point, scale_factor: f64) {
-        let size = self.window_size(scale_factor);
+    pub(crate) fn paste_at_the_pointer(&mut self, cursor: Point, size: Size) {
         let layout = self.window_layout(size);
         let Some(column) = layout.column_at(cursor) else { return; };
         let Some(place) = layout.columns.get(column) else { return; };

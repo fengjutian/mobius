@@ -1226,9 +1226,16 @@ mod tests {
     #[test]
     fn the_stepping_keys_are_not_taken_anymore() {
         let mut app = NativeApplication::new(None).expect("the application starts");
-        app.modifiers = ModifiersState::SHIFT;
 
-        assert!(!app.handle_debug_key(&named(NamedKey::F10)));
-        assert!(!app.handle_debug_key(&named(NamedKey::F11)));
+        // F8 是单步跳过，F11 是单步进去：它们是命令表里的命令，不再是调试器
+        // 写死的键。
+        assert_eq!(
+            app.command_of_the_key(&named(NamedKey::F8)),
+            Some("debug.stepOver".to_owned())
+        );
+        assert_eq!(
+            app.command_of_the_key(&named(NamedKey::F11)),
+            Some("debug.stepInto".to_owned())
+        );
     }
 }

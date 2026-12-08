@@ -14336,3 +14336,168 @@ fn the_limits_of_the_modules_cannot_be_loosened_by_the_settings() {
     assert_eq!(limits.cpu_budget, defaults.cpu_budget);
     assert_eq!(limits.memory_bytes, defaults.memory_bytes);
 }
+#[test]
+fn the_keys_of_vs_code_are_the_keys_of_this_editor() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+
+    // The two panels of the bottom take the keys VS Code gives them.
+    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    assert_eq!(
+        app.command_of_the_key(&character("m")),
+        Some("view.problemsPanel".to_owned())
+    );
+    assert_eq!(
+        app.command_of_the_key(&character("u")),
+        Some("view.outputPanel".to_owned())
+    );
+    // Ctrl+Shift+T brings back the tab that was closed.
+    assert_eq!(
+        app.command_of_the_key(&character("t")),
+        Some("workbench.reopenClosedTab".to_owned())
+    );
+    // Ctrl+Shift+L puts a caret at the end of every line.
+    assert_eq!(
+        app.command_of_the_key(&character("l")),
+        Some("editor.insertCursorAtEndOfEachLine".to_owned())
+    );
+    // Ctrl+` opens the terminal, the way it does in VS Code.
+    app.modifiers = ModifiersState::CONTROL;
+    assert_eq!(
+        app.command_of_the_key(&character("`")),
+        Some("terminal.toggle".to_owned())
+    );
+    // Ctrl+G asks for the line to go to, Ctrl+Enter opens a line below.
+    assert_eq!(
+        app.command_of_the_key(&character("g")),
+        Some("editor.gotoLine".to_owned())
+    );
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::Enter)),
+        Some("editor.insertLineBelow".to_owned())
+    );
+    // The keys of the debugger: F5 goes on, F8 goes over, F11 goes in.
+    app.modifiers = ModifiersState::default();
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F5)),
+        Some("debug.start".to_owned())
+    );
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F8)),
+        Some("debug.stepOver".to_owned())
+    );
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F11)),
+        Some("debug.stepInto".to_owned())
+    );
+    // Shift+F11 goes out of the call, Shift+F5 ends the debugging.
+    app.modifiers = ModifiersState::SHIFT;
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F11)),
+        Some("debug.stepOut".to_owned())
+    );
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F5)),
+        Some("debug.stop".to_owned())
+    );
+}
+
+#[test]
+fn ctrl_enter_opens_a_line_under_the_caret() {
+    let path = scratch("insert-line-below.txt");
+    fs::write(&path, "one\ntwo\n").unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::Enter)));
+
+    // The line is not cut in two: a new empty line is below it, the way it
+    // is in VS Code.
+    assert_eq!(app.editor().text(), "one\n\ntwo\n");
+    assert_eq!(app.editor().caret().0, 4);
+}
+
+#[test]
+fn ctrl_shift_enter_opens_a_line_above_the_caret() {
+    let path = scratch("insert-line-above.txt");
+    fs::write(&path, "one\ntwo\n").unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+    app.editor_mut().set_carets(&[TextOffset(4)]);
+
+    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::Enter)));
+
+    assert_eq!(app.editor().text(), "one\n\ntwo\n");
+}
+
+#[test]
+fn the_right_button_of_the_editor_opens_a_menu_of_what_can_be_done() {
+    let path = scratch("editor-menu.txt");
+    fs::write(&path, "one\ntwo\n").unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+    let size = Size::new(1280.0, 800.0);
+    let layout = app.window_layout(size);
+    let body = layout
+        .columns
+        .get(0)
+        .expect("there is a column")
+        .body;
+    app.cursor = Some(Point {
+        x: body.origin.x + 20.0,
+        y: body.origin.y + 10.0,
+    });
+
+    assert!(app.press_editor_context_menu(size), "the menu opens");
+    let menu = app
+        .panels_state
+        .editor_menu
+        .as_ref()
+        .expect("the menu of the editor is open");
+
+    // The menu gives the name of the command, and the command is run the way
+    // every other command is run.
+    let action = menu.selected();
+    assert_eq!(action.command(), "editor.cut");
+}
+
+#[test]
+fn the_files_that_were_opened_lately_are_listed() {
+    let path = scratch("recent-file.txt");
+    fs::write(&path, "one\n").unwrap();
+    let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
+
+    assert!(app.run_named_command("file.openRecent"));
+    let list = app
+        .panels_state
+        .list_box
+        .as_ref()
+        .expect("the list of the recent files is open");
+    assert_eq!(list.items().len(), 1);
+    assert!(list.items()[0].title.contains("recent-file.txt"), "got {list:?}");
+
+    // The file that is picked is opened.
+    app.handle_list_box_key(&named(NamedKey::Enter));
+    assert_eq!(app.editor().text(), "one\n");
+}
+
+#[test]
+fn a_file_can_be_read_with_another_encoding() {
+    let path = scratch("gbk.txt");
+    // The two characters "你好", written the way GBK writes them.
+    fs::write(&path, [0xC4, 0xE3, 0xBA, 0xC3]).unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+
+    // The list of the encodings opens.
+    assert!(app.run_named_command("file.reopenWithEncoding"));
+    assert!(
+        app.panels_state.list_box.is_some(),
+        "the list of the encodings is open"
+    );
+
+    // The GBK is picked: the choices start with "auto", and GBK is the sixth.
+    for _ in 0..5 {
+        app.handle_list_box_key(&named(NamedKey::ArrowDown));
+    }
+    app.handle_list_box_key(&named(NamedKey::Enter));
+
+    assert_eq!(app.editor().text(), "你好");
+}

@@ -376,12 +376,10 @@ impl Editor {
 
     /// 在光标所在的那一行下面插一行。
     ///
-    /// 这一行在光标处被切开：光标前的文字留在原行，光标后的文字搬到新行
-    /// 去。新行照抄原来那一行的缩进，所以写出来的代码还是原来的样子，
-    /// 光标站在新行的末尾。
+    /// VS Code 的做法是：在那一行的末尾按一次回车。文字不被切开——光标前面的
+    /// 东西留在原行，后面没有东西了——新行是空的，只有照抄过来的缩进。
     ///
-    /// 每一个光标都对自己的那一行做这件事，整件事是文本的一次变化：一次撤销
-    /// 就把它们全拿回来。
+    /// 每一个光标都要一行，整件事是文本的一次变化：一次撤销就把它们全拿回来。
     pub fn insert_line_below(&mut self) -> Result<(), ApplyError> {
         let (edits, carets) = self.the_lines_below_the_carets();
         if edits.is_empty() {
@@ -394,11 +392,13 @@ impl Editor {
 
     /// 在光标所在的那一行上面插一行。
     ///
-    /// 原来那一行整个往下挪，文字和缩进都不变，新行照抄它的缩进。光标站在
-    /// 新行的末尾，也就是缩进后面，那儿正是人想写上一行的地方。
+    /// 原来那一行整个往下挪，文字一个字也不动，新行是空的，只有照抄过来的
+    /// 缩进——抄的是上面那一行的缩进，和 VS Code 一样。
     ///
-    /// 每一个光标都对自己的那一行做这件事，整件事是文本的一次变化：一次撤销
-    /// 就把它们全拿回来。
+    /// 第一行是例外：VS Code 在最上面插一行的时候光标不动，因为它没有上面
+    /// 那一行可以照抄。这里也是不动。
+    ///
+    /// 每一个光标都要一行，整件事是文本的一次变化：一次撤销就把它们全拿回来。
     pub fn insert_line_above(&mut self) -> Result<(), ApplyError> {
         let (edits, carets) = self.the_lines_above_the_carets();
         if edits.is_empty() {
@@ -411,8 +411,8 @@ impl Editor {
 
     /// 在每一个光标下面放一行的那些改动，以及跟着这些改动走的那些光标。
     ///
-    /// 光标是在这里算出来的，不交给改动去算：新行的末尾不是改动的末尾，
-    /// 光标后面的文字跟着一起下来了。
+    /// 改动落在那一行的末尾：行尾多出一行，空的，只有缩进。文字没有被切开，
+    /// 这是 VS Code 的做法——那一行里的东西都留在原行。
     fn the_lines_below_the_carets(&self) -> (Vec<(Range<TextOffset>, String)>, Vec<TextOffset>) {
         let mut edits = Vec::new();
         let mut carets = Vec::new();
@@ -423,23 +423,16 @@ impl Editor {
             let range = self.buffer.line_range(line);
             let text = self.buffer.slice(range.clone());
             let indent = self.indent_of_the_line(line);
-            // 这一行在每一个光标处被切开，光标之间的那些段落就成了各自的行。
-            let mut bounds = Vec::with_capacity(offsets.len() + 2);
-            bounds.push(0usize);
-            for offset in &offsets {
-                bounds.push(offset.0 - range.start.0);
-            }
-            bounds.push(text.len());
-
+            // 每一个光标都要一行：行尾多一行，空的，只有照抄过来的缩进。
             let mut new_text = String::new();
-            new_text.push_str(&text[bounds[0]..bounds[1]]);
+            new_text.push_str(&text);
             let mut ends = Vec::with_capacity(offsets.len());
-            for piece in 1..=offsets.len() {
+            for _ in &offsets {
                 new_text.push('\n');
                 new_text.push_str(&indent);
-                new_text.push_str(&text[bounds[piece]..bounds[piece + 1]]);
                 ends.push(new_text.len());
             }
+            // 光标站在新行缩进后面：那正是人想写下一行的地方。
             for end in ends {
                 let caret = range.start.0 as isize + shift + end as isize;
                 carets.push(TextOffset(caret as usize));
@@ -452,24 +445,43 @@ impl Editor {
 
     /// 在每一个光标上面放一行的那些改动，以及跟着这些改动走的那些光标。
     ///
-    /// 新行放在原行的前面，原行的文字一个字也不动，只是往下挪了。
+    /// 新行放在原行的前面，原行的文字一个字也不动，只是往下挪了。改动的
+    /// 位置是上面那一行的末尾：VS Code 就是在那一行的末尾按的回车。
     fn the_lines_above_the_carets(&self) -> (Vec<(Range<TextOffset>, String)>, Vec<TextOffset>) {
         let mut edits = Vec::new();
         let mut carets = Vec::new();
         let mut shift = 0isize;
         for (line, offsets) in self.the_lines_of_the_carets() {
-            let range = self.buffer.line_range(line);
+            if line == 0 {
+                // 最上面那一行：上面没有行可以照抄，VS Code 在这儿放一个空行，
+                // 光标不动。这里也是不动：光标只是往后挪了那么多个字节。
+                let mut new_text = String::new();
+                for _ in &offsets {
+                    new_text.push('\n');
+                }
+                for offset in &offsets {
+                    let caret = offset.0 as isize + shift + offsets.len() as isize;
+                    carets.push(TextOffset(caret as usize));
+                }
+                shift += new_text.len() as isize;
+                edits.push((TextOffset(0)..TextOffset(0), new_text));
+                continue;
+            }
+            let above = line - 1;
+            let range = self.buffer.line_range(above);
             let text = self.buffer.slice(range.clone());
-            let indent = self.indent_of_the_line(line);
+            // The indentation of the new line is the one of the line above:
+            // VS Code presses the enter key at the end of that line.
+            let indent = self.indent_of_the_line(above);
             let mut new_text = String::new();
+            new_text.push_str(&text);
             let mut ends = Vec::with_capacity(offsets.len());
             for _ in &offsets {
-                new_text.push_str(&indent);
                 new_text.push('\n');
-                // 光标站在新行缩进后面，也就是那行换行符的前面。
-                ends.push(new_text.len() - 1);
+                new_text.push_str(&indent);
+                ends.push(new_text.len());
             }
-            new_text.push_str(&text);
+            // 光标站在新行缩进后面：那正是人想写上一行的地方。
             for end in ends {
                 let caret = range.start.0 as isize + shift + end as isize;
                 carets.push(TextOffset(caret as usize));
@@ -1786,10 +1798,12 @@ mod tests {
     }
 
     #[test]
-    fn a_line_below_the_caret_is_cut_at_the_caret() {
+    fn a_line_below_the_caret_is_a_new_empty_line() {
+        // VS Code presses the enter key at the end of the line: the text of
+        // the line is not cut in two.
         let mut editor = editor_with("one two three", 4);
         editor.insert_line_below().expect("the line goes in");
-        assert_eq!(editor.text(), "one \ntwo three");
+        assert_eq!(editor.text(), "one two three\n");
         assert_eq!(editor.caret(), TextOffset(14));
     }
 
@@ -1797,7 +1811,7 @@ mod tests {
     fn the_new_line_takes_the_indentation_of_the_line_it_came_from() {
         let mut editor = editor_with("    one two", 8);
         editor.insert_line_below().expect("the line goes in");
-        assert_eq!(editor.text(), "    one \n    two");
+        assert_eq!(editor.text(), "    one two\n    ");
         assert_eq!(editor.caret(), TextOffset(16));
     }
 
@@ -1810,11 +1824,11 @@ mod tests {
     }
 
     #[test]
-    fn the_selected_text_is_split_over_the_two_lines() {
+    fn the_selected_text_is_left_alone() {
         let mut editor = Editor::new("one two");
         editor.select_range(TextOffset(4), TextOffset(5));
         editor.insert_line_below().expect("the line goes in");
-        assert_eq!(editor.text(), "one t\nwo");
+        assert_eq!(editor.text(), "one two\n");
         assert_eq!(editor.caret(), TextOffset(8));
     }
 
@@ -1827,10 +1841,20 @@ mod tests {
     }
 
     #[test]
-    fn the_new_line_above_takes_the_indentation_of_the_line_below_it() {
+    fn the_first_line_gets_a_blank_line_above_it_and_the_caret_stays() {
+        // VS Code has no line above the first one to take the indentation
+        // from, so the caret does not move.
         let mut editor = editor_with("    one\ntwo", 4);
         editor.insert_line_above().expect("the line goes in");
-        assert_eq!(editor.text(), "    \n    one\ntwo");
+        assert_eq!(editor.text(), "\n    one\ntwo");
+        assert_eq!(editor.caret(), TextOffset(5));
+    }
+
+    #[test]
+    fn the_new_line_above_takes_the_indentation_of_the_line_above_it() {
+        let mut editor = editor_with("one\n    two", 8);
+        editor.insert_line_above().expect("the line goes in");
+        assert_eq!(editor.text(), "one\n\n    two");
         assert_eq!(editor.caret(), TextOffset(4));
     }
 
@@ -1849,7 +1873,7 @@ mod tests {
         editor.set_selection_ranges(&[TextOffset(3)..TextOffset(3), TextOffset(7)..TextOffset(7)]);
         editor.insert_line_above().expect("the lines go in");
         assert_eq!(editor.text(), "\none\n\ntwo\n");
-        assert_eq!(editor.carets(), vec![TextOffset(0), TextOffset(5)]);
+        assert_eq!(editor.carets(), vec![TextOffset(4), TextOffset(5)]);
     }
 
     #[test]
