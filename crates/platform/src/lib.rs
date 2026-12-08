@@ -950,6 +950,15 @@ pub struct LanguageState {
     hover_pending: bool,
     /// The hover text shown beside the caret.
     hover: Option<String>,
+    /// 指针停在文字上的地方：停下的时刻、那个地方和那个地方在正文里的位置。
+    ///
+    /// 悬浮提示是自己出来的：指针在文字上停住不动，编辑器就去问服务器指针
+    /// 下面是什么。VS Code 也是这样做的。
+    hover_resting_at: Option<(Instant, usize, Point)>,
+    /// 已经问过悬浮提示的那个地方：同一个地方不再问第二次。
+    hover_asked_at: Option<usize>,
+    /// 悬浮提示画在哪里：指针问的和光标问的不是同一个地方。
+    hover_point: Option<Point>,
     /// The question about the word at the caret that is on its way.
     ///
     /// The document and the word are kept, so that the answer can be matched

@@ -1395,7 +1395,21 @@ impl NativeApplication {
         true
     }
 
+    /// Asks the server what is under the caret.
+    ///
+    /// The answer is drawn beside the caret: the person asked for it, so it
+    /// is about the place the caret is in.
     pub(crate) fn request_hover(&mut self) {
+        let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
+        self.request_the_hover_at(caret, None);
+    }
+
+    /// Asks the server what is under a place of the text.
+    ///
+    /// The place is a byte in the text. The point says where the answer is to
+    /// be drawn: the pointer that asked for it, when it was the pointer that
+    /// asked, and the caret when it was the key.
+    pub(crate) fn request_the_hover_at(&mut self, offset: usize, point: Option<Point>) {
         if self.language_state.navigation_request.is_some() || self.language_state.hover_pending {
             self.status = Some("上一个语言请求还没有返回".to_owned());
             return;
@@ -1406,7 +1420,7 @@ impl NativeApplication {
         };
         let position = lsp::position_of(
             self.panes[front_tab(&self.groups)].editor.buffer(),
-            self.panes[front_tab(&self.groups)].editor.caret().0,
+            offset,
         );
         let Some(server) = self.language_state.server.as_ref() else {
             self.status = Some("没有语言服务器，无法显示悬浮提示".to_owned());
@@ -1414,7 +1428,11 @@ impl NativeApplication {
         };
         let params = serde_json::json!({ "textDocument": { "uri": uri }, "position": position });
         match server.request("textDocument/hover", params) {
-            Ok(()) => { self.language_state.hover_pending = true; self.language_state.hover = None; }
+            Ok(()) => {
+                self.language_state.hover_pending = true;
+                self.language_state.hover = None;
+                self.language_state.hover_point = point;
+            }
             Err(error) => self.status = Some(format!("语言服务器请求失败：{error}")),
         }
     }

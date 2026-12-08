@@ -349,6 +349,15 @@ impl EditorView {
         self.built = built;
     }
 
+    /// The place in the text that is under a point of the body.
+    ///
+    /// The answer is the byte in the text, and `None` when the point is not
+    /// on the text. The mouse asks this: the pointer says what it is on, and
+    /// that is what the server is asked about.
+    pub fn offset_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.layout.hit_position(x, y).map(|position| position.offset)
+    }
+
     /// Places the caret at a point and starts a drag from there.
     ///
     /// With `add` the caret is added to the ones that are already there
