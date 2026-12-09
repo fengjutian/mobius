@@ -299,6 +299,7 @@ impl NativeApplication {
             "workbench.developerPanel" => self.open_developer_panel(),
             "view.activityBar" => self.focus_the_activity_bar(),
             "view.focusSidebar" => self.focus_the_sidebar(),
+            "view.focusFirstGroup" => self.focus_the_first_column(),
             "view.toggleSidebar" => {
                 if self.layout_state.sidebar.is_open() {
                     self.layout_state.sidebar.hide();

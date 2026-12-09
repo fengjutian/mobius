@@ -273,13 +273,13 @@ cargo run -p mobius-platform --example file_agent_check
 
 ## 文档大纲
 
-`Ctrl+Alt+T` 打开当前文档的大纲：服务器说的符号树（`textDocument/documentSymbol`）
+`Ctrl+Shift+O` 打开当前文档的大纲：服务器说的符号树（`textDocument/documentSymbol`）
 按层缩进列出来，回车跳到那儿。服务器没有这一项能力时，编辑器会说明白，
 不会拿自己猜的东西冒充大纲。
 
 ## 工作区符号
 
-`Ctrl+Shift+O` 在工作区里找符号。**服务器能找的时候找的是服务器**
+`Ctrl+T` 在工作区里找符号。**服务器能找的时候找的是服务器**
 （`workspace/symbol`）：在框里写的名字会送到服务器，服务器把找到的符号列出来。
 服务器不会找的时候，编辑器用自己的索引来列——那条路一直都在，没有被拿掉。
 

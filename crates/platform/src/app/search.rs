@@ -373,22 +373,27 @@ impl NativeApplication {
 
     /// Handles the keys of the panel that lists the symbols.
     ///
-    /// Ctrl+Shift+O opens the panel. While the panel is open it takes every
+    /// Ctrl+T opens the panel. While the panel is open it takes every
     /// key: nothing may happen behind it that the user cannot see.
     pub(crate) fn handle_symbol_panel_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some(mut panel) = self.search_state.symbol_panel.take() else {
-            // The panel is not open: Ctrl+Shift+O opens it.
+            // The panel is not open: Ctrl+T opens it.
             // A panel that takes every key does not open over another one.
             if self.a_modal_is_open() {
                 return false;
             }
-            if !(self.modifiers.control_key() && self.modifiers.shift_key()) {
+            // Only the bare Ctrl+T opens the panel: Ctrl+Shift+T brings back
+            // a tab that was closed, and that key must not be caught here.
+            if !self.modifiers.control_key()
+                || self.modifiers.shift_key()
+                || self.modifiers.alt_key()
+            {
                 return false;
             }
             let Some(letter) = key_letter(key) else {
                 return false;
             };
-            if letter.eq_ignore_ascii_case(&'o') {
+            if letter.eq_ignore_ascii_case(&'t') {
                 self.open_symbol_panel();
                 return true;
             }

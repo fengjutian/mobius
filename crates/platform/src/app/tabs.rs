@@ -814,6 +814,18 @@ impl NativeApplication {
             .is_some_and(|entry| entry.kind == TabKind::Scratch)
     }
 
+    /// 把键盘交给第一栏。
+    ///
+    /// VS Code 的 Ctrl+1 走这条路（`workbench.action.focusFirstEditorGroup`）：
+    /// 窗口分成几栏的时候，键盘回到最左边的那一栏。
+    pub(crate) fn focus_the_first_column(&mut self) {
+        let Some(front) = self.groups.front_of(0) else {
+            self.status = Some("第一栏里没有文件".to_owned());
+            return;
+        };
+        self.activate_tab(front);
+    }
+
     /// The place of the page of that kind, if it is open.
     pub(crate) fn page_tab(&self, kind: TabKind) -> Option<usize> {
         self.tabs_state.tabs.tabs().iter().position(|tab| tab.kind == kind)

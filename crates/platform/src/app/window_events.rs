@@ -644,7 +644,7 @@ impl NativeApplication {
             window.request_redraw();
             return true;
         }
-        // Ctrl+Shift+O opens the panel that lists the symbols of the
+        // Ctrl+T opens the panel that lists the symbols of the
         // project. While the panel is open it takes every key.
         if self.handle_symbol_panel_key(&event.logical_key.as_ref(), event.text.as_deref()) {
             window.request_redraw();

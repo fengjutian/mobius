@@ -134,8 +134,9 @@ $BOX_HEIGHT = 40.0
 # The virtual keys the check presses.
 $VK_CONTROL = 0x11
 $VK_SHIFT = 0x10
+$VK_ALT = 0x12
 $VK_A = 0x41
-$VK_R = 0x52
+$VK_P = 0x50
 $VK_RETURN = 0x0D
 $VK_ESCAPE = 0x1B
 $VK_BACKSPACE = 0x08
@@ -512,9 +513,9 @@ try {
         $inkFolderTwo = Count-Ink $before.Bitmap $folderTwo.Left $folderTwo.Top $folderTwo.Width $folderTwo.Height
         Write-Host "the second folder of the workspace: $inkFolderTwo pixels of ink"
 
-        # The command that adds a folder: Ctrl+Shift+A. It asks for the path
-        # of the folder in a box over the body of the document.
-        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_A
+        # The command that adds a folder: Ctrl+Alt+Shift+A. It asks for the
+        # path of the folder in a box over the body of the document.
+        Send-Chord @($VK_CONTROL, $VK_ALT, $VK_SHIFT) $VK_A
         Start-Sleep -Seconds 2
         Focus-Editor $handle
         $asking = Save-Window $handle $shotPicking
@@ -560,9 +561,17 @@ try {
             ($written -match 'gamma') `
             'the file on disk names the folder that was added'
 
-        # The command that takes a folder out: Ctrl+Shift+R. It lists the
-        # roots of the workspace in a box over the body of the document.
-        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_R
+        # The command that takes a folder out has no key of its own: the key
+        # it had is the one VS Code gives to the refactoring of the code. It
+        # is run from the panel of the commands, where the id of the
+        # command is written down: the name of it is Chinese and the keys
+        # of this check are letters. The command lists the roots of the
+        # workspace in a box over the body of the document.
+        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_P
+        Start-Sleep -Seconds 2
+        Send-Text 'workspace.removeFolder'
+        Start-Sleep -Seconds 2
+        Send-Key $VK_RETURN
         Start-Sleep -Seconds 2
         Focus-Editor $handle
         $picking = Save-Window $handle $shotPicking

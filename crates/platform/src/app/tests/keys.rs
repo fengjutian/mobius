@@ -327,6 +327,55 @@ fn the_keys_of_the_tabs_are_the_keys_of_vs_code() {
 
 
 #[test]
+fn the_keys_of_the_fourth_round_are_the_keys_of_vs_code() {
+    let registry = commands::default_registry();
+    for (id, key) in [
+        // The list of the files that were opened lately.
+        ("file.openRecent", "Ctrl+R"),
+        // The symbols of the whole project.
+        ("workspace.gotoSymbol", "Ctrl+T"),
+        // The symbols of the file in front.
+        ("editor.showOutline", "Ctrl+Shift+O"),
+        // The keyboard goes to the first column of the window.
+        ("view.focusFirstGroup", "Ctrl+1"),
+    ] {
+        let command = registry.get(id).expect("the command is in the table");
+        assert_eq!(command.key_text().as_deref(), Some(key), "the key of {id}");
+    }
+}
+
+
+#[test]
+fn the_key_of_the_recent_files_opens_the_list_of_them() {
+    let directory = scratch_dir("recent-files-key");
+    let file = directory.join("notes.txt");
+    fs::write(&file, "one\n").unwrap();
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    // The list is of the files that were opened during this session.
+    assert!(app.open_file(&file));
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&character("r")));
+
+    assert!(app.panels_state.list_box.is_some(), "the list of the files is open");
+}
+
+
+#[test]
+fn the_key_of_the_symbols_opens_the_panel_of_them() {
+    let directory = scratch_dir("symbols-key");
+    let file = directory.join("main.rs");
+    fs::write(&file, "fn first() {}\n").unwrap();
+    let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&character("t")));
+
+    assert!(app.search_state.symbol_panel.is_some(), "the panel of the symbols is open");
+}
+
+
+#[test]
 fn the_keys_of_the_third_round_are_the_keys_of_vs_code() {
     let registry = commands::default_registry();
     for (id, key) in [

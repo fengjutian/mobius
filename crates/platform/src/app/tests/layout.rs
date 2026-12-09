@@ -719,6 +719,19 @@ fn a_panel_does_not_open_over_another_one() {
 
 
 #[test]
+fn the_key_of_the_first_column_goes_to_the_first_column() {
+    let mut app = app_with_body("one\n");
+    app.split_right();
+    assert_eq!(app.groups.active(), 1, "the new column has the keyboard");
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&character("1")));
+
+    assert_eq!(app.groups.active(), 0, "the keyboard is in the first column");
+}
+
+
+#[test]
 fn the_panel_of_the_symbols_takes_the_keys_while_it_is_open() {
     let mut app = app_with_symbols("symbol-app-panel-keys");
     assert!(app.handle_symbol_panel_key(&character("s"), Some("s")));
@@ -738,14 +751,25 @@ fn the_escape_key_closes_the_panel_of_the_symbols() {
 #[test]
 fn the_panel_of_the_symbols_does_not_open_without_a_file() {
     let mut app = NativeApplication::new(None).expect("the application starts");
-    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
-    app.handle_symbol_panel_key(&character("o"), None);
+    app.modifiers = ModifiersState::CONTROL;
+    app.handle_symbol_panel_key(&character("t"), None);
     assert!(app.search_state.symbol_panel.is_none(), "no panel is opened");
     let said = app.status.clone().unwrap_or_default();
     assert!(
         said.contains("没有打开的文件"),
         "the reason is said out loud, got {said}"
     );
+}
+
+
+#[test]
+fn the_key_that_brings_back_a_closed_tab_is_not_the_key_of_the_symbols() {
+    let mut app = app_with_file("symbol-app-panel-closed-tab");
+    assert!(app.search_state.symbol_panel.is_none(), "no panel is open yet");
+    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let taken = app.handle_symbol_panel_key(&character("t"), None);
+    assert!(!taken, "the key is left to the command that brings the tab back");
+    assert!(app.search_state.symbol_panel.is_none(), "no panel is opened");
 }
 
 

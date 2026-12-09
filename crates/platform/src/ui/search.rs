@@ -1061,15 +1061,30 @@ pub fn draw_background(scene: &mut FrameScene, viewport: Rect, theme: &Palette) 
 /// boxes of the path and of the kinds of file are there when they are shown.
 const SIDEBAR_FIELD_HEIGHT: f32 = 28.0;
 const SIDEBAR_FIELD_INSET: f32 = 8.0;
+const SIDEBAR_CONTROL_HEIGHT: f32 = 24.0;
+const SIDEBAR_CONTROLS: [&str; 6] = ["Aa", "Ab", ".*", "替换", "路径", "类型"];
 
 pub fn sidebar_boxes_height(panel: &SearchPanel) -> f32 {
     2.0 * SIDEBAR_FIELD_INSET
         + SIDEBAR_FIELD_HEIGHT * panel.sidebar_field_count() as f32
         + BOX_GAP * (panel.sidebar_field_count().saturating_sub(1)) as f32
+        + BOX_GAP + SIDEBAR_CONTROL_HEIGHT
 }
 
 impl SearchPanel {
     pub fn press_sidebar_field(&mut self, area: Rect, point: Point) -> bool {
+        if area.contains(point)
+            && let Some(index) = sidebar_controls(area).iter().position(|bounds| bounds.contains(point))
+        {
+            if index == 3 {
+                self.replacing = !self.replacing;
+                self.focus = if self.replacing { SearchFocus::Replace } else { SearchFocus::Input };
+            } else {
+                let key = ["c", "w", "r", "", "p", "t"][index];
+                self.handle_key(&Key::Character(key), None, false, true);
+            }
+            return true;
+        }
         let focus = sidebar_fields(self, area)
             .into_iter()
             .find(|(_, _, bounds)| bounds.contains(point))
@@ -1083,6 +1098,17 @@ impl SearchPanel {
     fn sidebar_field_count(&self) -> usize {
         1 + usize::from(self.replacing) + usize::from(self.show_path) + usize::from(self.show_type)
     }
+}
+
+fn sidebar_controls(area: Rect) -> [Rect; 6] {
+    let y = area.origin.y + SIDEBAR_FIELD_INSET + SIDEBAR_FIELD_HEIGHT + BOX_GAP;
+    let width = ((area.size.width - 2.0 * SIDEBAR_FIELD_INSET) / SIDEBAR_CONTROLS.len() as f32).max(1.0);
+    std::array::from_fn(|index| Rect::new(
+        area.origin.x + SIDEBAR_FIELD_INSET + index as f32 * width,
+        y,
+        (width - 2.0).max(1.0),
+        SIDEBAR_CONTROL_HEIGHT,
+    ))
 }
 
 fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &str, Rect)> {
@@ -1107,7 +1133,8 @@ fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &str, Re
         .into_iter()
         .enumerate()
         .map(|(index, (focus, text))| {
-            let y = area.origin.y + SIDEBAR_FIELD_INSET + index as f32 * (SIDEBAR_FIELD_HEIGHT + BOX_GAP);
+            let controls = if index == 0 { 0.0 } else { SIDEBAR_CONTROL_HEIGHT + BOX_GAP };
+            let y = area.origin.y + SIDEBAR_FIELD_INSET + index as f32 * (SIDEBAR_FIELD_HEIGHT + BOX_GAP) + controls;
             (focus, text, Rect::new(x, y, width, SIDEBAR_FIELD_HEIGHT))
         })
         .collect()
@@ -1168,6 +1195,35 @@ pub fn draw_sidebar_boxes(
             scene.push_quad(Rect::new(field.origin.x + advance - offset, field.origin.y, 1.0, 18.0),
                 theme.window.editor_cursor_foreground, field_clip);
         }
+    }
+    let active = [
+        panel.is_case_sensitive(), panel.is_whole_word(), panel.is_regex(),
+        panel.is_replacing(), panel.show_path, panel.show_type,
+    ];
+    for ((label, bounds), active) in SIDEBAR_CONTROLS.into_iter()
+        .zip(sidebar_controls(area)).zip(active)
+    {
+        let Some(button_clip) = bounds.intersection(clip) else { continue; };
+        let background = if active { theme.window.focus_border } else { theme.window.input_border };
+        scene.push_quad(bounds, background, button_clip);
+        if !active {
+            scene.push_quad(
+                Rect::new(bounds.origin.x + 1.0, bounds.origin.y + 1.0,
+                    (bounds.size.width - 2.0).max(0.0), bounds.size.height - 2.0),
+                theme.window.input_background, button_clip,
+            );
+        }
+        let width = measurer.measure(label, 12.0).width;
+        scene.push_text(label, Rect::new(
+            bounds.origin.x + ((bounds.size.width - width) / 2.0).max(0.0),
+            bounds.origin.y + 3.0, width + 2.0, 18.0,
+        ), TextStyle {
+            clip: button_clip,
+            color: theme.window.input_foreground,
+            font_size: 12.0,
+            line_height: 18.0,
+            family: TextFamily::SansSerif,
+        });
     }
 }
 
@@ -2226,6 +2282,22 @@ mod tests {
     }
 
     #[test]
+    fn empty_sidebar_search_exposes_clickable_match_and_replace_controls() {
+        let mut panel = SearchPanel::new(Vec::new(), "");
+        let area = Rect::new(48.0, 58.0, 220.0, 600.0);
+        let controls = sidebar_controls(area);
+        for index in [0, 1, 2, 3, 4, 5] {
+            let origin = controls[index].origin;
+            assert!(panel.press_sidebar_field(area, Point { x: origin.x + 1.0, y: origin.y + 1.0 }));
+        }
+        assert!(panel.is_case_sensitive() && panel.is_whole_word() && panel.is_regex());
+        assert!(panel.is_replacing() && panel.show_path && panel.show_type);
+        let origin = controls[3].origin;
+        assert!(panel.press_sidebar_field(area, Point { x: origin.x + 1.0, y: origin.y + 1.0 }));
+        assert!(!panel.is_replacing());
+    }
+
+    #[test]
     fn the_box_of_the_kinds_of_file_can_be_pressed_in_the_side_bar() {
         let mut panel = SearchPanel::new(vec![PathBuf::from("C:\\project")], "needle");
         panel.handle_key(&character("t"), None, false, true);
@@ -2234,7 +2306,7 @@ mod tests {
         // The second box is the one of the kinds of file.
         let point = Point {
             x: 60.0,
-            y: area.origin.y + SIDEBAR_FIELD_INSET + SIDEBAR_FIELD_HEIGHT + BOX_GAP + 4.0,
+            y: sidebar_fields(&panel, area)[1].2.origin.y + 4.0,
         };
         assert!(panel.press_sidebar_field(area, point));
         assert_eq!(panel.focus(), SearchFocus::Type);

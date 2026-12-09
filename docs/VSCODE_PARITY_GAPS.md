@@ -85,6 +85,7 @@
 | 第 24 批 | K-1 F8/F10 键位纠正 · K-2 跳到下一个问题 · K-3 快速修复的键 · K-4 重构与快速修复分开 · K-5 删掉一个词 · K-6 一次改掉所有同名的地方 · K-7 Ctrl+Shift+R 让位 | ✅ 已补 |
 | 第 25 批 | L-1 下一个/上一个标签页 · L-2 切到上一个用过的文件 · L-3 Ctrl+0 让给侧栏 | ✅ 已补 |
 | 第 26 批 | N-1 Ctrl+A 全选 · N-2 Ctrl+Shift+A 块注释 · N-3 Ctrl+N 新建文件 · N-4 Ctrl+L 选中整行 · N-5 Shift+Alt+I 每行末尾加光标 | ✅ 已补 |
+| 第 27 批 | O-1 Ctrl+R 打开最近 · O-2 Ctrl+T 工作区符号 · O-3 Ctrl+Shift+O 文档大纲 · O-4 Ctrl+1 跳到第一栏 | ✅ 已补 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -256,6 +257,36 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 
 **没做的**：VS Code 的 **Alt+Z（自动换行开关）**本编辑器还没有「自动换行」这个能力
 （`editor.wordWrap` 现在还是不认识的用户设置），等自动换行做出来再说。
+
+---
+
+## 第 27 批：找东西的那几个键（2026-12-09）
+
+接着上一批的比对，又找出四个键：三个是「找东西」的入口，一个是把键盘送到某一栏。
+每个都对着 vendored 的 VS Code 源码核过。
+
+| # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
+|---|---|---|---|---|
+| O-1 | **「打开最近」没有键** | `file.openRecent` 在「没有键」的那张名单里——打开最近只能从菜单点 | ✅ **Ctrl+R** | `vs/workbench/browser/actions/windowActions.ts:302` |
+| O-2 | **工作区符号按的不是 VS Code 的键** | 那是 Ctrl+Shift+O | ✅ 改成 **Ctrl+T**（`workbench.action.showAllSymbols`「在工作区里找符号」） | `vs/workbench/contrib/search/browser/searchActionsSymbol.ts:32` |
+| O-3 | **文档大纲按的不是 VS Code 的键** | 那是 Ctrl+Alt+T | ✅ 改成 **Ctrl+Shift+O**（`editor.action.quickOutline`「在文件里找符号」） | `vs/editor/standalone/browser/quickAccess/standaloneGotoSymbolQuickAccess.ts:53` |
+| O-4 | **没有「把键盘交给某一栏」** | 窗口分成几栏以后，键盘回不去 | ✅ 新命令 **Ctrl+1** 把键盘交给**第一栏**（`workbench.action.focusFirstEditorGroup`；VS Code 这版的 Ctrl+2～Ctrl+9 没有键） | `vs/workbench/browser/parts/editor/editorActions.ts:299` |
+
+> 顺带修的四处（不做就会自相矛盾）：
+> ① **符号面板自己的快捷键也改了**。面板在 [app/search.rs](../crates/platform/src/app/search.rs)
+> 的 `handle_symbol_panel_key` 里自己认 Ctrl+Shift+O；不改的话，Ctrl+Shift+O 会先
+> 被面板拿走，「文档大纲」就永远轮不到。改成 Ctrl+T 之后，面板和命令表说的是
+> 同一件事。面板只吃**光秃秃的** Ctrl+T：Shift 或 Alt 按着都不算，否则
+> Ctrl+Shift+T（恢复关闭的标签页）会被面板抢走。
+> ② **两个窗口级验收脚本按的就是这些键**：[tools/symbol-check.ps1](../tools/symbol-check.ps1)
+> 按的 Ctrl+Shift+O 改成 Ctrl+T，[tools/lsp-outline-check.ps1](../tools/lsp-outline-check.ps1)
+> 按的 Ctrl+Alt+T 改成 Ctrl+Shift+O。脚本没改的话，CI 上这两个检查会红。
+> ③ README 里那两处键也改了（`Ctrl+Alt+T` / `Ctrl+Shift+O`）。
+> ④ [tools/workspace-roots-check.ps1](../tools/workspace-roots-check.ps1) 从第 24 批起
+> 就是坏的：它按 Ctrl+Shift+A 加文件夹（那一批这个键给了重构）、按 Ctrl+Shift+R 拿走
+> 文件夹（那一批这个键没了）。现在加文件夹按 Ctrl+Alt+Shift+A，拿走文件夹走命令面板
+> （Ctrl+Shift+P → `workspace.removeFolder` → 回车），和
+> [tools/command-check.ps1](../tools/command-check.ps1) 走的是同一条路。
 
 ---
 

@@ -635,8 +635,11 @@ fn the_commands_of_the_workbench() -> Vec<Command> {
         // The keyboard goes into the side bar: the tree of the files takes the
         // arrows from then on, the way it does in VS Code.
         command("view.focusSidebar", "把键盘交给侧栏", "视图", "ctrl+0", When::Always),
+        // The keyboard goes to the first column of the window. VS Code gives
+        // this key to the same thing (`workbench.action.focusFirstEditorGroup`).
+        command("view.focusFirstGroup", "把键盘交给第一栏", "视图", "ctrl+1", When::Always),
         command("view.splitRight", "向右分屏", "视图", "ctrl+\\", When::Always),
-    command("view.splitDown", "向下分屏", "视图", "ctrl+shift+\\", When::Always),
+        command("view.splitDown", "向下分屏", "视图", "ctrl+shift+\\", When::Always),
         // The two commands that move a tab into the column next to it. The
         // keys are the ones of the arrow, with the control key: the keys of
         // the arrows alone are the ones of the navigation.
@@ -722,10 +725,11 @@ fn the_commands_of_the_files() -> Vec<Command> {
         command("explorer.collapseAll", "折叠资源管理器中的文件夹", "文件", "ctrl+alt+shift+c", When::Always),
         command("explorer.newFile", "资源管理器：新建文件", "文件", "ctrl+alt+shift+n", When::Always),
         command("explorer.newFolder", "资源管理器：新建文件夹", "文件", "ctrl+alt+shift+f", When::Always),
-        // The two lists of the File menu: the files that were opened lately
-        // and the encodings a file can be read with. VS Code reaches them
-        // from the menu too, and gives them no key.
-        plain_command("file.openRecent", "打开最近…", "文件", When::Always),
+        // The list of the files that were opened lately. VS Code opens it
+        // with Ctrl+R (`workbench.action.openRecent`).
+        command("file.openRecent", "打开最近…", "文件", "ctrl+r", When::Always),
+        // The encodings a file can be read with: VS Code reaches that list
+        // from the menu too, and gives it no key.
         plain_command("file.reopenWithEncoding", "以其他编码重新打开…", "文件", When::HasFile),
     ]
 }
@@ -813,7 +817,9 @@ fn the_commands_of_the_text() -> Vec<Command> {
         // see the next problem.
         command("editor.nextProblem", "跳到下一个问题", "导航", "f8", When::HasFile),
         command("editor.previousProblem", "跳到上一个问题", "导航", "shift+f8", When::HasFile),
-        command("editor.showOutline", "显示文档大纲", "导航", "ctrl+alt+t", When::HasFile),
+        // The symbols of the file in front. VS Code opens that list with
+        // Ctrl+Shift+O (`editor.action.quickOutline`).
+        command("editor.showOutline", "显示文档大纲", "导航", "ctrl+shift+o", When::HasFile),
         command("editor.showHover", "显示悬浮提示", "导航", "ctrl+alt+h", When::HasFile),
         command("editor.signatureHelp", "显示签名提示", "导航", "ctrl+shift+space", When::HasFile),
         command("navigation.back", "返回上一个位置", "导航", "alt+arrowleft", When::Always),
@@ -929,7 +935,9 @@ fn the_commands_of_the_panels() -> Vec<Command> {
     vec![
         command("search.findInFiles", "在工程中搜索", "搜索", "ctrl+shift+f", When::Always),
         command("search.replaceInFiles", "在工程中替换", "搜索", "ctrl+shift+h", When::Always),
-        command("workspace.gotoSymbol", "在工作区里找符号", "搜索", "ctrl+shift+o", When::Always),
+        // The symbols of the whole project. VS Code opens that list with Ctrl+T
+        // (`workbench.action.showAllSymbols`).
+        command("workspace.gotoSymbol", "在工作区里找符号", "搜索", "ctrl+t", When::Always),
         // The terminal is opened with the key VS Code opens it with: the
         // key under the escape, which is the one the hand falls on when
         // the command line is wanted.
@@ -1382,9 +1390,8 @@ mod tests {
             // already says it: the command is only there for the panel of
             // the commands.
             "debug.continue",
-            // The two lists of the File menu have no key, the way they have
-            // none in VS Code either.
-            "file.openRecent",
+            // The list of the encodings has no key, the way it has none in
+            // VS Code either.
             "file.reopenWithEncoding",
             // Taking a folder out of the workspace has no key either: the
             // key it had is the one VS Code gives to the refactoring.

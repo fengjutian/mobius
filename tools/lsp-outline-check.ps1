@@ -115,8 +115,8 @@ $SWP_SHOWWINDOW = 0x0040
 
 # The virtual keys the check presses.
 $VK_CONTROL = 0x11
-$VK_ALT = 0x12
-$VK_T = 0x54
+$VK_SHIFT = 0x10
+$VK_O = 0x4F
 $VK_DOWN = 0x28
 $VK_RIGHT = 0x27
 $VK_RETURN = 0x0D
@@ -503,7 +503,7 @@ try {
         $inkStatusBefore = Count-Ink $highlight.Bitmap $statusOfBefore.Left $statusOfBefore.Top $statusOfBefore.Width $statusOfBefore.Height
         Write-Host "the bar at the bottom before the symbol is opened: $inkStatusBefore pixels of ink"
 
-        # The command that shows the outline: Ctrl+Alt+T. It opens a panel
+        # The command that shows the outline: Ctrl+Shift+O. It opens a panel
         # over the body of the document with the symbols of the document in
         # it.
         #
@@ -518,7 +518,7 @@ try {
         $groundOfBox = 0
         for ($attempt = 1; $attempt -le 6; $attempt++) {
             Focus-Editor $handle
-            Send-Chord @($VK_CONTROL, $VK_ALT) $VK_T
+            Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_O
             Start-Sleep -Seconds 2
             # The picture of the last try is thrown away: the panel that is
             # looked at is the one of this try, and it is read after the loop.

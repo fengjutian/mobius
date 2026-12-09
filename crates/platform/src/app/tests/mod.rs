@@ -291,8 +291,9 @@ fn app_with_symbols(name: &str) -> NativeApplication {
     let file = directory.join("main.rs");
     fs::write(&file, "fn first() {}\nfn second() {}\n").unwrap();
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
-    app.handle_symbol_panel_key(&character("o"), None);
+    // Ctrl+T opens the panel of the symbols, the way VS Code opens it.
+    app.modifiers = ModifiersState::CONTROL;
+    app.handle_symbol_panel_key(&character("t"), None);
     app.modifiers = ModifiersState::default();
     app
 }

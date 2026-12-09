@@ -118,8 +118,7 @@ $PANEL_RGB = @(26, 31, 41)
 
 # The virtual keys the check presses.
 $VK_CONTROL = 0x11
-$VK_SHIFT = 0x10
-$VK_O = 0x4F
+$VK_T = 0x54
 $VK_RETURN = 0x0D
 $VK_ESCAPE = 0x1B
 
@@ -501,9 +500,9 @@ try {
         $inkStatusBefore = Count-Ink $before.Bitmap $statusOfBefore.Left $statusOfBefore.Top $statusOfBefore.Width $statusOfBefore.Height
         Write-Host "the bar at the bottom before the panel opens: $inkStatusBefore pixels of ink"
 
-        # The command that finds a symbol: Ctrl+Shift+O. It opens a panel
+        # The command that finds a symbol: Ctrl+T. It opens a panel
         # over the body of the document.
-        Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_O
+        Send-Chord @($VK_CONTROL) $VK_T
         Start-Sleep -Seconds 3
         Focus-Editor $handle
         $panel = Save-Window $handle $shotPanel
