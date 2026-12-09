@@ -1,5 +1,5 @@
 [package]
-name = "codeweaver-render"
+name = "mobius-render"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 bytemuck.workspace = true
-codeweaver-env = { path = "../env" }
+mobius-env = { path = "../env" }
 glyphon.workspace = true
 pollster.workspace = true
 thiserror.workspace = true

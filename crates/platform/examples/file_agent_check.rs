@@ -6,12 +6,12 @@
 //! and the session runs in the file's directory.
 //!
 //! ```powershell
-//! cargo run -p codeweaver-platform --example file_agent_check
+//! cargo run -p mobius-platform --example file_agent_check
 //! ```
 
 use std::{fs, path::PathBuf};
 
-use codeweaver_platform::NativeApplication;
+use mobius_platform::NativeApplication;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -48,7 +48,7 @@ fn main() {
     // it with the mock runtime behind it.
     let bridge =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/acp-e2e-bridge.mjs");
-    app.set_endpoint(codeweaver_platform::EndpointSettings {
+    app.set_endpoint(mobius_platform::EndpointSettings {
         program: "node".to_owned(),
         args: vec![bridge.to_string_lossy().to_string()],
         cwd: path.parent().unwrap().to_path_buf(),

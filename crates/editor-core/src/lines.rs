@@ -8,7 +8,7 @@
 //! selection that ends at the first column of a line has not reached that
 //! line, so the line above it is the last one of the selection.
 
-use codeweaver_text::{ApplyError, Buffer, TextOffset};
+use mobius_text::{ApplyError, Buffer, TextOffset};
 
 use crate::Editor;
 
@@ -261,7 +261,7 @@ fn ends_with_a_break(buffer: &Buffer) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::Editor;
-    use codeweaver_text::TextOffset;
+    use mobius_text::TextOffset;
 
     fn editor_with(text: &str) -> Editor {
         Editor::new(text)

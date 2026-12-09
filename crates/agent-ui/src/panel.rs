@@ -2,7 +2,7 @@
 //!
 //! The panel is what the UI draws. It holds the text the agent produced, the
 //! tools it called, the permission it asked for and whether the turn is still
-//! running. The transport lives in `codeweaver-agent-acp`; this module turns
+//! running. The transport lives in `mobius-agent-acp`; this module turns
 //! its events into something the editor can render, and it is where the
 //! approval flow and the Diff preview are built.
 //!
@@ -20,10 +20,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use codeweaver_agent_acp::{
+use mobius_agent_acp::{
     PermissionOutcome, SessionEvent, StopReason, ToolCallContent, ToolStatus, Usage,
 };
-use codeweaver_context::{ContextSnapshot, Piece, PieceKind};
+use mobius_context::{ContextSnapshot, Piece, PieceKind};
 
 /// The state of one tool call in the panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -937,7 +937,7 @@ fn preview_hunks(old: &str, new: &str) -> Vec<HunkEntry> {
     let old_end = old.len() - suffix;
     let new_end = new.len() - suffix;
     let matches = if old_end - prefix + new_end - prefix <= 2_000 {
-        codeweaver_diff::diff_lines(&old[prefix..old_end], &new[prefix..new_end])
+        mobius_diff::diff_lines(&old[prefix..old_end], &new[prefix..new_end])
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -972,8 +972,8 @@ fn preview_hunks(old: &str, new: &str) -> Vec<HunkEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_agent_acp::{PermissionOption, PermissionRequest};
-    use codeweaver_context::Span;
+    use mobius_agent_acp::{PermissionOption, PermissionRequest};
+    use mobius_context::Span;
 
     #[test]
     fn tool_snapshots_refresh_the_read_only_preview() {

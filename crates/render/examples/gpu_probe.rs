@@ -21,7 +21,7 @@
 //! Run with:
 //!
 //! ```powershell
-//! cargo run -p codeweaver-render --example gpu_probe --release
+//! cargo run -p mobius-render --example gpu_probe --release
 //! ```
 //!
 //! Timestamps need `Features::TIMESTAMP_QUERY`. When the adapter does not have

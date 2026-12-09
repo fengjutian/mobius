@@ -16,7 +16,7 @@
 //!   to make and cheap to keep, so they are put in a file of their own.
 //!
 //! The vectors themselves come from a backend
-//! ([`codeweaver_inference`](../../inference/src/lib.rs)): the question of
+//! ([`mobius_inference`](../../inference/src/lib.rs)): the question of
 //! where the model runs is not the business of the index.
 
 use std::{
@@ -27,7 +27,7 @@ use std::{
     time::SystemTime,
 };
 
-use codeweaver_inference::{EmbedRequest, EmbeddingBackend, closeness};
+use mobius_inference::{EmbedRequest, EmbeddingBackend, closeness};
 
 use crate::{
     ignore::{self, IgnoreRules},
@@ -614,7 +614,7 @@ fn chunks_of(path: &Path, backend: &dyn EmbeddingBackend) -> (Vec<SemanticChunk>
     // turned into vectors.
     let tokens: usize = texts
         .iter()
-        .map(|text| codeweaver_text::token_count(text))
+        .map(|text| mobius_text::token_count(text))
         .sum();
     let request = EmbedRequest {
         texts: texts.clone(),
@@ -760,7 +760,7 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_inference::LexicalBackend;
+    use mobius_inference::LexicalBackend;
 
     fn a_project(name: &str) -> PathBuf {
         let root = crate::testing::scratch_dir(name);

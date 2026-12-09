@@ -21,10 +21,10 @@
 use std::ops::Range;
 use std::path::Path;
 
-use codeweaver_context::{BudgetPolicy, ContextSnapshot, Piece, PieceKind, Span};
-use codeweaver_editor_core::Editor;
-use codeweaver_text::{Buffer, BufferId, BufferVersion, TextOffset, token_count};
-use codeweaver_workspace::ignore::IgnoreRules;
+use mobius_context::{BudgetPolicy, ContextSnapshot, Piece, PieceKind, Span};
+use mobius_editor_core::Editor;
+use mobius_text::{Buffer, BufferId, BufferVersion, TextOffset, token_count};
+use mobius_workspace::ignore::IgnoreRules;
 
 /// How many lines before the caret are worth sending.
 const LINES_BEFORE: usize = 40;
@@ -253,7 +253,7 @@ pub fn build_snapshot(
     for piece in &mut pieces {
         piece.text = mask(&piece.text);
     }
-    ContextSnapshot::new(codeweaver_context::trim(pieces, policy))
+    ContextSnapshot::new(mobius_context::trim(pieces, policy))
 }
 
 /// The pieces of the file the user is working on.
@@ -499,7 +499,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let mut editor = an_editor(&text);
-        editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
+        editor.set_carets(&[mobius_text::TextOffset(4_000)]);
         let file = a_file("src/app.rs", &editor);
         let snapshot = build_snapshot(
             Some(&file),
@@ -522,7 +522,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let mut editor = an_editor(&text);
-        editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
+        editor.set_carets(&[mobius_text::TextOffset(4_000)]);
         let one = {
             let file = a_file("src/app.rs", &editor);
             build_snapshot(
@@ -533,7 +533,7 @@ mod tests {
                 &mut Cache::new(),
                 &|text| text.to_owned(),            )
         };
-        editor.set_carets(&[codeweaver_text::TextOffset(4_100)]);
+        editor.set_carets(&[mobius_text::TextOffset(4_100)]);
         let file = a_file("src/app.rs", &editor);
         let another = build_snapshot(
             Some(&file),
@@ -662,9 +662,9 @@ mod tests {
         let bytes = TextOffset(0)..TextOffset(5);
         the_text_of(&buffer, PieceKind::FileBody, bytes.clone(), &mut cache);
         buffer
-            .apply(codeweaver_text::Transaction::new(
+            .apply(mobius_text::Transaction::new(
                 0,
-                vec![codeweaver_text::TextEdit::new(
+                vec![mobius_text::TextEdit::new(
                     TextOffset(1)..TextOffset(2),
                     "i",
                 )],
@@ -682,9 +682,9 @@ mod tests {
         // The write is in front of the range: the text of the range moved, but
         // it is the same text.
         buffer
-            .apply(codeweaver_text::Transaction::new(
+            .apply(mobius_text::Transaction::new(
                 0,
-                vec![codeweaver_text::TextEdit::new(
+                vec![mobius_text::TextEdit::new(
                     TextOffset(0)..TextOffset(0),
                     "oh ",
                 )],
@@ -728,7 +728,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let mut editor = an_editor(&text);
-        editor.set_carets(&[codeweaver_text::TextOffset(4_000)]);
+        editor.set_carets(&[mobius_text::TextOffset(4_000)]);
         let file = a_file("src/app.rs", &editor);
         let mut cache = Cache::new();
         let one = build_snapshot(

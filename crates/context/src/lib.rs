@@ -23,7 +23,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use codeweaver_text::{TokenIndex, token_count};
+use mobius_text::{TokenIndex, token_count};
 use serde::{Deserialize, Serialize};
 
 /// The number the next snapshot gets.

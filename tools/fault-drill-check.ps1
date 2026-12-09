@@ -33,7 +33,7 @@ $manifest = Join-Path $root 'Cargo.toml'
 
 $drill = Join-Path $root 'target\debug\fault-drill.exe'
 if (-not (Test-Path $drill)) {
-    cargo build --manifest-path $manifest -p codeweaver-render --bin fault-drill
+    cargo build --manifest-path $manifest -p mobius-render --bin fault-drill
     if ($LASTEXITCODE -ne 0) {
         Write-Output 'failed: the drill could not be built'
         exit 1

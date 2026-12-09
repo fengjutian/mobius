@@ -35,7 +35,7 @@ use std::{
     sync::Arc,
 };
 
-use codeweaver_text::{Buffer, BufferVersion, TextEdit, TextOffset, Transaction};
+use mobius_text::{Buffer, BufferVersion, TextEdit, TextOffset, Transaction};
 
 /// The text of a file before and after one cross-file edit.
 ///

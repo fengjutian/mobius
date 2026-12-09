@@ -5,9 +5,9 @@ use crate::app_modal::{Keyboard, Modal};
 use crate::panes::Shape;
 use crate::testing::{scratch, scratch_dir, scratch_project, scratch_project_without_build};
 use crate::when::ContextValue;
-use codeweaver_lsp::protocol::CodeAction;
-use codeweaver_text::TextOffset;
-use codeweaver_ui::MonospaceMeasurer;
+use mobius_lsp::protocol::CodeAction;
+use mobius_text::TextOffset;
+use mobius_ui::MonospaceMeasurer;
 
 /// The tab that is on screen.
 fn active_tab(app: &NativeApplication) -> TabId {
@@ -253,26 +253,26 @@ struct TheModel {
     answer: String,
 }
 
-impl codeweaver_inference::completion::CompletionBackend for TheModel {
+impl mobius_inference::completion::CompletionBackend for TheModel {
     fn name(&self) -> &str {
         "测试模型"
     }
 
     fn complete(
         &self,
-        _request: &codeweaver_inference::completion::CompletionRequest,
+        _request: &mobius_inference::completion::CompletionRequest,
     ) -> Result<
-        codeweaver_inference::completion::Completion,
-        codeweaver_inference::completion::CompletionError,
+        mobius_inference::completion::Completion,
+        mobius_inference::completion::CompletionError,
     > {
-        Ok(codeweaver_inference::completion::Completion {
+        Ok(mobius_inference::completion::Completion {
             text: self.answer.clone(),
         })
     }
 }
 
 /// A completion item that says which characters end it.
-fn an_item_that_ends_with_a_dot() -> codeweaver_lsp::protocol::CompletionItem {
+fn an_item_that_ends_with_a_dot() -> mobius_lsp::protocol::CompletionItem {
     serde_json::from_value(serde_json::json!({
         "label": "value",
         "commitCharacters": ["."]
@@ -308,10 +308,10 @@ fn wait_for_the_symbols(app: &mut NativeApplication) {
 }
 
 /// The range of the first line of a document.
-fn the_first_line() -> codeweaver_lsp::protocol::Range {
-    codeweaver_lsp::protocol::Range {
-        start: codeweaver_lsp::protocol::Position::new(0, 0),
-        end: codeweaver_lsp::protocol::Position::new(0, 3),
+fn the_first_line() -> mobius_lsp::protocol::Range {
+    mobius_lsp::protocol::Range {
+        start: mobius_lsp::protocol::Position::new(0, 0),
+        end: mobius_lsp::protocol::Position::new(0, 3),
     }
 }
 
@@ -442,9 +442,9 @@ fn rename_edit(uri: &str, new_text: &str) -> WorkspaceEdit {
     changes.insert(
         uri.to_owned(),
         vec![TextEdit {
-            range: codeweaver_lsp::protocol::Range {
-                start: codeweaver_lsp::protocol::Position::new(0, 3),
-                end: codeweaver_lsp::protocol::Position::new(0, 7),
+            range: mobius_lsp::protocol::Range {
+                start: mobius_lsp::protocol::Position::new(0, 3),
+                end: mobius_lsp::protocol::Position::new(0, 7),
             },
             new_text: new_text.to_owned(),
         }],
@@ -473,7 +473,7 @@ fn command_action(title: &str) -> CodeAction {
         title: title.to_owned(),
         kind: None,
         edit: None,
-        command: Some(codeweaver_lsp::protocol::ServerCommand {
+        command: Some(mobius_lsp::protocol::ServerCommand {
             title: title.to_owned(),
             command: "some.command".to_owned(),
             arguments: Vec::new(),
@@ -505,7 +505,7 @@ fn a_disabled_action() -> CodeAction {
         kind: Some("quickfix".to_owned()),
         edit: None,
         command: None,
-        disabled: Some(codeweaver_lsp::protocol::Disabled {
+        disabled: Some(mobius_lsp::protocol::Disabled {
             reason: "没有这个依赖".to_owned(),
         }),
         data: None,
@@ -1053,14 +1053,14 @@ fn press_tree_row(app: &mut NativeApplication, panel: Rect, path: &Path) {
 /// The five questions of the roadmap all ask the agent one thing, and the
 /// thing they ask about travels with the question as a piece of the
 /// context of its own kind.
-fn the_material(app: &NativeApplication) -> Vec<codeweaver_context::Piece> {
+fn the_material(app: &NativeApplication) -> Vec<mobius_context::Piece> {
     app.agent_state.pending_material.clone()
 }
 
 /// A routing table with one agent endpoint that is not on this machine.
-fn an_agent_that_is_not_local() -> codeweaver_inference::Router {
-    codeweaver_inference::Router::of(vec![codeweaver_inference::Route::remote(
-        codeweaver_inference::Task::Question,
+fn an_agent_that_is_not_local() -> mobius_inference::Router {
+    mobius_inference::Router::of(vec![mobius_inference::Route::remote(
+        mobius_inference::Task::Question,
         "the-agent",
         "the-agent",
     )])
@@ -1071,9 +1071,9 @@ fn the_cache_of(
     settings: &std::path::Path,
     roots: &[std::path::PathBuf],
 ) -> std::path::PathBuf {
-    codeweaver_workspace::cache::the_folder_of(settings, roots)
+    mobius_workspace::cache::the_folder_of(settings, roots)
         .expect("the project has a cache")
-        .join(codeweaver_workspace::semantic::THE_FILE)
+        .join(mobius_workspace::semantic::THE_FILE)
 }
 
 /// Waits for the cache of a project to be written down.
@@ -1095,9 +1095,9 @@ fn the_cache_of_the_symbols(
     settings: &std::path::Path,
     roots: &[std::path::PathBuf],
 ) -> std::path::PathBuf {
-    codeweaver_workspace::cache::the_folder_of(settings, roots)
+    mobius_workspace::cache::the_folder_of(settings, roots)
         .expect("the project has a cache")
-        .join(codeweaver_workspace::index::THE_FILE)
+        .join(mobius_workspace::index::THE_FILE)
 }
 
 // A name of its own: git, layout and the others are modules of the

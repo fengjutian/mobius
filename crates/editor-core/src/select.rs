@@ -19,7 +19,7 @@
 use std::ops::Range;
 use std::sync::OnceLock;
 
-use codeweaver_text::{Buffer, TextOffset};
+use mobius_text::{Buffer, TextOffset};
 
 /// The characters that stand between two words.
 ///

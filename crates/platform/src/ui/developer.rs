@@ -9,7 +9,7 @@
 //! The panel is a modal: it covers the window, the way the settings panel
 //! does, and it takes the keys while it is open.
 
-use codeweaver_render::{FrameScene, Rect, Size, TextFamily, TextStyle};
+use mobius_render::{FrameScene, Rect, Size, TextFamily, TextStyle};
 use winit::keyboard::{Key, NamedKey};
 
 use crate::theme::Palette;

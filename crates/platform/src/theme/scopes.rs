@@ -10,7 +10,7 @@
 //! between the two: it says what kind of text a scope names, so that a theme
 //! written for VS Code can give the text of the editor its colors.
 
-use codeweaver_syntax::HighlightKind;
+use mobius_syntax::HighlightKind;
 
 /// The scopes, and the kind of text each of them names.
 ///

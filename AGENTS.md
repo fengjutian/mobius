@@ -16,6 +16,6 @@
 
 ## 验证
 
-从仓库根目录运行相关包的测试，例如 `cargo test --manifest-path Cargo.toml -p codeweaver-text`。跨 crate 修改可运行 `cargo test --manifest-path Cargo.toml --workspace` 与 `cargo clippy --manifest-path Cargo.toml --workspace --all-targets`。
+从仓库根目录运行相关包的测试，例如 `cargo test --manifest-path Cargo.toml -p mobius-text`。跨 crate 修改可运行 `cargo test --manifest-path Cargo.toml --workspace` 与 `cargo clippy --manifest-path Cargo.toml --workspace --all-targets`。
 
 保留现有 Rust 格式，避免全仓库格式化。窗口级验收脚本会操作桌面并关闭编辑器进程，在专门的回归轮次串行执行。

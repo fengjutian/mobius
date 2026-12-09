@@ -12,7 +12,7 @@
 
 use std::ops::Range;
 
-use codeweaver_text::{Buffer, TextOffset};
+use mobius_text::{Buffer, TextOffset};
 
 /// One corner of a box: a line and a column.
 ///

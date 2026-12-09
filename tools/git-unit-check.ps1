@@ -45,17 +45,17 @@ $report = Join-Path $logs 'git-unit-check.json'
 # The checks are built, but not run: cargo runs them where they are built,
 # and that is the place where git cannot be started.
 Write-Host 'building the checks of the platform'
-cargo test --no-run --manifest-path $manifest -p codeweaver-platform
+cargo test --no-run --manifest-path $manifest -p mobius-platform
 if ($LASTEXITCODE -ne 0) { throw 'the checks of the platform did not build' }
 
-$binary = Get-ChildItem -Path $deps -Filter 'codeweaver_platform-*.exe' -ErrorAction SilentlyContinue |
+$binary = Get-ChildItem -Path $deps -Filter 'mobius_platform-*.exe' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $binary) { throw 'the binary of the checks is not there' }
 Write-Host "the checks are in $($binary.FullName)"
 
 # The copy runs outside the workspace, and therefore at the ordinary level.
 New-Item -ItemType Directory -Force -Path $run | Out-Null
-$copy = Join-Path $run 'codeweaver-platform-checks.exe'
+$copy = Join-Path $run 'mobius-platform-checks.exe'
 Copy-Item $binary.FullName $copy -Force
 Write-Host "the checks run from $copy"
 

@@ -4,13 +4,13 @@ use super::*;
 /// A problem the server found, in the words of the protocol.
 ///
 /// The place is a line and two columns in it, the way the server says it.
-fn a_problem(line: u32, from: u32, to: u32) -> codeweaver_lsp::protocol::Diagnostic {
-    codeweaver_lsp::protocol::Diagnostic {
-        range: codeweaver_lsp::protocol::Range {
-            start: codeweaver_lsp::protocol::Position::new(line, from),
-            end: codeweaver_lsp::protocol::Position::new(line, to),
+fn a_problem(line: u32, from: u32, to: u32) -> mobius_lsp::protocol::Diagnostic {
+    mobius_lsp::protocol::Diagnostic {
+        range: mobius_lsp::protocol::Range {
+            start: mobius_lsp::protocol::Position::new(line, from),
+            end: mobius_lsp::protocol::Position::new(line, to),
         },
-        severity: Some(codeweaver_lsp::protocol::DiagnosticSeverity::Error),
+        severity: Some(mobius_lsp::protocol::DiagnosticSeverity::Error),
         message: "这里不对".to_owned(),
         source: None,
         code: None,
@@ -49,12 +49,12 @@ fn a_definition_answer_opens_its_file_at_the_reported_line() {
     app.language_state.navigation_request = Some(NavigationRequest::Definition);
 
     app.receive_navigation_answer(
-        codeweaver_lsp::PlaceQuery::Definition,
-        Ok(vec![codeweaver_lsp::protocol::Location {
-            uri: codeweaver_lsp::protocol::file_uri(&path),
-            range: codeweaver_lsp::protocol::Range {
-                start: codeweaver_lsp::protocol::Position::new(1, 0),
-                end: codeweaver_lsp::protocol::Position::new(1, 3),
+        mobius_lsp::PlaceQuery::Definition,
+        Ok(vec![mobius_lsp::protocol::Location {
+            uri: mobius_lsp::protocol::file_uri(&path),
+            range: mobius_lsp::protocol::Range {
+                start: mobius_lsp::protocol::Position::new(1, 0),
+                end: mobius_lsp::protocol::Position::new(1, 3),
             },
         }]),
     );
@@ -143,28 +143,28 @@ fn the_row_above_the_text_says_which_symbol_the_caret_is_in() {
     let file = directory.join("main.rs");
     fs::write(&file, "mod a {\n    fn run() {\n    }\n}\n").unwrap();
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-    let range = |start: u32, end: u32| codeweaver_lsp::protocol::Range {
-        start: codeweaver_lsp::protocol::Position::new(start, 0),
-        end: codeweaver_lsp::protocol::Position::new(end, 0),
+    let range = |start: u32, end: u32| mobius_lsp::protocol::Range {
+        start: mobius_lsp::protocol::Position::new(start, 0),
+        end: mobius_lsp::protocol::Position::new(end, 0),
     };
-    let run = codeweaver_lsp::protocol::DocumentSymbol {
+    let run = mobius_lsp::protocol::DocumentSymbol {
         name: "run".to_owned(),
         detail: None,
-        kind: codeweaver_lsp::protocol::SymbolKind::Function,
+        kind: mobius_lsp::protocol::SymbolKind::Function,
         range: range(1, 2),
         selection_range: range(1, 1),
         children: Vec::new(),
     };
-    let module = codeweaver_lsp::protocol::DocumentSymbol {
+    let module = mobius_lsp::protocol::DocumentSymbol {
         name: "a".to_owned(),
         detail: None,
-        kind: codeweaver_lsp::protocol::SymbolKind::Module,
+        kind: mobius_lsp::protocol::SymbolKind::Module,
         range: range(0, 3),
         selection_range: range(0, 0),
         children: vec![run],
     };
     app.language_state.outline_request = Some(OutlineRequest {
-        uri: codeweaver_lsp::protocol::file_uri(&file),
+        uri: mobius_lsp::protocol::file_uri(&file),
         tab: Some(active_tab(&app)),
         panel: false,
     });
@@ -241,23 +241,23 @@ fn the_symbols_of_the_document_are_the_outline() {
     fs::write(&file, "fn first() {}\n").unwrap();
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
     app.language_state.outline_request = Some(OutlineRequest {
-        uri: codeweaver_lsp::protocol::file_uri(&file),
+        uri: mobius_lsp::protocol::file_uri(&file),
         tab: None,
         panel: true,
     });
 
-    let inner = codeweaver_lsp::protocol::DocumentSymbol {
+    let inner = mobius_lsp::protocol::DocumentSymbol {
         name: "inner".to_owned(),
         detail: None,
-        kind: codeweaver_lsp::protocol::SymbolKind::Variable,
+        kind: mobius_lsp::protocol::SymbolKind::Variable,
         range: the_first_line(),
         selection_range: the_first_line(),
         children: Vec::new(),
     };
-    let outer = codeweaver_lsp::protocol::DocumentSymbol {
+    let outer = mobius_lsp::protocol::DocumentSymbol {
         name: "first".to_owned(),
         detail: None,
-        kind: codeweaver_lsp::protocol::SymbolKind::Function,
+        kind: mobius_lsp::protocol::SymbolKind::Function,
         range: the_first_line(),
         selection_range: the_first_line(),
         children: vec![inner],
@@ -283,15 +283,15 @@ fn the_places_the_server_lit_up_light_up_the_word() {
     app.pane_mut()
         .editor
         .select_range(TextOffset(5), TextOffset(5));
-    let uri = codeweaver_lsp::protocol::file_uri(&file);
+    let uri = mobius_lsp::protocol::file_uri(&file);
     app.language_state.highlight_request = Some((uri, 4..9));
 
-    let answer = Ok(vec![codeweaver_lsp::protocol::DocumentHighlight {
-        range: codeweaver_lsp::protocol::Range {
-            start: codeweaver_lsp::protocol::Position::new(0, 4),
-            end: codeweaver_lsp::protocol::Position::new(0, 9),
+    let answer = Ok(vec![mobius_lsp::protocol::DocumentHighlight {
+        range: mobius_lsp::protocol::Range {
+            start: mobius_lsp::protocol::Position::new(0, 4),
+            end: mobius_lsp::protocol::Position::new(0, 9),
         },
-        kind: Some(codeweaver_lsp::protocol::DocumentHighlightKind::Text),
+        kind: Some(mobius_lsp::protocol::DocumentHighlightKind::Text),
     }]);
     assert!(app.receive_the_highlights(answer));
     let pane = &app.panes[front_tab(&app.groups)];
@@ -309,11 +309,11 @@ fn the_symbols_of_the_workspace_go_into_the_panel() {
     app.language_state.workspace_symbol_request = Some("first".to_owned());
     app.language_state.workspace_symbol_asked = Some("first".to_owned());
 
-    let answer = Ok(vec![codeweaver_lsp::protocol::SymbolInformation {
+    let answer = Ok(vec![mobius_lsp::protocol::SymbolInformation {
         name: "first".to_owned(),
-        kind: codeweaver_lsp::protocol::SymbolKind::Function,
-        location: codeweaver_lsp::protocol::Location {
-            uri: codeweaver_lsp::protocol::file_uri(&file),
+        kind: mobius_lsp::protocol::SymbolKind::Function,
+        location: mobius_lsp::protocol::Location {
+            uri: mobius_lsp::protocol::file_uri(&file),
             range: the_first_line(),
         },
         container_name: None,
@@ -371,7 +371,7 @@ fn a_file_without_a_server_is_not_asked_to_format_on_type() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    app.panes[0].document_uri = Some(codeweaver_lsp::protocol::file_uri(&path));
+    app.panes[0].document_uri = Some(mobius_lsp::protocol::file_uri(&path));
 
     app.format_on_type("}");
     assert!(app.status.is_none(), "the editor must not ask anybody");
@@ -389,7 +389,7 @@ fn a_server_that_cannot_format_on_type_is_not_asked_again() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    app.panes[0].document_uri = Some(codeweaver_lsp::protocol::file_uri(&path));
+    app.panes[0].document_uri = Some(mobius_lsp::protocol::file_uri(&path));
     // The server has said that it does not do this.
     app.language_state.on_type_off = true;
 
@@ -413,7 +413,7 @@ fn the_file_the_server_says_is_the_file_that_is_open() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
+    let uri = mobius_lsp::protocol::file_uri(&path);
     assert!(
         app.pane_of_a_file(&uri).is_some(),
         "the file that is open is found in the spelling of the editor"
@@ -440,7 +440,7 @@ fn a_rename_waits_for_the_user_to_say_yes() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
+    let uri = mobius_lsp::protocol::file_uri(&path);
     app.panes[0].document_uri = Some(uri.clone());
     let before = app.editor().version();
 
@@ -480,7 +480,7 @@ fn the_editor_says_what_a_rename_is_about_to_change() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
+    let uri = mobius_lsp::protocol::file_uri(&path);
     app.panes[0].document_uri = Some(uri.clone());
     let before = app.editor().version();
 
@@ -505,7 +505,7 @@ fn a_rename_that_is_cancelled_changes_nothing() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
+    let uri = mobius_lsp::protocol::file_uri(&path);
     app.panes[0].document_uri = Some(uri.clone());
     let before = app.editor().version();
 
@@ -596,7 +596,7 @@ fn a_rename_answer_for_another_text_is_not_put_in() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
+    let uri = mobius_lsp::protocol::file_uri(&path);
     app.panes[0].document_uri = Some(uri.clone());
     let before = app.editor().version();
 
@@ -628,8 +628,8 @@ fn a_rename_of_a_file_that_is_not_open_goes_to_the_disk() {
     fs::write(&other, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(main.clone())).expect("the application starts");
-    let main_uri = codeweaver_lsp::protocol::file_uri(&main);
-    let other_uri = codeweaver_lsp::protocol::file_uri(&other);
+    let main_uri = mobius_lsp::protocol::file_uri(&main);
+    let other_uri = mobius_lsp::protocol::file_uri(&other);
     app.panes[0].document_uri = Some(main_uri.clone());
     let before = app.editor().version();
 
@@ -666,7 +666,7 @@ fn a_rename_that_does_not_fit_the_file_is_not_put_in() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
+    let uri = mobius_lsp::protocol::file_uri(&path);
     app.panes[0].document_uri = Some(uri.clone());
     let before = app.editor().version();
 
@@ -675,9 +675,9 @@ fn a_rename_that_does_not_fit_the_file_is_not_put_in() {
     changes.insert(
         uri.clone(),
         vec![TextEdit {
-            range: codeweaver_lsp::protocol::Range {
-                start: codeweaver_lsp::protocol::Position::new(9, 0),
-                end: codeweaver_lsp::protocol::Position::new(9, 4),
+            range: mobius_lsp::protocol::Range {
+                start: mobius_lsp::protocol::Position::new(9, 0),
+                end: mobius_lsp::protocol::Position::new(9, 4),
             },
             new_text: "run".to_owned(),
         }],
@@ -762,7 +762,7 @@ fn the_edits_of_a_code_action_go_into_the_buffer() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
+    let uri = mobius_lsp::protocol::file_uri(&path);
     app.panes[0].document_uri = Some(uri.clone());
     let before = app.editor().version();
 
@@ -845,7 +845,7 @@ fn the_edits_of_a_code_action_go_into_the_file_they_were_asked_about() {
     fs::write(&second, "fn other() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(first.clone())).expect("the application starts");
-    let first_uri = codeweaver_lsp::protocol::file_uri(&first);
+    let first_uri = mobius_lsp::protocol::file_uri(&first);
     app.panes[0].document_uri = Some(first_uri.clone());
     // The operations were asked about the first file.
     app.language_state.action_target = Some((first_uri.clone(), app.editor().version()));
@@ -927,8 +927,8 @@ fn the_code_of_a_file_the_project_keeps_out_is_not_sent_to_a_remote_completion()
     std::fs::write(&file, "the first line\n").unwrap();
 
     let app = NativeApplication::new(Some(file)).expect("the application starts");
-    let remote = codeweaver_inference::Router::of(vec![codeweaver_inference::Route::remote(
-        codeweaver_inference::Task::Completion,
+    let remote = mobius_inference::Router::of(vec![mobius_inference::Route::remote(
+        mobius_inference::Task::Completion,
         "https://api.example.com",
         "gpt",
     )]);
@@ -937,8 +937,8 @@ fn the_code_of_a_file_the_project_keeps_out_is_not_sent_to_a_remote_completion()
         "the code around the caret stays here"
     );
 
-    let local = codeweaver_inference::Router::of(vec![codeweaver_inference::Route::local(
-        codeweaver_inference::Task::Completion,
+    let local = mobius_inference::Router::of(vec![mobius_inference::Route::local(
+        mobius_inference::Task::Completion,
         "http://127.0.0.1:1234",
         "qwen",
     )]);

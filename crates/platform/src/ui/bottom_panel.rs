@@ -1,4 +1,4 @@
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
 
 use crate::theme::Palette;
 

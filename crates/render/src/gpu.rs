@@ -47,7 +47,7 @@ pub enum AdapterChoice {
 impl AdapterChoice {
     /// The choice this run was asked for.
     pub fn from_env() -> Self {
-        let Some(value) = codeweaver_env::text(ADAPTER_VARIABLE) else {
+        let Some(value) = mobius_env::text(ADAPTER_VARIABLE) else {
             return AdapterChoice::default();
         };
         match value.trim().to_ascii_lowercase().as_str() {

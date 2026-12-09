@@ -5,11 +5,11 @@
 
 use std::time::{Duration, Instant};
 
-use codeweaver_extension_host::protocol::{
+use mobius_extension_host::protocol::{
     self, ACTIVATE, EXECUTE_COMMAND, INITIALIZE, Message, Response, activate_params,
     execute_params, initialize_params,
 };
-use codeweaver_extension_host::Client;
+use mobius_extension_host::Client;
 use serde_json::json;
 
 const HOST: &str = env!("CARGO_BIN_EXE_fake-extension-host");

@@ -404,7 +404,7 @@ impl NativeApplication {
         {
             let area = self.window_layout(self.window_size(window.scale_factor())).sidebar_content();
             if area.size.width > 0.0 && area.contains(point) {
-                let list = codeweaver_ui::list::ListViewport::new(
+                let list = mobius_ui::list::ListViewport::new(
                     tree.nodes().len(), area.size.height, sidebar::ROW_HEIGHT,
                 );
                 let lines = match delta {

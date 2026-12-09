@@ -85,7 +85,7 @@ impl Budget {
     /// The budget a run was asked for, through `CODEWEAVER_GPU_BUDGET_MS`.
     pub fn from_env() -> Self {
         let default = Self::default();
-        let Some(single) = codeweaver_env::float("CODEWEAVER_GPU_BUDGET_MS") else {
+        let Some(single) = mobius_env::float("CODEWEAVER_GPU_BUDGET_MS") else {
             return default;
         };
         Self {

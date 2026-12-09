@@ -24,8 +24,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use codeweaver_render::Color;
-use codeweaver_syntax::HighlightKind;
+use mobius_render::Color;
+use mobius_syntax::HighlightKind;
 use serde_json::Value;
 
 use crate::theme::{scopes, Kind, Palette, Theme, Window};

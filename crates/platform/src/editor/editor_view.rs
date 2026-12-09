@@ -7,11 +7,11 @@
 
 use std::{collections::BTreeMap, ops::Range};
 
-use codeweaver_editor_core::Editor;
-use codeweaver_render::{Color, FrameScene, Rect, Renderer, TextFamily, TextShaper, TextStyle};
-use codeweaver_syntax::{Highlight, HighlightKind};
-use codeweaver_text::{Buffer, TextOffset};
-use codeweaver_ui::{
+use mobius_editor_core::Editor;
+use mobius_render::{Color, FrameScene, Rect, Renderer, TextFamily, TextShaper, TextStyle};
+use mobius_syntax::{Highlight, HighlightKind};
+use mobius_text::{Buffer, TextOffset};
+use mobius_ui::{
     Decoration, InlineHint, LineMetrics, RowKind, TextLayout, TextMeasurer, ViewState, VisualLine,
     VisualPosition, WrapAffinity, selection_rects,
 };
@@ -1409,8 +1409,8 @@ impl TextMeasurer for ShaperMeasurer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_syntax::{Language, Syntax};
-    use codeweaver_ui::MonospaceMeasurer;
+    use mobius_syntax::{Language, Syntax};
+    use mobius_ui::MonospaceMeasurer;
 
     fn view_of(text: &str) -> (EditorView, Editor) {
         let editor = Editor::new(text);
@@ -1621,7 +1621,7 @@ mod tests {
             &theme(),
         );
 
-        let lit: Vec<&codeweaver_render::Quad> = scene
+        let lit: Vec<&mobius_render::Quad> = scene
             .quads
             .iter()
             .filter(|quad| quad.color == theme().window.editor_line_highlight_background)

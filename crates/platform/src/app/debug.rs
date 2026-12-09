@@ -866,7 +866,7 @@ impl NativeApplication {
     /// that is open when the project has none.
     pub(crate) fn begin_debugging(
         &mut self,
-        request: codeweaver_dap::protocol::LaunchRequest,
+        request: mobius_dap::protocol::LaunchRequest,
         name: &str,
         notes: Vec<String>,
     ) {
@@ -916,7 +916,7 @@ impl NativeApplication {
     /// not debugged by an adapter that is not there.
     pub(crate) fn the_adapter_of(
         &self,
-        request: &codeweaver_dap::protocol::LaunchRequest,
+        request: &mobius_dap::protocol::LaunchRequest,
     ) -> Result<AdapterConfig, String> {
         let Some(kind) = request.kind.as_deref() else {
             let Some(config) = self.debug_state.debug_adapter.clone() else {
@@ -944,7 +944,7 @@ impl NativeApplication {
     /// did not take.
     pub(crate) fn the_launch_request(
         &self,
-    ) -> Result<(codeweaver_dap::protocol::LaunchRequest, String, Vec<String>), String> {
+    ) -> Result<(mobius_dap::protocol::LaunchRequest, String, Vec<String>), String> {
         let pane = &self.panes[front_tab(&self.groups)];
         let Some(path) = pane
             .document
@@ -970,7 +970,7 @@ impl NativeApplication {
             ));
         }
         // No launch.json: the file that is open, started in its own folder.
-        let mut request = codeweaver_dap::protocol::LaunchRequest::new(debug::path_for_the_adapter(&path));
+        let mut request = mobius_dap::protocol::LaunchRequest::new(debug::path_for_the_adapter(&path));
         if let Some(folder) = path.parent() {
             request.cwd = Some(debug::path_for_the_adapter(folder));
         }
@@ -1149,7 +1149,7 @@ impl NativeApplication {
                 .map(|((path, line), count)| (path.clone(), *line, *count))
                 .collect();
             for (path, line, count) in counts {
-                let uri = codeweaver_lsp::protocol::file_uri(std::path::Path::new(&path));
+                let uri = mobius_lsp::protocol::file_uri(std::path::Path::new(&path));
                 self.debug_state.breakpoints.set_hit_count(&uri, line, count);
             }
             (changed, debug.drain_completions())

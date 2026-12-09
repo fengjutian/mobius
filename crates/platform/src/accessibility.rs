@@ -15,7 +15,7 @@
 //! keystroke, and a tree that is kept would be a tree that says what the window
 //! said a moment ago.
 
-use codeweaver_render::{Point, Rect};
+use mobius_render::{Point, Rect};
 
 /// What a part of the window is for.
 ///

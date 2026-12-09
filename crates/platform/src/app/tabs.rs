@@ -117,7 +117,7 @@ impl NativeApplication {
                 "{} 太大，只读打开：语言服务器没有接管它",
                 path.display()
             ));
-        } else if encoding != codeweaver_workspace::Encoding::Utf8 {
+        } else if encoding != mobius_workspace::Encoding::Utf8 {
             self.status = Some(format!(
                 "{} 是用 {} 写的：保存时还是用这个编码",
                 path.display(),
@@ -934,10 +934,10 @@ impl NativeApplication {
         let Some(menu) = self.tabs_state.app_menu.as_ref() else {
             return;
         };
-        let mut fallback = codeweaver_ui::MonospaceMeasurer::new(8.0);
+        let mut fallback = mobius_ui::MonospaceMeasurer::new(8.0);
         let mut shaped = self.renderer.as_mut()
             .map(|renderer| RendererMeasurer::new(renderer, TextFamily::SansSerif));
-        let measurer: &mut dyn codeweaver_ui::TextMeasurer = match shaped.as_mut() {
+        let measurer: &mut dyn mobius_ui::TextMeasurer = match shaped.as_mut() {
             Some(shaped) => shaped,
             None => &mut fallback,
         };

@@ -9,7 +9,7 @@
 //! When two open files could be the one meant, nothing is resolved. A change
 //! must never land in a file the agent did not mean.
 
-use codeweaver_diff::same_file;
+use mobius_diff::same_file;
 
 /// Finds the open file the agent's name refers to.
 ///

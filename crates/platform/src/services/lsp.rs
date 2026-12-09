@@ -7,14 +7,14 @@
 use std::ops::Range as TextRange;
 use std::path::{Path, PathBuf};
 
-use codeweaver_lsp::{
+use mobius_lsp::{
     ServerConfig, positions,
     protocol::{
         Diagnostic, DiagnosticSeverity, DocumentHighlight, Position, Range, TextChange, TextEdit,
     },
 };
-use codeweaver_syntax::{LanguageId, SymbolKind, registry};
-use codeweaver_text::{Buffer, BufferChange, TextOffset};
+use mobius_syntax::{LanguageId, SymbolKind, registry};
+use mobius_text::{Buffer, BufferChange, TextOffset};
 
 use crate::editor_view::{DiagnosticAnnotation, Mark, MarkSeverity};
 use crate::extension_contrib;
@@ -24,7 +24,7 @@ use crate::extension_contrib;
 /// The editor says it so that the server knows why it is asked: a person who
 /// asked for the list is not the same as a person who typed a character the
 /// server named.
-pub use codeweaver_lsp::protocol::CompletionTrigger;
+pub use mobius_lsp::protocol::CompletionTrigger;
 
 #[derive(Clone, PartialEq, Eq)]
 struct HintRequest {
@@ -33,7 +33,7 @@ struct HintRequest {
     first_line: usize,
 }
 
-type HintAnswer = std::sync::mpsc::Receiver<Result<serde_json::Value, codeweaver_lsp::LspError>>;
+type HintAnswer = std::sync::mpsc::Receiver<Result<serde_json::Value, mobius_lsp::LspError>>;
 
 #[derive(Default)]
 pub(crate) struct InlayHints {
@@ -43,7 +43,7 @@ pub(crate) struct InlayHints {
 
 impl InlayHints {
     pub(crate) fn poll(
-        &mut self, server: Option<&codeweaver_lsp::Client>, uri: Option<&str>,
+        &mut self, server: Option<&mobius_lsp::Client>, uri: Option<&str>,
         buffer: &Buffer, view: &mut crate::editor_view::EditorView,
     ) -> bool {
         let supported = server.filter(|server| {
@@ -80,7 +80,7 @@ impl InlayHints {
     }
 }
 
-fn parse_inlay_hints(buffer: &Buffer, answer: &serde_json::Value) -> Vec<codeweaver_ui::InlineHint> {
+fn parse_inlay_hints(buffer: &Buffer, answer: &serde_json::Value) -> Vec<mobius_ui::InlineHint> {
     let Some(items) = answer.as_array() else { return Vec::new() };
     let mut hints = Vec::new();
     for item in items.iter().take(4096) {
@@ -97,7 +97,7 @@ fn parse_inlay_hints(buffer: &Buffer, answer: &serde_json::Value) -> Vec<codewea
         if text.trim().is_empty() || text.contains(['\n', '\r']) { continue; }
         if item["paddingLeft"].as_bool() == Some(true) { text.insert(0, ' '); }
         if item["paddingRight"].as_bool() == Some(true) { text.push(' '); }
-        hints.push(codeweaver_ui::InlineHint { offset, text });
+        hints.push(mobius_ui::InlineHint { offset, text });
     }
     hints.sort_by_key(|hint| hint.offset);
     hints
@@ -296,8 +296,8 @@ pub fn the_word_at(buffer: &Buffer, caret: usize) -> Option<TextRange<usize>> {
 /// The protocol knows more kinds than the editor does: a kind that is not
 /// here is a variable, which is the least that can be said about a name that
 /// is written somewhere.
-pub fn symbol_kind_of(kind: codeweaver_lsp::protocol::SymbolKind) -> SymbolKind {
-    use codeweaver_lsp::protocol::SymbolKind as Kind;
+pub fn symbol_kind_of(kind: mobius_lsp::protocol::SymbolKind) -> SymbolKind {
+    use mobius_lsp::protocol::SymbolKind as Kind;
     match kind {
         Kind::File | Kind::Module | Kind::Namespace | Kind::Package => SymbolKind::Module,
         Kind::Class => SymbolKind::Class,
@@ -426,7 +426,7 @@ pub fn wants_on_type(triggers: &[String], typed: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_text::{TextEdit, TextOffset, Transaction};
+    use mobius_text::{TextEdit, TextOffset, Transaction};
 
     #[test]
     fn the_root_of_a_workspace_is_the_folder_with_the_manifest() {

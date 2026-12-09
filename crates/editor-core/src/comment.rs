@@ -8,7 +8,7 @@
 //! Toggling a comment is one change of the text: the lines that are touched
 //! become other lines, and the whole thing is one step of the undo history.
 
-use codeweaver_text::{ApplyError, TextOffset};
+use mobius_text::{ApplyError, TextOffset};
 
 use crate::Editor;
 
@@ -115,7 +115,7 @@ fn where_the_comment_is(text: &str, token: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use crate::Editor;
-    use codeweaver_text::TextOffset;
+    use mobius_text::TextOffset;
 
     #[test]
     fn a_line_gets_the_comment_of_its_language() {

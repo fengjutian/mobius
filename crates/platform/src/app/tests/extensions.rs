@@ -1138,13 +1138,13 @@ fn the_language_of_an_extension_says_which_files_are_in_it() {
     let path = Path::new("C:/work/a.rsx");
     assert_eq!(
         app.the_language_of(path),
-        Some(codeweaver_syntax::Language::Rust),
+        Some(mobius_syntax::Language::Rust),
         "the extension says the file is Rust"
     );
     // A file the editor knows by itself is not changed.
     assert_eq!(
         app.the_language_of(Path::new("C:/work/a.rs")),
-        Some(codeweaver_syntax::Language::Rust)
+        Some(mobius_syntax::Language::Rust)
     );
 }
 
@@ -1159,7 +1159,7 @@ fn the_language_of_an_extension_is_in_the_registry_and_its_files_are_recognized(
                 { "id": "mylang-one", "label": "My Lang", "extensions": [ ".myl" ] }
             ] } }"#,
     );
-    let language = codeweaver_syntax::registry::language_of("mylang-one")
+    let language = mobius_syntax::registry::language_of("mylang-one")
         .expect("the language of the extension is in the registry");
     assert_eq!(
         app.the_language_id_of(Path::new("C:/work/a.myl")),
@@ -1184,8 +1184,8 @@ fn a_language_of_an_extension_with_the_name_of_a_language_of_the_editor_is_refus
                 { "id": "rust", "extensions": [ ".rsx" ] }
             ] } }"#,
     );
-    let language = codeweaver_syntax::registry::language_of("rust").expect("rust is there");
-    let info = codeweaver_syntax::registry::info_of(&language).expect("the language is there");
+    let language = mobius_syntax::registry::language_of("rust").expect("rust is there");
+    let info = mobius_syntax::registry::info_of(&language).expect("the language is there");
     assert!(
         info.extension.is_none(),
         "the language is still the one of the editor"
@@ -1216,13 +1216,13 @@ fn the_language_of_an_extension_is_gone_when_the_extension_is_switched_off() {
     app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
     assert!(
-        codeweaver_syntax::registry::language_of("mylang-off").is_some(),
+        mobius_syntax::registry::language_of("mylang-off").is_some(),
         "the language of the extension is in the registry"
     );
 
     app.toggle_extension("one-mylang-off");
     assert!(
-        codeweaver_syntax::registry::language_of("mylang-off").is_none(),
+        mobius_syntax::registry::language_of("mylang-off").is_none(),
         "the language is gone with the extension"
     );
 }
@@ -1240,7 +1240,7 @@ fn the_language_server_of_an_extension_is_found_and_is_given_its_own_variables()
                 "languages": [ "mylang-server" ], "program": "server.exe",
                 "args": [ "--stdio" ], "env": { "ONE_TOKEN": "abc" } } ] } }"#,
     );
-    let language = codeweaver_syntax::registry::language_of("mylang-server")
+    let language = mobius_syntax::registry::language_of("mylang-server")
         .expect("the language of the extension is in the registry");
     let config = lsp::server_for(&app.extensions_state.extension_contrib, &language)
         .expect("the server of the extension is found");
@@ -1276,7 +1276,7 @@ fn a_grammar_that_cannot_be_loaded_does_not_stop_the_file_from_opening() {
     app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
     assert!(
-        codeweaver_syntax::registry::language_of("mylang-bad").is_some(),
+        mobius_syntax::registry::language_of("mylang-bad").is_some(),
         "the language of the extension is in the registry"
     );
 

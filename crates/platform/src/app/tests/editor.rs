@@ -345,14 +345,14 @@ fn hover_text_accepts_the_legacy_array_shape() {
 #[test]
 fn the_color_under_the_caret_is_said_once() {
     let mut app = app_with_body("let fill = \"#ff0000\";\n");
-    let line = codeweaver_lsp::protocol::Position::new(0, 0);
-    let range = codeweaver_lsp::protocol::Range {
+    let line = mobius_lsp::protocol::Position::new(0, 0);
+    let range = mobius_lsp::protocol::Range {
         start: line,
-        end: codeweaver_lsp::protocol::Position::new(0, 4),
+        end: mobius_lsp::protocol::Position::new(0, 4),
     };
-    app.panes[0].colors = vec![codeweaver_lsp::protocol::ColorInformation {
+    app.panes[0].colors = vec![mobius_lsp::protocol::ColorInformation {
         range,
-        color: codeweaver_lsp::protocol::Color {
+        color: mobius_lsp::protocol::Color {
             red: 1.0,
             green: 0.0,
             blue: 0.0,
@@ -372,7 +372,7 @@ fn the_color_under_the_caret_is_said_once() {
 
 #[test]
 fn the_word_at_the_caret_is_the_word_around_it() {
-    let buffer = codeweaver_text::Buffer::new("let alpha = alpha;\n");
+    let buffer = mobius_text::Buffer::new("let alpha = alpha;\n");
     assert_eq!(lsp::the_word_at(&buffer, 0), Some(0..3), "the word at the start");
     assert_eq!(lsp::the_word_at(&buffer, 5), Some(4..9), "the word after it");
     assert_eq!(
@@ -1010,7 +1010,7 @@ fn the_selection_is_explained_with_the_code_that_was_asked_about() {
     assert!(app.agent_state.agent_panel_open, "the panel of the agent opens itself");
     let material = the_material(&app);
     assert_eq!(material.len(), 1, "the question carries one piece");
-    assert_eq!(material[0].kind, codeweaver_context::PieceKind::Material);
+    assert_eq!(material[0].kind, mobius_context::PieceKind::Material);
     assert_eq!(material[0].text.trim(), "println!(\"hi\");");
 }
 

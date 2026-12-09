@@ -1,6 +1,6 @@
 //! The secrets of the person, as the editor uses them.
 //!
-//! The store itself lives in [`codeweaver_workspace::secrets`]: this module is
+//! The store itself lives in [`mobius_workspace::secrets`]: this module is
 //! the wiring — where the file is, when it is read, and who is allowed to see
 //! what.
 //!
@@ -19,7 +19,7 @@
 
 use std::path::{Path, PathBuf};
 
-use codeweaver_workspace::secrets::{SecretError, Secrets};
+use mobius_workspace::secrets::{SecretError, Secrets};
 
 /// The secrets of the person, as the editor holds them.
 ///
@@ -46,7 +46,7 @@ impl SecretStore {
         let path = settings_path.map(|path| {
             path.parent()
                 .unwrap_or_else(|| Path::new("."))
-                .join(codeweaver_workspace::secrets::THE_FILE)
+                .join(mobius_workspace::secrets::THE_FILE)
         });
         let Some(path) = path.clone() else {
             return SecretStore::default();
@@ -177,7 +177,7 @@ mod tests {
         assert!(store.has("github.token"));
 
         // The file is next to the settings of the person.
-        let path = directory.join(codeweaver_workspace::secrets::THE_FILE);
+        let path = directory.join(mobius_workspace::secrets::THE_FILE);
         assert!(path.exists(), "the store is written down");
         let text = fs::read_to_string(&path).unwrap();
         assert!(
@@ -258,7 +258,7 @@ mod tests {
         let directory = a_directory("broken");
         let settings = directory.join("settings.json");
         fs::write(
-            directory.join(codeweaver_workspace::secrets::THE_FILE),
+            directory.join(mobius_workspace::secrets::THE_FILE),
             b"this is not a file of secrets\n",
         )
         .unwrap();

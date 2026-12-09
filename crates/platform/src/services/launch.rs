@@ -31,7 +31,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use codeweaver_dap::protocol::LaunchRequest;
+use mobius_dap::protocol::LaunchRequest;
 use serde_json::Value;
 
 use crate::theme::Palette;
@@ -356,14 +356,14 @@ const VISIBLE: usize = 8;
 
 /// Draws the picker over the middle of the window.
 pub fn draw(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    size: codeweaver_render::Size,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    size: mobius_render::Size,
     picker: &Picker,
-    measurer: &mut dyn codeweaver_ui::TextMeasurer,
+    measurer: &mut dyn mobius_ui::TextMeasurer,
     theme: &Palette,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     let rows = picker.configurations.len().min(VISIBLE);
     let height = 46.0 + rows as f32 * ROW_HEIGHT + 30.0;

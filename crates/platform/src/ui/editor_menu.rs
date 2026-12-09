@@ -5,7 +5,7 @@
 //! 该跑哪个命令。命令是上层去跑的，所以这里给出的只是命令的名字
 //! （`editor.copy` 这样的 id）。
 
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
 
 use crate::theme::Palette;
 

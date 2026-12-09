@@ -178,29 +178,29 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use codeweaver_agent_acp::ToolStatus;
-use codeweaver_agent_ui::{ContextItem, HunkDecision};
-use codeweaver_dap::protocol::CompletionItem;
-use codeweaver_dap::{AdapterConfig, DapError};
-use codeweaver_editor_core::Editor;
-use codeweaver_editor_core::indent::{self, Indent};
-use codeweaver_lsp::{
+use mobius_agent_acp::ToolStatus;
+use mobius_agent_ui::{ContextItem, HunkDecision};
+use mobius_dap::protocol::CompletionItem;
+use mobius_dap::{AdapterConfig, DapError};
+use mobius_editor_core::Editor;
+use mobius_editor_core::indent::{self, Indent};
+use mobius_lsp::{
     Client as LspClient, LspEvent, ServerConfig,
     protocol::{CodeAction, TextEdit, WorkspaceEdit},
 };
-use codeweaver_render::{
+use mobius_render::{
     Color, FrameScene, GpuContext, ImageId, Point, Rect, Renderer, RendererError, Size, TextFamily, TextStyle,
 };
-use codeweaver_extensions as extensions;
-use codeweaver_syntax::{Foldable, Language, LanguageId, Syntax, registry};
-use codeweaver_text::{Bias, BufferVersion, TextOffset};
-use codeweaver_ui::TextMeasurer;
-use codeweaver_workspace::{
+use mobius_extensions as extensions;
+use mobius_syntax::{Foldable, Language, LanguageId, Syntax, registry};
+use mobius_text::{Bias, BufferVersion, TextOffset};
+use mobius_ui::TextMeasurer;
+use mobius_workspace::{
     ChangeDetector, Document, Eol, Encoding, ExternalChange, FileForest, SearchHit, SymbolEntry,
     Workspace,
     index::SymbolIndex,
 };
-use codeweaver_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
+use mobius_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
 use code_action::{ActionPopup, THE_KINDS, THE_QUICK_FIX_KINDS, THE_REFACTOR_KINDS};
 use command::CommandBox;
 use command_palette::{CommandPalette, PaletteCommand};
@@ -261,12 +261,12 @@ enum NavigationRequest {
 
 impl NavigationRequest {
     /// The question, in the words of the protocol.
-    fn query(&self) -> codeweaver_lsp::PlaceQuery {
+    fn query(&self) -> mobius_lsp::PlaceQuery {
         match self {
-            NavigationRequest::Definition => codeweaver_lsp::PlaceQuery::Definition,
-            NavigationRequest::TypeDefinition => codeweaver_lsp::PlaceQuery::TypeDefinition,
-            NavigationRequest::Implementation => codeweaver_lsp::PlaceQuery::Implementation,
-            NavigationRequest::References => codeweaver_lsp::PlaceQuery::References,
+            NavigationRequest::Definition => mobius_lsp::PlaceQuery::Definition,
+            NavigationRequest::TypeDefinition => mobius_lsp::PlaceQuery::TypeDefinition,
+            NavigationRequest::Implementation => mobius_lsp::PlaceQuery::Implementation,
+            NavigationRequest::References => mobius_lsp::PlaceQuery::References,
         }
     }
 
@@ -323,7 +323,7 @@ pub use agent::EndpointSettings;
 ///
 /// The policy is a product decision, so it is re-exported: the caller of the
 /// editor decides how big a file may be before the editor stops colouring it.
-pub use codeweaver_syntax::HighlightPolicy;
+pub use mobius_syntax::HighlightPolicy;
 
 const WINDOW_TITLE: &str = "CodeWeaver";
 
@@ -350,12 +350,12 @@ pub enum Prompt {
     /// A tab with unsaved changes is about to be closed.
     CloseDirty {
         /// The tab that is about to be closed.
-        tab: codeweaver_workbench::TabId,
+        tab: mobius_workbench::TabId,
     },
     /// A file changed on disk while it was open.
     ChangedOnDisk {
         /// The tab whose file changed.
-        tab: codeweaver_workbench::TabId,
+        tab: mobius_workbench::TabId,
         /// Whether the file is gone rather than changed.
         removed: bool,
     },
@@ -671,7 +671,7 @@ pub struct AgentState {
     ///
     /// The material is a piece of the context of the request: it is shown in
     /// the panel of the agent, and it travels with the question.
-    pending_material: Vec<codeweaver_context::Piece>,
+    pending_material: Vec<mobius_context::Piece>,
     /// Whether the context of the last snapshot is marked "only this
     /// machine".
     ///
@@ -690,7 +690,7 @@ pub struct AgentState {
     /// It is one of the four inputs of the routing table
     /// ([ADR-0013] §2): how much memory is free, whether the machine runs on
     /// the battery, and whether there is a device to run a model on.
-    device_state: codeweaver_inference::Device,
+    device_state: mobius_inference::Device,
     /// When the machine was last asked how it is.
     device_state_asked_at: Option<Instant>,
     /// How to start the agent endpoint, when it is configured explicitly.
@@ -746,7 +746,7 @@ pub struct ExplorerState {
     /// A file that another program makes or throws away is news for the tree:
     /// the names are compared now and then whether the panel is on screen or
     /// not, so that the tree does not stay wrong behind a closed panel.
-    directory_watch: codeweaver_workspace::dirwatch::DirectoryWatcher,
+    directory_watch: mobius_workspace::dirwatch::DirectoryWatcher,
     /// When the directories were looked at the last time.
     directory_watch_at: Option<Instant>,
     explorer_scroll: usize,
@@ -941,7 +941,7 @@ pub struct LanguageState {
     /// The tip of the call the caret is in.
     signature_help: signature_help::SignatureHelp,
     /// Diagnostics kept by document URI for the Problems view.
-    diagnostics: std::collections::HashMap<String, Vec<codeweaver_lsp::protocol::Diagnostic>>,
+    diagnostics: std::collections::HashMap<String, Vec<mobius_lsp::protocol::Diagnostic>>,
     /// The kind of location answer currently expected from the server.
     navigation_request: Option<NavigationRequest>,
     /// Places left behind by definition, reference, problem, and symbol jumps.
@@ -981,7 +981,7 @@ pub struct LanguageState {
     ///
     /// One request at a time: the three answers come on the same road, and
     /// the tab they belong to says which pane they go into.
-    features_request: Vec<(codeweaver_lsp::DocumentQuery, String, TabId)>,
+    features_request: Vec<(mobius_lsp::DocumentQuery, String, TabId)>,
     /// When the features of the document were asked for the last time.
     features_asked_at: Option<Instant>,
     /// The parts the caret is in, and the text they were asked about.
@@ -1217,7 +1217,7 @@ pub struct ExtensionsState {
     /// The colour is the one the picture was uploaded with: a mask takes the
     /// colour of the bar it is drawn on, and the bar changes with the theme.
     extension_picture_ids:
-    std::collections::BTreeMap<String, (codeweaver_render::ImageId, (u8, u8, u8))>,
+    std::collections::BTreeMap<String, (mobius_render::ImageId, (u8, u8, u8))>,
     /// The rows of every view, by the id of the view.
     ///
     /// The rows are what the extension last put in the view: they stay until
@@ -1766,11 +1766,11 @@ struct PendingConflict {
     /// The path the change is about.
     path: String,
     /// The merge, with its conflicts.
-    merge: codeweaver_diff::Merge,
+    merge: mobius_diff::Merge,
     /// The conflict the keys act on.
     selected: usize,
     /// What the user chose for each conflict.
-    choices: Vec<codeweaver_diff::Choice>,
+    choices: Vec<mobius_diff::Choice>,
 }
 
 /// The comparison of the file on disk with the text in the editor.
@@ -2165,7 +2165,7 @@ struct OutlineRequest {
 /// kept with it.
 fn outline_entries(
     path: &Path,
-    symbols: &[codeweaver_lsp::protocol::DocumentSymbol],
+    symbols: &[mobius_lsp::protocol::DocumentSymbol],
 ) -> Vec<SymbolEntry> {
     let mut entries = Vec::new();
     for symbol in symbols {
@@ -2178,7 +2178,7 @@ fn outline_entries(
 fn push_outline_entry(
     entries: &mut Vec<SymbolEntry>,
     path: &Path,
-    symbol: &codeweaver_lsp::protocol::DocumentSymbol,
+    symbol: &mobius_lsp::protocol::DocumentSymbol,
     depth: usize,
 ) {
     entries.push(SymbolEntry {
@@ -2323,7 +2323,7 @@ fn is_bracket(byte: u8) -> bool {
 /// The highlighter is only asked about the bracket next to the caret. A caret
 /// in the middle of a word has nothing to do with brackets, and a question
 /// about it would copy the whole document for nothing.
-fn wanted_caret(buffer: &codeweaver_text::Buffer, caret: usize) -> Option<usize> {
+fn wanted_caret(buffer: &mobius_text::Buffer, caret: usize) -> Option<usize> {
     let before = if caret > 0 {
         buffer.slice_from(caret - 1).first().copied()
     } else {
@@ -2438,10 +2438,10 @@ fn the_symbol_index_of(
     let Some(settings) = settings_path else {
         return Ok(None);
     };
-    let Some(folder) = codeweaver_workspace::cache::the_folder_of(settings, roots) else {
+    let Some(folder) = mobius_workspace::cache::the_folder_of(settings, roots) else {
         return Ok(None);
     };
-    let path = folder.join(codeweaver_workspace::index::THE_FILE);
+    let path = folder.join(mobius_workspace::index::THE_FILE);
     if !path.exists() {
         return Ok(None);
     }
@@ -2465,18 +2465,18 @@ fn the_symbol_index_of(
 fn the_semantic_index_of(
     settings_path: Option<&Path>,
     roots: &[PathBuf],
-) -> Result<Option<codeweaver_workspace::semantic::SemanticIndex>, String> {
+) -> Result<Option<mobius_workspace::semantic::SemanticIndex>, String> {
     let Some(settings) = settings_path else {
         return Ok(None);
     };
-    let Some(folder) = codeweaver_workspace::cache::the_folder_of(settings, roots) else {
+    let Some(folder) = mobius_workspace::cache::the_folder_of(settings, roots) else {
         return Ok(None);
     };
-    let path = folder.join(codeweaver_workspace::semantic::THE_FILE);
+    let path = folder.join(mobius_workspace::semantic::THE_FILE);
     if !path.exists() {
         return Ok(None);
     }
-    match codeweaver_workspace::semantic::SemanticIndex::load_from(&path) {
+    match mobius_workspace::semantic::SemanticIndex::load_from(&path) {
         Ok(index) => Ok(Some(index)),
         Err(error) => Err(format!("语义索引 {} 读不出来：{error}", path.display())),
     }
@@ -2528,7 +2528,7 @@ fn the_roots_of_the_project(path: Option<&Path>) -> Vec<PathBuf> {
 #[cfg(windows)]
 fn fill_the_window_with_the_color_of_the_editor(
     window: &winit::window::Window,
-    color: codeweaver_render::Color,
+    color: mobius_render::Color,
 ) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::{COLORREF, HWND};
@@ -2562,6 +2562,6 @@ fn fill_the_window_with_the_color_of_the_editor(
 #[cfg(not(windows))]
 fn fill_the_window_with_the_color_of_the_editor(
     _window: &winit::window::Window,
-    _color: codeweaver_render::Color,
+    _color: mobius_render::Color,
 ) {
 }

@@ -13,7 +13,7 @@
 //!
 //! [ADR-0013]: ../../../docs/adr/0013-inference-backend.md
 
-use codeweaver_inference::Device;
+use mobius_inference::Device;
 
 /// The state of the machine, as the routing table wants it.
 pub fn the_state_of_the_machine() -> Device {

@@ -31,8 +31,8 @@ pub mod scopes;
 
 use std::collections::{BTreeMap, HashMap};
 
-use codeweaver_render::Color;
-use codeweaver_syntax::HighlightKind;
+use mobius_render::Color;
+use mobius_syntax::HighlightKind;
 
 /// What kind of theme it is.
 ///

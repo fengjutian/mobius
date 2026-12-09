@@ -8,8 +8,8 @@
 //! text of the document is the thing the person looks at, and a bar above it
 //! pushes the text down.
 
-use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 use crate::theme::Palette;
 
@@ -174,8 +174,8 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_render::Point;
-    use codeweaver_ui::MonospaceMeasurer;
+    use mobius_render::Point;
+    use mobius_ui::MonospaceMeasurer;
 
     /// The colors of the window, as the default theme gives them.
     fn theme() -> Palette {
@@ -256,7 +256,7 @@ mod tests {
         );
         assert_eq!(
             scene.glyph_runs[1].family,
-            codeweaver_render::TextFamily::Icon,
+            mobius_render::TextFamily::Icon,
             "the bell is a glyph of the icon font"
         );
     }

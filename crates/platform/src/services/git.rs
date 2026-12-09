@@ -1631,13 +1631,13 @@ const NOT_WRAPPED: f32 = 8192.0;
 /// The text is on one line, and the line is cut off at the end of the
 /// column: what is longer than the column is not shown.
 fn push_a_column(
-    scene: &mut codeweaver_render::FrameScene,
+    scene: &mut mobius_render::FrameScene,
     text: &str,
-    column: codeweaver_render::Rect,
-    viewport: codeweaver_render::Rect,
-    color: codeweaver_render::Color,
+    column: mobius_render::Rect,
+    viewport: mobius_render::Rect,
+    color: mobius_render::Color,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
     scene.push_text(
         text,
         Rect::new(
@@ -1661,8 +1661,8 @@ fn push_a_column(
 /// The ground is drawn on its own when something is drawn over the panel:
 /// the text of the panel would lie on top of it.
 pub fn draw_background(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
     theme: &Palette,
 ) {
     scene.push_quad(viewport, theme.window.panel_background, viewport);
@@ -1674,14 +1674,14 @@ pub fn draw_background(
 /// moment, and the text of the document is not what they are looking at
 /// while it is open.
 pub fn draw_panel(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    size: codeweaver_render::Size,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    size: mobius_render::Size,
     panel: &GitPanel,
-    measurer: &mut dyn codeweaver_ui::TextMeasurer,
+    measurer: &mut dyn mobius_ui::TextMeasurer,
     theme: &Palette,
 ) {
-    use codeweaver_render::Rect;
+    use mobius_render::Rect;
 
     draw_background(scene, viewport, theme);
 
@@ -1716,13 +1716,13 @@ pub fn draw_panel(
 
 /// Draws the title of the list and what the list says when it is empty.
 fn draw_the_head_of_the_list(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    list: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    list: mobius_render::Rect,
     panel: &GitPanel,
     theme: &Palette,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     let (title, empty) = match panel.view() {
         GitView::Files => (
@@ -1794,14 +1794,14 @@ fn draw_the_head_of_the_list(
 
 /// Draws the rows of the branches and of the remotes.
 fn draw_the_branches(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    list: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    list: mobius_render::Rect,
     panel: &GitPanel,
     room: usize,
     theme: &Palette,
 ) {
-    use codeweaver_render::Rect;
+    use mobius_render::Rect;
 
     // The branches, and then the remotes.
     let shown = panel.branch_items.len().min(room);
@@ -1867,14 +1867,14 @@ fn draw_the_branches(
 
 /// Draws the rows of the commits.
 fn draw_the_commits(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    list: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    list: mobius_render::Rect,
     panel: &GitPanel,
     room: usize,
     theme: &Palette,
 ) {
-    use codeweaver_render::Rect;
+    use mobius_render::Rect;
 
     // The commits, the newest first.
     let shown = panel.commits.len().min(room);
@@ -1917,14 +1917,14 @@ fn draw_the_commits(
 
 /// Draws the rows of the pieces of the change of the file that is picked.
 fn draw_the_hunks(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    list: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    list: mobius_render::Rect,
     panel: &GitPanel,
     room: usize,
     theme: &Palette,
 ) {
-    use codeweaver_render::Rect;
+    use mobius_render::Rect;
 
     // The pieces of the change of the file that is picked.
     let shown = panel.hunks.len().min(room);
@@ -1985,14 +1985,14 @@ fn draw_the_hunks(
 
 /// Draws the rows of the files that changed.
 fn draw_the_files(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    list: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    list: mobius_render::Rect,
     panel: &GitPanel,
     room: usize,
     theme: &Palette,
 ) {
-    use codeweaver_render::Rect;
+    use mobius_render::Rect;
 
     let shown = panel.entries.len().min(room);
     let first = panel
@@ -2039,8 +2039,8 @@ fn draw_the_files(
 }
 
 /// The place where the diff of the file that is picked is shown.
-fn the_diff_of_the_panel(size: codeweaver_render::Size) -> codeweaver_render::Rect {
-    use codeweaver_render::Rect;
+fn the_diff_of_the_panel(size: mobius_render::Size) -> mobius_render::Rect {
+    use mobius_render::Rect;
 
     Rect::new(
         LIST_WIDTH + 32.0,
@@ -2094,13 +2094,13 @@ fn the_details_of_the_view(panel: &GitPanel) -> Vec<String> {
 
 /// Draws the title of the diff.
 fn draw_the_title_of_the_diff(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    diff: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    diff: mobius_render::Rect,
     panel: &GitPanel,
     theme: &Palette,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     scene.push_text(
         if panel.view() == GitView::Branches {
@@ -2126,14 +2126,14 @@ fn draw_the_title_of_the_diff(
 /// Draws how much changed: how many lines were added, how many were
 /// changed and how many were taken away.
 fn draw_the_counts_of_the_change(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    diff: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    diff: mobius_render::Rect,
     panel: &GitPanel,
-    measurer: &mut dyn codeweaver_ui::TextMeasurer,
+    measurer: &mut dyn mobius_ui::TextMeasurer,
     theme: &Palette,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     // How much changed: how many lines were added, how many were changed
     // and how many were taken away. The three numbers are in the colours of
@@ -2172,14 +2172,14 @@ fn draw_the_counts_of_the_change(
 
 /// Draws the lines of the diff, or the lines of the details.
 fn draw_the_lines_of_the_diff(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    diff: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    diff: mobius_render::Rect,
     panel: &GitPanel,
     details: &[String],
     theme: &Palette,
 ) {
-    use codeweaver_render::Rect;
+    use mobius_render::Rect;
 
     let lines: Vec<&str> = if details.is_empty() {
         panel.diff.lines().collect()
@@ -2214,13 +2214,13 @@ fn draw_the_lines_of_the_diff(
 
 /// Draws the keys the panel takes at the bottom of it.
 fn draw_the_hint(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    size: codeweaver_render::Size,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    size: mobius_render::Size,
     panel: &GitPanel,
     theme: &Palette,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     // The keys the panel takes are said at the bottom of it.
     scene.push_text(
@@ -2316,13 +2316,13 @@ mod tests {
     /// fall over while it says it.
     #[test]
     fn the_panel_with_nothing_in_it_is_drawn() {
-        let mut scene = codeweaver_render::FrameScene::default();
-        let size = codeweaver_render::Size::new(1200.0, 800.0);
-        let viewport = codeweaver_render::Rect::new(0.0, 0.0, size.width, size.height);
+        let mut scene = mobius_render::FrameScene::default();
+        let size = mobius_render::Size::new(1200.0, 800.0);
+        let viewport = mobius_render::Rect::new(0.0, 0.0, size.width, size.height);
         let theme = crate::theme::builtin::registry()
             .by_id_or_first("CodeWeaver Dark")
             .clone();
-        let mut measurer = codeweaver_ui::MonospaceMeasurer::new(10.0);
+        let mut measurer = mobius_ui::MonospaceMeasurer::new(10.0);
 
         // The three pages of the panel: the files, the commits, the branches.
         for view in [GitView::Files, GitView::Commits, GitView::Branches] {
@@ -3083,13 +3083,13 @@ index f384549..67ca403 100644
             push_url: String::new(),
         })];
 
-        let mut scene = codeweaver_render::FrameScene::default();
-        let size = codeweaver_render::Size::new(1200.0, 800.0);
-        let viewport = codeweaver_render::Rect::new(0.0, 0.0, size.width, size.height);
+        let mut scene = mobius_render::FrameScene::default();
+        let size = mobius_render::Size::new(1200.0, 800.0);
+        let viewport = mobius_render::Rect::new(0.0, 0.0, size.width, size.height);
         let theme = crate::theme::builtin::registry()
             .by_id_or_first("CodeWeaver Dark")
             .clone();
-        let mut measurer = codeweaver_ui::MonospaceMeasurer::new(10.0);
+        let mut measurer = mobius_ui::MonospaceMeasurer::new(10.0);
         draw_panel(&mut scene, viewport, size, &panel, &mut measurer, &theme.palette);
 
         let run = scene

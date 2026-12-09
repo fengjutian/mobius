@@ -71,8 +71,8 @@ jobs:
       # stop before their first assertion and say nothing about the editor.
       - name: Build the programs the checks need
         run: |
-          cargo build -p codeweaver-lsp --bin fake-lsp-server
-          cargo build -p codeweaver-dap
+          cargo build -p mobius-lsp --bin fake-lsp-server
+          cargo build -p mobius-dap
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}

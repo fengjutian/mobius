@@ -354,7 +354,7 @@ impl NativeApplication {
             .or(self.explorer_state.tree.as_ref());
         match tree {
             Some(tree) => {
-                let list = codeweaver_ui::list::ListViewport::new(
+                let list = mobius_ui::list::ListViewport::new(
                     tree.nodes().len(), panel.size.height, sidebar::ROW_HEIGHT,
                 );
                 let mut rows = sidebar::tree_rows(

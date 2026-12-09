@@ -7,8 +7,8 @@ use super::*;
 impl NativeApplication {
     pub(crate) fn receive_navigation_answer(
         &mut self,
-        query: codeweaver_lsp::PlaceQuery,
-        answer: Result<Vec<codeweaver_lsp::protocol::Location>, codeweaver_lsp::LspError>,
+        query: mobius_lsp::PlaceQuery,
+        answer: Result<Vec<mobius_lsp::protocol::Location>, mobius_lsp::LspError>,
     ) {
         let Some(request) = self.language_state.navigation_request.take() else { return; };
         // The answer carries the question it answers. An answer to another
@@ -34,7 +34,7 @@ impl NativeApplication {
         }
         if request != NavigationRequest::References {
             let location = &locations[0];
-            if let Some(path) = codeweaver_lsp::protocol::uri_to_path(&location.uri) {
+            if let Some(path) = mobius_lsp::protocol::uri_to_path(&location.uri) {
                 self.jump_to_place(NavigationPlace {
                     path: path.clone(),
                     line: location.range.start.line as usize + 1,
@@ -44,8 +44,8 @@ impl NativeApplication {
             return;
         }
         self.search_state.search_hits = locations.into_iter().filter_map(|location| {
-            Some(codeweaver_workspace::search::SearchHit {
-                path: codeweaver_lsp::protocol::uri_to_path(&location.uri)?,
+            Some(mobius_workspace::search::SearchHit {
+                path: mobius_lsp::protocol::uri_to_path(&location.uri)?,
                 line: location.range.start.line as usize + 1,
                 text: "引用".to_owned(),
                 end_line: None,
@@ -596,8 +596,8 @@ impl NativeApplication {
     pub(crate) fn the_path_of_the_symbol_index(&self) -> Option<PathBuf> {
         let settings = self.settings_state.settings_path.as_ref()?;
         let roots = self.the_roots_to_search();
-        let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
-        Some(folder.join(codeweaver_workspace::index::THE_FILE))
+        let folder = mobius_workspace::cache::the_folder_of(settings, &roots)?;
+        Some(folder.join(mobius_workspace::index::THE_FILE))
     }
 
     /// Replaces everything that was found with something else.
@@ -629,7 +629,7 @@ impl NativeApplication {
                 skipped += 1;
                 continue;
             };
-            match codeweaver_workspace::search::replacement_edits(
+            match mobius_workspace::search::replacement_edits(
                 &original, needle, replacement, panel.is_case_sensitive(), panel.is_whole_word(), panel.is_regex(),
             ) {
                 Ok(mut edits) => {

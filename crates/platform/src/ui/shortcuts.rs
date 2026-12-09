@@ -10,8 +10,8 @@
 //! too — the keys live in `keybindings.json`, the settings in
 //! `settings.json` — and so does this editor.
 
-use codeweaver_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 use crate::icons::{self, Icon};
 use crate::rename::RenameBox;

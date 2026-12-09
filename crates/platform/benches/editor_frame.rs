@@ -18,16 +18,16 @@
 //! Run with:
 //!
 //! ```powershell
-//! cargo bench -p codeweaver-platform
+//! cargo bench -p mobius-platform
 //! ```
 
 use std::time::{Duration, Instant};
 
-use codeweaver_platform::editor_view::ShaperMeasurer;
-use codeweaver_platform::zoom::{DEFAULT_FONT_SIZE as FONT_SIZE, DEFAULT_LINE_HEIGHT as LINE_HEIGHT};
-use codeweaver_render::{TextFamily, TextShaper};
-use codeweaver_text::Buffer;
-use codeweaver_ui::TextLayout;
+use mobius_platform::editor_view::ShaperMeasurer;
+use mobius_platform::zoom::{DEFAULT_FONT_SIZE as FONT_SIZE, DEFAULT_LINE_HEIGHT as LINE_HEIGHT};
+use mobius_render::{TextFamily, TextShaper};
+use mobius_text::Buffer;
+use mobius_ui::TextLayout;
 
 /// The width of the measured viewport, in logical pixels.
 const VIEWPORT_WIDTH: f32 = 900.0;

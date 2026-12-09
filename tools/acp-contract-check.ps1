@@ -39,7 +39,7 @@ $built = @()
 # The build writes to the error stream, which is not an error here.
 $ErrorActionPreference = 'Continue'
 $built = cargo test --manifest-path (Join-Path $root 'Cargo.toml') `
-    -p codeweaver-agent-acp --test acp_contract --no-run 2>&1
+    -p mobius-agent-acp --test acp_contract --no-run 2>&1
 $ErrorActionPreference = 'Stop'
 $line = ($built | Select-String 'Executable' | Select-Object -Last 1).ToString()
 if ($line -notmatch '\(([^)]+\.exe)\)') {

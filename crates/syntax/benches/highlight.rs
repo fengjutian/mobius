@@ -17,13 +17,13 @@
 //! Run with:
 //!
 //! ```powershell
-//! cargo bench -p codeweaver-syntax
+//! cargo bench -p mobius-syntax
 //! ```
 
 use std::time::{Duration, Instant};
 
-use codeweaver_syntax::{HighlightPolicy, Language, Syntax, SyntaxWorker};
-use codeweaver_text::{Buffer, TextEdit, TextOffset, Transaction};
+use mobius_syntax::{HighlightPolicy, Language, Syntax, SyntaxWorker};
+use mobius_text::{Buffer, TextEdit, TextOffset, Transaction};
 
 /// The statistics a benchmark reports.
 struct Measurement {
@@ -265,7 +265,7 @@ fn bench_ui_handoff(lines: usize) -> Measurement {
 }
 
 /// Waits for the answer of the highlighter.
-fn wait_for(worker: &mut SyntaxWorker) -> Option<codeweaver_syntax::Outcome> {
+fn wait_for(worker: &mut SyntaxWorker) -> Option<mobius_syntax::Outcome> {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(outcome) = worker.poll() {

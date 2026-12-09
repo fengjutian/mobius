@@ -1,7 +1,7 @@
-//! Run with `cargo run -p codeweaver-ui --example list_viewport`.
+//! Run with `cargo run -p mobius-ui --example list_viewport`.
 
-use codeweaver_ui::list::ListViewport;
-use codeweaver_ui::tree::TreeRows;
+use mobius_ui::list::ListViewport;
+use mobius_ui::tree::TreeRows;
 
 fn main() {
     let mut tree = TreeRows::new([0, 1, 2, 1]);

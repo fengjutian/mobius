@@ -22,7 +22,7 @@
 
 ### 1. 独立的 `syntax` crate，只依赖 `text`
 
-`editor/crates/syntax` 依赖 `codeweaver-text` 和 tree-sitter，**不依赖**
+`editor/crates/syntax` 依赖 `mobius-text` 和 tree-sitter，**不依赖**
 `editor-core`（不需要选区模型），也**不依赖** `render`（颜色是 platform 的事）。
 依赖方向是 `platform -> syntax -> text`，和 `platform -> editor-core -> text` 平行。
 

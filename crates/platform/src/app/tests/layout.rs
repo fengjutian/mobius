@@ -741,9 +741,9 @@ fn a_link_of_the_document_is_followed_when_it_is_clicked_with_control() {
     let buffer = app.panes[0].editor.buffer();
     let start = lsp::position_of(buffer, 8);
     let end = lsp::position_of(buffer, 13);
-    app.panes[0].links = vec![codeweaver_lsp::protocol::DocumentLink {
-        range: codeweaver_lsp::protocol::Range { start, end },
-        target: Some(codeweaver_lsp::protocol::file_uri(&other)),
+    app.panes[0].links = vec![mobius_lsp::protocol::DocumentLink {
+        range: mobius_lsp::protocol::Range { start, end },
+        target: Some(mobius_lsp::protocol::file_uri(&other)),
         tooltip: None,
     }];
     app.editor_mut().set_carets(&[TextOffset(9)]);
@@ -769,8 +769,8 @@ fn a_link_that_points_at_a_program_is_not_run() {
     let buffer = app.panes[0].editor.buffer();
     let start = lsp::position_of(buffer, 8);
     let end = lsp::position_of(buffer, 12);
-    app.panes[0].links = vec![codeweaver_lsp::protocol::DocumentLink {
-        range: codeweaver_lsp::protocol::Range { start, end },
+    app.panes[0].links = vec![mobius_lsp::protocol::DocumentLink {
+        range: mobius_lsp::protocol::Range { start, end },
         target: Some("cmd://calc".to_owned()),
         tooltip: None,
     }];
@@ -821,11 +821,11 @@ fn the_selection_grows_through_the_parts_the_server_gave() {
     app.panes[0].selection_chain = Some((
         version,
         vec![
-            codeweaver_lsp::protocol::Range {
+            mobius_lsp::protocol::Range {
                 start: word_start,
                 end: word_end,
             },
-            codeweaver_lsp::protocol::Range {
+            mobius_lsp::protocol::Range {
                 start: whole_start,
                 end: whole_end,
             },
@@ -1401,7 +1401,7 @@ fn a_request_that_is_on_its_way_is_not_replaced_by_a_new_one() {
     fs::write(&path, "fn main() {}\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
-    app.panes[0].document_uri = Some(codeweaver_lsp::protocol::file_uri(&path));
+    app.panes[0].document_uri = Some(mobius_lsp::protocol::file_uri(&path));
     // A request is on its way.
     app.language_state.on_type_formatting = Some(7);
 
@@ -2356,7 +2356,7 @@ fn clicking_the_close_button_of_a_tab_closes_it() {
         .iter()
         .map(|tab| (tab.clone(), tab.dirty))
         .collect();
-    let mut measurer = codeweaver_ui::MonospaceMeasurer::new(8.0);
+    let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
     let strip = shell::TabStrip::layout(&items, 0, Rect::new(0.0, 0.0, 900.0, 34.0), &mut measurer);
 
     // A click in the middle of the close button of the first tab.
@@ -2418,7 +2418,7 @@ fn tool_sections_put_their_primary_actions_in_the_title_bar() {
     // to collapse. The test opens one, so that it is about the buttons
     // of the section and not about the state of the section.
     let root = scratch_dir("title-bar-of-the-explorer");
-    app.explorer_state.tree = Some(codeweaver_workspace::tree::FileForest::single(root));
+    app.explorer_state.tree = Some(mobius_workspace::tree::FileForest::single(root));
     let explorer = app.the_actions_of_the_title_bar();
     assert!(explorer.iter().any(|action| action.command == "explorer.refresh"));
     assert!(explorer.iter().any(|action| action.command == "explorer.collapseAll"));

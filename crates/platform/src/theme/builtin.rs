@@ -87,7 +87,7 @@ pub fn registry() -> Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_render::Color;
+    use mobius_render::Color;
 
     #[test]
     fn the_theme_of_the_editor_is_the_first_one() {

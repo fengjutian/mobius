@@ -9,7 +9,7 @@
 //! come out. The drawing is done by the window, which knows where the box
 //! goes.
 
-use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
+use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
 
 use crate::theme::Palette;
 
@@ -46,7 +46,7 @@ pub fn the_differences(disk: &str, buffer: &str) -> Vec<Difference> {
     let buffer_lines: Vec<&str> = buffer.lines().collect();
     // The two texts that share nothing cannot be lined up: the whole file is
     // one row then.
-    let matches = codeweaver_diff::diff_lines(&disk_lines, &buffer_lines).unwrap_or_default();
+    let matches = mobius_diff::diff_lines(&disk_lines, &buffer_lines).unwrap_or_default();
     let mut rows = Vec::new();
     let mut disk_index = 0usize;
     let mut buffer_index = 0usize;

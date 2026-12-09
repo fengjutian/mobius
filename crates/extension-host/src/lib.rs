@@ -11,7 +11,7 @@
 //! ```
 //!
 //! This crate is the conversation and nothing else: it does not know what an
-//! extension is (that is `codeweaver-extensions`), and it does not know what
+//! extension is (that is `mobius-extensions`), and it does not know what
 //! a window is. The checks use the fake host next to it
 //! (`fake-extension-host`), the way the checks of the debugger use a fake
 //! debug adapter: the protocol is what is being checked, not a particular

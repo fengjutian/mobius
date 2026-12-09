@@ -1,7 +1,7 @@
 //! The drill of the faults the red lines are about.
 //!
 //! ```text
-//! cargo run -p codeweaver-render --bin fault-drill -- [--report <file>]
+//! cargo run -p mobius-render --bin fault-drill -- [--report <file>]
 //! ```
 //!
 //! The roadmap ([GPU_AI_ROADMAP](../../docs/GPU_AI_ROADMAP.md) §2) asks for
@@ -22,7 +22,7 @@
 
 use std::path::PathBuf;
 
-use codeweaver_render::{
+use mobius_render::{
     AdapterChoice, Budget, Quotas, device_drill, device_megabytes, memory_drill, scheduler_drill,
 };
 

@@ -24,7 +24,7 @@ use std::{
     thread,
 };
 
-use codeweaver_text::{Buffer, BufferVersion};
+use mobius_text::{Buffer, BufferVersion};
 
 use crate::{Foldable, Highlight, HighlightPolicy, Language, LanguageId, Syntax};
 
@@ -106,7 +106,7 @@ impl SyntaxWorker {
         let (sink, results) = channel::<Outcome>();
         let for_the_thread = language.clone();
         thread::Builder::new()
-            .name("codeweaver-syntax".to_owned())
+            .name("mobius-syntax".to_owned())
             .spawn(move || run(queue, sink, for_the_thread))
             .expect("the highlighter thread can be started");
         SyntaxWorker {

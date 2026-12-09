@@ -9,8 +9,8 @@
 //! come after: a shell that was found by the editor is a suggestion, and it
 //! is said to be one.
 
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::rename::RenameBox;

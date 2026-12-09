@@ -6,7 +6,7 @@
 //! written out, so that a change of any of them breaks a check instead of
 //! quietly changing what an extension may do.
 
-use codeweaver_extensions::{
+use mobius_extensions::{
     API_VERSION, EDITOR_VERSION, MANIFEST_FILE_NAME, PERMISSIONS, SIDEBAR_CONTAINER,
     VIEW_TITLE_MENU, check_permissions, compatibility, implemented_permissions, is_compatible,
     parse_constraint, parse_version,
@@ -62,7 +62,7 @@ fn the_names_of_the_manifest_and_of_the_containers_are_frozen() {
 
 #[test]
 fn a_manifest_that_says_everything_is_read() {
-    let loaded = codeweaver_extensions::parse(a_manifest());
+    let loaded = mobius_extensions::parse(a_manifest());
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     let manifest = loaded.manifest.expect("the manifest is whole");
     assert_eq!(manifest.name, "rust-tools");
@@ -88,7 +88,7 @@ fn a_manifest_that_says_everything_is_read() {
 
 #[test]
 fn a_manifest_without_a_name_says_exactly_what_is_wrong() {
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{ "version": "1.0.0", "engines": { "codeweaver": ">=0.10.0" } }"#,
     );
     assert_eq!(loaded.manifest, None);
@@ -103,7 +103,7 @@ fn a_manifest_without_a_name_says_exactly_what_is_wrong() {
 
 #[test]
 fn a_manifest_without_a_version_says_exactly_what_is_wrong() {
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{ "name": "one", "engines": { "codeweaver": ">=0.10.0" } }"#,
     );
     assert_eq!(loaded.manifest, None);
@@ -115,7 +115,7 @@ fn a_manifest_without_a_version_says_exactly_what_is_wrong() {
 
 #[test]
 fn a_manifest_without_an_engine_says_exactly_what_is_wrong() {
-    let loaded = codeweaver_extensions::parse(r#"{ "name": "one", "version": "1.0.0" }"#);
+    let loaded = mobius_extensions::parse(r#"{ "name": "one", "version": "1.0.0" }"#);
     assert_eq!(loaded.manifest, None);
     assert_eq!(
         loaded.errors,
@@ -125,7 +125,7 @@ fn a_manifest_without_an_engine_says_exactly_what_is_wrong() {
 
 #[test]
 fn a_manifest_that_says_nothing_says_all_three_things() {
-    let loaded = codeweaver_extensions::parse("{}");
+    let loaded = mobius_extensions::parse("{}");
     assert_eq!(loaded.manifest, None);
     assert_eq!(loaded.errors.len(), 3, "got {:?}", loaded.errors);
     assert!(loaded.errors[0].contains("name"), "got {:?}", loaded.errors);
@@ -146,7 +146,7 @@ fn a_field_that_is_not_known_is_ignored() {
     // The rule of unknown fields: they are **ignored**, not refused. An
     // extension that is written for a later version of the editor still runs
     // on this one, as long as it says what this editor needs.
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -174,7 +174,7 @@ fn a_field_that_is_not_known_is_ignored() {
 fn a_contribution_that_is_known_but_broken_says_what_is_wrong() {
     // A field the editor knows is not ignored: it is read, and a piece of it
     // that does not have what it needs is said out loud.
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -195,7 +195,7 @@ fn a_contribution_that_is_known_but_broken_says_what_is_wrong() {
 fn the_icon_of_an_extension_is_the_name_of_a_glyph() {
     // The icon is a **name**, not a picture: the editor draws the glyphs of
     // its own icon font, and the name says which one.
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -209,7 +209,7 @@ fn the_icon_of_an_extension_is_the_name_of_a_glyph() {
         manifest
             .icon
             .as_ref()
-            .and_then(codeweaver_extensions::Icon::glyph),
+            .and_then(mobius_extensions::Icon::glyph),
         Some("beaker")
     );
 }
@@ -218,7 +218,7 @@ fn the_icon_of_an_extension_is_the_name_of_a_glyph() {
 fn the_icon_of_an_extension_can_be_a_picture() {
     // A picture says so by its name: `.png` and `.svg` are pictures, and the
     // path is inside the folder of the extension.
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -232,14 +232,14 @@ fn the_icon_of_an_extension_can_be_a_picture() {
         manifest
             .icon
             .as_ref()
-            .and_then(codeweaver_extensions::Icon::file),
+            .and_then(mobius_extensions::Icon::file),
         Some("./media/icon.svg")
     );
 }
 
 #[test]
 fn an_icon_that_is_not_a_name_says_exactly_what_is_wrong() {
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -258,7 +258,7 @@ fn an_icon_that_is_not_a_name_says_exactly_what_is_wrong() {
 fn an_extension_that_does_not_say_where_it_runs_is_a_program_of_its_own() {
     // The field is **optional**: an extension that says nothing about it is
     // a program of its own, the way every extension was before.
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -268,13 +268,13 @@ fn an_extension_that_does_not_say_where_it_runs_is_a_program_of_its_own() {
     );
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     let manifest = loaded.manifest.expect("the manifest is whole");
-    assert_eq!(manifest.runtime, codeweaver_extensions::Runtime::Process);
+    assert_eq!(manifest.runtime, mobius_extensions::Runtime::Process);
     assert_eq!(manifest.runtime.name(), "process");
 }
 
 #[test]
 fn an_extension_may_say_that_it_is_a_wasm_module() {
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -285,13 +285,13 @@ fn an_extension_may_say_that_it_is_a_wasm_module() {
     );
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     let manifest = loaded.manifest.expect("the manifest is whole");
-    assert_eq!(manifest.runtime, codeweaver_extensions::Runtime::Wasm);
+    assert_eq!(manifest.runtime, mobius_extensions::Runtime::Wasm);
     assert_eq!(manifest.runtime.name(), "wasm");
 }
 
 #[test]
 fn a_runtime_that_is_not_known_says_exactly_what_is_wrong() {
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -315,7 +315,7 @@ fn a_runtime_that_is_not_known_says_exactly_what_is_wrong() {
 
 #[test]
 fn a_runtime_that_is_not_a_name_says_exactly_what_is_wrong() {
-    let loaded = codeweaver_extensions::parse(
+    let loaded = mobius_extensions::parse(
         r#"{
             "name": "one",
             "version": "1.0.0",
@@ -419,7 +419,7 @@ fn a_constraint_that_cannot_be_read_is_an_error_and_not_a_no() {
 #[test]
 fn the_reason_of_an_incompatibility_says_both_versions() {
     let said = match compatibility(">=0.13.0", "0.12.0").expect("it can be told") {
-        codeweaver_extensions::Compatibility::NotCompatible { reason } => reason,
+        mobius_extensions::Compatibility::NotCompatible { reason } => reason,
         other => panic!("expected no fit, got {other:?}"),
     };
     assert!(said.contains(">=0.13.0"), "got {said}");

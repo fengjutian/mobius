@@ -11,13 +11,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
-use codeweaver_dap::handshake::{Handshake, Step};
-use codeweaver_dap::protocol::{
+use mobius_dap::handshake::{Handshake, Step};
+use mobius_dap::protocol::{
     Breakpoint, Children, CompletionItem, DataBreakpoint, EvaluateResult, ExceptionFilter,
     FunctionBreakpoint, LaunchRequest, Scope, StackFrame, Thread, Variable,
 };
-use codeweaver_dap::{AdapterConfig, Client, DapError, DapEvent, ThreadEvent, ThreadEventReason};
-use codeweaver_text::{Anchor, Buffer};
+use mobius_dap::{AdapterConfig, Client, DapError, DapEvent, ThreadEvent, ThreadEventReason};
+use mobius_text::{Anchor, Buffer};
 use serde_json::Value;
 
 use crate::theme::Palette;
@@ -26,7 +26,7 @@ use crate::theme::Palette;
 ///
 /// The line the program is to stop at, and what has to be true for it to
 /// stop there.
-pub use codeweaver_dap::protocol::BreakpointRequest;
+pub use mobius_dap::protocol::BreakpointRequest;
 
 /// The height of the panel of the debugger.
 pub const DEBUG_PANEL_HEIGHT: f32 = 220.0;
@@ -800,7 +800,7 @@ impl Debugger {
                     // The adapter says in its answer which exceptions it
                     // can catch: the person picks the ones the program is
                     // to stop on.
-                    let filters = codeweaver_dap::protocol::the_exception_filters_of(&hello);
+                    let filters = mobius_dap::protocol::the_exception_filters_of(&hello);
                     if !filters.is_empty() {
                         self.exception_breaks = ExceptionBreaks::from_the_filters(filters);
                         let _ = self.tell_about_the_exceptions();
@@ -1158,7 +1158,7 @@ impl Debugger {
         uri: &str,
         breakpoints: &[BreakpointRequest],
     ) {
-        let Some(path) = codeweaver_lsp::protocol::uri_to_path(uri) else {
+        let Some(path) = mobius_lsp::protocol::uri_to_path(uri) else {
             self.push_output(&format!("{uri} 不是编辑器能写的文件，断点放不了"));
             return;
         };
@@ -1460,7 +1460,7 @@ fn for_the_adapter(
     breakpoints
         .iter()
         .filter_map(|(uri, list)| {
-            let path = codeweaver_lsp::protocol::uri_to_path(uri)?;
+            let path = mobius_lsp::protocol::uri_to_path(uri)?;
             Some((path_for_the_adapter(&path), list.clone()))
         })
         .collect()
@@ -1478,7 +1478,7 @@ pub fn place_of(frame: &StackFrame) -> Option<(PathBuf, u32)> {
     let source = frame.source.as_ref()?;
     let said = source.path.as_deref()?;
     let path = if said.starts_with("file://") {
-        codeweaver_lsp::protocol::uri_to_path(said)?
+        mobius_lsp::protocol::uri_to_path(said)?
     } else {
         PathBuf::from(said)
     };
@@ -1515,11 +1515,11 @@ pub fn pick_frame(frames: &[StackFrame], index: usize) -> Option<(i64, String)> 
 /// the window.
 #[cfg(test)]
 pub fn frame_at(
-    point: codeweaver_render::Point,
-    size: codeweaver_render::Size,
+    point: mobius_render::Point,
+    size: mobius_render::Size,
     frames: usize,
 ) -> Option<usize> {
-    let rect = codeweaver_render::Rect::new(
+    let rect = mobius_render::Rect::new(
         0.0,
         size.height - crate::layout::STATUS_BAR_HEIGHT - DEBUG_PANEL_HEIGHT,
         size.width,
@@ -1529,8 +1529,8 @@ pub fn frame_at(
 }
 
 pub fn frame_in_panel(
-    point: codeweaver_render::Point,
-    panel: codeweaver_render::Rect,
+    point: mobius_render::Point,
+    panel: mobius_render::Rect,
     frames: usize,
 ) -> Option<usize> {
     let x = point.x - panel.origin.x;
@@ -1595,8 +1595,8 @@ fn push_the_variables(
 /// The point is in the pixels of the window, and the panel is the place of
 /// the panel.
 pub fn variable_in_panel(
-    point: codeweaver_render::Point,
-    panel: codeweaver_render::Rect,
+    point: mobius_render::Point,
+    panel: mobius_render::Rect,
     rows: usize,
 ) -> Option<usize> {
     let x = point.x - panel.origin.x;
@@ -1670,13 +1670,13 @@ fn heading_of_the_stack(panel: &DebugPanel) -> String {
 /// variables of the frame that is picked on the right. What the adapter said
 /// is under both of them.
 pub fn draw_panel(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    rect: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    rect: mobius_render::Rect,
     panel: &DebugPanel<'_>,
     theme: &Palette,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     // The ground of the panel.
     scene.push_quad(rect, theme.window.panel_background, viewport);
@@ -1727,13 +1727,13 @@ pub fn draw_panel(
 /// It gives back the rows that it took: what the adapter said goes under the
 /// taller of the two columns.
 fn draw_the_stack(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    rect: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    rect: mobius_render::Rect,
     panel: &DebugPanel<'_>,
     theme: &Palette,
 ) -> usize {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     let mut rows;
     // The stack of the program.
@@ -1822,14 +1822,14 @@ fn draw_the_stack(
 /// It gives back the rows that it took: what the adapter said goes under the
 /// taller of the two columns.
 fn draw_the_variables(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    rect: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    rect: mobius_render::Rect,
     panel: &DebugPanel<'_>,
     theme: &Palette,
     mut rows: usize,
 ) -> usize {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     // The variables of the frame that is picked.
     let heading = match panel.frame {
@@ -1924,14 +1924,14 @@ fn draw_the_variables(
 /// The output goes under the two columns, and the room that is left under them
 /// is what the last rows of it take.
 fn draw_the_output(
-    scene: &mut codeweaver_render::FrameScene,
-    viewport: codeweaver_render::Rect,
-    rect: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    viewport: mobius_render::Rect,
+    rect: mobius_render::Rect,
     panel: &DebugPanel<'_>,
     theme: &Palette,
     rows: usize,
 ) {
-    use codeweaver_render::{Rect, TextFamily, TextStyle};
+    use mobius_render::{Rect, TextFamily, TextStyle};
 
     // What the adapter has said, the newest at the bottom.
     let y = rect.origin.y + ROW_TOP + rows as f32 * ROW_HEIGHT;
@@ -1961,7 +1961,7 @@ fn draw_the_output(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_text::{Bias, TextEdit, TextOffset, Transaction};
+    use mobius_text::{Bias, TextEdit, TextOffset, Transaction};
 
     /// A buffer with three lines, and the place of the third one.
     fn buffer_of_three_lines() -> (Buffer, Anchor) {
@@ -2421,7 +2421,7 @@ mod tests {
                 name: "main".to_owned(),
                 line: Some(12),
                 column: Some(1),
-                source: Some(codeweaver_dap::protocol::Source {
+                source: Some(mobius_dap::protocol::Source {
                     path: Some("file:///work/main.rs".to_owned()),
                     name: None,
                 }),
@@ -2431,7 +2431,7 @@ mod tests {
                 name: "helper".to_owned(),
                 line: Some(8),
                 column: Some(1),
-                source: Some(codeweaver_dap::protocol::Source {
+                source: Some(mobius_dap::protocol::Source {
                     path: Some("file:///work/main.rs".to_owned()),
                     name: None,
                 }),
@@ -2441,7 +2441,7 @@ mod tests {
                 name: "outer".to_owned(),
                 line: Some(3),
                 column: Some(1),
-                source: Some(codeweaver_dap::protocol::Source {
+                source: Some(mobius_dap::protocol::Source {
                     path: Some("file:///work/main.rs".to_owned()),
                     name: None,
                 }),
@@ -2450,8 +2450,8 @@ mod tests {
     }
 
     /// The window the panel of the debugger is drawn in.
-    fn a_window() -> codeweaver_render::Size {
-        codeweaver_render::Size {
+    fn a_window() -> mobius_render::Size {
+        mobius_render::Size {
             width: 1200.0,
             height: 750.0,
         }
@@ -2489,7 +2489,7 @@ mod tests {
             name: "main".to_owned(),
             line: Some(3),
             column: None,
-            source: Some(codeweaver_dap::protocol::Source {
+            source: Some(mobius_dap::protocol::Source {
                 path: Some("C:\\work\\main.rs".to_owned()),
                 name: None,
             }),
@@ -2530,14 +2530,14 @@ mod tests {
         // on the first row of the column of the stack.
         let top = size.height - crate::layout::STATUS_BAR_HEIGHT - DEBUG_PANEL_HEIGHT + ROW_TOP;
 
-        assert_eq!(frame_at(codeweaver_render::Point { x: 40.0, y: top + 2.0 }, size, 3), Some(0));
+        assert_eq!(frame_at(mobius_render::Point { x: 40.0, y: top + 2.0 }, size, 3), Some(0));
         assert_eq!(
-            frame_at(codeweaver_render::Point { x: 40.0, y: top + ROW_HEIGHT + 2.0 }, size, 3),
+            frame_at(mobius_render::Point { x: 40.0, y: top + ROW_HEIGHT + 2.0 }, size, 3),
             Some(1)
         );
         assert_eq!(
             frame_at(
-                codeweaver_render::Point { x: 40.0, y: top + ROW_HEIGHT * 2.0 + 2.0 },
+                mobius_render::Point { x: 40.0, y: top + ROW_HEIGHT * 2.0 + 2.0 },
                 size,
                 3
             ),
@@ -2553,7 +2553,7 @@ mod tests {
         // The column of the variables is not the column of the stack.
         assert_eq!(
             frame_at(
-                codeweaver_render::Point { x: VARIABLE_LEFT + 10.0, y: top + 2.0 },
+                mobius_render::Point { x: VARIABLE_LEFT + 10.0, y: top + 2.0 },
                 size,
                 3
             ),
@@ -2561,13 +2561,13 @@ mod tests {
         );
         // The text of the document is not the panel.
         assert_eq!(
-            frame_at(codeweaver_render::Point { x: 40.0, y: 200.0 }, size, 3),
+            frame_at(mobius_render::Point { x: 40.0, y: 200.0 }, size, 3),
             None
         );
         // A frame that is not on the screen cannot be picked.
         assert_eq!(
             frame_at(
-                codeweaver_render::Point { x: 40.0, y: top + ROW_HEIGHT * 4.0 },
+                mobius_render::Point { x: 40.0, y: top + ROW_HEIGHT * 4.0 },
                 size,
                 3
             ),

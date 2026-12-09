@@ -18,7 +18,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use codeweaver_render::{Decision, GpuScheduler, Layer};
+use mobius_render::{Decision, GpuScheduler, Layer};
 
 /// The door the work of the AI goes through.
 #[derive(Clone, Default)]
@@ -69,7 +69,7 @@ impl GpuGate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_render::Budget;
+    use mobius_render::Budget;
 
     fn a_gate(budget: Budget) -> GpuGate {
         let scheduler = Arc::new(Mutex::new(GpuScheduler::new(budget)));

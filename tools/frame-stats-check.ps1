@@ -45,7 +45,7 @@ $env:CODEWEAVER_GATE_LATE_RATE = "$LateRate"
 
 $gate = Join-Path $root 'target\debug\frame-stats-gate.exe'
 if (-not (Test-Path $gate)) {
-    cargo build --manifest-path $manifest -p codeweaver-render --bin frame-stats-gate
+    cargo build --manifest-path $manifest -p mobius-render --bin frame-stats-gate
     if ($LASTEXITCODE -ne 0) {
         Write-Output "not verified: the gate could not be built"
         exit 0

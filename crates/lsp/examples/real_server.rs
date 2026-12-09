@@ -5,13 +5,13 @@
 //! a file that belongs to a crate:
 //!
 //! ```text
-//! cargo run -p codeweaver-lsp --example real_server -- crates/lsp/src/lib.rs
+//! cargo run -p mobius-lsp --example real_server -- crates/lsp/src/lib.rs
 //! ```
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use codeweaver_lsp::{Client, LspEvent, ServerConfig};
+use mobius_lsp::{Client, LspEvent, ServerConfig};
 
 fn main() {
     let path = std::env::args()
@@ -52,7 +52,7 @@ fn main() {
     println!("the server is ready");
     println!("the sync kind is {:?}", client.sync_kind());
 
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
+    let uri = mobius_lsp::protocol::file_uri(&path);
     let text = std::fs::read_to_string(&path).expect("the file is read");
     client
         .did_open(&uri, "rust", 1, &text)

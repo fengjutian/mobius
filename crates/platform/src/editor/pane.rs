@@ -15,11 +15,11 @@
 
 use std::ops::Range;
 
-use codeweaver_editor_core::Editor;
-use codeweaver_syntax::{Foldable, Highlight, HighlightPolicy, LanguageId, SyntaxWorker};
-use codeweaver_text::BufferVersion;
-use codeweaver_workbench::TabId;
-use codeweaver_workspace::Document;
+use mobius_editor_core::Editor;
+use mobius_syntax::{Foldable, Highlight, HighlightPolicy, LanguageId, SyntaxWorker};
+use mobius_text::BufferVersion;
+use mobius_workbench::TabId;
+use mobius_workspace::Document;
 
 use crate::breadcrumbs;
 use crate::editor_view::{DiagnosticAnnotation, EditorView, Mark};
@@ -99,7 +99,7 @@ pub struct EditorPane {
     /// They are what the row above the text shows after the path: the file,
     /// then the type, then the function. A server that does not say them
     /// leaves the row as the path.
-    pub symbols: Vec<codeweaver_lsp::protocol::DocumentSymbol>,
+    pub symbols: Vec<mobius_lsp::protocol::DocumentSymbol>,
     /// The line the symbols of the crumbs were worked out for.
     ///
     /// The caret moves with every key; the crumbs are worked out again only
@@ -112,15 +112,15 @@ pub struct EditorPane {
     /// server that knows better than the tree adds to what the tree says.
     pub server_folds: Vec<(usize, usize)>,
     /// The places a document links to, as the server says them.
-    pub links: Vec<codeweaver_lsp::protocol::DocumentLink>,
+    pub links: Vec<mobius_lsp::protocol::DocumentLink>,
     /// The colours the document paints with, as the server says them.
-    pub colors: Vec<codeweaver_lsp::protocol::ColorInformation>,
+    pub colors: Vec<mobius_lsp::protocol::ColorInformation>,
     /// The parts the caret was in when the server was asked.
     ///
     /// The first is the smallest part and the last is the whole document.
     /// They are kept with the version of the text they are about: a chain
     /// from an older text does not fit the text that is there now.
-    pub selection_chain: Option<(u64, Vec<codeweaver_lsp::protocol::Range>)>,
+    pub selection_chain: Option<(u64, Vec<mobius_lsp::protocol::Range>)>,
     /// The colour the state line is showing for the place of the caret.
     ///
     /// A colour is said once, when the caret comes onto it: a line that says
@@ -201,7 +201,7 @@ impl EditorPane {
         let editor = Editor::new(document.saved_text());
         // The document has its address from the start: the editor has to know
         // which files are open even when no language server is running.
-        let document_uri = Some(codeweaver_lsp::protocol::file_uri(document.path()));
+        let document_uri = Some(mobius_lsp::protocol::file_uri(document.path()));
         let kept_out = crate::context::is_kept_out(document.path());
         EditorPane {
             tab,

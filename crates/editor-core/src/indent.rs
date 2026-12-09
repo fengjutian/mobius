@@ -17,7 +17,7 @@
 //! Every one of these is one step of the undo history: the whole change goes
 //! back with one Ctrl+Z.
 
-use codeweaver_text::{ApplyError, Buffer, TextOffset};
+use mobius_text::{ApplyError, Buffer, TextOffset};
 
 use crate::Editor;
 
@@ -260,7 +260,7 @@ fn how_much_can_be_taken_away(text: &str, indent: &Indent) -> usize {
 mod tests {
     use super::*;
     use crate::Editor;
-    use codeweaver_text::TextOffset;
+    use mobius_text::TextOffset;
 
     #[test]
     fn a_file_of_tabs_says_that_it_is_indented_with_tabs() {

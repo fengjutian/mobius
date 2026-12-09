@@ -107,16 +107,16 @@ impl Quotas {
     pub fn from_env() -> Quotas {
         let total = device_megabytes();
         let mut quotas = Quotas::scaled_to(total);
-        if let Some(value) = codeweaver_env::number(GLYPH_VARIABLE) {
+        if let Some(value) = mobius_env::number(GLYPH_VARIABLE) {
             quotas.glyphs = value * MEGABYTE;
         }
-        if let Some(value) = codeweaver_env::number(IMAGE_VARIABLE) {
+        if let Some(value) = mobius_env::number(IMAGE_VARIABLE) {
             quotas.images = value * MEGABYTE;
         }
-        if let Some(value) = codeweaver_env::number(MODEL_VARIABLE) {
+        if let Some(value) = mobius_env::number(MODEL_VARIABLE) {
             quotas.model = value * MEGABYTE;
         }
-        if let Some(value) = codeweaver_env::number(SCRATCH_VARIABLE) {
+        if let Some(value) = mobius_env::number(SCRATCH_VARIABLE) {
             quotas.scratch = value * MEGABYTE;
         }
         quotas
@@ -337,7 +337,7 @@ pub fn atlas_side_for(quota_bytes: u64, channels: usize) -> u32 {
 /// gigabytes of the table of the ADR. The drill of the faults needs it: the
 /// memory is full at 95% of it.
 pub fn device_megabytes() -> u64 {
-    codeweaver_env::number(MEMORY_VARIABLE).unwrap_or(4096)
+    mobius_env::number(MEMORY_VARIABLE).unwrap_or(4096)
 }
 
 #[cfg(test)]

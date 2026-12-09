@@ -7,10 +7,10 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-codeweaver-dap = { path = "../dap" }
-codeweaver-extensions = { path = "../extensions" }
-codeweaver-lsp = { path = "../lsp" }
-codeweaver-platform = { path = "../platform" }
+mobius-dap = { path = "../dap" }
+mobius-extensions = { path = "../extensions" }
+mobius-lsp = { path = "../lsp" }
+mobius-platform = { path = "../platform" }
 
 [lints]
 workspace = true

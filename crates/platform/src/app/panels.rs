@@ -99,12 +99,12 @@ impl NativeApplication {
         }
         // The messages themselves.
         let area = self.the_area_of_the_messages(size);
-        let mut fallback = codeweaver_ui::MonospaceMeasurer::new(8.0);
+        let mut fallback = mobius_ui::MonospaceMeasurer::new(8.0);
         let mut shaped = self
             .renderer
             .as_mut()
             .map(|renderer| RendererMeasurer::new(renderer, TextFamily::SansSerif));
-        let measurer: &mut dyn codeweaver_ui::TextMeasurer = match shaped.as_mut() {
+        let measurer: &mut dyn mobius_ui::TextMeasurer = match shaped.as_mut() {
             Some(shaped) => shaped,
             None => &mut fallback,
         };
@@ -719,7 +719,7 @@ impl NativeApplication {
     ///
     /// The last conflict settles the whole thing: the merged text is
     /// written into the buffer as one transaction.
-    pub(crate) fn settle_conflict(&mut self, choice: codeweaver_diff::Choice) -> bool {
+    pub(crate) fn settle_conflict(&mut self, choice: mobius_diff::Choice) -> bool {
         let Some(pending) = self.panels_state.conflicts.as_mut() else {
             return false;
         };

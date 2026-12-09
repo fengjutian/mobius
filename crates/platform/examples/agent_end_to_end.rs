@@ -5,13 +5,13 @@
 //! streams its reply and can be cancelled.
 //!
 //! ```powershell
-//! cargo run -p codeweaver-platform --example agent_end_to_end
+//! cargo run -p mobius-platform --example agent_end_to_end
 //! ```
 
 use std::{path::PathBuf, time::Duration};
 
-use codeweaver_agent_acp::Client;
-use codeweaver_agent_ui::AgentPanel;
+use mobius_agent_acp::Client;
+use mobius_agent_ui::AgentPanel;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -35,7 +35,7 @@ fn main() {
 
     // The bridge is the process the editor spawns: it runs the real agent
     // endpoint against the mock runtime and relays stdio.
-    let config = codeweaver_agent_acp::EndpointConfig::new(
+    let config = mobius_agent_acp::EndpointConfig::new(
         "node",
         vec![bridge().to_string_lossy().to_string()],
     )

@@ -130,9 +130,9 @@ fn an_on_type_answer_for_another_text_is_not_put_in() {
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
     let before = app.editor().version();
     let edits = vec![TextEdit {
-        range: codeweaver_lsp::protocol::Range {
-            start: codeweaver_lsp::protocol::Position::new(0, 8),
-            end: codeweaver_lsp::protocol::Position::new(0, 11),
+        range: mobius_lsp::protocol::Range {
+            start: mobius_lsp::protocol::Position::new(0, 8),
+            end: mobius_lsp::protocol::Position::new(0, 11),
         },
         new_text: ") {".to_owned(),
     }];
@@ -545,7 +545,7 @@ fn pressing_the_button_of_a_view_runs_its_command() {
     // The buttons of the title bar are worked out the way the window does
     // it, and the one that is there is pressed.
     let actions = app.the_actions_of_the_title_bar();
-    let mut measurer = codeweaver_ui::MonospaceMeasurer::new(8.0);
+    let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
     let buttons = sidebar::title_buttons(layout.sidebar, &app.sidebar_title(), &actions, &mut measurer);
     assert_eq!(buttons.len(), 1);
     let button = &buttons[0];
@@ -579,7 +579,7 @@ fn the_changes_of_the_working_tree_are_reviewed() {
 
     let material = the_material(&app);
     assert_eq!(material.len(), 1, "the question carries one piece");
-    assert_eq!(material[0].kind, codeweaver_context::PieceKind::Material);
+    assert_eq!(material[0].kind, mobius_context::PieceKind::Material);
     assert!(
         material[0].text.contains("the second line"),
         "the difference is the material: {}",
@@ -653,8 +653,8 @@ fn the_index_of_the_meaning_is_read_back_from_the_disk() {
     let project = scratch_project("semantic-index-read-back-project");
     fs::write(project.join("main.rs"), "fn main() {}\n").unwrap();
     let settings = directory.join("settings.json");
-    let backend = codeweaver_inference::the_backend();
-    let index = codeweaver_workspace::semantic::SemanticIndex::build(
+    let backend = mobius_inference::the_backend();
+    let index = mobius_workspace::semantic::SemanticIndex::build(
         std::slice::from_ref(&project),
         backend.as_ref(),
     );

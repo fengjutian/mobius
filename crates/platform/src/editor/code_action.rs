@@ -9,9 +9,9 @@
 //! thing belongs to. A thing the server cannot do says why: it is shown,
 //! but it cannot be picked.
 
-use codeweaver_lsp::protocol::CodeAction;
-use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_lsp::protocol::CodeAction;
+use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 use crate::theme::Palette;
 
@@ -362,7 +362,7 @@ mod tests {
     /// An action the server cannot do.
     fn a_disabled_action(title: &str, reason: &str) -> CodeAction {
         CodeAction {
-            disabled: Some(codeweaver_lsp::protocol::Disabled {
+            disabled: Some(mobius_lsp::protocol::Disabled {
                 reason: reason.to_owned(),
             }),
             ..action(title)

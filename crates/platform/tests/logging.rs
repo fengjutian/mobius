@@ -15,8 +15,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use codeweaver_platform::devlog::DevLog;
-use codeweaver_platform::logging;
+use mobius_platform::devlog::DevLog;
+use mobius_platform::logging;
 
 #[test]
 fn everything_that_is_said_lands_in_the_log_of_the_run() {

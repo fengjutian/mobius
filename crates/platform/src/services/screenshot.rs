@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use codeweaver_render::{FrameScene, Renderer};
+use mobius_render::{FrameScene, Renderer};
 
 /// Draws the scene into a texture and writes it as a PNG.
 ///

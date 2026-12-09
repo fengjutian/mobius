@@ -9,8 +9,8 @@
 //! The text of the lines is given by the editor: the box knows nothing about
 //! the file, only about the numbers.
 
-use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 use crate::rename::RenameBox;
 use crate::theme::Palette;

@@ -912,7 +912,7 @@ impl NativeApplication {
             self.status = Some("这个链接没有说它指向哪里".to_owned());
             return true;
         };
-        if let Some(path) = codeweaver_lsp::protocol::uri_to_path(&target) {
+        if let Some(path) = mobius_lsp::protocol::uri_to_path(&target) {
             self.open_file(&path);
             self.status = Some(format!("打开了链接指向的文件 {}", path.display()));
             return true;
@@ -932,9 +932,9 @@ impl NativeApplication {
         let caret = TextOffset(pane.editor.caret().0);
         let buffer = pane.editor.buffer();
         let range = if clicks >= 3 {
-            Some(codeweaver_editor_core::select::the_line_at(buffer, caret))
+            Some(mobius_editor_core::select::the_line_at(buffer, caret))
         } else {
-            codeweaver_editor_core::select::the_word_at(buffer, caret)
+            mobius_editor_core::select::the_word_at(buffer, caret)
         };
         let Some(range) = range else {
             return;
@@ -1163,7 +1163,7 @@ impl NativeApplication {
     /// Puts the places the server lit up into the document.
     pub(crate) fn receive_the_highlights(
         &mut self,
-        answer: Result<Vec<codeweaver_lsp::protocol::DocumentHighlight>, codeweaver_lsp::LspError>,
+        answer: Result<Vec<mobius_lsp::protocol::DocumentHighlight>, mobius_lsp::LspError>,
     ) -> bool {
         let Some((uri, word)) = self.language_state.highlight_request.take() else { return false; };
         let Ok(highlights) = answer else { return false; };
@@ -1351,7 +1351,7 @@ impl NativeApplication {
             let Some(changes) = self.changes_of_a_file(file, &edits) else {
                 return EditOutcome::failed(format!(
                     "{what}结果和 {} 对不上，没有改",
-                    codeweaver_lsp::protocol::uri_to_path(file)
+                    mobius_lsp::protocol::uri_to_path(file)
                         .map(|path| path.display().to_string())
                         .unwrap_or_else(|| file.clone())
                 ));
@@ -1410,7 +1410,7 @@ impl NativeApplication {
         // recognized as open when it is spelled another way. A file that is
         // not recognized is written to the disk behind the back of the
         // person who is editing it.
-        let path = codeweaver_lsp::protocol::uri_to_path(uri)?;
+        let path = mobius_lsp::protocol::uri_to_path(uri)?;
         self.panes.iter().position(|pane| {
             pane.document
                 .as_ref()
@@ -1431,9 +1431,9 @@ impl NativeApplication {
         if let Some(index) = self.pane_of_a_file(uri) {
             return lsp::rename_changes(self.panes[index].editor.buffer(), edits);
         }
-        let path = codeweaver_lsp::protocol::uri_to_path(uri)?;
+        let path = mobius_lsp::protocol::uri_to_path(uri)?;
         let document = self.workspace.open(&path).ok()?;
-        lsp::rename_changes(&codeweaver_text::Buffer::new(document.saved_text()), edits)
+        lsp::rename_changes(&mobius_text::Buffer::new(document.saved_text()), edits)
     }
 
     /// Where the caret is: the line and the column, counting from one.
@@ -1493,7 +1493,7 @@ impl NativeApplication {
             .document
             .as_ref()
             .map(|document| document.path().to_path_buf())?;
-        Some(codeweaver_lsp::protocol::file_uri(&path))
+        Some(mobius_lsp::protocol::file_uri(&path))
     }
 
     /// The line the caret is on.
@@ -1555,7 +1555,7 @@ impl NativeApplication {
                 // The column is counted in characters, and the text of the
                 // line may hold more of them than the line has bytes.
                 let taken: String = text.chars().take(column).collect();
-                codeweaver_text::TextOffset(start.0 + taken.len())
+                mobius_text::TextOffset(start.0 + taken.len())
             }
             None => start,
         };
@@ -1620,10 +1620,10 @@ impl NativeApplication {
                 return Err("缓冲区或磁盘已改变".to_owned());
             }
             let version = pane.editor.buffer().version();
-            let text_edits: Vec<codeweaver_text::TextEdit> = edits
+            let text_edits: Vec<mobius_text::TextEdit> = edits
                 .iter()
                 .map(|(range, replacement)| {
-                    codeweaver_text::TextEdit::new(
+                    mobius_text::TextEdit::new(
                         TextOffset(range.start)..TextOffset(range.end),
                         replacement.clone(),
                     )
@@ -1657,11 +1657,11 @@ impl NativeApplication {
         if document.saved_text() != original {
             return Err("磁盘内容已改变".to_owned());
         }
-        let mut buffer = codeweaver_text::Buffer::new(original);
-        let text_edits: Vec<codeweaver_text::TextEdit> = edits
+        let mut buffer = mobius_text::Buffer::new(original);
+        let text_edits: Vec<mobius_text::TextEdit> = edits
             .iter()
             .map(|(range, replacement)| {
-                codeweaver_text::TextEdit::new(
+                mobius_text::TextEdit::new(
                     TextOffset(range.start)..TextOffset(range.end),
                     replacement.clone(),
                 )
@@ -1949,7 +1949,7 @@ impl NativeApplication {
     /// 服务器得听见新的文字——它的回答是关于屏幕上的文字的——标签页也得知道
     /// 自己脏了。没有成功的时候，人得知道为什么。
     fn after_the_edit_was_made(&mut self,
-        result: Result<(), codeweaver_text::ApplyError>,
+        result: Result<(), mobius_text::ApplyError>,
         what: &str,
     ) {
         match result {
@@ -2048,7 +2048,7 @@ impl NativeApplication {
         let pane = &mut self.panes[tab];
         let buffer = pane.editor.buffer();
         let selection = pane.editor.selection().range(buffer);
-        let Some(bigger) = codeweaver_editor_core::select::grow(buffer, selection) else {
+        let Some(bigger) = mobius_editor_core::select::grow(buffer, selection) else {
             self.status = Some("选区已经是最外面的了".to_owned());
             return;
         };
@@ -2065,7 +2065,7 @@ impl NativeApplication {
         let pane = &mut self.panes[tab];
         let buffer = pane.editor.buffer();
         let selection = pane.editor.selection().range(buffer);
-        let Some(smaller) = codeweaver_editor_core::select::shrink(buffer, selection) else {
+        let Some(smaller) = mobius_editor_core::select::shrink(buffer, selection) else {
             self.status = Some("选区已经是最里面的了".to_owned());
             return;
         };
@@ -2125,7 +2125,7 @@ impl NativeApplication {
     /// The change may be one the person made in this document, or one that
     /// touched several files at once. The newer one is the one that goes
     /// back.
-    pub(crate) fn undo_the_last_change(&mut self) -> Result<(), codeweaver_text::ApplyError> {
+    pub(crate) fn undo_the_last_change(&mut self) -> Result<(), mobius_text::ApplyError> {
         if self.the_workspace_change_is_the_newest() && self.undo_the_workspace_change() {
             return Ok(());
         }
@@ -2133,7 +2133,7 @@ impl NativeApplication {
     }
 
     /// Makes the last change again.
-    pub(crate) fn redo_the_last_change(&mut self) -> Result<(), codeweaver_text::ApplyError> {
+    pub(crate) fn redo_the_last_change(&mut self) -> Result<(), mobius_text::ApplyError> {
         if self.workspace_undo.can_redo() && self.redo_the_workspace_change() {
             return Ok(());
         }
@@ -2324,7 +2324,7 @@ impl NativeApplication {
         path: &Path,
         edits: &[extension_host::TextEdit],
     ) -> Result<(), String> {
-        let uri = codeweaver_lsp::protocol::file_uri(path);
+        let uri = mobius_lsp::protocol::file_uri(path);
         match self.pane_of_a_file(&uri) {
             Some(index) => {
                 let changes = extension_host::edits_of(self.panes[index].editor.buffer(), edits)?;
@@ -2349,15 +2349,15 @@ impl NativeApplication {
                     .workspace
                     .open(path)
                     .map_err(|error| format!("{} 读不出来：{error}", path.display()))?;
-                let mut buffer = codeweaver_text::Buffer::new(document.saved_text());
+                let mut buffer = mobius_text::Buffer::new(document.saved_text());
                 let changes = extension_host::edits_of(&buffer, edits)?;
-                let text_edits: Vec<codeweaver_text::TextEdit> = changes
+                let text_edits: Vec<mobius_text::TextEdit> = changes
                     .iter()
                     .map(|(range, text)| {
-                        codeweaver_text::TextEdit::new(range.clone(), text.clone())
+                        mobius_text::TextEdit::new(range.clone(), text.clone())
                     })
                     .collect();
-                let transaction = codeweaver_text::Transaction::new(buffer.version(), text_edits);
+                let transaction = mobius_text::Transaction::new(buffer.version(), text_edits);
                 buffer
                     .apply(transaction)
                     .map_err(|error| format!("{} 改不了：{error}", path.display()))?;

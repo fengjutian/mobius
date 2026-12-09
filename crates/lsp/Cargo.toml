@@ -1,5 +1,5 @@
 [package]
-name = "codeweaver-lsp"
+name = "mobius-lsp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,8 +7,8 @@ rust-version.workspace = true
 description = "Language Server Protocol client for the CodeWeaver editor."
 
 [dependencies]
-codeweaver-rpc-framing = { path = "../rpc-framing" }
-codeweaver-text = { path = "../text" }
+mobius-rpc-framing = { path = "../rpc-framing" }
+mobius-text = { path = "../text" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

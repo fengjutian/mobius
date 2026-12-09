@@ -17,10 +17,10 @@ use std::{
     },
 };
 
-use codeweaver_render::{FrameScene, Layer, Point, Rect, Size, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
-use codeweaver_workspace::search::{SearchHit, SearchIndex, SearchOptions, SearchResults};
-use codeweaver_workspace::semantic::SemanticIndex;
+use mobius_render::{FrameScene, Layer, Point, Rect, Size, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
+use mobius_workspace::search::{SearchHit, SearchIndex, SearchOptions, SearchResults};
+use mobius_workspace::semantic::SemanticIndex;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::rename::RenameBox;
@@ -209,7 +209,7 @@ pub struct SearchPanel {
     ///
     /// The endpoints of the person come first: what the person wrote down in
     /// the settings of the editor is what they meant.
-    configured: codeweaver_inference::Configured,
+    configured: mobius_inference::Configured,
     /// Whether the text has to be a whole word.
     ///
     /// It does not have to be by default: `cat` is found in `catalog` too.
@@ -311,7 +311,7 @@ impl SearchPanel {
             case_sensitive: false,
             semantic: false,
             semantic_backend: String::new(),
-            configured: codeweaver_inference::Configured::default(),
+            configured: mobius_inference::Configured::default(),
             whole_word: false,
             regex: false,
             show_path: false,
@@ -579,7 +579,7 @@ impl SearchPanel {
     ///
     /// The endpoints of the person come first: what the person wrote down in
     /// the settings of the editor is what they meant.
-    pub fn set_the_configured_endpoints(&mut self, configured: codeweaver_inference::Configured) {
+    pub fn set_the_configured_endpoints(&mut self, configured: mobius_inference::Configured) {
         self.configured = configured;
     }
 
@@ -720,9 +720,9 @@ impl SearchPanel {
         let roots = self.roots.clone();
         let shared = self.semantic_index.clone();
         let (sender, answers) = channel();
-        let backend = codeweaver_inference::the_backend_for_with(
+        let backend = mobius_inference::the_backend_for_with(
             &self.configured,
-            codeweaver_inference::Privacy::MayLeave,
+            mobius_inference::Privacy::MayLeave,
         );
         // The index of the project is background work: the thread asks the
         // scheduler of the device before it reads another file, and waits
@@ -764,7 +764,7 @@ impl SearchPanel {
                 };
                 match backend.embed_one(&needle) {
                     Ok(query) => {
-                        results.hits = index.search(&query, codeweaver_workspace::semantic::MAX_HITS);
+                        results.hits = index.search(&query, mobius_workspace::semantic::MAX_HITS);
                     }
                     Err(error) => results.error = Some(error.to_string()),
                 }
@@ -1696,7 +1696,7 @@ mod tests {
 
     #[test]
     fn the_boxes_of_the_search_are_drawn_at_the_top_of_the_side_bar() {
-        use codeweaver_render::TextShaper;
+        use mobius_render::TextShaper;
         use crate::editor_view::ShaperMeasurer;
 
         let mut panel = SearchPanel::with_replace(vec![PathBuf::from("C:\\project")], "needle");
@@ -2199,7 +2199,7 @@ mod tests {
 
     #[test]
     fn the_box_of_the_kinds_of_file_is_in_the_side_bar() {
-        use codeweaver_render::TextShaper;
+        use mobius_render::TextShaper;
         use crate::editor_view::ShaperMeasurer;
 
         let mut panel = SearchPanel::new(vec![PathBuf::from("C:\\project")], "needle");

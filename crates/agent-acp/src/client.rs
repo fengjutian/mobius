@@ -24,7 +24,7 @@ use std::{
     time::Duration,
 };
 
-use codeweaver_rpc_framing::serialize;
+use mobius_rpc_framing::serialize;
 use serde_json::{Value, json};
 
 use crate::{

@@ -12,9 +12,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use codeweaver_dap::handshake::Handshake;
-use codeweaver_dap::protocol::{BreakpointRequest, LaunchRequest, Variable};
-use codeweaver_dap::{AdapterConfig, Client, DapEvent};
+use mobius_dap::handshake::Handshake;
+use mobius_dap::protocol::{BreakpointRequest, LaunchRequest, Variable};
+use mobius_dap::{AdapterConfig, Client, DapEvent};
 
 /// Starts the fake adapter and says hello to it.
 fn client() -> Client {
@@ -282,7 +282,7 @@ fn the_ways_of_catching_exceptions_come_with_the_hello() {
         (!answers.is_empty()).then(|| answers.remove(0))
     });
     let hello = answer.expect("the adapter answered");
-    let filters = codeweaver_dap::protocol::the_exception_filters_of(&hello);
+    let filters = mobius_dap::protocol::the_exception_filters_of(&hello);
     assert_eq!(filters.len(), 2, "the adapter says what it can catch");
     assert_eq!(filters[0].filter, "uncaught");
     assert!(filters[0].default, "the one that is on to begin with");
@@ -311,7 +311,7 @@ fn the_exceptions_the_program_is_to_stop_on_reach_the_adapter() {
 fn the_functions_the_program_is_to_stop_in_reach_the_adapter() {
     let client = client();
     client
-        .set_function_breakpoints(&[codeweaver_dap::protocol::FunctionBreakpoint {
+        .set_function_breakpoints(&[mobius_dap::protocol::FunctionBreakpoint {
             name: "main".to_owned(),
             condition: None,
             hit_condition: None,
@@ -334,7 +334,7 @@ fn the_functions_the_program_is_to_stop_in_reach_the_adapter() {
 fn the_variables_the_program_is_to_stop_at_reach_the_adapter() {
     let client = client();
     client
-        .set_data_breakpoints(&[codeweaver_dap::protocol::DataBreakpoint {
+        .set_data_breakpoints(&[mobius_dap::protocol::DataBreakpoint {
             data_id: "count".to_owned(),
             access_type: Some("write".to_owned()),
             condition: None,

@@ -1,12 +1,12 @@
 [package]
-name = "codeweaver-agent-acp"
+name = "mobius-agent-acp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-codeweaver-rpc-framing = { path = "../rpc-framing" }
+mobius-rpc-framing = { path = "../rpc-framing" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -5,8 +5,8 @@
 //! the name of the task, what it does, and the person writes a few letters to
 //! narrow the list down.
 
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::rename::RenameBox;

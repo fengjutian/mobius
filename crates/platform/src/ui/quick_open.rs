@@ -4,12 +4,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
-use codeweaver_workspace::ignore::{self, IgnoreRules};
-use codeweaver_workspace::index::SymbolEntry;
-use codeweaver_workspace::tree;
-use codeweaver_workspace::worktree::Worktree;
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_workspace::ignore::{self, IgnoreRules};
+use mobius_workspace::index::SymbolEntry;
+use mobius_workspace::tree;
+use mobius_workspace::worktree::Worktree;
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 use winit::keyboard::{Key, NamedKey};
 use crate::command_palette::CommandPalette;
 use crate::goto_line::GotoLine;
@@ -1003,7 +1003,7 @@ mod tests {
             [("Alpha", 2), ("Beta", 9)].into_iter().map(|(name, line)| SymbolEntry {
                 path: PathBuf::from("module.rs"),
                 name: name.to_owned(),
-                kind: codeweaver_syntax::SymbolKind::Function,
+                kind: mobius_syntax::SymbolKind::Function,
                 line,
                 column: 1,
                 depth: 0,

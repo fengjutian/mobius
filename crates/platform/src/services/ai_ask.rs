@@ -16,7 +16,7 @@
 //!
 //! [ADR-0014]: ../../../docs/adr/0014-context-builder.md
 
-use codeweaver_context::{Piece, PieceKind, Span};
+use mobius_context::{Piece, PieceKind, Span};
 
 /// How many lines of the terminal are sent.
 pub const TERMINAL_LINES: usize = 40;

@@ -5,7 +5,7 @@
 //! picture, panel by panel, out of the state the window owns.
 
 use crate::*;
-use codeweaver_agent_ui::AgentPanel;
+use mobius_agent_ui::AgentPanel;
 
 /// The parts of the frame that are not the text body.
 pub(crate) struct Chrome<'a> {
@@ -1493,7 +1493,7 @@ pub(crate) fn front_tab(groups: &Groups) -> usize {
 /// what was asked for. The two are told apart, because a person who is told
 /// "line 12" and shown a block of forty lines has been told something that
 /// does not fit.
-pub(crate) fn where_the_place_is(hit: &codeweaver_workspace::search::SearchHit) -> String {
+pub(crate) fn where_the_place_is(hit: &mobius_workspace::search::SearchHit) -> String {
     match (hit.end_line, hit.score) {
         (Some(end), Some(score)) => format!("第 {}–{} 行 · 像 {score}%", hit.line, end),
         (Some(end), None) => format!("第 {}–{} 行", hit.line, end),

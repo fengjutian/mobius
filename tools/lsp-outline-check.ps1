@@ -140,7 +140,7 @@ if (-not (Test-Path $exe)) {
     throw "the editor is not built; run 'cargo build -p mobius-editor' first"
 }
 if (-not (Test-Path $fakeServer)) {
-    throw "the language server of the check is not built; run 'cargo build -p codeweaver-lsp --bin fake-lsp-server' first"
+    throw "the language server of the check is not built; run 'cargo build -p mobius-lsp --bin fake-lsp-server' first"
 }
 
 # The check drives the editor that is on disk, so that one has to be the one

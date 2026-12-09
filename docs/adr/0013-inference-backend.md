@@ -97,7 +97,7 @@ trait InferenceBackend {
   而不是直连端点。
 - 未配置端点时不再"全无 AI"：如果本地后端可用，补全与索引仍然工作。
 
-落地位置：接口与两个后端在 `editor/crates/inference`（包名 `codeweaver-inference`），
+落地位置：接口与两个后端在 `editor/crates/inference`（包名 `mobius-inference`），
 索引在 `editor/crates/workspace/src/semantic.rs`，接线路径是查找面板的「按意思找」
 模式（`SearchPanel::start_the_search_by_meaning`）。
 

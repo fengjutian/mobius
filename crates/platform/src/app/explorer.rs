@@ -492,7 +492,7 @@ impl NativeApplication {
         let Some(index) = tree.nodes().iter().position(|node| node.path == path) else {
             return false;
         };
-        let list = codeweaver_ui::list::ListViewport::new(
+        let list = mobius_ui::list::ListViewport::new(
             tree.nodes().len(), content.size.height, sidebar::ROW_HEIGHT,
         );
         self.explorer_state.explorer_scroll = list.reveal(self.explorer_state.explorer_scroll, index);
@@ -807,7 +807,7 @@ impl NativeApplication {
             .map(|window| window.scale_factor())
             .unwrap_or(1.0);
         let content = self.window_layout(self.window_size(scale_factor)).sidebar_content();
-        let list = codeweaver_ui::list::ListViewport::new(
+        let list = mobius_ui::list::ListViewport::new(
             rows,
             content.size.height,
             sidebar::ROW_HEIGHT,
@@ -1523,8 +1523,8 @@ impl NativeApplication {
 ///
 /// One change is said by its name; several are counted, because a line that
 /// lists thirty files is a line nobody reads.
-fn the_words_of(changes: &[codeweaver_workspace::dirwatch::TreeChange]) -> String {
-    use codeweaver_workspace::dirwatch::TreeChange;
+fn the_words_of(changes: &[mobius_workspace::dirwatch::TreeChange]) -> String {
+    use mobius_workspace::dirwatch::TreeChange;
     let mut appeared = Vec::new();
     let mut vanished = Vec::new();
     for change in changes {

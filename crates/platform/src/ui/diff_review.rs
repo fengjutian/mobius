@@ -12,8 +12,8 @@
 
 use std::collections::BTreeSet;
 
-use codeweaver_agent_ui::DiffProposal;
-use codeweaver_diff::{self, Choice, Merge};
+use mobius_agent_ui::DiffProposal;
+use mobius_diff::{self, Choice, Merge};
 
 /// What happened when a change was applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,9 +78,9 @@ pub fn apply_proposal(
     if proposal.from_snapshot {
         return apply_snapshot(proposal, base_text, current_text, current_version, approved);
     }
-    let Some(file) = codeweaver_diff::parse_unified(patch)
+    let Some(file) = mobius_diff::parse_unified(patch)
         .into_iter()
-        .find(|file| codeweaver_diff::same_file(&file.path, &proposal.path))
+        .find(|file| mobius_diff::same_file(&file.path, &proposal.path))
     else {
         return ApplyOutcome::DoesNotFit {
             hunk: 0,
@@ -92,7 +92,7 @@ pub fn apply_proposal(
 
     // The change is computed against the base, so that is what it is applied
     // to. The result is then merged into what the buffer holds now.
-    let hunks: Vec<codeweaver_diff::Hunk> = file
+    let hunks: Vec<mobius_diff::Hunk> = file
         .hunks
         .iter()
         .enumerate()
@@ -102,9 +102,9 @@ pub fn apply_proposal(
     // The blocks were already picked, so all of the ones that are left are
     // the ones to apply.
     let all = hunks.iter().enumerate().map(|(index, _)| index).collect();
-    let proposed = match codeweaver_diff::apply_hunks(base_text, &hunks, &all) {
+    let proposed = match mobius_diff::apply_hunks(base_text, &hunks, &all) {
         Ok(text) => text,
-        Err(codeweaver_diff::ApplyError::Stale {
+        Err(mobius_diff::ApplyError::Stale {
             hunk,
             line,
             expected,
@@ -117,7 +117,7 @@ pub fn apply_proposal(
                 found,
             };
         }
-        Err(codeweaver_diff::ApplyError::Empty { hunk }) => {
+        Err(mobius_diff::ApplyError::Empty { hunk }) => {
             return ApplyOutcome::DoesNotFit {
                 hunk,
                 line: 1,
@@ -163,7 +163,7 @@ pub fn apply_proposal(
         };
     }
 
-    let merge = codeweaver_diff::merge_three_way(base_text, current_text, &proposed);
+    let merge = mobius_diff::merge_three_way(base_text, current_text, &proposed);
     if merge.has_conflicts() {
         return ApplyOutcome::Conflict { merge };
     }
@@ -241,7 +241,7 @@ fn apply_snapshot(
 pub fn can_align(base: &str, current: &str) -> bool {
     let base_lines: Vec<&str> = base.lines().collect();
     let current_lines: Vec<&str> = current.lines().collect();
-    match codeweaver_diff::diff_lines(&base_lines, &current_lines) {
+    match mobius_diff::diff_lines(&base_lines, &current_lines) {
         Some(matches) => !matches.is_empty(),
         None => false,
     }
@@ -263,7 +263,7 @@ pub fn conflict_count(merge: &Merge) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_agent_ui::{DiffProposal, HunkEntry};
+    use mobius_agent_ui::{DiffProposal, HunkEntry};
 
     #[test]
     fn snapshot_applies_only_approved_blocks_and_preserves_line_endings() {
@@ -290,7 +290,7 @@ mod tests {
                     line: index + 1,
                     added: vec!["new".to_owned()],
                     removed: vec!["old".to_owned()],
-                    decision: codeweaver_agent_ui::HunkDecision::Approved,
+                    decision: mobius_agent_ui::HunkDecision::Approved,
                 })
                 .collect(),
             base_version: Some(1),

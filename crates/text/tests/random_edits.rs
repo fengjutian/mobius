@@ -5,7 +5,7 @@
 //! dependency on a test harness crate yet, and a fixed seed keeps failures
 //! reproducible from the printed seed alone.
 
-use codeweaver_text::{ApplyError, Bias, Buffer, BufferVersion, TextEdit, TextOffset, Transaction};
+use mobius_text::{ApplyError, Bias, Buffer, BufferVersion, TextEdit, TextOffset, Transaction};
 
 /// A small, deterministic xorshift generator.
 ///
@@ -63,7 +63,7 @@ fn undo_restores_the_original_text_after_random_edits() {
     for seed in 1..=64u64 {
         let original = "hello 中文 world\nsecond line\n";
         let mut buffer = Buffer::new(original);
-        let mut history: Vec<codeweaver_text::Transaction> = Vec::new();
+        let mut history: Vec<mobius_text::Transaction> = Vec::new();
         let mut rng = Rng::new(seed);
 
         for _ in 0..32 {
@@ -134,7 +134,7 @@ fn redo_replays_the_same_edits() {
     for seed in 1..=32u64 {
         let mut buffer = Buffer::new("redo base");
         let mut rng = Rng::new(seed);
-        let mut undo_stack: Vec<codeweaver_text::Transaction> = Vec::new();
+        let mut undo_stack: Vec<mobius_text::Transaction> = Vec::new();
 
         for _ in 0..16 {
             let text = buffer.text();
@@ -147,7 +147,7 @@ fn redo_replays_the_same_edits() {
         }
 
         let expected_final = buffer.text();
-        let mut redo_stack: Vec<codeweaver_text::Transaction> = Vec::new();
+        let mut redo_stack: Vec<mobius_text::Transaction> = Vec::new();
         while let Some(undo) = undo_stack.pop() {
             let undone = buffer
                 .replay(undo)

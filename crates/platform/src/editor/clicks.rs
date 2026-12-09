@@ -9,7 +9,7 @@
 
 use std::time::{Duration, Instant};
 
-use codeweaver_render::Point;
+use mobius_render::Point;
 
 /// How long the clicks may be apart from each other.
 const THE_CLICKS_MAY_BE_APART_BY: Duration = Duration::from_millis(500);

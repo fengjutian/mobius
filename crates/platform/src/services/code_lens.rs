@@ -5,8 +5,8 @@
 //! command that can be run from there. The server sends them, and the editor
 //! draws them next to the line they belong to.
 
-use codeweaver_lsp::Client;
-use codeweaver_text::Buffer;
+use mobius_lsp::Client;
+use mobius_text::Buffer;
 
 use crate::editor_view::EditorView;
 

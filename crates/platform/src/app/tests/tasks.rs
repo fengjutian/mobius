@@ -5,13 +5,13 @@ use super::*;
 fn problems_are_grouped_by_file_and_open_the_reported_line() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     let path = PathBuf::from("C:/project/src/main.rs");
-    let uri = codeweaver_lsp::protocol::file_uri(&path);
-    app.language_state.diagnostics.insert(uri, vec![codeweaver_lsp::protocol::Diagnostic {
-        range: codeweaver_lsp::protocol::Range {
-            start: codeweaver_lsp::protocol::Position::new(4, 2),
-            end: codeweaver_lsp::protocol::Position::new(4, 5),
+    let uri = mobius_lsp::protocol::file_uri(&path);
+    app.language_state.diagnostics.insert(uri, vec![mobius_lsp::protocol::Diagnostic {
+        range: mobius_lsp::protocol::Range {
+            start: mobius_lsp::protocol::Position::new(4, 2),
+            end: mobius_lsp::protocol::Position::new(4, 5),
         },
-        severity: Some(codeweaver_lsp::protocol::DiagnosticSeverity::Error),
+        severity: Some(mobius_lsp::protocol::DiagnosticSeverity::Error),
         message: "expected semicolon".to_owned(),
         source: Some("rust-analyzer".to_owned()),
         code: None,

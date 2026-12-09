@@ -3,11 +3,11 @@
 //! The list floats under the caret. It is drawn like the find bar: a block
 //! of colour with the text on top of it.
 
-use codeweaver_editor_core::Editor;
-use codeweaver_lsp::protocol::CompletionItem;
-use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
-use codeweaver_text::{Buffer, TextEdit, TextOffset};
-use codeweaver_ui::TextMeasurer;
+use mobius_editor_core::Editor;
+use mobius_lsp::protocol::CompletionItem;
+use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
+use mobius_text::{Buffer, TextEdit, TextOffset};
+use mobius_ui::TextMeasurer;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -390,7 +390,7 @@ impl CompletionPopup {
             return Ok(None);
         };
         let (start, end, source) = if let Some(edit) = &item.text_edit {
-            use codeweaver_lsp::positions::{offset_at, position_at};
+            use mobius_lsp::positions::{offset_at, position_at};
             let start = offset_at(editor.buffer(), edit.range.start)
                 .ok_or_else(|| anyhow::anyhow!("invalid completion start"))?;
             let end = offset_at(editor.buffer(), edit.range.end)
@@ -464,7 +464,7 @@ impl CompletionPopup {
         start: usize,
         end: usize,
     ) -> anyhow::Result<Vec<(Range<TextOffset>, String)>> {
-        use codeweaver_lsp::positions::{offset_at, position_at};
+        use mobius_lsp::positions::{offset_at, position_at};
         let Some(edits) = item.additional_text_edits.as_ref() else {
             return Ok(Vec::new());
         };

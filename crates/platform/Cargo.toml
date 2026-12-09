@@ -1,5 +1,5 @@
 [package]
-name = "codeweaver-platform"
+name = "mobius-platform"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,22 +7,22 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-codeweaver-agent-acp = { path = "../agent-acp" }
-codeweaver-agent-ui = { path = "../agent-ui" }
-codeweaver-context = { path = "../context" }
-codeweaver-dap = { path = "../dap" }
-codeweaver-diff = { path = "../diff" }
-codeweaver-editor-core = { path = "../editor-core" }
-codeweaver-extension-host = { path = "../extension-host" }
-codeweaver-extensions = { path = "../extensions" }
-codeweaver-inference = { path = "../inference" }
-codeweaver-lsp = { path = "../lsp" }
-codeweaver-render = { path = "../render" }
-codeweaver-syntax = { path = "../syntax" }
-codeweaver-text = { path = "../text" }
-codeweaver-ui = { path = "../ui" }
-codeweaver-workbench = { path = "../workbench" }
-codeweaver-workspace = { path = "../workspace" }
+mobius-agent-acp = { path = "../agent-acp" }
+mobius-agent-ui = { path = "../agent-ui" }
+mobius-context = { path = "../context" }
+mobius-dap = { path = "../dap" }
+mobius-diff = { path = "../diff" }
+mobius-editor-core = { path = "../editor-core" }
+mobius-extension-host = { path = "../extension-host" }
+mobius-extensions = { path = "../extensions" }
+mobius-inference = { path = "../inference" }
+mobius-lsp = { path = "../lsp" }
+mobius-render = { path = "../render" }
+mobius-syntax = { path = "../syntax" }
+mobius-text = { path = "../text" }
+mobius-ui = { path = "../ui" }
+mobius-workbench = { path = "../workbench" }
+mobius-workspace = { path = "../workspace" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 pollster.workspace = true
 portable-pty = "=0.9.0"

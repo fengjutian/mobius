@@ -14,7 +14,7 @@
 //! background too, so a server that takes a second to start does not freeze
 //! the window.
 
-pub use codeweaver_rpc_framing as framing;
+pub use mobius_rpc_framing as framing;
 pub mod positions;
 pub mod protocol;
 

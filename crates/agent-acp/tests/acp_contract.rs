@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use codeweaver_agent_acp::{
+use mobius_agent_acp::{
     Client, EndpointConfig, PermissionOutcome, PromptBlock, SessionEvent, StopReason, ToolCallContent,
     ToolStatus,
 };

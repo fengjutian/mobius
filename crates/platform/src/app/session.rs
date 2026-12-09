@@ -536,14 +536,14 @@ impl NativeApplication {
         uri: &str,
         changes: &[(std::ops::Range<TextOffset>, String)],
     ) -> Result<(), String> {
-        let Some(path) = codeweaver_lsp::protocol::uri_to_path(uri) else {
+        let Some(path) = mobius_lsp::protocol::uri_to_path(uri) else {
             return Err(format!("{uri} 不是编辑器能写的文件"));
         };
         let mut document = self
             .workspace
             .open(&path)
             .map_err(|error| format!("{} 读不了：{error}", path.display()))?;
-        let mut buffer = codeweaver_text::Buffer::new(document.saved_text());
+        let mut buffer = mobius_text::Buffer::new(document.saved_text());
         // The edits have to be in the order of the text, and they may not
         // overlap.
         let mut sorted = changes.to_vec();
@@ -551,10 +551,10 @@ impl NativeApplication {
         let text_edits = sorted
             .iter()
             .map(|(range, text)| {
-                codeweaver_text::TextEdit::new(range.clone(), text.clone())
+                mobius_text::TextEdit::new(range.clone(), text.clone())
             })
             .collect();
-        let transaction = codeweaver_text::Transaction::new(buffer.version(), text_edits);
+        let transaction = mobius_text::Transaction::new(buffer.version(), text_edits);
         buffer
             .apply(transaction)
             .map_err(|error| format!("{} 改不了：{error}", path.display()))?;

@@ -7,8 +7,8 @@
 //! table: the titles are written from it, and every thing in a menu names a
 //! command the editor really has.
 
-use codeweaver_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 use crate::commands::{CommandRegistry, Context};
 use crate::theme::Palette;
@@ -619,7 +619,7 @@ pub fn draw_menu(
 mod tests {
     use super::*;
     use crate::commands::{default_registry, Context};
-    use codeweaver_ui::MonospaceMeasurer;
+    use mobius_ui::MonospaceMeasurer;
 
     fn bar() -> Rect {
         Rect::new(0.0, 0.0, 800.0, 30.0)

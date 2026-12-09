@@ -35,7 +35,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::zoom::{Zoom, DEFAULT_FONT_SIZE};
-use codeweaver_workspace::{Eol, Encoding};
+use mobius_workspace::{Eol, Encoding};
 
 /// The name of the setting that says how big the text is.
 pub const FONT_SIZE: &str = "editor.fontSize";

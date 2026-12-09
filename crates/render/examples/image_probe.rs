@@ -10,13 +10,13 @@
 //! Run with:
 //!
 //! ```powershell
-//! cargo run -p codeweaver-render --example image_probe --release
+//! cargo run -p mobius-render --example image_probe --release
 //! ```
 
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 
-use codeweaver_render::{FrameScene, ImageLayer, Rect};
+use mobius_render::{FrameScene, ImageLayer, Rect};
 
 /// The size of the offscreen window, in pixels.
 const WIDTH: u32 = 64;

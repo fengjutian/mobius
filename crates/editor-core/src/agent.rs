@@ -3,10 +3,10 @@
 //! The panel is the editor's own model of an ACP session. It holds the text
 //! the agent produced, the tools it called, the permission it asked for and
 //! whether the turn is still running. The transport lives in
-//! `codeweaver-agent-acp`; this module turns its events into something the UI
+//! `mobius-agent-acp`; this module turns its events into something the UI
 //! can draw.
 
-use codeweaver_agent_acp::{PermissionOutcome, SessionEvent, StopReason, ToolStatus};
+use mobius_agent_acp::{PermissionOutcome, SessionEvent, StopReason, ToolStatus};
 
 /// The state of one tool call in the panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,7 +123,7 @@ impl AgentPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_agent_acp::{PermissionOption, PermissionRequest};
+    use mobius_agent_acp::{PermissionOption, PermissionRequest};
 
     #[test]
     fn collects_the_transcript_and_the_tools() {

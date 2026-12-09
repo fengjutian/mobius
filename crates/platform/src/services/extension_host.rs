@@ -3,7 +3,7 @@
 //! An extension is a program of its own. The editor does not run it: it
 //! starts a **host** — a program of its own — and the host runs the
 //! extensions. The conversation is JSON-RPC, one message per line, and it
-//! lives in the crate `codeweaver-extension-host`; the session of that
+//! lives in the crate `mobius-extension-host`; the session of that
 //! conversation lives there too.
 //!
 //! What is left here is the part that is about the editor: **which command
@@ -30,16 +30,16 @@ use std::collections::BTreeSet;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use codeweaver_dap::AdapterConfig;
-use codeweaver_editor_core::Editor;
-use codeweaver_extension_host::protocol::ExtensionSpec;
-use codeweaver_extensions::Installed;
-use codeweaver_text::{Buffer, TextOffset};
+use mobius_dap::AdapterConfig;
+use mobius_editor_core::Editor;
+use mobius_extension_host::protocol::ExtensionSpec;
+use mobius_extensions::Installed;
+use mobius_text::{Buffer, TextOffset};
 use serde_json::Value;
 
 use crate::extension_box::ExtensionItem;
 
-pub use codeweaver_extension_host::{
+pub use mobius_extension_host::{
     Deactivation, Host, HostEvent, HostSession, LoadedExtension, Subject, WasmLimits,
 };
 
@@ -347,7 +347,7 @@ pub fn views_of(extensions: &[Installed]) -> Views {
         // folder of the extension is not the extension's own picture, and it
         // is refused the same way.
         let (icon, picture) = match installed.manifest.icon.as_ref() {
-            Some(codeweaver_extensions::Icon::Glyph(name)) => {
+            Some(mobius_extensions::Icon::Glyph(name)) => {
                 if crate::icons::codepoint_of_name(name).is_none() {
                     views.refusals.push(format!(
                         "扩展 {extension} 的图标 {name} 图标字体里没有：它的视图画的是扩展的图标"
@@ -357,7 +357,7 @@ pub fn views_of(extensions: &[Installed]) -> Views {
                     (Some(name.clone()), None)
                 }
             }
-            Some(codeweaver_extensions::Icon::File(path)) => {
+            Some(mobius_extensions::Icon::File(path)) => {
                 match crate::extension_contrib::inside_the_folder(&installed.folder, path) {
                     Some(picture) => (None, Some(picture)),
                     None => {
@@ -829,10 +829,10 @@ pub fn install_into(
     known: &[Installed],
 ) -> Result<Installed, String> {
     if source.is_dir() {
-        return codeweaver_extensions::install(source, folder, known);
+        return mobius_extensions::install(source, folder, known);
     }
     if source.is_file() {
-        return codeweaver_extensions::install_from_zip(source, folder, known);
+        return mobius_extensions::install_from_zip(source, folder, known);
     }
     Err(format!(
         "{} 不是一个文件夹，也不是一个 zip 包：装不了",
@@ -846,7 +846,7 @@ pub fn install_into(
 /// extension of the project is the person's own source, and deleting it would
 /// be a surprise.
 pub fn remove_from(installed: &Installed, user_folder: &Path) -> Result<(), String> {
-    codeweaver_extensions::uninstall(installed, user_folder)
+    mobius_extensions::uninstall(installed, user_folder)
 }
 
 /// The extensions that are installed, as the box that asks which one goes
@@ -864,7 +864,7 @@ pub fn removable_of(extensions: &[Installed], user_folder: Option<&Path>) -> Vec
             version: installed.manifest.version.clone(),
             folder: installed.folder.clone(),
             removable: user_folder
-                .is_some_and(|folder| codeweaver_extensions::is_in(&installed.folder, folder)),
+                .is_some_and(|folder| mobius_extensions::is_in(&installed.folder, folder)),
         })
         .collect()
 }
@@ -899,7 +899,7 @@ impl HostProgram {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_extensions::{Contribution, Manifest, MenuContribution, ViewContribution};
+    use mobius_extensions::{Contribution, Manifest, MenuContribution, ViewContribution};
     use std::path::PathBuf;
 
     /// An extension as the discovery found it.
@@ -923,7 +923,7 @@ mod tests {
                 "contributes": {contributes}
             }}"#
         );
-        let loaded = codeweaver_extensions::parse(&text);
+        let loaded = mobius_extensions::parse(&text);
         assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
         Installed {
             folder: PathBuf::from(format!("C:/ext/{name}")),
@@ -971,8 +971,8 @@ mod tests {
                 publisher: Some("codeweaver".to_owned()),
                 description: None,
                 main: with_main.then(|| "./main.js".to_owned()),
-                runtime: codeweaver_extensions::Runtime::Process,
-                icon: icon.map(|icon| codeweaver_extensions::Icon::Glyph(icon.to_owned())),
+                runtime: mobius_extensions::Runtime::Process,
+                icon: icon.map(|icon| mobius_extensions::Icon::Glyph(icon.to_owned())),
                 engines: ">=0.10.0".to_owned(),
                 activation: vec![format!("onCommand:{name}.go")],
                 commands: vec![Contribution {

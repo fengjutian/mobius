@@ -220,7 +220,7 @@ if (-not (Test-Path $exe)) {
     throw "the editor is not built; run 'cargo build -p mobius-editor' first"
 }
 if (-not (Test-Path $adapter)) {
-    throw "the fake debug adapter is not built; run 'cargo build -p codeweaver-dap' first"
+    throw "the fake debug adapter is not built; run 'cargo build -p mobius-dap' first"
 }
 
 # The check drives the editor that is on disk, so that one has to be the one

@@ -29,12 +29,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use codeweaver_editor_core::Editor;
-use codeweaver_inference::completion::{
+use mobius_editor_core::Editor;
+use mobius_inference::completion::{
     CompletionBackend, CompletionRequest, backend_from_env, budget_from_env, trim_to_the_block,
 };
-use codeweaver_render::Layer;
-use codeweaver_text::{Buffer, BufferVersion, TextOffset};
+use mobius_render::Layer;
+use mobius_text::{Buffer, BufferVersion, TextOffset};
 
 use super::gpu_gate::GpuGate;
 
@@ -506,7 +506,7 @@ impl Inline {
                             self.asked = None;
                             self.pending = Some((answer.tab, Instant::now()));
                             self.remember_the_work(
-                                codeweaver_text::token_count(&text),
+                                mobius_text::token_count(&text),
                                 duration,
                                 true,
                             );
@@ -516,7 +516,7 @@ impl Inline {
                         // else.
                         if answer.offset != caret {
                             self.remember_the_work(
-                                codeweaver_text::token_count(&text),
+                                mobius_text::token_count(&text),
                                 duration,
                                 true,
                             );
@@ -527,7 +527,7 @@ impl Inline {
                             return true;
                         }
                         self.remember_the_work(
-                            codeweaver_text::token_count(&text),
+                            mobius_text::token_count(&text),
                             duration,
                             false,
                         );
@@ -710,7 +710,7 @@ fn next_word_of(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_inference::completion::{Completion, CompletionError, CompletionRequest};
+    use mobius_inference::completion::{Completion, CompletionError, CompletionRequest};
 
     fn editor_of(text: &str) -> Editor {
         let mut editor = Editor::new(text);

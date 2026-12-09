@@ -7,8 +7,8 @@
 //! The map is built from the buffer, not from the text on screen: the point
 //! of it is to show the whole file, including the part that is not on screen.
 
-use codeweaver_render::{FrameScene, Rect};
-use codeweaver_text::Buffer;
+use mobius_render::{FrameScene, Rect};
+use mobius_text::Buffer;
 
 use crate::theme::Palette;
 

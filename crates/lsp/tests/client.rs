@@ -7,11 +7,11 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use codeweaver_lsp::protocol::{
+use mobius_lsp::protocol::{
     CompletionItem, CompletionTrigger, DocumentHighlight, DocumentHighlightKind, DocumentSymbol,
     Location, Position, Range, SymbolInformation, SymbolKind, TextChange,
 };
-use codeweaver_lsp::{Client, LspEvent, PlaceQuery, ServerConfig};
+use mobius_lsp::{Client, LspEvent, PlaceQuery, ServerConfig};
 
 /// Starts the fake server.
 fn client() -> Client {
@@ -37,7 +37,7 @@ fn wait_for<T>(mut action: impl FnMut() -> Option<T>) -> T {
 }
 
 /// The diagnostics the server published, once there are any.
-fn diagnostics(client: &Client) -> Vec<codeweaver_lsp::protocol::Diagnostic> {
+fn diagnostics(client: &Client) -> Vec<mobius_lsp::protocol::Diagnostic> {
     let mut found = Vec::new();
     wait_for(|| {
         for event in client.drain_events() {
@@ -102,7 +102,7 @@ fn an_opened_document_produces_diagnostics() {
     assert_eq!(found.len(), 1);
     assert_eq!(
         found[0].severity,
-        Some(codeweaver_lsp::protocol::DiagnosticSeverity::Error)
+        Some(mobius_lsp::protocol::DiagnosticSeverity::Error)
     );
     assert!(
         found[0].message.contains("13 bytes"),
@@ -336,7 +336,7 @@ fn the_edits_of_a_rename_request_arrive() {
 #[test]
 fn range_formatting_sends_the_selection() {
     let client = client();
-    let range = codeweaver_lsp::protocol::Range {
+    let range = mobius_lsp::protocol::Range {
         start: Position::new(1, 2),
         end: Position::new(3, 4),
     };

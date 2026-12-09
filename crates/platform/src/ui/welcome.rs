@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use codeweaver_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 const MAX_RECENT: usize = 5;
 const ROW_HEIGHT: f32 = 30.0;

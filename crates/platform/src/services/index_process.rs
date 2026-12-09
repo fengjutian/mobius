@@ -28,9 +28,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use codeweaver_inference::{EmbeddingBackend, LexicalBackend, Route, Task, backend_for_route};
+use mobius_inference::{EmbeddingBackend, LexicalBackend, Route, Task, backend_for_route};
 
-use codeweaver_workspace::semantic::SemanticIndex;
+use mobius_workspace::semantic::SemanticIndex;
 
 /// The word that says to the editor's own program that it is here to build
 /// the index and not to open a window.
@@ -125,8 +125,8 @@ pub fn the_backend(endpoint: &str, model: &str) -> Result<Box<dyn EmbeddingBacke
 }
 
 /// Where the data of an endpoint ends up.
-fn placement_of(address: &str) -> codeweaver_inference::Placement {
-    codeweaver_inference::router::placement_of(address)
+fn placement_of(address: &str) -> mobius_inference::Placement {
+    mobius_inference::router::placement_of(address)
 }
 
 /// Reads the words of the program that builds the index.
@@ -154,7 +154,7 @@ pub fn run_from_the_command_line<I: IntoIterator<Item = OsString>>(args: I) -> R
         return Err("建索引的程序没有说要把索引写到哪里".to_owned());
     };
     let endpoint = endpoint.unwrap_or_else(|| THE_PROCESS.to_owned());
-    let model = model.unwrap_or_else(|| codeweaver_inference::LEXICAL_MODEL.to_owned());
+    let model = model.unwrap_or_else(|| mobius_inference::LEXICAL_MODEL.to_owned());
     if roots.is_empty() {
         return Err("建索引的程序没有说要看哪个工程".to_owned());
     }
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn the_vector_of_the_process_needs_no_server() {
-        let backend = the_backend(THE_PROCESS, codeweaver_inference::LEXICAL_MODEL)
+        let backend = the_backend(THE_PROCESS, mobius_inference::LEXICAL_MODEL)
             .expect("the vector is worked out in the process");
         assert_eq!(backend.name(), "词法向量（没有模型，本机）");
     }

@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use codeweaver_inference::{
+use mobius_inference::{
     Configured, Device, EmbeddingBackend, Placement, Privacy, Task,
     completion::{CompletionBackend, backend_for_device},
 };
@@ -80,7 +80,7 @@ pub fn the_embedding_backend_on(
     settings: &UserSettings,
     device: Device,
 ) -> Box<dyn EmbeddingBackend> {
-    codeweaver_inference::the_backend_for_device(
+    mobius_inference::the_backend_for_device(
         &the_configured_endpoints(settings),
         Privacy::MayLeave,
         device,
@@ -107,7 +107,7 @@ pub struct Endpoint {
 
 /// The endpoint of the semantic index.
 pub fn the_endpoint_of_the_semantic_index(settings: &UserSettings, device: Device) -> Endpoint {
-    let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
+    let router = mobius_inference::Router::from_env_and(&the_configured_endpoints(settings));
     match router.choose(Task::Embedding, Privacy::MayLeave, device) {
         Ok(route) => Endpoint {
             place: the_place_of_a_placement(route.placement),
@@ -116,7 +116,7 @@ pub fn the_endpoint_of_the_semantic_index(settings: &UserSettings, device: Devic
         },
         Err(_) => Endpoint {
             address: crate::index_process::THE_PROCESS.to_owned(),
-            model: codeweaver_inference::LEXICAL_MODEL.to_owned(),
+            model: mobius_inference::LEXICAL_MODEL.to_owned(),
             place: "local",
         },
     }
@@ -127,7 +127,7 @@ pub fn the_endpoint_of_the_semantic_index(settings: &UserSettings, device: Devic
 /// It is the place of the route, and it is written down with the work
 /// ([ADR-0013] §6).
 pub fn the_place_of_the_completion(settings: &UserSettings, device: Device) -> &'static str {
-    let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
+    let router = mobius_inference::Router::from_env_and(&the_configured_endpoints(settings));
     match router.choose(Task::Completion, Privacy::MayLeave, device) {
         Ok(route) => the_place_of_a_placement(route.placement),
         Err(_) => "local",
@@ -140,7 +140,7 @@ pub fn the_place_of_the_completion(settings: &UserSettings, device: Device) -> &
 /// is not something the editor can see: it counts as *may leave* unless the
 /// person says that it is local ([ADR-0013] §2).
 pub fn the_place_of_the_questions() -> &'static str {
-    let router = codeweaver_inference::Router::from_env_and(&Configured::default());
+    let router = mobius_inference::Router::from_env_and(&Configured::default());
     match router.route(Task::Question) {
         Ok(route) => the_place_of_a_placement(route.placement),
         Err(_) => "remote",
@@ -152,7 +152,7 @@ pub fn the_place_of_the_questions() -> &'static str {
 /// The name says which model it is and where its data ends up: `qwen（本机）`
 /// and `qwen（远程）` are not the same promise.
 pub fn the_name_of_the_completion_model(settings: &UserSettings) -> String {
-    let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
+    let router = mobius_inference::Router::from_env_and(&the_configured_endpoints(settings));
     match router.route(Task::Completion) {
         Ok(route) => format!(
             "{}（{}）",
@@ -165,7 +165,7 @@ pub fn the_name_of_the_completion_model(settings: &UserSettings) -> String {
 
 /// The name of the model of the semantic index, and where it is.
 pub fn the_name_of_the_embedding_model(settings: &UserSettings) -> String {
-    let router = codeweaver_inference::Router::from_env_and(&the_configured_endpoints(settings));
+    let router = mobius_inference::Router::from_env_and(&the_configured_endpoints(settings));
     match router.route(Task::Embedding) {
         Ok(route) => format!(
             "{}（{}）",

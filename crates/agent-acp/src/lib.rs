@@ -13,7 +13,7 @@ mod client;
 mod protocol;
 
 pub use client::{AcpError, Client, EndpointConfig, SessionEvent};
-pub use codeweaver_rpc_framing::{FrameReader, Framing};
+pub use mobius_rpc_framing::{FrameReader, Framing};
 pub use protocol::{
     AgentInfo, InitializeResult, MessageChunk, PROTOCOL_VERSION, PermissionOption,
     PermissionOutcome, PermissionRequest, PromptBlock, PromptCompleted, SessionCreated,

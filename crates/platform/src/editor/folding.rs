@@ -12,9 +12,9 @@
 
 use std::ops::Range;
 
-use codeweaver_render::Rect;
-use codeweaver_syntax::Foldable;
-use codeweaver_text::{Anchor, Bias, Buffer, TextOffset};
+use mobius_render::Rect;
+use mobius_syntax::Foldable;
+use mobius_text::{Anchor, Bias, Buffer, TextOffset};
 
 /// A region of the document that is folded, as the view sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -272,15 +272,15 @@ pub fn arrow_at(arrows: &[FoldArrow], line: usize) -> Option<FoldArrow> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_syntax::Language;
-    use codeweaver_text::{TextEdit, Transaction};
+    use mobius_syntax::Language;
+    use mobius_text::{TextEdit, Transaction};
 
     /// The text of a file with two functions in it.
     const TEXT: &str = "fn a() {\n    let x = 1;\n}\n\nfn b() {\n    let y = 2;\n}\n";
 
     /// The regions of the text that can be folded.
     fn foldables(text: &str) -> Vec<Foldable> {
-        let mut syntax = codeweaver_syntax::Syntax::new();
+        let mut syntax = mobius_syntax::Syntax::new();
         syntax.set_language(Some(Language::Rust));
         syntax.parse_text(text, 1, text.lines().count());
         syntax.foldables_of_text(text, 0..text.len())
@@ -404,7 +404,7 @@ mod tests {
             ))
             .unwrap();
         let text = buffer.text();
-        let mut syntax = codeweaver_syntax::Syntax::new();
+        let mut syntax = mobius_syntax::Syntax::new();
         syntax.set_language(Some(Language::Rust));
         syntax.parse_text(&text, 2, text.lines().count());
         let regions = syntax.foldables_of_text(&text, 0..text.len());

@@ -8,9 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
-use codeweaver_text::Buffer;
-use codeweaver_ui::{RowKind, TextMeasurer, VisualLine};
+use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
+use mobius_text::Buffer;
+use mobius_ui::{RowKind, TextMeasurer, VisualLine};
 
 use crate::folding::{FoldArrow, arrow_rect, arrow_at};
 use crate::icons::Icon;
@@ -217,7 +217,7 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_ui::MonospaceMeasurer;
+    use mobius_ui::MonospaceMeasurer;
 
     /// The colors of the window, as the default theme gives them.
     fn theme() -> Palette {
@@ -246,7 +246,7 @@ mod tests {
     /// The rows of the text that are on screen.
     fn rows(buffer: &Buffer) -> Vec<VisualLine> {
         let mut measurer = MonospaceMeasurer::new(8.0);
-        codeweaver_ui::TextLayout::build(buffer, 0, 10, 400.0, 16.0, LINE_HEIGHT, &[], &mut measurer).lines
+        mobius_ui::TextLayout::build(buffer, 0, 10, 400.0, 16.0, LINE_HEIGHT, &[], &mut measurer).lines
     }
     #[test]
     fn every_line_of_the_document_has_a_number() {

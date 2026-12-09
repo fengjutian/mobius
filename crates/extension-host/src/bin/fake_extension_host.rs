@@ -8,5 +8,5 @@
 //! checks of the editor can start it as well.
 
 fn main() {
-    codeweaver_extension_host::fake::run();
+    mobius_extension_host::fake::run();
 }

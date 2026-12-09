@@ -15,8 +15,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use codeweaver_text::BufferVersion;
-use codeweaver_workbench::TabId;
+use mobius_text::BufferVersion;
+use mobius_workbench::TabId;
 
 /// The name of the setting that says when the editor saves by itself.
 pub const MODE: &str = "files.autoSave";
@@ -160,7 +160,7 @@ impl Timer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_workbench::TabBar;
+    use mobius_workbench::TabBar;
 
     /// A tab of its own, for a test that needs one.
     ///

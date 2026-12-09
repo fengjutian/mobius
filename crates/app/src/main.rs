@@ -2,9 +2,9 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use anyhow::Result;
-use codeweaver_dap::AdapterConfig;
-use codeweaver_lsp::ServerConfig;
-use codeweaver_platform::{dev_log_path, extension_host::HostProgram, HighlightPolicy, NativeApplication};
+use mobius_dap::AdapterConfig;
+use mobius_lsp::ServerConfig;
+use mobius_platform::{dev_log_path, extension_host::HostProgram, HighlightPolicy, NativeApplication};
 
 /// CodeWeaver's editor.
 ///
@@ -47,7 +47,7 @@ use codeweaver_platform::{dev_log_path, extension_host::HostProgram, HighlightPo
 fn main() -> Result<()> {
     // The hook of the panic is installed before anything else: a window that
     // falls over leaves a report behind, so the person can tell what happened.
-    codeweaver_platform::crash_report::install();
+    mobius_platform::crash_report::install();
     let mut args = std::env::args_os().skip(1).peekable();
     if args.peek().is_some_and(|arg| arg == "--install-extension") {
         args.next();
@@ -55,11 +55,11 @@ fn main() -> Result<()> {
         let Some(url) = url.filter(|_| args.next().is_none()) else {
             anyhow::bail!("用法：mobius-editor --install-extension <URL>");
         };
-        let folder = codeweaver_extensions::user_folder()
+        let folder = mobius_extensions::user_folder()
             .ok_or_else(|| anyhow::anyhow!("无法确定用户扩展目录"))?;
         let known =
-            codeweaver_extensions::discover(std::slice::from_ref(&folder), &Default::default());
-        let installed = codeweaver_extensions::install_from_url(&url, &folder, &known.extensions)
+            mobius_extensions::discover(std::slice::from_ref(&folder), &Default::default());
+        let installed = mobius_extensions::install_from_url(&url, &folder, &known.extensions)
             .map_err(anyhow::Error::msg)?;
         println!("已安装 {}", installed.manifest.id());
         return Ok(());
@@ -70,10 +70,10 @@ fn main() -> Result<()> {
     // window: it builds the index, writes it down, and ends.
     if args
         .peek()
-        .is_some_and(|arg| arg == codeweaver_platform::index_process::THE_WORD)
+        .is_some_and(|arg| arg == mobius_platform::index_process::THE_WORD)
     {
         args.next();
-        if let Err(reason) = codeweaver_platform::index_process::run_from_the_command_line(args) {
+        if let Err(reason) = mobius_platform::index_process::run_from_the_command_line(args) {
             eprintln!("{reason}");
             std::process::exit(1);
         }
@@ -85,7 +85,7 @@ fn main() -> Result<()> {
     // The keys that are changed in the editor are written in the file of the
     // user: a change that is only in the memory of the editor is gone when
     // the editor closes.
-    application.set_keybindings_path(codeweaver_platform::user_keybindings_path());
+    application.set_keybindings_path(mobius_platform::user_keybindings_path());
     // A window that is opened without a file is the window of the last run:
     // the files, the columns and the workspace are put back the way they
     // were. A file on the command line is the person saying what to open, so

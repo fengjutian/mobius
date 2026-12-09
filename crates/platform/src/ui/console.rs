@@ -12,9 +12,9 @@
 //! the debugger, and asking the adapter is the window's job: the console says
 //! *what* to ask, not how.
 
-use codeweaver_dap::protocol::CompletionItem;
-use codeweaver_render::{FrameScene, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_dap::protocol::CompletionItem;
+use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::command::CommandBox;

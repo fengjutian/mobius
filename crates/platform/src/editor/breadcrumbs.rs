@@ -10,8 +10,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 use crate::theme::Palette;
 
@@ -125,11 +125,11 @@ pub fn of(path: &Path, root: Option<&Path>) -> Vec<Crumb> {
 /// `line` counts from zero, the way the protocol counts lines.
 pub fn symbols(
     path: &Path,
-    symbols: &[codeweaver_lsp::protocol::DocumentSymbol],
+    symbols: &[mobius_lsp::protocol::DocumentSymbol],
     line: usize,
 ) -> Vec<Crumb> {
     fn the_chain(
-        symbols: &[codeweaver_lsp::protocol::DocumentSymbol],
+        symbols: &[mobius_lsp::protocol::DocumentSymbol],
         line: usize,
         chain: &mut Vec<(String, usize)>,
     ) {
@@ -350,7 +350,7 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, rect: Rect, strip: &Strip, t
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_ui::MonospaceMeasurer;
+    use mobius_ui::MonospaceMeasurer;
 
     /// The colors of the window, as the default theme gives them.
     fn theme() -> Palette {
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn the_symbols_the_caret_is_in_are_the_innermost_chain() {
-        use codeweaver_lsp::protocol::{DocumentSymbol, Position, Range, SymbolKind};
+        use mobius_lsp::protocol::{DocumentSymbol, Position, Range, SymbolKind};
 
         let range = |start: u32, end: u32| Range {
             start: Position::new(start, 0),

@@ -96,7 +96,7 @@ impl NativeApplication {
             return;
         };
         let pane = &mut self.panes[front_tab(&self.groups)];
-        let uri = codeweaver_lsp::protocol::file_uri(&path);
+        let uri = mobius_lsp::protocol::file_uri(&path);
         let version = pane.editor.version();
         let text = pane.editor.text();
         pane.document_uri = Some(uri.clone());
@@ -148,7 +148,7 @@ impl NativeApplication {
         let root = lsp::workspace_root(&path);
         match LspClient::start(&config, &root) {
             Ok(client) => {
-                let uri = codeweaver_lsp::protocol::file_uri(&path);
+                let uri = mobius_lsp::protocol::file_uri(&path);
                 let text = self.panes[tab].editor.text();
                 let _ = client.did_open(&uri, lsp::language_id(&language), 1, &text);
                 self.panes[tab].document_uri = Some(uri);
@@ -486,7 +486,7 @@ impl NativeApplication {
     /// match the word in front of the caret left out.
     pub(crate) fn handle_the_completion_lists(
         &mut self,
-        lists: Vec<(i64, codeweaver_lsp::protocol::CompletionList)>,
+        lists: Vec<(i64, mobius_lsp::protocol::CompletionList)>,
     ) -> bool {
         let mut changed = false;
         for (id, list) in lists {
@@ -533,7 +533,7 @@ impl NativeApplication {
     /// Handles the whole text about the items the person looked at.
     pub(crate) fn handle_the_resolved_items(
         &mut self,
-        resolved: Vec<Result<codeweaver_lsp::protocol::CompletionItem, codeweaver_lsp::LspError>>,
+        resolved: Vec<Result<mobius_lsp::protocol::CompletionItem, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in resolved {
@@ -556,7 +556,7 @@ impl NativeApplication {
     /// The whole of the thing the server offered: it is done now.
     pub(crate) fn handle_the_resolved_code_actions(
         &mut self,
-        resolved_actions: Vec<Result<CodeAction, codeweaver_lsp::LspError>>,
+        resolved_actions: Vec<Result<CodeAction, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in resolved_actions {
@@ -592,8 +592,8 @@ impl NativeApplication {
     pub(crate) fn handle_the_navigation_answers(
         &mut self,
         places: Vec<(
-            codeweaver_lsp::PlaceQuery,
-            Result<Vec<codeweaver_lsp::protocol::Location>, codeweaver_lsp::LspError>,
+            mobius_lsp::PlaceQuery,
+            Result<Vec<mobius_lsp::protocol::Location>, mobius_lsp::LspError>,
         )>,
     ) -> bool {
         let mut changed = false;
@@ -608,7 +608,7 @@ impl NativeApplication {
     pub(crate) fn handle_the_highlights(
         &mut self,
         highlights: Vec<
-            Result<Vec<codeweaver_lsp::protocol::DocumentHighlight>, codeweaver_lsp::LspError>,
+            Result<Vec<mobius_lsp::protocol::DocumentHighlight>, mobius_lsp::LspError>,
         >,
     ) -> bool {
         let mut changed = false;
@@ -624,7 +624,7 @@ impl NativeApplication {
     pub(crate) fn handle_the_document_symbols(
         &mut self,
         document_symbols: Vec<
-            Result<Vec<codeweaver_lsp::protocol::DocumentSymbol>, codeweaver_lsp::LspError>,
+            Result<Vec<mobius_lsp::protocol::DocumentSymbol>, mobius_lsp::LspError>,
         >,
     ) -> bool {
         let mut changed = false;
@@ -640,7 +640,7 @@ impl NativeApplication {
     pub(crate) fn handle_the_workspace_symbols(
         &mut self,
         workspace_symbols: Vec<
-            Result<Vec<codeweaver_lsp::protocol::SymbolInformation>, codeweaver_lsp::LspError>,
+            Result<Vec<mobius_lsp::protocol::SymbolInformation>, mobius_lsp::LspError>,
         >,
     ) -> bool {
         let mut changed = false;
@@ -658,7 +658,7 @@ impl NativeApplication {
     /// answer are one change of the document.
     pub(crate) fn handle_the_formatting_answers(
         &mut self,
-        formattings: Vec<Result<Vec<TextEdit>, codeweaver_lsp::LspError>>,
+        formattings: Vec<Result<Vec<TextEdit>, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in formattings {
@@ -700,7 +700,7 @@ impl NativeApplication {
     /// are one change of that file.
     pub(crate) fn handle_the_rename_answers(
         &mut self,
-        renames: Vec<Result<WorkspaceEdit, codeweaver_lsp::LspError>>,
+        renames: Vec<Result<WorkspaceEdit, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in renames {
@@ -733,7 +733,7 @@ impl NativeApplication {
     /// edits of one answer are one change of the document.
     pub(crate) fn handle_the_on_type_answers(
         &mut self,
-        on_type: Vec<Result<Vec<TextEdit>, codeweaver_lsp::LspError>>,
+        on_type: Vec<Result<Vec<TextEdit>, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in on_type {
@@ -769,7 +769,7 @@ impl NativeApplication {
     /// be renamed, and which part of it is the thing to rename.
     pub(crate) fn handle_the_prepared_rename_answers(
         &mut self,
-        prepared: Vec<Result<Option<codeweaver_lsp::protocol::Range>, codeweaver_lsp::LspError>>,
+        prepared: Vec<Result<Option<mobius_lsp::protocol::Range>, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in prepared {
@@ -844,7 +844,7 @@ impl NativeApplication {
     /// user has picked one.
     pub(crate) fn handle_the_code_action_answers(
         &mut self,
-        answers: Vec<Result<Vec<CodeAction>, codeweaver_lsp::LspError>>,
+        answers: Vec<Result<Vec<CodeAction>, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in answers {
@@ -874,7 +874,7 @@ impl NativeApplication {
     /// Handles the answers of the commands that were run for the server.
     pub(crate) fn handle_the_command_answers(
         &mut self,
-        commands: Vec<Result<serde_json::Value, codeweaver_lsp::LspError>>,
+        commands: Vec<Result<serde_json::Value, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in commands {
@@ -1243,7 +1243,7 @@ impl NativeApplication {
     /// They are **snippets**: texts with places in them that the person fills
     /// in. They are one list with the ones of the language server, so that a
     /// snippet and a suggestion of the server are both in the same place.
-    pub(crate) fn the_snippet_items(&self) -> Vec<codeweaver_lsp::protocol::CompletionItem> {
+    pub(crate) fn the_snippet_items(&self) -> Vec<mobius_lsp::protocol::CompletionItem> {
         let tab = front_tab(&self.groups);
         let Some(document) = self.panes[tab].document.as_ref() else {
             return Vec::new();
@@ -1421,7 +1421,7 @@ impl NativeApplication {
     /// Shows the symbols of the open document.
     pub(crate) fn receive_the_document_symbols(
         &mut self,
-        answer: Result<Vec<codeweaver_lsp::protocol::DocumentSymbol>, codeweaver_lsp::LspError>,
+        answer: Result<Vec<mobius_lsp::protocol::DocumentSymbol>, mobius_lsp::LspError>,
     ) -> bool {
         let Some(request) = self.language_state.outline_request.take() else { return false; };
         let Ok(symbols) = answer else {
@@ -1430,7 +1430,7 @@ impl NativeApplication {
             }
             return false;
         };
-        let Some(path) = codeweaver_lsp::protocol::uri_to_path(&request.uri) else {
+        let Some(path) = mobius_lsp::protocol::uri_to_path(&request.uri) else {
             return false;
         };
         // The symbols belong to the file the row above the text is about: they
@@ -1496,7 +1496,7 @@ impl NativeApplication {
     /// Puts the symbols of the workspace into the panel.
     pub(crate) fn receive_the_workspace_symbols(
         &mut self,
-        answer: Result<Vec<codeweaver_lsp::protocol::SymbolInformation>, codeweaver_lsp::LspError>,
+        answer: Result<Vec<mobius_lsp::protocol::SymbolInformation>, mobius_lsp::LspError>,
     ) -> bool {
         let Some(query) = self.language_state.workspace_symbol_request.take() else { return false; };
         let Ok(symbols) = answer else {
@@ -1511,7 +1511,7 @@ impl NativeApplication {
         let entries: Vec<SymbolEntry> = symbols
             .into_iter()
             .filter_map(|symbol| {
-                let path = codeweaver_lsp::protocol::uri_to_path(&symbol.location.uri)?;
+                let path = mobius_lsp::protocol::uri_to_path(&symbol.location.uri)?;
                 Some(SymbolEntry {
                     path,
                     name: match symbol.container_name.as_ref() {
@@ -1647,7 +1647,7 @@ impl NativeApplication {
             } else {
                 server.request_range_formatting(
                     &uri,
-                    codeweaver_lsp::protocol::Range {
+                    mobius_lsp::protocol::Range {
                         start: lsp::position_of(buffer, selection.start.0),
                         end: lsp::position_of(buffer, selection.end.0),
                     },
@@ -1823,13 +1823,13 @@ impl NativeApplication {
         // The answers of the four requests come on one road; the query says
         // which one it is.
         if server.supports_document_links() && server.request_document_links(&uri).is_ok() {
-            asked.push(codeweaver_lsp::DocumentQuery::Links);
+            asked.push(mobius_lsp::DocumentQuery::Links);
         }
         if server.supports_folding_ranges() && server.request_folding_ranges(&uri).is_ok() {
-            asked.push(codeweaver_lsp::DocumentQuery::FoldingRanges);
+            asked.push(mobius_lsp::DocumentQuery::FoldingRanges);
         }
         if server.supports_colors() && server.request_document_colors(&uri).is_ok() {
-            asked.push(codeweaver_lsp::DocumentQuery::Colors);
+            asked.push(mobius_lsp::DocumentQuery::Colors);
         }
         if asked.is_empty() {
             return;
@@ -1862,10 +1862,10 @@ impl NativeApplication {
     /// Puts one answer about the document where it belongs.
     fn take_the_document_answer(
         &mut self,
-        query: codeweaver_lsp::DocumentQuery,
-        answer: Result<serde_json::Value, codeweaver_lsp::LspError>,
+        query: mobius_lsp::DocumentQuery,
+        answer: Result<serde_json::Value, mobius_lsp::LspError>,
     ) -> bool {
-        use codeweaver_lsp::DocumentQuery;
+        use mobius_lsp::DocumentQuery;
         // The answer belongs to the oldest request that asked the same
         // question: the requests are answered in the order they are sent.
         let Some(position) = self
@@ -1892,14 +1892,14 @@ impl NativeApplication {
         }
         match query {
             DocumentQuery::Links => {
-                let Ok(links) = codeweaver_lsp::protocol::read_document_links(value) else {
+                let Ok(links) = mobius_lsp::protocol::read_document_links(value) else {
                     return false;
                 };
                 self.panes[index].links = links;
                 true
             }
             DocumentQuery::FoldingRanges => {
-                let Ok(ranges) = codeweaver_lsp::protocol::read_folding_ranges(value) else {
+                let Ok(ranges) = mobius_lsp::protocol::read_folding_ranges(value) else {
                     return false;
                 };
                 let after: Vec<(usize, usize)> = ranges
@@ -1920,14 +1920,14 @@ impl NativeApplication {
                 true
             }
             DocumentQuery::Colors => {
-                let Ok(colors) = codeweaver_lsp::protocol::read_color_information(value) else {
+                let Ok(colors) = mobius_lsp::protocol::read_color_information(value) else {
                     return false;
                 };
                 self.panes[index].colors = colors;
                 true
             }
             DocumentQuery::SelectionRanges => {
-                let Ok(ranges) = codeweaver_lsp::protocol::read_selection_ranges(value) else {
+                let Ok(ranges) = mobius_lsp::protocol::read_selection_ranges(value) else {
                     return false;
                 };
                 let Some(chain) = ranges.into_iter().next() else {
@@ -2027,7 +2027,7 @@ impl NativeApplication {
     /// before.
     pub(crate) fn the_chain_of_the_caret(
         &mut self,
-    ) -> Option<Vec<codeweaver_lsp::protocol::Range>> {
+    ) -> Option<Vec<mobius_lsp::protocol::Range>> {
         let index = front_tab(&self.groups);
         let version = self.panes[index].editor.version();
         if let Some((asked_at, chain)) = self.panes[index].selection_chain.as_ref()
@@ -2609,7 +2609,7 @@ impl NativeApplication {
         // file whose problems are all filtered out is not a file in the list.
         let kept = self.layout_state.problem_filter.filter(
             self.language_state.diagnostics.iter(),
-            |diagnostic: &codeweaver_lsp::protocol::Diagnostic| diagnostic.message.as_str(),
+            |diagnostic: &mobius_lsp::protocol::Diagnostic| diagnostic.message.as_str(),
         );
         let mut rows = Vec::new();
         if kept.is_empty() {
@@ -2621,7 +2621,7 @@ impl NativeApplication {
         let mut groups: Vec<_> = kept.iter().collect();
         groups.sort_by_key(|(left, _)| *left);
         for (uri, diagnostics) in groups {
-            let path = codeweaver_lsp::protocol::uri_to_path(uri);
+            let path = mobius_lsp::protocol::uri_to_path(uri);
             let title = path.as_ref().and_then(|path| path.file_name())
                 .and_then(|name| name.to_str()).unwrap_or(uri);
             rows.push(sidebar::Row::text(title, diagnostics.len().to_string()));
@@ -2648,7 +2648,7 @@ impl NativeApplication {
                 // own: they are places the person can go to.
                 for related in diagnostic.related_information.iter().flatten() {
                     let related_path =
-                        codeweaver_lsp::protocol::uri_to_path(&related.location.uri);
+                        mobius_lsp::protocol::uri_to_path(&related.location.uri);
                     let related_line = related.location.range.start.line as usize + 1;
                     let name = related_path
                         .as_ref()
@@ -2731,7 +2731,7 @@ impl NativeApplication {
                 .unwrap_or(true);
             let mut ask = || {
                 gate.wait_for(
-                    codeweaver_render::Layer::Background,
+                    mobius_render::Layer::Background,
                     crate::search::INDEX_FILE_COST_MS,
                 );
                 true
@@ -2749,7 +2749,7 @@ impl NativeApplication {
                     &building,
                 )
                 .and_then(|()| {
-                    codeweaver_workspace::semantic::SemanticIndex::load_from(&building)
+                    mobius_workspace::semantic::SemanticIndex::load_from(&building)
                         .map_err(|error| format!("索引读不回来：{error}"))
                 });
                 match built {
@@ -2760,7 +2760,7 @@ impl NativeApplication {
                         // important than the reason why it was built here.
                         problem = Some(format!("语义索引是在编辑器里建的（{reason}）"));
                         *guard = Some(
-                            codeweaver_workspace::semantic::SemanticIndex::build_with_gate(
+                            mobius_workspace::semantic::SemanticIndex::build_with_gate(
                                 &roots,
                                 backend.as_ref(),
                                 &mut ask,
@@ -2802,7 +2802,7 @@ impl NativeApplication {
     pub(crate) fn the_path_of_the_semantic_index(&self) -> Option<PathBuf> {
         let settings = self.settings_state.settings_path.as_ref()?;
         let roots = self.the_roots_to_search();
-        let folder = codeweaver_workspace::cache::the_folder_of(settings, &roots)?;
-        Some(folder.join(codeweaver_workspace::semantic::THE_FILE))
+        let folder = mobius_workspace::cache::the_folder_of(settings, &roots)?;
+        Some(folder.join(mobius_workspace::semantic::THE_FILE))
     }
 }

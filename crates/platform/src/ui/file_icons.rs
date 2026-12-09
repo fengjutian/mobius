@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use codeweaver_render::{Color, FrameScene, Rect};
+use mobius_render::{Color, FrameScene, Rect};
 
 use crate::icons;
 use crate::theme::Palette;
@@ -221,7 +221,7 @@ mod tests {
             assert_eq!(scene.glyph_runs.len(), before + 1, "the mark is drawn");
             assert_eq!(
                 scene.glyph_runs[before].family,
-                codeweaver_render::TextFamily::Icon,
+                mobius_render::TextFamily::Icon,
                 "the mark is a glyph of the icon font"
             );
         }

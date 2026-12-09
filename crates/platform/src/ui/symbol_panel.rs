@@ -16,9 +16,9 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 
-use codeweaver_render::{FrameScene, Rect, Size, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
-use codeweaver_workspace::index::{IndexOptions, SymbolEntry, SymbolIndex, index_in};
+use mobius_render::{FrameScene, Rect, Size, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
+use mobius_workspace::index::{IndexOptions, SymbolEntry, SymbolIndex, index_in};
 use winit::keyboard::{Key, NamedKey};
 
 use crate::rename::RenameBox;
@@ -720,7 +720,7 @@ mod tests {
         SymbolEntry {
             path: PathBuf::from("b.rs"),
             name: name.to_owned(),
-            kind: codeweaver_syntax::SymbolKind::Function,
+            kind: mobius_syntax::SymbolKind::Function,
             line: 1,
             column: 1,
             depth: 0,

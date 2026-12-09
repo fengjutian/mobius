@@ -63,7 +63,7 @@ impl NativeApplication {
     pub(crate) fn renderer_of_the_front_window_is_lost(&self) -> bool {
         self.renderer
             .as_ref()
-            .is_some_and(codeweaver_render::Renderer::device_is_lost)
+            .is_some_and(mobius_render::Renderer::device_is_lost)
     }
 
     /// What the document on screen looks like now.
@@ -167,7 +167,7 @@ impl NativeApplication {
         let reason = self
             .renderer
             .as_ref()
-            .and_then(codeweaver_render::Renderer::device_lost_reason)
+            .and_then(mobius_render::Renderer::device_lost_reason)
             .unwrap_or_default();
         // The old renderer is let go first: everything on the device is gone,
         // and holding on to it holds on to a device that answers nothing.

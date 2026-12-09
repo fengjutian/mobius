@@ -5,7 +5,7 @@
 //! bytes, so every place that comes from or goes to the server has to be
 //! translated.
 
-use codeweaver_text::{Buffer, TextOffset};
+use mobius_text::{Buffer, TextOffset};
 
 use crate::protocol::Position;
 

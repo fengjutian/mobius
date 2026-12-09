@@ -11,12 +11,12 @@
 //! Run with:
 //!
 //! ```powershell
-//! cargo bench -p codeweaver-text
+//! cargo bench -p mobius-text
 //! ```
 
 use std::time::{Duration, Instant};
 
-use codeweaver_text::{Bias, Buffer, TextEdit, TextOffset, Transaction};
+use mobius_text::{Bias, Buffer, TextEdit, TextOffset, Transaction};
 
 /// Builds a source file of roughly `megabytes` size.
 fn source_file(megabytes: usize) -> String {

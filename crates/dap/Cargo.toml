@@ -1,5 +1,5 @@
 [package]
-name = "codeweaver-dap"
+name = "mobius-dap"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 description = "Debug Adapter Protocol client for the CodeWeaver editor."
 
 [dependencies]
-codeweaver-rpc-framing = { path = "../rpc-framing" }
+mobius-rpc-framing = { path = "../rpc-framing" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

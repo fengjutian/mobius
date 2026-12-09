@@ -7,7 +7,7 @@
 //! The component knows nothing about the editor: it says which activities
 //! there are, where they are drawn, and which one was clicked.
 
-use codeweaver_render::{Color, FrameScene, ImageId, Point, Rect};
+use mobius_render::{Color, FrameScene, ImageId, Point, Rect};
 
 use crate::icons;
 use crate::theme::Palette;
@@ -479,13 +479,13 @@ fn draw_badge(scene: &mut FrameScene, viewport: Rect, item: Rect, count: usize, 
             badge.size.width,
             BADGE_HEIGHT,
         ),
-        codeweaver_render::TextStyle {
+        mobius_render::TextStyle {
             clip: viewport,
             // The color of the text of the badge.
             color: theme.window.activity_bar_badge_foreground,
             font_size: 10.0,
             line_height: 12.0,
-            family: codeweaver_render::TextFamily::SansSerif,
+            family: mobius_render::TextFamily::SansSerif,
         },
     );
 }

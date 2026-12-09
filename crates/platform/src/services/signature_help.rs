@@ -5,8 +5,8 @@
 //! the caret is on. The editor shows that as a tip next to the caret, the way
 //! the hover of a name is shown.
 
-use codeweaver_lsp::{Client, protocol::Position};
-use codeweaver_text::Buffer;
+use mobius_lsp::{Client, protocol::Position};
+use mobius_text::Buffer;
 
 /// One parameter of a signature.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,7 +120,7 @@ impl SignatureHelp {
             return;
         };
         let Some(uri) = uri else { return };
-        let position = codeweaver_lsp::positions::position_at(buffer, caret);
+        let position = mobius_lsp::positions::position_at(buffer, caret);
         match server.request_signature_help(uri, position) {
             Ok(_) => {
                 self.place = Some(Place { uri: uri.to_owned(), position, version: buffer.version() });
@@ -199,7 +199,7 @@ impl SignatureHelp {
         // The tip is about the place the caret is at: when the caret moves
         // somewhere else, the tip is not about that place anymore.
         let moved = self.place.as_ref().is_some_and(|place| {
-            place.position != codeweaver_lsp::positions::position_at(buffer, caret)
+            place.position != mobius_lsp::positions::position_at(buffer, caret)
         });
         if moved {
             self.text = None;

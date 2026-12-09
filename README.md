@@ -241,8 +241,8 @@ Agent 面板里除了对话和差异，还有三样东西：
 端到端自检（真实端点 + mock 运行时）：
 
 ```powershell
-cargo run -p codeweaver-platform --example agent_end_to_end
-cargo run -p codeweaver-platform --example file_agent_check
+cargo run -p mobius-platform --example agent_end_to_end
+cargo run -p mobius-platform --example file_agent_check
 ```
 
 ## 语言服务器说的「地方」
@@ -425,8 +425,8 @@ cargo test --workspace
 性能基准：
 
 ```powershell
-cargo bench -p codeweaver-text
-cargo run -p codeweaver-text --example text_report --release
+cargo bench -p mobius-text
+cargo run -p mobius-text --example text_report --release
 ```
 
 `text_report` 按阶段 0 的退出条件（100 MB 打开 < 3 s、单次编辑 < 16 ms）输出

@@ -1157,7 +1157,7 @@ P2-5 剩下的几样补上了，做法记在这里，后来的人别当成 bug�
 ### 热退出的工程隔离（P2-21）
 
 备份按**工程**分目录：`%APPDATA%\CodeWeaver\hot-exit\<工程根目录的哈希>\`。
-哈希与语义索引的缓存是同一个函数（`codeweaver_workspace::cache::the_name_of`），
+哈希与语义索引的缓存是同一个函数（`mobius_workspace::cache::the_name_of`），
 所以一个工程在备份里和在缓存里是同一个名字。没有工程的窗口用 `no-project`。
 
 - 打开一个工程，**只读回那个工程**的备份；别的工程的备份原地不动。

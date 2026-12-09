@@ -15,8 +15,8 @@
 //! A setting that does nothing is worse than no setting at all: the person
 //! changes it, nothing happens, and the editor loses their trust.
 
-use codeweaver_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 use crate::extension_host::ExtensionSetting;
 use crate::icons::{self, Icon};
@@ -693,9 +693,9 @@ fn the_files_settings(values: &Values) -> Vec<Setting> {
             description: "文件写回磁盘时用什么换行。自动就是照文件原来的写法，不改动它。".to_owned(),
             category: "files".to_owned(),
             control: Control::Choice {
-                options: codeweaver_workspace::Eol::IDS
+                options: mobius_workspace::Eol::IDS
                     .iter()
-                    .filter_map(|id| codeweaver_workspace::Eol::parse(id))
+                    .filter_map(|id| mobius_workspace::Eol::parse(id))
                     .map(|eol| Choice {
                         value: eol.id().to_owned(),
                         title: eol.label().to_owned(),
@@ -703,7 +703,7 @@ fn the_files_settings(values: &Values) -> Vec<Setting> {
                     .collect(),
                 value: values.eol.clone(),
             },
-            default: Value::Text(codeweaver_workspace::Eol::Auto.id().to_owned()),
+            default: Value::Text(mobius_workspace::Eol::Auto.id().to_owned()),
         },
         Setting {
             id: ENCODING.to_owned(),
@@ -711,7 +711,7 @@ fn the_files_settings(values: &Values) -> Vec<Setting> {
             description: "文件是什么编码，就用什么编码读回来、存回去。自动就是看文件自己说的和文件的长相来猜：UTF-8、GBK、Shift_JIS 都认得出。".to_owned(),
             category: "files".to_owned(),
             control: Control::Choice {
-                options: codeweaver_workspace::Encoding::the_choices()
+                options: mobius_workspace::Encoding::the_choices()
                     .iter()
                     .map(|(value, title)| Choice {
                         value: (*value).to_owned(),

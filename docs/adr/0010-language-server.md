@@ -23,7 +23,7 @@
 
 ### 1. 独立的 `lsp` crate，自己写帧和分发
 
-`editor/crates/lsp` 依赖 `codeweaver-text` + serde，**不依赖** `render`、
+`editor/crates/lsp` 依赖 `mobius-text` + serde，**不依赖** `render`、
 `editor-core`、`platform`。它只做协议这一层：
 
 - `framing.rs`：`Content-Length` 帧的编解码。长度是**字节数**（中文消息比字符数长）。

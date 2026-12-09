@@ -6,7 +6,7 @@ pub mod lines;
 pub mod select;
 pub mod snippet;
 
-use codeweaver_text::{
+use mobius_text::{
     Anchor, ApplyError, Bias, Buffer, BufferChange, BufferSnapshot, TextEdit, TextOffset,
     Transaction,
 };
@@ -174,7 +174,7 @@ impl Editor {
     /// Neither `version()` nor `snapshot()` copies the document: a snapshot
     /// shares the rope, so anything that only needs the version can read it
     /// here and anything that needs a stable view can take a snapshot.
-    pub fn version(&self) -> codeweaver_text::BufferVersion {
+    pub fn version(&self) -> mobius_text::BufferVersion {
         self.buffer.version()
     }
 

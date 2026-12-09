@@ -15,8 +15,8 @@
 
 use std::ops::Range;
 
-use codeweaver_editor_core::Editor;
-use codeweaver_text::{FindOptions, TextOffset};
+use mobius_editor_core::Editor;
+use mobius_text::{FindOptions, TextOffset};
 
 /// Which field the user is typing into.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

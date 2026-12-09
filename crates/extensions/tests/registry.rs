@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use codeweaver_extensions::{load_registry, load_registry_from_file, load_registry_from_url};
+use mobius_extensions::{load_registry, load_registry_from_file, load_registry_from_url};
 
 /// A folder of its own, for one check.
 fn scratch_dir(name: &str) -> PathBuf {
@@ -263,7 +263,7 @@ fn an_extension_of_a_market_is_installed_and_the_market_is_written_down() {
     let folder = scratch_dir("registry-install-target");
     let store = scratch_dir("registry-install-store").join("extensions.json");
 
-    let installed = codeweaver_extensions::install_from_registry(
+    let installed = mobius_extensions::install_from_registry(
         path.to_str().expect("the path is text"),
         "market-tool",
         &folder,
@@ -278,7 +278,7 @@ fn an_extension_of_a_market_is_installed_and_the_market_is_written_down() {
     assert!(installed.folder.join("main.js").is_file());
 
     // The market it came from is written down.
-    let loaded = codeweaver_extensions::read_store(&store);
+    let loaded = mobius_extensions::read_store(&store);
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     assert_eq!(
         loaded.store.source_of("market-tool"),
@@ -299,7 +299,7 @@ fn an_extension_that_is_not_in_the_market_is_not_installed() {
     let folder = scratch_dir("registry-install-missing-target");
     let store = scratch_dir("registry-install-missing-store").join("extensions.json");
 
-    let said = codeweaver_extensions::install_from_registry(
+    let said = mobius_extensions::install_from_registry(
         path.to_str().expect("the path is text"),
         "market-tool",
         &folder,
@@ -321,7 +321,7 @@ fn a_download_that_fails_leaves_nothing_behind() {
     let folder = scratch_dir("registry-install-failing-target");
     let store = scratch_dir("registry-install-failing-store").join("extensions.json");
 
-    let said = codeweaver_extensions::install_from_registry(
+    let said = mobius_extensions::install_from_registry(
         path.to_str().expect("the path is text"),
         "market-tool",
         &folder,
@@ -339,7 +339,7 @@ fn a_download_that_fails_leaves_nothing_behind() {
         !folder.join("market-tool").exists(),
         "nothing was installed"
     );
-    let loaded = codeweaver_extensions::read_store(&store);
+    let loaded = mobius_extensions::read_store(&store);
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     assert_eq!(loaded.store.source_of("market-tool"), None);
     assert!(loaded.store.markets().is_empty());
@@ -375,13 +375,13 @@ fn a_market_that_is_not_there_says_so() {
 #[test]
 fn the_store_says_which_market_each_extension_came_from() {
     let path = scratch_dir("registry-store").join("extensions.json");
-    let mut store = codeweaver_extensions::Store::default();
+    let mut store = mobius_extensions::Store::default();
     store.record_source("one.tool", "https://example.org/index.json");
     store.record_source("two.tool", "C:/markets/local.json");
     store.record_source("three.tool", "https://example.org/index.json");
 
-    codeweaver_extensions::write_store(&path, &store).expect("the file is written");
-    let loaded = codeweaver_extensions::read_store(&path);
+    mobius_extensions::write_store(&path, &store).expect("the file is written");
+    let loaded = mobius_extensions::read_store(&path);
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     assert_eq!(
         loaded.store.source_of("one.tool"),
@@ -405,7 +405,7 @@ fn a_store_that_was_written_before_the_sources_were_kept_is_still_read() {
     let path = scratch_dir("registry-store-old").join("extensions.json");
     fs::write(&path, r#"{ "disabled": ["one.tool"] }"#).expect("the file is written");
 
-    let loaded = codeweaver_extensions::read_store(&path);
+    let loaded = mobius_extensions::read_store(&path);
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     assert!(loaded.store.is_disabled("one.tool"));
     assert!(loaded.store.sources.is_empty());
@@ -417,7 +417,7 @@ fn a_store_that_says_something_that_is_not_a_source_is_named() {
     let path = scratch_dir("registry-store-broken").join("extensions.json");
     fs::write(&path, r#"{ "sources": { "one.tool": 3 } }"#).expect("the file is written");
 
-    let loaded = codeweaver_extensions::read_store(&path);
+    let loaded = mobius_extensions::read_store(&path);
     assert_eq!(loaded.errors.len(), 1, "got {:?}", loaded.errors);
     assert!(
         loaded.errors[0].contains("one.tool"),

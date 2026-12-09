@@ -7,9 +7,9 @@
 //! The box knows which name it is about, so that the editor can say where
 //! the name is in the document without keeping that in two places.
 
-use codeweaver_lsp::positions::offset_at;
-use codeweaver_lsp::protocol::WorkspaceEdit;
-use codeweaver_text::{Buffer, TextOffset};
+use mobius_lsp::positions::offset_at;
+use mobius_lsp::protocol::WorkspaceEdit;
+use mobius_text::{Buffer, TextOffset};
 use winit::keyboard::{Key, NamedKey};
 
 /// One place of a rename, with the text that is there and the text that
@@ -106,7 +106,7 @@ pub fn summary_of(edit: &WorkspaceEdit) -> RenameSummary {
 
 /// The name of a file, as the summary says it.
 fn name_of(uri: &str) -> String {
-    match codeweaver_lsp::protocol::uri_to_path(uri) {
+    match mobius_lsp::protocol::uri_to_path(uri) {
         Some(path) => path
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
@@ -409,7 +409,7 @@ pub fn word_at_caret(buffer: &Buffer, caret: usize) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_lsp::protocol::{Position, Range, TextEdit};
+    use mobius_lsp::protocol::{Position, Range, TextEdit};
 
     #[test]
     fn the_places_of_a_rename_say_what_is_there_and_what_takes_its_place() {

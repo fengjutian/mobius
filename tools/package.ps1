@@ -51,8 +51,8 @@ $Version = $Version.TrimStart('v')
 # checks of the window need.
 $programs = @(
     @{ Package = 'mobius-editor'; Binary = 'mobius-editor' },
-    @{ Package = 'codeweaver-lsp'; Binary = 'fake-lsp-server' },
-    @{ Package = 'codeweaver-dap'; Binary = 'fake-dap-adapter' }
+    @{ Package = 'mobius-lsp'; Binary = 'fake-lsp-server' },
+    @{ Package = 'mobius-dap'; Binary = 'fake-dap-adapter' }
 )
 
 if (-not $SkipBuild) {

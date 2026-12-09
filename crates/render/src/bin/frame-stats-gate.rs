@@ -5,7 +5,7 @@
 //! ([`GPU_AI_ROADMAP`](../../docs/GPU_AI_ROADMAP.md)).
 //!
 //! ```text
-//! cargo run -p codeweaver-render --bin frame-stats-gate -- <file>
+//! cargo run -p mobius-render --bin frame-stats-gate -- <file>
 //! ```
 //!
 //! Three answers, three exits:
@@ -17,7 +17,7 @@
 
 use std::path::PathBuf;
 
-use codeweaver_render::{Limits, judge_file};
+use mobius_render::{Limits, judge_file};
 
 fn main() {
     let mut args = std::env::args().skip(1);

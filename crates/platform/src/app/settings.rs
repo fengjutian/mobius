@@ -145,7 +145,7 @@ impl NativeApplication {
                 // person is told what to do about it: the encoding is a
                 // setting, and the setting can be changed.
                 self.status = Some(match &error {
-                    codeweaver_workspace::WorkspaceError::CannotBeWritten { encoding, .. } => {
+                    mobius_workspace::WorkspaceError::CannotBeWritten { encoding, .. } => {
                         format!(
                             "保存失败：这个文件是 {} 写的，装不下现在的文字。改设置里的「文件编码」，或者把文件另存成 UTF-8。",
                             encoding.name()
@@ -160,7 +160,7 @@ impl NativeApplication {
                     .record_error("file.save_failed");
                 // The file changed behind the editor's back: the user is
                 // asked what to do with it.
-                if let codeweaver_workspace::WorkspaceError::ChangedOnDisk { path } = &error {
+                if let mobius_workspace::WorkspaceError::ChangedOnDisk { path } = &error {
                     self.panels_state.prompt = Some(Prompt::ChangedOnDisk {
                         tab,
                         removed: false,
@@ -1452,7 +1452,7 @@ impl NativeApplication {
     /// Whether the code around the caret may go where the completion
     /// endpoint is.
     pub(crate) fn the_completion_may_leave(&self) -> bool {
-        let router = codeweaver_inference::Router::from_env_and(
+        let router = mobius_inference::Router::from_env_and(
             &ai_endpoints::the_configured_endpoints(&self.settings_state.user_settings),
         );
         self.the_completion_may_leave_with(&router)

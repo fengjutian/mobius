@@ -28,7 +28,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 
-use codeweaver_lsp::framing::{FrameReader, Framing, serialize};
+use mobius_lsp::framing::{FrameReader, Framing, serialize};
 use serde_json::{Value, json};
 
 /// The document the tests ask about when a request names none.

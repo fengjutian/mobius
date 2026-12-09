@@ -24,9 +24,9 @@
 
 use std::path::{Path, PathBuf};
 
-use codeweaver_extensions::Installed;
-use codeweaver_lsp::protocol::CompletionItem;
-use codeweaver_syntax::Language;
+use mobius_extensions::Installed;
+use mobius_lsp::protocol::CompletionItem;
+use mobius_syntax::Language;
 
 use crate::theme::{self, Kind};
 
@@ -306,7 +306,7 @@ fn same_language(one: &str, other: &str) -> bool {
 /// Reads the theme of an extension.
 fn read_theme(
     extension: &str,
-    contribution: &codeweaver_extensions::ThemeContribution,
+    contribution: &mobius_extensions::ThemeContribution,
     folder: &Path,
 ) -> Result<ThemeOf, String> {
     let Some(path) = inside_the_folder(folder, &contribution.path) else {
@@ -345,7 +345,7 @@ fn read_theme(
 /// refused, and the reason is said.
 fn read_language(
     extension: &str,
-    contribution: &codeweaver_extensions::LanguageContribution,
+    contribution: &mobius_extensions::LanguageContribution,
     folder: &Path,
 ) -> Result<LanguageOf, String> {
     let extensions: Vec<String> = contribution
@@ -434,7 +434,7 @@ fn read_language(
 /// so, and a manifest that points somewhere else is refused.
 fn read_language_server(
     extension: &str,
-    contribution: &codeweaver_extensions::LanguageServerContribution,
+    contribution: &mobius_extensions::LanguageServerContribution,
     folder: &Path,
 ) -> Result<LanguageServerOf, String> {
     let Some(program) = inside_the_folder(folder, &contribution.program) else {
@@ -596,7 +596,7 @@ pub fn inside_the_folder(folder: &Path, relative: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_extensions::{Manifest, parse};
+    use mobius_extensions::{Manifest, parse};
 
     /// An extension as the discovery found it.
     fn installed(folder: &Path, manifest: &str) -> Installed {

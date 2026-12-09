@@ -1,6 +1,6 @@
 //! Phase 0 · P0-004: an editor connects to CodeWeaver over ACP, on the real runtime.
 //!
-//! The editor's own ACP client — the same `codeweaver-agent-acp` code the editor uses — drives
+//! The editor's own ACP client — the same `mobius-agent-acp` code the editor uses — drives
 //! the *real* agent endpoint, and the endpoint runs the task on the product's primary runtime
 //! with a real model. The mock runtime of the earlier check is gone: the model has to read a file
 //! whose content exists nowhere else and answer with it, so an answer that is not in the file
@@ -8,7 +8,7 @@
 //!
 //! ```powershell
 //! $env:MINIMAX_CN_API_KEY = "<your key>"
-//! cargo run -p codeweaver-platform --example acp_real_runtime
+//! cargo run -p mobius-platform --example acp_real_runtime
 //! ```
 //!
 //! The report is written to `codeweaver-hermes-lab/reports/phase0-acp-editor.json` in the shape
@@ -21,8 +21,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use codeweaver_agent_acp::{Client, StopReason};
-use codeweaver_agent_ui::AgentPanel;
+use mobius_agent_acp::{Client, StopReason};
+use mobius_agent_ui::AgentPanel;
 
 /// The tool the probe expects the agent to use to read the nonce file.
 const READ_TOOL: &str = "read_file";
@@ -258,8 +258,8 @@ fn endpoint_config(
     workspace: &Path,
     worktree_root: &Path,
     runtime_id: &str,
-) -> codeweaver_agent_acp::EndpointConfig {
-    codeweaver_agent_acp::EndpointConfig::new("node", vec![endpoint.to_string_lossy().to_string()])
+) -> mobius_agent_acp::EndpointConfig {
+    mobius_agent_acp::EndpointConfig::new("node", vec![endpoint.to_string_lossy().to_string()])
         .with_env(
             "CODEWEAVER_DATA_DIR",
             data_dir.to_string_lossy().to_string(),
@@ -525,7 +525,7 @@ fn main() {
     let finished_at = iso_timestamp();
 
     let mut evidence = vec![
-        format!("client=codeweaver-agent-acp (the editor's own client)"),
+        format!("client=mobius-agent-acp (the editor's own client)"),
         format!("endpoint={}", endpoint.display()),
         format!("runtime=pi-local (named through CODEWEAVER_ACP_RUNTIME_ID)"),
         format!("model=MiniMax-M3 (provider minimax-cn)"),

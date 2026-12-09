@@ -68,7 +68,7 @@ struct TheSettings {
     /// The index of the symbols of the project.
     symbol_index: Option<SymbolIndex>,
     /// The index of the meaning of the project.
-    semantic_index: Option<codeweaver_workspace::semantic::SemanticIndex>,
+    semantic_index: Option<mobius_workspace::semantic::SemanticIndex>,
     /// Whether the spaces at the end of a line are taken away.
     trim_trailing_whitespace: bool,
     /// How the files are indented.
@@ -103,9 +103,9 @@ struct TheSettings {
     /// How many keys the files of the keys have changed.
     keybindings_changed: usize,
     /// The state of the machine.
-    device_state: codeweaver_inference::Device,
+    device_state: mobius_inference::Device,
     /// The model of the line completion.
-    completion_backend: Option<Arc<dyn codeweaver_inference::completion::CompletionBackend>>,
+    completion_backend: Option<Arc<dyn mobius_inference::completion::CompletionBackend>>,
     /// The settings of the person.
     user_settings: UserSettings,
     /// The secrets of the person.
@@ -358,7 +358,7 @@ impl NativeApplication {
                     let root = lsp::workspace_root(&path);
                     match LspClient::start(&config, &root) {
                         Ok(client) => {
-                            let uri = codeweaver_lsp::protocol::file_uri(&path);
+                            let uri = mobius_lsp::protocol::file_uri(&path);
                             let _ = client.did_open(&uri, lsp::language_id(language), 1, &text);
                             pane.document_uri = Some(uri);
                             server = Some(client);
@@ -1058,7 +1058,7 @@ mod states {
         /// The search state of the editor.
         pub(super) fn the_search_state(
             symbol_index: Option<SymbolIndex>,
-            semantic_index: Option<codeweaver_workspace::semantic::SemanticIndex>
+            semantic_index: Option<mobius_workspace::semantic::SemanticIndex>
         ) -> SearchState {
             SearchState {
                 search: None,
@@ -1126,7 +1126,7 @@ mod states {
                 explorer_drop_target: None,
                 last_explorer_directory_click: None,
                 explorer_refresh_at: None,
-                directory_watch: codeweaver_workspace::dirwatch::DirectoryWatcher::new(),
+                directory_watch: mobius_workspace::dirwatch::DirectoryWatcher::new(),
                 directory_watch_at: None,
                 explorer_scroll: 0,
                 explorer_edit: None,
@@ -1142,7 +1142,7 @@ mod states {
         }
 
         /// The agent state of the editor.
-        pub(super) fn the_agent_state(device_state: codeweaver_inference::Device) -> AgentState {
+        pub(super) fn the_agent_state(device_state: mobius_inference::Device) -> AgentState {
             AgentState {
                 agent: None,
                 starting_agent: None,

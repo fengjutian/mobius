@@ -10,9 +10,9 @@
 
 use std::path::Path;
 
-use codeweaver_render::{Point, Rect};
-use codeweaver_ui::TextMeasurer;
-use codeweaver_workbench::{Tab, TabId, TabKind};
+use mobius_render::{Point, Rect};
+use mobius_ui::TextMeasurer;
+use mobius_workbench::{Tab, TabId, TabKind};
 
 /// The padding on both sides of the text of a tab.
 pub const TAB_PADDING: f32 = 12.0;

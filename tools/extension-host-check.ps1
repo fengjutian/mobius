@@ -64,7 +64,7 @@ Write-Host "the host is $script"
 # The check is built, but not run: cargo runs the checks where they are
 # built, and that is the place where the Node of the machine cannot be
 # started.
-cargo test --no-run --manifest-path $manifest -p codeweaver-platform --test real_extension_host
+cargo test --no-run --manifest-path $manifest -p mobius-platform --test real_extension_host
 if ($LASTEXITCODE -ne 0) { throw 'the check did not build' }
 
 $binary = Get-ChildItem -Path $deps -Filter 'real_extension_host-*.exe' -ErrorAction SilentlyContinue |

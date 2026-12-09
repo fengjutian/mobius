@@ -1671,7 +1671,7 @@ impl NativeApplication {
         let extension = extension.to_owned();
         std::thread::spawn(move || {
             let answer =
-                match codeweaver_extensions::net::fetch(&method, &url, body.as_deref()) {
+                match mobius_extensions::net::fetch(&method, &url, body.as_deref()) {
                     Ok(answer) => Ok(serde_json::json!({
                         "status": answer.status,
                         "body": answer.body,
@@ -1771,7 +1771,7 @@ impl NativeApplication {
         path: &Path,
         text: Option<&str>,
     ) {
-        let uri = codeweaver_lsp::protocol::file_uri(path);
+        let uri = mobius_lsp::protocol::file_uri(path);
         let shown = path.display().to_string();
         let allowed: Vec<String> = self
             .extensions_state
@@ -1787,8 +1787,8 @@ impl NativeApplication {
             .collect();
         let (method, params) = if will_save {
             (
-                codeweaver_extension_host::protocol::WILL_SAVE,
-                codeweaver_extension_host::protocol::will_save_params(
+                mobius_extension_host::protocol::WILL_SAVE,
+                mobius_extension_host::protocol::will_save_params(
                     &uri,
                     &shown,
                     text.unwrap_or_default(),
@@ -1797,8 +1797,8 @@ impl NativeApplication {
             )
         } else {
             (
-                codeweaver_extension_host::protocol::DID_SAVE,
-                codeweaver_extension_host::protocol::did_save_params(&uri, &shown),
+                mobius_extension_host::protocol::DID_SAVE,
+                mobius_extension_host::protocol::did_save_params(&uri, &shown),
             )
         };
         let mut failures = Vec::new();

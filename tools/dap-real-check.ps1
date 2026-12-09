@@ -60,7 +60,7 @@ Write-Host "debugpy $version in $Python"
 # The check is built, but not run: cargo runs the checks where they are
 # built, and that is the place where the Python of the machine cannot be
 # started.
-cargo test --no-run --manifest-path $manifest -p codeweaver-platform --test real_adapter
+cargo test --no-run --manifest-path $manifest -p mobius-platform --test real_adapter
 if ($LASTEXITCODE -ne 0) { throw 'the check did not build' }
 
 $binary = Get-ChildItem -Path $deps -Filter 'real_adapter-*.exe' -ErrorAction SilentlyContinue |

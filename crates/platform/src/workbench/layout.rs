@@ -21,7 +21,7 @@
 //! place to the new column; a part that is divided downwards gives half of
 //! its height to it.
 
-use codeweaver_render::{Rect, Size};
+use mobius_render::{Rect, Size};
 
 use crate::breadcrumbs;
 use crate::minimap;
@@ -416,7 +416,7 @@ impl WindowLayout {
     }
 
     /// The column the point is in.
-    pub fn column_at(&self, point: codeweaver_render::Point) -> Option<usize> {
+    pub fn column_at(&self, point: mobius_render::Point) -> Option<usize> {
         self.columns
             .iter()
             .position(|column| column.column.contains(point))
@@ -780,7 +780,7 @@ mod tests {
     fn the_column_the_point_is_in_is_the_one_that_is_under_it() {
         let layout = WindowLayout::of(size(), 0.0, true, &row(2));
         let right = layout.column(1).expect("there is a column");
-        let point = codeweaver_render::Point {
+        let point = mobius_render::Point {
             x: right.body.origin.x + 10.0,
             y: right.body.origin.y + 10.0,
         };

@@ -12,9 +12,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
-use codeweaver_workspace::{NodeKind, TreeNode};
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
+use mobius_workspace::{NodeKind, TreeNode};
 
 use crate::theme::Palette;
 use crate::{file_icons, icons};
@@ -497,7 +497,7 @@ pub fn draw_rows(
         }
         draw_selection_ground(scene, panel, row, focus, theme);
         draw_drop_ground(scene, panel, row, drop_target, theme);
-        let indent = codeweaver_ui::tree::indent_x(row.rect.origin.x + PADDING, row.depth, INDENT);
+        let indent = mobius_ui::tree::indent_x(row.rect.origin.x + PADDING, row.depth, INDENT);
         draw_hierarchy_guides(scene, panel, row, theme);
         let path = file_path(&row.action);
         let editing = matches!(&row.action, Action::Editing(_));
@@ -921,7 +921,7 @@ pub fn draw_filter(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_ui::MonospaceMeasurer;
+    use mobius_ui::MonospaceMeasurer;
 
     /// The colors of the window, as the default theme gives them.
     fn theme() -> Palette {

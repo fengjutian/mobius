@@ -422,65 +422,65 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeweaver-agent-acp"
+name = "mobius-agent-acp"
 version = "0.12.0"
 dependencies = [
- "codeweaver-rpc-framing",
+ "mobius-rpc-framing",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "codeweaver-agent-ui"
+name = "mobius-agent-ui"
 version = "0.12.0"
 dependencies = [
- "codeweaver-agent-acp",
- "codeweaver-context",
- "codeweaver-diff",
+ "mobius-agent-acp",
+ "mobius-context",
+ "mobius-diff",
 ]
 
 [[package]]
-name = "codeweaver-context"
+name = "mobius-context"
 version = "0.12.0"
 dependencies = [
- "codeweaver-text",
+ "mobius-text",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "codeweaver-dap"
+name = "mobius-dap"
 version = "0.12.0"
 dependencies = [
- "codeweaver-rpc-framing",
+ "mobius-rpc-framing",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "codeweaver-diff"
+name = "mobius-diff"
 version = "0.12.0"
 
 [[package]]
-name = "codeweaver-editor-core"
+name = "mobius-editor-core"
 version = "0.12.0"
 dependencies = [
- "codeweaver-text",
+ "mobius-text",
  "regex",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "codeweaver-env"
+name = "mobius-env"
 version = "0.12.0"
 dependencies = [
  "tracing",
 ]
 
 [[package]]
-name = "codeweaver-extension-host"
+name = "mobius-extension-host"
 version = "0.12.0"
 dependencies = [
  "serde",
@@ -493,7 +493,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeweaver-extensions"
+name = "mobius-extensions"
 version = "0.12.0"
 dependencies = [
  "futures",
@@ -505,7 +505,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeweaver-inference"
+name = "mobius-inference"
 version = "0.12.0"
 dependencies = [
  "futures",
@@ -516,37 +516,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeweaver-lsp"
+name = "mobius-lsp"
 version = "0.12.0"
 dependencies = [
- "codeweaver-rpc-framing",
- "codeweaver-text",
+ "mobius-rpc-framing",
+ "mobius-text",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "codeweaver-platform"
+name = "mobius-platform"
 version = "0.12.0"
 dependencies = [
  "anyhow",
- "codeweaver-agent-acp",
- "codeweaver-agent-ui",
- "codeweaver-context",
- "codeweaver-dap",
- "codeweaver-diff",
- "codeweaver-editor-core",
- "codeweaver-extension-host",
- "codeweaver-extensions",
- "codeweaver-inference",
- "codeweaver-lsp",
- "codeweaver-render",
- "codeweaver-syntax",
- "codeweaver-text",
- "codeweaver-ui",
- "codeweaver-workbench",
- "codeweaver-workspace",
+ "mobius-agent-acp",
+ "mobius-agent-ui",
+ "mobius-context",
+ "mobius-dap",
+ "mobius-diff",
+ "mobius-editor-core",
+ "mobius-extension-host",
+ "mobius-extensions",
+ "mobius-inference",
+ "mobius-lsp",
+ "mobius-render",
+ "mobius-syntax",
+ "mobius-text",
+ "mobius-ui",
+ "mobius-workbench",
+ "mobius-workspace",
  "image",
  "log",
  "pollster",
@@ -569,11 +569,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeweaver-render"
+name = "mobius-render"
 version = "0.12.0"
 dependencies = [
  "bytemuck",
- "codeweaver-env",
+ "mobius-env",
  "glyphon",
  "pollster",
  "thiserror 2.0.21",
@@ -583,14 +583,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeweaver-rpc-framing"
+name = "mobius-rpc-framing"
 version = "0.12.0"
 
 [[package]]
-name = "codeweaver-syntax"
+name = "mobius-syntax"
 version = "0.12.0"
 dependencies = [
- "codeweaver-text",
+ "mobius-text",
  "tree-sitter",
  "tree-sitter-c",
  "tree-sitter-cpp",
@@ -607,7 +607,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeweaver-text"
+name = "mobius-text"
 version = "0.12.0"
 dependencies = [
  "regex",
@@ -616,24 +616,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "codeweaver-ui"
+name = "mobius-ui"
 version = "0.12.0"
 dependencies = [
- "codeweaver-text",
+ "mobius-text",
 ]
 
 [[package]]
-name = "codeweaver-workbench"
+name = "mobius-workbench"
 version = "0.12.0"
 
 [[package]]
-name = "codeweaver-workspace"
+name = "mobius-workspace"
 version = "0.12.0"
 dependencies = [
  "chardetng",
- "codeweaver-inference",
- "codeweaver-syntax",
- "codeweaver-text",
+ "mobius-inference",
+ "mobius-syntax",
+ "mobius-text",
  "encoding_rs",
  "regex",
  "serde",
@@ -2364,10 +2364,10 @@ name = "mobius-editor"
 version = "0.12.0"
 dependencies = [
  "anyhow",
- "codeweaver-dap",
- "codeweaver-extensions",
- "codeweaver-lsp",
- "codeweaver-platform",
+ "mobius-dap",
+ "mobius-extensions",
+ "mobius-lsp",
+ "mobius-platform",
 ]
 
 [[package]]

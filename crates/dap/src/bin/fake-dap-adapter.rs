@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
 
-use codeweaver_dap::framing::{FrameReader, Framing, serialize};
+use mobius_dap::framing::{FrameReader, Framing, serialize};
 use serde_json::{Value, json};
 
 fn main() {

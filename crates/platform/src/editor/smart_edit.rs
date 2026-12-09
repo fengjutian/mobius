@@ -1,5 +1,5 @@
-use codeweaver_editor_core::Editor;
-use codeweaver_text::{ApplyError, TextOffset};
+use mobius_editor_core::Editor;
+use mobius_text::{ApplyError, TextOffset};
 
 /// The pairs that can go around a selection.
 ///

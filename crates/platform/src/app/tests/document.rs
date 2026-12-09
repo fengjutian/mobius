@@ -262,9 +262,9 @@ fn the_on_type_answer_goes_into_the_buffer() {
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
     let before = app.editor().version();
     let edits = vec![TextEdit {
-        range: codeweaver_lsp::protocol::Range {
-            start: codeweaver_lsp::protocol::Position::new(0, 8),
-            end: codeweaver_lsp::protocol::Position::new(0, 11),
+        range: mobius_lsp::protocol::Range {
+            start: mobius_lsp::protocol::Position::new(0, 8),
+            end: mobius_lsp::protocol::Position::new(0, 11),
         },
         new_text: ") {".to_owned(),
     }];

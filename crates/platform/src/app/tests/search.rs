@@ -181,14 +181,14 @@ fn search_results_are_grouped_by_file() {
     let path = PathBuf::from("src/main.rs");
     app.layout_state.sidebar.section = Section::Builtin(Activity::Search);
     app.search_state.search_hits = vec![
-        codeweaver_workspace::search::SearchHit {
+        mobius_workspace::search::SearchHit {
             path: path.clone(),
             line: 3,
             text: "first needle".to_owned(),
             end_line: None,
             score: None,
         },
-        codeweaver_workspace::search::SearchHit {
+        mobius_workspace::search::SearchHit {
             path,
             line: 8,
             text: "second needle".to_owned(),
@@ -215,20 +215,20 @@ fn reference_answers_become_clickable_search_results() {
     app.language_state.navigation_request = Some(NavigationRequest::References);
 
     app.receive_navigation_answer(
-        codeweaver_lsp::PlaceQuery::References,
+        mobius_lsp::PlaceQuery::References,
         Ok(vec![
-            codeweaver_lsp::protocol::Location {
-                uri: codeweaver_lsp::protocol::file_uri(&first),
-                range: codeweaver_lsp::protocol::Range {
-                    start: codeweaver_lsp::protocol::Position::new(2, 1),
-                    end: codeweaver_lsp::protocol::Position::new(2, 4),
+            mobius_lsp::protocol::Location {
+                uri: mobius_lsp::protocol::file_uri(&first),
+                range: mobius_lsp::protocol::Range {
+                    start: mobius_lsp::protocol::Position::new(2, 1),
+                    end: mobius_lsp::protocol::Position::new(2, 4),
                 },
             },
-            codeweaver_lsp::protocol::Location {
-                uri: codeweaver_lsp::protocol::file_uri(&second),
-                range: codeweaver_lsp::protocol::Range {
-                    start: codeweaver_lsp::protocol::Position::new(7, 0),
-                    end: codeweaver_lsp::protocol::Position::new(7, 3),
+            mobius_lsp::protocol::Location {
+                uri: mobius_lsp::protocol::file_uri(&second),
+                range: mobius_lsp::protocol::Range {
+                    start: mobius_lsp::protocol::Position::new(7, 0),
+                    end: mobius_lsp::protocol::Position::new(7, 3),
                 },
             },
         ]),

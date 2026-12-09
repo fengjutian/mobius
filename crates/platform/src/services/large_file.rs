@@ -94,7 +94,7 @@ pub const DEFAULT_MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// The number of lines is what decides how often the language server has to
 /// walk the file — every line has to be parsed. 200 thousand lines are four
 /// times the default limit of the syntax highlighting (50 thousand lines,
-/// see `HighlightPolicy` in `codeweaver_syntax`), so this limit is about the
+/// see `HighlightPolicy` in `mobius_syntax`), so this limit is about the
 /// cost of the language server, not about highlighting.
 pub const DEFAULT_MAX_LINES: usize = 200_000;
 

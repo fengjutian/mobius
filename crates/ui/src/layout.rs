@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use codeweaver_text::Buffer;
+use mobius_text::Buffer;
 
 use crate::measure::{LineMetrics, TextMeasurer};
 

@@ -1,12 +1,12 @@
 [package]
-name = "codeweaver-ui"
+name = "mobius-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-codeweaver-text = { path = "../text" }
+mobius-text = { path = "../text" }
 
 [lints]
 workspace = true

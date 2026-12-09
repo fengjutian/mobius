@@ -11,7 +11,7 @@ fn the_line_numbers_are_the_numbers_of_the_lines_of_the_document() {
     let window = WindowLayout::of(Size::new(1280.0, 800.0), 0.0, true, &Shape::leaf());
     let buffer = app.panes[0].editor.buffer();
     let mut measurer = MonospaceMeasurer::new(8.0);
-    let text = codeweaver_ui::TextLayout::build(
+    let text = mobius_ui::TextLayout::build(
         buffer,
         0,
         10,
@@ -153,7 +153,7 @@ fn the_numbers_of_the_lines_stay_on_their_lines_when_the_text_is_bigger() {
     let buffer = app.panes[0].editor.buffer();
     let mut measurer = MonospaceMeasurer::new(8.0);
     let line_height = app.settings_state.zoom.line_height();
-    let text = codeweaver_ui::TextLayout::build(
+    let text = mobius_ui::TextLayout::build(
         buffer,
         0,
         10,
@@ -944,9 +944,9 @@ fn the_formatting_answer_goes_into_the_buffer() {
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
     let before = app.editor().version();
     let edits = vec![TextEdit {
-        range: codeweaver_lsp::protocol::Range {
-            start: codeweaver_lsp::protocol::Position::new(0, 8),
-            end: codeweaver_lsp::protocol::Position::new(0, 11),
+        range: mobius_lsp::protocol::Range {
+            start: mobius_lsp::protocol::Position::new(0, 8),
+            end: mobius_lsp::protocol::Position::new(0, 11),
         },
         new_text: ") {".to_owned(),
     }];
@@ -974,9 +974,9 @@ fn a_formatting_answer_for_another_text_is_not_put_in() {
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
     let before = app.editor().version();
     let edits = vec![TextEdit {
-        range: codeweaver_lsp::protocol::Range {
-            start: codeweaver_lsp::protocol::Position::new(0, 8),
-            end: codeweaver_lsp::protocol::Position::new(0, 11),
+        range: mobius_lsp::protocol::Range {
+            start: mobius_lsp::protocol::Position::new(0, 8),
+            end: mobius_lsp::protocol::Position::new(0, 11),
         },
         new_text: ") {".to_owned(),
     }];
@@ -1059,9 +1059,9 @@ fn a_file_that_has_been_formatted_is_not_formatted_again() {
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
     let before = app.editor().version();
     let edits = vec![TextEdit {
-        range: codeweaver_lsp::protocol::Range {
-            start: codeweaver_lsp::protocol::Position::new(0, 8),
-            end: codeweaver_lsp::protocol::Position::new(0, 11),
+        range: mobius_lsp::protocol::Range {
+            start: mobius_lsp::protocol::Position::new(0, 8),
+            end: mobius_lsp::protocol::Position::new(0, 11),
         },
         new_text: ") {".to_owned(),
     }];
@@ -1499,7 +1499,7 @@ fn a_secret_is_kept_and_the_value_is_never_in_the_clear() {
     let file = settings
         .parent()
         .expect("the settings are in a folder")
-        .join(codeweaver_workspace::secrets::THE_FILE);
+        .join(mobius_workspace::secrets::THE_FILE);
     assert!(file.exists(), "the store is written down");
     let text = fs::read_to_string(&file).unwrap();
     assert!(!text.contains("ghp_abcdefghijklmnop"), "the value is in the clear");

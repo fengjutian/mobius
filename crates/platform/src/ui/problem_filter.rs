@@ -136,12 +136,12 @@ impl ProblemFilter {
 /// The row is a find box: it shows the words that are being looked for, and
 /// a caret at the end of them when it has the keyboard.
 pub fn draw(
-    scene: &mut codeweaver_render::FrameScene,
-    row: codeweaver_render::Rect,
+    scene: &mut mobius_render::FrameScene,
+    row: mobius_render::Rect,
     filter: &ProblemFilter,
     theme: &crate::theme::Palette,
 ) {
-    use codeweaver_render::{TextFamily, TextStyle};
+    use mobius_render::{TextFamily, TextStyle};
 
     // The row is a box of its own: it says what it is before it says what
     // is in it.
@@ -162,7 +162,7 @@ pub fn draw(
     };
     scene.push_text(
         label,
-        codeweaver_render::Rect::new(
+        mobius_render::Rect::new(
             row.origin.x + 8.0,
             row.origin.y + 3.0,
             (row.size.width - 16.0).max(1.0),
@@ -189,7 +189,7 @@ pub fn draw(
                 (filter.needle().chars().count() as f32) * 7.0
             };
         scene.push_quad(
-            codeweaver_render::Rect::new(x, row.origin.y + 4.0, 1.0, 15.0),
+            mobius_render::Rect::new(x, row.origin.y + 4.0, 1.0, 15.0),
             theme.window.text_strong,
             row,
         );
@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn the_filter_row_shows_the_words_that_are_being_looked_for() {
-        let mut scene = codeweaver_render::FrameScene::default();
+        let mut scene = mobius_render::FrameScene::default();
         let window = crate::theme::Window::from_colors(&std::collections::BTreeMap::new());
         let theme = crate::theme::Palette {
             text: crate::theme::Text::from_colors(&std::collections::HashMap::new(), &window),
@@ -292,7 +292,7 @@ mod tests {
         };
         let mut filter = ProblemFilter::new();
         filter.look_for('u');
-        let row = codeweaver_render::Rect::new(0.0, 0.0, 200.0, ROW_HEIGHT);
+        let row = mobius_render::Rect::new(0.0, 0.0, 200.0, ROW_HEIGHT);
         draw(&mut scene, row, &filter, &theme);
         assert!(
             scene

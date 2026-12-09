@@ -46,10 +46,10 @@ impl Limits {
     /// the red line may raise them, but it has to say that it did.
     pub fn from_env() -> Self {
         let mut limits = Limits::default();
-        if let Some(value) = codeweaver_env::float("CODEWEAVER_GATE_P95_MS") {
+        if let Some(value) = mobius_env::float("CODEWEAVER_GATE_P95_MS") {
             limits.p95_ms = value;
         }
-        if let Some(value) = codeweaver_env::float("CODEWEAVER_GATE_LATE_RATE") {
+        if let Some(value) = mobius_env::float("CODEWEAVER_GATE_LATE_RATE") {
             limits.late_rate = value;
         }
         limits

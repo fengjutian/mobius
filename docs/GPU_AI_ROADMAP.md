@@ -149,7 +149,7 @@ CODEWEAVER_FRAME_STATS=<path>
 - 阶段 0：`GpuTimer` / `FrameStats` 已落地，时间戳挂在渲染通道上，按
   `CODEWEAVER_FRAME_STATS` 写报告，默认关闭；
 - 阶段 1：`FrameScene.images[]`、`TextureRegistry`、图像图层已落地，
-  离屏验证（`cargo run -p codeweaver-render --example image_probe --release`）
+  离屏验证（`cargo run -p mobius-render --example image_probe --release`）
   证明上传的像素确实到达目标纹理；
 - 阶段 2 的第一块：纹理配额与冷淘汰已落地（默认 512 MB，`CODEWEAVER_TEXTURE_BUDGET_MB`
   可改；画面正在用的图不会被回收，放不下就拒绝上传并交给调用方决定）；
@@ -170,7 +170,7 @@ CODEWEAVER_FRAME_STATS=<path>
 **2026-12-05（阶段 3 的第一块）**
 
 - **ContextSnapshot + 组装器已落地**（ADR-0014）：新增 crate `crates/context`
-  （`codeweaver-context`），里面是快照的类型、预算、前缀指纹和序列化，不认识
+  （`mobius-context`），里面是快照的类型、预算、前缀指纹和序列化，不认识
   缓冲区、窗口和 agent——所以规则可以脱离编辑器被测；
 - 快照的样子：`version`（每次生成加一）、`prefix_id`（稳定前缀的指纹）、
   `pieces`（有类型、有行范围、有来源、有理由）、`local_only`（是否不许离开本机）；
@@ -192,7 +192,7 @@ CODEWEAVER_FRAME_STATS=<path>
 **2026-12-05（阶段 3 的第二块）**
 
 - **语义索引 / embedding 已落地**：新增 crate `crates/inference`
-  （`codeweaver-inference`）放推理后端的接口，索引本身在
+  （`mobius-inference`）放推理后端的接口，索引本身在
   `editor/crates/workspace/src/semantic.rs`；
 - **后端是可插拔的**（ADR-0013 §1）：`EmbeddingBackend` 一个接口两个实现——
   **HTTP 后端**（OpenAI 形状的 `/v1/embeddings`，Ollama / LM Studio / llama.cpp 的

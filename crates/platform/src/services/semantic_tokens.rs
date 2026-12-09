@@ -13,9 +13,9 @@
 
 use std::ops::Range;
 
-use codeweaver_lsp::{Client, positions, protocol::Position};
-use codeweaver_syntax::HighlightKind;
-use codeweaver_text::Buffer;
+use mobius_lsp::{Client, positions, protocol::Position};
+use mobius_syntax::HighlightKind;
+use mobius_text::Buffer;
 
 use crate::editor_view::EditorView;
 

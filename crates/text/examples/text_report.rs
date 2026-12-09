@@ -6,12 +6,12 @@
 //! target is missed, so CI can use it as a gate.
 //!
 //! ```powershell
-//! cargo run -p codeweaver-text --example text_report --release
+//! cargo run -p mobius-text --example text_report --release
 //! ```
 
 use std::time::Instant;
 
-use codeweaver_text::{Buffer, TextEdit, TextOffset, Transaction};
+use mobius_text::{Buffer, TextEdit, TextOffset, Transaction};
 
 /// Builds a source file of roughly `megabytes` size.
 fn source_file(megabytes: usize) -> String {

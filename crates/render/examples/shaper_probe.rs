@@ -9,7 +9,7 @@
 //! Run with:
 //!
 //! ```powershell
-//! cargo run -p codeweaver-render --example shaper_probe --release
+//! cargo run -p mobius-render --example shaper_probe --release
 //! ```
 
 use std::time::{Duration, Instant};

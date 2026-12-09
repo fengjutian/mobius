@@ -14,8 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use codeweaver_agent_acp::{Client, EndpointConfig, PermissionOutcome, PromptBlock};
-use codeweaver_agent_ui::{AgentPanel, ContextItem};
+use mobius_agent_acp::{Client, EndpointConfig, PermissionOutcome, PromptBlock};
+use mobius_agent_ui::{AgentPanel, ContextItem};
 
 pub const COMMAND: &str = "ai.acpCommand";
 pub const ARGS: &str = "ai.acpArgs";
@@ -63,7 +63,7 @@ impl EndpointSettings {
     /// directory comes from `CODEWEAVER_ACP_CWD`, and defaults to the
     /// editor's own working directory.
     pub fn from_env() -> Option<Self> {
-        let program = env::var(codeweaver_inference::AGENT_COMMAND).ok()?;
+        let program = env::var(mobius_inference::AGENT_COMMAND).ok()?;
         let args = env::var("CODEWEAVER_ACP_ARGS")
             .unwrap_or_default()
             .split_whitespace()

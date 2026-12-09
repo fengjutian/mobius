@@ -7,8 +7,8 @@
 //! Running a command from the panel is the same thing as pressing its key:
 //! both go through the one place that knows what a command does.
 
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::commands::{Command, CommandRegistry, Context};

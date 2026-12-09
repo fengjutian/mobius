@@ -1,5 +1,5 @@
-use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_workbench::TabId;
+use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_workbench::TabId;
 
 use crate::theme::Palette;
 
@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn keyboard_selection_stays_inside_the_menu() {
-        let mut tabs = codeweaver_workbench::TabBar::new();
+        let mut tabs = mobius_workbench::TabBar::new();
         let tab = tabs.open_scratch("one");
         let mut menu = TabMenu::new(tab, 0, Point { x: 0.0, y: 0.0 });
         menu.select_previous();

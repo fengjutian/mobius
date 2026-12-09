@@ -185,7 +185,7 @@ if (-not (Test-Path $fakeServer)) {
     # check that stops without a word says nothing about the editor, and the
     # person who reads the report cannot tell a fault of the editor from a
     # program that was never built.
-    $missing = "the language server of the check is not built; run 'cargo build -p codeweaver-lsp --bin fake-lsp-server' first"
+    $missing = "the language server of the check is not built; run 'cargo build -p mobius-lsp --bin fake-lsp-server' first"
     Write-Output $missing
     Write-Report @(@{ name = 'the language server of the check is built'; ok = $false; detail = $missing })
     exit 1

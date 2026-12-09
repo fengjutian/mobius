@@ -16,7 +16,7 @@
 //! the box; centering the glyph is centering the box in the room the caller
 //! gives.
 
-use codeweaver_render::{Color, FrameScene, Rect, TextFamily, TextStyle};
+use mobius_render::{Color, FrameScene, Rect, TextFamily, TextStyle};
 
 /// The size of the icon of an activity.
 pub const ACTIVITY_SIZE: f32 = 20.0;
@@ -162,7 +162,7 @@ impl Icon {
 /// This is what lets an **extension bring an icon of its own**: it writes the
 /// name of a glyph in its manifest, and the editor draws that glyph.
 pub fn codepoint_of_name(name: &str) -> Option<char> {
-    codeweaver_render::icon_codepoint(name)
+    mobius_render::icon_codepoint(name)
 }
 
 /// Draws an icon in the room the caller gives it.

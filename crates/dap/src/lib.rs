@@ -23,7 +23,7 @@
 //!   its parts are asked for by, and the parts are asked for with the same
 //!   request as the variables of a group.
 
-pub use codeweaver_rpc_framing as framing;
+pub use mobius_rpc_framing as framing;
 pub mod handshake;
 pub mod protocol;
 

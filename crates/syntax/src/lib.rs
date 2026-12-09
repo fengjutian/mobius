@@ -26,7 +26,7 @@ pub mod worker;
 
 use std::ops::Range;
 
-use codeweaver_text::{Buffer, BufferChange, BufferVersion};
+use mobius_text::{Buffer, BufferChange, BufferVersion};
 use tree_sitter::{InputEdit, Node, Parser, Point, Query, QueryCursor, StreamingIterator, Tree};
 
 pub use folding::Foldable;
@@ -597,7 +597,7 @@ impl<'a> tree_sitter::TextProvider<&'a [u8]> for NodeTextStr<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_text::{TextEdit, TextOffset, Transaction};
+    use mobius_text::{TextEdit, TextOffset, Transaction};
 
     /// A syntax that highlights the given language.
     fn syntax_of(language: Language) -> Syntax {

@@ -23,7 +23,7 @@
 //! ```text
 //! set CODEWEAVER_EXTENSION_HOST_PROGRAM=node
 //! set CODEWEAVER_EXTENSION_HOST_SCRIPT=C:\...\extension-host.js
-//! cargo test -p codeweaver-platform --test real_extension_host
+//! cargo test -p mobius-platform --test real_extension_host
 //! ```
 //!
 //! The check is run from outside the workspace: the workspace carries a low
@@ -33,8 +33,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use codeweaver_extensions::{Contribution, Installed, Manifest};
-use codeweaver_platform::extension_host::{self, HostEvent, HostSession, Subject};
+use mobius_extensions::{Contribution, Installed, Manifest};
+use mobius_platform::extension_host::{self, HostEvent, HostSession, Subject};
 
 /// The program of the extension, in the folder of the extension.
 ///
@@ -127,7 +127,7 @@ fn the_extension(folder: &Path) -> Installed {
             publisher: Some("codeweaver".to_owned()),
             description: None,
             main: Some("./main.mjs".to_owned()),
-            runtime: codeweaver_extensions::Runtime::Process,
+            runtime: mobius_extensions::Runtime::Process,
             icon: None,
             engines: ">=0.10.0".to_owned(),
             activation: vec!["onCommand:one.go".to_owned()],
@@ -445,7 +445,7 @@ fn an_installed_extension_is_really_loaded_and_its_command_really_runs() {
         .join("target")
         .join("extension-host-real-installed");
     let _ = std::fs::remove_dir_all(&target);
-    let installed = codeweaver_extensions::install(&source, &target, &[])
+    let installed = mobius_extensions::install(&source, &target, &[])
         .expect("the extension is installed");
     assert_eq!(installed.manifest.id(), "codeweaver.one");
     assert!(

@@ -1,5 +1,5 @@
 [package]
-name = "codeweaver-env"
+name = "mobius-env"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -13,8 +13,8 @@
 
 use std::time::{Duration, Instant};
 
-use codeweaver_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
-use codeweaver_ui::TextMeasurer;
+use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 
 use crate::theme::Palette;
 
@@ -855,7 +855,7 @@ fn the_chunks_of(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codeweaver_ui::MonospaceMeasurer;
+    use mobius_ui::MonospaceMeasurer;
 
     /// The colors of the window, as the default theme gives them.
     fn theme() -> Palette {

@@ -43,12 +43,12 @@ const CAPACITY: usize = WINDOW * 2;
 
 /// Whether this run was asked to measure.
 pub fn requested() -> bool {
-    codeweaver_env::is_set(PATH_VARIABLE)
+    mobius_env::is_set(PATH_VARIABLE)
 }
 
 /// The place the reports go, if the run was asked for them.
 pub fn path() -> Option<PathBuf> {
-    codeweaver_env::text(PATH_VARIABLE).map(PathBuf::from)
+    mobius_env::text(PATH_VARIABLE).map(PathBuf::from)
 }
 
 /// The value at `p` (0.0–1.0) of a set of samples.
@@ -87,7 +87,7 @@ pub fn report_line(frames: u64, samples: &mut [f32], late: u64, adapter: &str) -
 
 /// The interval of the screen, in milliseconds.
 pub fn interval_ms() -> f32 {
-    codeweaver_env::float(INTERVAL_VARIABLE).unwrap_or(DEFAULT_INTERVAL_MS)
+    mobius_env::float(INTERVAL_VARIABLE).unwrap_or(DEFAULT_INTERVAL_MS)
 }
 
 /// The two timestamps of one render pass.

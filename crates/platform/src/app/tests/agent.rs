@@ -255,7 +255,7 @@ fn acp_snapshot_updates_can_be_approved_in_the_editor() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let panel = app.agent_state.agent.as_ref().unwrap().panel();
-    assert_eq!(panel.last_stop_reason, Some(codeweaver_agent_acp::StopReason::EndTurn));
+    assert_eq!(panel.last_stop_reason, Some(mobius_agent_acp::StopReason::EndTurn));
     assert!(panel.diff_previews.is_empty());
     assert_eq!(panel.diff_for("fixture.txt").unwrap().hunks.len(), 2);
     assert!(app.decide_hunk(0, HunkDecision::Rejected));
@@ -297,7 +297,7 @@ fn the_context_that_is_offered_is_the_bounded_snapshot() {
     let front = front_tab(&app.groups);
     app.panes[front]
         .editor
-        .set_carets(&[codeweaver_text::TextOffset(3_000)]);
+        .set_carets(&[mobius_text::TextOffset(3_000)]);
     let session = AgentSession::start(&EndpointSettings {
         program: node,
         args: vec![fixture.to_string_lossy().into_owned(), "context".into()],
@@ -310,12 +310,12 @@ fn the_context_that_is_offered_is_the_bounded_snapshot() {
     let head = panel
         .context
         .iter()
-        .find(|item| item.piece.kind == codeweaver_context::PieceKind::FileBody)
+        .find(|item| item.piece.kind == mobius_context::PieceKind::FileBody)
         .expect("the top of the file is offered");
     let window = panel
         .context
         .iter()
-        .find(|item| item.piece.kind == codeweaver_context::PieceKind::VisibleRange)
+        .find(|item| item.piece.kind == mobius_context::PieceKind::VisibleRange)
         .expect("the window around the caret is offered");
     // The top of the file is sent, but not all of it, and the lines
     // around the caret are sent instead of the whole file.
@@ -519,7 +519,7 @@ fn the_context_of_a_request_does_not_carry_the_value_of_a_secret() {
         Some(&file),
         &[],
         &[],
-        &codeweaver_context::BudgetPolicy::default(),
+        &mobius_context::BudgetPolicy::default(),
         &mut cache,
         &|text| app.settings_state.secrets.mask(text),
     );
@@ -566,8 +566,8 @@ fn a_context_marked_local_only_does_not_go_to_an_endpoint_that_is_not_local() {
 fn a_context_marked_local_only_goes_to_an_endpoint_that_is_local() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.agent_state.context_is_local_only = true;
-    let router = codeweaver_inference::Router::of(vec![codeweaver_inference::Route::local(
-        codeweaver_inference::Task::Question,
+    let router = mobius_inference::Router::of(vec![mobius_inference::Route::local(
+        mobius_inference::Task::Question,
         "the-agent",
         "the-agent",
     )]);

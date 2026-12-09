@@ -91,7 +91,7 @@ Content-Length）。`Content-Length` 按**字节**计数，多字节字符跨 ch
 ## 后果
 
 - 阶段 0 的「ACP 可流式输出和取消」有了可运行的证据：
-  `cargo run -p codeweaver-platform --example agent_end_to_end` 走真实端点 +
+  `cargo run -p mobius-platform --example agent_end_to_end` 走真实端点 +
   mock 运行时，打印会话 id、事件数、停止原因和实际收到的文本。
 - 契约测试 `editor/crates/agent-acp/tests/acp_contract.rs` 直接复用编译后的
   `AcpAgentServer`，只替换 backend，因此测的是生产帧格式与生产事件形状。

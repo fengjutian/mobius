@@ -305,7 +305,7 @@ impl NativeApplication {
             current.as_ref(),
             &others,
             &diagnostics,
-            &codeweaver_context::BudgetPolicy::default(),
+            &mobius_context::BudgetPolicy::default(),
             &mut self.agent_state.context_cache,
             &|text| self.settings_state.secrets.mask(text),
         );
@@ -464,8 +464,8 @@ impl NativeApplication {
                 'c' => self.cycle_agent_context(),
                 // Ctrl+Alt+K keeps the buffer's side of a conflict,
                 // Ctrl+Alt+J takes the agent's.
-                'k' => self.settle_conflict(codeweaver_diff::Choice::Ours),
-                'j' => self.settle_conflict(codeweaver_diff::Choice::Theirs),
+                'k' => self.settle_conflict(mobius_diff::Choice::Ours),
+                'j' => self.settle_conflict(mobius_diff::Choice::Theirs),
                 // Ctrl+Alt+A approves the picked block, Ctrl+Alt+N rejects
                 // it. The same two keys answer a permission request, because
                 // approving a change and allowing a tool feel the same to
@@ -499,14 +499,14 @@ impl NativeApplication {
 
     /// Whether the code around the caret may go where the completion
     /// endpoint is.
-    pub(crate) fn the_completion_may_leave_with(&self, router: &codeweaver_inference::Router) -> bool {
+    pub(crate) fn the_completion_may_leave_with(&self, router: &mobius_inference::Router) -> bool {
         if !self.the_front_file_is_kept_out() {
             return true;
         }
         router
             .choose(
-                codeweaver_inference::Task::Completion,
-                codeweaver_inference::Privacy::LocalOnly,
+                mobius_inference::Task::Completion,
+                mobius_inference::Privacy::LocalOnly,
                 self.agent_state.device_state,
             )
             .is_ok()
@@ -678,7 +678,7 @@ impl NativeApplication {
                 let tokens: usize = context.iter().map(|item| item.piece.tokens()).sum();
                 self.agent_state.agent_turn = Some(AgentTurn {
                     started_at: Instant::now(),
-                    tokens: tokens + codeweaver_text::token_count(prompt),
+                    tokens: tokens + mobius_text::token_count(prompt),
                 });
                 true
             }
@@ -694,7 +694,7 @@ impl NativeApplication {
     ///
     /// The table is the one the environment asks for.
     pub(crate) fn the_context_may_leave(&mut self) -> bool {
-        let router = codeweaver_inference::Router::from_env();
+        let router = mobius_inference::Router::from_env();
         self.the_context_may_leave_with(&router)
     }
 
@@ -709,22 +709,22 @@ impl NativeApplication {
     /// it may not be: the editor cannot see that, so the endpoint counts as
     /// "somewhere else" until the user says it is local
     /// (`CODEWEAVER_AGENT_LOCAL=1`).
-    pub(crate) fn the_context_may_leave_with(&mut self, router: &codeweaver_inference::Router) -> bool {
+    pub(crate) fn the_context_may_leave_with(&mut self, router: &mobius_inference::Router) -> bool {
         let marked = self.agent_state.context_is_local_only
             || self.agent_state.pending_material.iter().any(|piece| piece.local_only);
         if !marked {
             return true;
         }
         match router.route_for(
-            codeweaver_inference::Task::Question,
-            codeweaver_inference::Privacy::LocalOnly,
+            mobius_inference::Task::Question,
+            mobius_inference::Privacy::LocalOnly,
         ) {
             Ok(_) => true,
             Err(error) => {
                 self.status = Some(format!(
                     "这份上下文标记为仅本机，没有发出去：{error}。\
                      如果那个端点确实在本机，设 {} = 1。",
-                    codeweaver_inference::router::AGENT_LOCAL
+                    mobius_inference::router::AGENT_LOCAL
                 ));
                 false
             }
@@ -919,7 +919,7 @@ impl NativeApplication {
         method: &str,
         params: &serde_json::Value,
     ) -> TheAnswer {
-        if let Some(permission) = codeweaver_extensions::permission_of_method(method)
+        if let Some(permission) = mobius_extensions::permission_of_method(method)
             && !self.extension_asks_for(extension, permission.name)
         {
             return TheAnswer::Ready(Err(format!(

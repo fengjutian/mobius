@@ -8,8 +8,8 @@
 
 use std::time::{Duration, Instant};
 
-use codeweaver_extension_host::protocol::ExtensionSpec;
-use codeweaver_extension_host::{HostEvent, HostSession, LoadedExtension, Subject};
+use mobius_extension_host::protocol::ExtensionSpec;
+use mobius_extension_host::{HostEvent, HostSession, LoadedExtension, Subject};
 
 const HOST: &str = env!("CARGO_BIN_EXE_fake-extension-host");
 

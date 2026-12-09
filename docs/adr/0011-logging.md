@@ -27,7 +27,7 @@
 - `tracing` 提供级别、目标（模块路径）、结构化字段和 span。编辑器的诊断迟早要带上下文
   （哪个文件、哪个请求、哪一轮 Agent），`log` 的纯字符串没有地方放这些。
 - `tracing-subscriber` 的 `EnvFilter` 直接读 `RUST_LOG`，一行不用写就有时髦的过滤语法
-  （`codeweaver_platform=debug,wgpu=warn`）。
+  （`mobius_platform=debug,wgpu=warn`）。
 - 移植来的库说的是 `log`，`tracing-log` 的 `LogTracer` 把两边接上，见第 4 条。
 
 ### 2. 落点：终端 + 开发日志，两层共用一个过滤器
