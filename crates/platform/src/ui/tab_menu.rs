@@ -1,6 +1,7 @@
 use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
 use mobius_workbench::TabId;
 
+use crate::popup_menu_layout;
 use crate::theme::Palette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,27 +48,19 @@ impl TabMenu {
     pub fn select_previous(&mut self) { self.selected = self.selected.saturating_sub(1); }
 
     pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
-        let rect = menu_rect(self, viewport);
-        if !rect.contains(point) { return None; }
-        let offset = point.y - rect.origin.y - 4.0;
-        if offset < 0.0 { return None; }
-        ACTIONS.get((offset / 25.0) as usize).copied()
+        let layout = menu_layout(self, viewport);
+        let row = layout.row_at([point.x, point.y])?;
+        ACTIONS.get(row).copied()
     }
 }
 
-fn menu_rect(menu: &TabMenu, viewport: Rect) -> Rect {
-    let width = 190.0;
-    let height = 8.0 + ACTIONS.len() as f32 * 25.0;
-    Rect::new(
-        menu.origin.x.min((viewport.size.width - width - 4.0).max(4.0)),
-        menu.origin.y.min((viewport.size.height - height - 4.0).max(4.0)),
-        width,
-        height,
-    )
+fn menu_layout(menu: &TabMenu, viewport: Rect) -> mobius_ui::popup_menu::PopupMenuLayout {
+    popup_menu_layout::layout(menu.origin, viewport, 190.0, ACTIONS.len())
 }
 
 pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &TabMenu, theme: &Palette) {
-    let rect = menu_rect(menu, viewport);
+    let layout = menu_layout(menu, viewport);
+    let rect = popup_menu_layout::rect(layout.bounds());
     // The ground of the menu: it opens over the row of tabs, so it is a
     // block of colour of its own.
     scene.push_overlay_quad(rect, theme.window.menu_background, viewport);
@@ -78,7 +71,7 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &TabMenu, theme: &Pale
         viewport,
     );
     for (index, action) in ACTIONS.iter().enumerate() {
-        let row = Rect::new(rect.origin.x + 4.0, rect.origin.y + 4.0 + index as f32 * 25.0, rect.size.width - 8.0, 25.0);
+        let row = popup_menu_layout::rect(layout.row_bounds(index));
         // The thing that is picked is the one that stands out.
         if index == menu.selected { scene.push_overlay_quad(row, theme.window.menu_selection_background, rect); }
         scene.push_overlay_text(action.label(), Rect::new(row.origin.x + 10.0, row.origin.y + 3.0, row.size.width - 20.0, 20.0), TextStyle {

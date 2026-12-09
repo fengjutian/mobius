@@ -21,6 +21,7 @@ mobius-text ──> mobius-ui <── platform ──> render
 | [`view`](src/view.rs) | 编辑器滚动状态以及光标、选区几何 | `ViewState`、`caret_shape`、`selection_rects` |
 | [`single_line`](src/single_line.rs) | 让单行输入框水平滚动并保持光标可见 | `SingleLineLayout` |
 | [`list`](src/list.rs) | 固定行高列表的可见区间、滚动和滚动条几何 | `ListViewport`、`Scrollbar` |
+| [`popup_menu`](src/popup_menu.rs) | 计算锚点菜单的边缘定位、行矩形和命中索引 | `PopupMenuLayout` |
 | [`tree`](src/tree.rs) | 用先序深度序列维护树的展开、折叠和可见行 | `TreeRows`、`indent_x` |
 
 crate 根重新导出了正文布局常用类型；列表、树和单行输入框通过各自模块访问。

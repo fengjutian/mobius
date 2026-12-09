@@ -7,6 +7,7 @@
 
 use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
 
+use crate::popup_menu_layout;
 use crate::theme::Palette;
 
 /// 编辑区右键菜单里的一项。
@@ -146,15 +147,9 @@ impl EditorMenu {
     ///
     /// 点在菜单外面就是没有点中：上层听见没有这一项，就把菜单收起来。
     pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
-        let rect = menu_rect(self, viewport);
-        if !rect.contains(point) {
-            return None;
-        }
-        let offset = point.y - rect.origin.y - 4.0;
-        if offset < 0.0 {
-            return None;
-        }
-        ACTIONS.get((offset / 25.0) as usize).copied()
+        let layout = menu_layout(self, viewport);
+        let row = layout.row_at([point.x, point.y])?;
+        ACTIONS.get(row).copied()
     }
 }
 
@@ -162,15 +157,8 @@ impl EditorMenu {
 ///
 /// 菜单贴着边开的时候要往里挪一挪，不然就会有一半在窗口外面：菜单是给
 /// 人看着点的，看不见的那半等于没有。
-fn menu_rect(menu: &EditorMenu, viewport: Rect) -> Rect {
-    let width = 230.0;
-    let height = 8.0 + ACTIONS.len() as f32 * 25.0;
-    Rect::new(
-        menu.origin.x.min((viewport.size.width - width - 4.0).max(4.0)),
-        menu.origin.y.min((viewport.size.height - height - 4.0).max(4.0)),
-        width,
-        height,
-    )
+fn menu_layout(menu: &EditorMenu, viewport: Rect) -> mobius_ui::popup_menu::PopupMenuLayout {
+    popup_menu_layout::layout(menu.origin, viewport, 230.0, ACTIONS.len())
 }
 
 /// 把菜单画出来。
@@ -178,7 +166,8 @@ fn menu_rect(menu: &EditorMenu, viewport: Rect) -> Rect {
 /// 菜单是一块自己的底色、一条顶上的线，和一行一行的字。被指到的那一行
 /// 另有一块颜色：菜单里只有一行是现在要跑的那一行，它得看得出来。
 pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &EditorMenu, theme: &Palette) {
-    let rect = menu_rect(menu, viewport);
+    let layout = menu_layout(menu, viewport);
+    let rect = popup_menu_layout::rect(layout.bounds());
     // The ground of the menu: it opens over the text of the editor, so it is
     // a block of colour of its own.
     scene.push_overlay_quad(rect, theme.window.menu_background, viewport);
@@ -189,12 +178,7 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &EditorMenu, theme: &P
         viewport,
     );
     for (index, action) in ACTIONS.iter().enumerate() {
-        let row = Rect::new(
-            rect.origin.x + 4.0,
-            rect.origin.y + 4.0 + index as f32 * 25.0,
-            rect.size.width - 8.0,
-            25.0,
-        );
+        let row = popup_menu_layout::rect(layout.row_bounds(index));
         // The thing that is picked is the one that stands out.
         if index == menu.selected {
             scene.push_overlay_quad(row, theme.window.menu_selection_background, rect);
@@ -238,7 +222,7 @@ mod tests {
     fn a_click_picks_the_row_it_is_on() {
         let menu = EditorMenu::new(Point { x: 100.0, y: 100.0 });
         let viewport = viewport();
-        let rect = menu_rect(&menu, viewport);
+        let rect = popup_menu_layout::rect(menu_layout(&menu, viewport).bounds());
         assert_eq!(menu.hit(Point { x: 110.0, y: rect.origin.y + 4.0 + 25.0 * 3.0 + 10.0 }, viewport), Some(Action::SelectAll));
         assert_eq!(menu.hit(Point { x: 110.0, y: rect.origin.y + 4.0 + 25.0 * 11.0 + 10.0 }, viewport), Some(Action::OpenWith));
         assert_eq!(menu.hit(Point { x: 10.0, y: 10.0 }, viewport), None);
@@ -248,7 +232,7 @@ mod tests {
     fn the_menu_stays_inside_the_window() {
         let menu = EditorMenu::new(Point { x: 790.0, y: 590.0 });
         let viewport = viewport();
-        let rect = menu_rect(&menu, viewport);
+        let rect = popup_menu_layout::rect(menu_layout(&menu, viewport).bounds());
         assert!(rect.max_x() <= viewport.size.width);
         assert!(rect.max_y() <= viewport.size.height);
     }

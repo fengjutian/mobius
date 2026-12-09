@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
 
+use crate::popup_menu_layout;
 use crate::theme::Palette;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,28 +107,19 @@ impl ExplorerMenu {
     }
 
     pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
-        let rect = menu_rect(self, viewport);
-        if !rect.contains(point) {
-            return None;
-        }
-        let row = ((point.y - rect.origin.y - 4.0) / 25.0).floor();
-        if row < 0.0 {
-            return None;
-        }
-        self.actions.get(row as usize).filter(|action| action.enabled()).cloned()
+        let layout = menu_layout(self, viewport);
+        let row = layout.row_at([point.x, point.y])?;
+        self.actions.get(row).filter(|action| action.enabled()).cloned()
     }
 }
 
-fn menu_rect(menu: &ExplorerMenu, viewport: Rect) -> Rect {
-    let width = 190.0;
-    let height = menu.actions.len() as f32 * 25.0 + 8.0;
-    let x = menu.origin.x.min((viewport.size.width - width - 4.0).max(4.0));
-    let y = menu.origin.y.min((viewport.size.height - height - 4.0).max(4.0));
-    Rect::new(x, y, width, height)
+fn menu_layout(menu: &ExplorerMenu, viewport: Rect) -> mobius_ui::popup_menu::PopupMenuLayout {
+    popup_menu_layout::layout(menu.origin, viewport, 190.0, menu.actions.len())
 }
 
 pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &ExplorerMenu, theme: &Palette) {
-    let rect = menu_rect(menu, viewport);
+    let layout = menu_layout(menu, viewport);
+    let rect = popup_menu_layout::rect(layout.bounds());
     // The ground of the menu: it opens over the tree of files, so it is a
     // block of colour of its own.
     scene.push_overlay_quad(rect, theme.window.menu_background, viewport);
@@ -138,7 +130,7 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &ExplorerMenu, theme: 
         viewport,
     );
     for (index, action) in menu.actions.iter().enumerate() {
-        let row = Rect::new(rect.origin.x + 4.0, rect.origin.y + 4.0 + index as f32 * 25.0, rect.size.width - 8.0, 25.0);
+        let row = popup_menu_layout::rect(layout.row_bounds(index));
         if Some(index) == menu.selected {
             // The thing that is picked is the one that stands out.
             scene.push_overlay_quad(row, theme.window.menu_selection_background, rect);
@@ -178,7 +170,7 @@ mod tests {
             enabled: true,
         };
         let mut menu = ExplorerMenu::overflow(anchor, vec![disabled, enabled.clone()]);
-        assert_eq!(menu_rect(&menu, viewport).origin.y, anchor.max_y());
+        assert_eq!(popup_menu_layout::rect(menu_layout(&menu, viewport).bounds()).origin.y, anchor.max_y());
         assert_eq!(menu.hit(Point { x: 110.0, y: 60.0 }, viewport), None);
         menu.select_previous();
         assert_eq!(menu.selected(), Some(enabled));
