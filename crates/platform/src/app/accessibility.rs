@@ -114,7 +114,7 @@ impl NativeApplication {
 
         accessibility::Node::new(
             accessibility::Role::Window,
-            "Möbius Editor",
+            crate::WINDOW_TITLE,
             Rect::new(0.0, 0.0, layout.size.width, layout.size.height),
         )
         .with_children(parts)

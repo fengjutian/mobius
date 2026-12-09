@@ -200,8 +200,8 @@ impl NativeApplication {
         };
         let marker = if pane.is_dirty() { "● " } else { "" };
         match self.session_state.open_workspace.as_ref() {
-            Some(workspace) => format!("{marker}{name} — {} — CodeWeaver", workspace.name),
-            None => format!("{marker}{name} — CodeWeaver"),
+            Some(workspace) => format!("{marker}{name} — {} — {WINDOW_TITLE}", workspace.name),
+            None => format!("{marker}{name} — {WINDOW_TITLE}"),
         }
     }
 

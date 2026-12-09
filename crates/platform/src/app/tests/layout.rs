@@ -329,7 +329,7 @@ fn the_status_bar_says_where_the_caret_is() {
     // The name of the file is on the window, not in the status bar: the
     // path is long and pushed everything else out.
     assert!(
-        app.window_title().contains("main.rs"),
+        app.window_title().ends_with("main.rs — Möbius Editor"),
         "got {}",
         app.window_title()
     );

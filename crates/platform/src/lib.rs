@@ -325,7 +325,7 @@ pub use agent::EndpointSettings;
 /// editor decides how big a file may be before the editor stops colouring it.
 pub use mobius_syntax::HighlightPolicy;
 
-const WINDOW_TITLE: &str = "CodeWeaver";
+const WINDOW_TITLE: &str = "Möbius Editor";
 
 /// The name of the setting that says which markets the extensions may be
 /// installed from.

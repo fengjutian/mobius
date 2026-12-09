@@ -92,7 +92,7 @@ public class Win32 {
       // The title of the window says which file is on screen, so the
       // title ends with the name of the editor instead of being the
       // name of the editor alone.
-      if (!text.ToString().EndsWith("CodeWeaver")) return true;
+      if (!text.ToString().EndsWith("M\u00f6bius Editor")) return true;
       RECT r;
       if (!GetClientRect(h, out r) || r.Right <= 0 || r.Bottom <= 0) return true;
       found = h;

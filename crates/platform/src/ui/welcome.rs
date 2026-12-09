@@ -72,7 +72,7 @@ pub fn draw(
         scene,
         viewport,
         Rect::new(layout.new_file.origin.x, top, 700.0, 46.0),
-        "Möbius Editor",
+        crate::WINDOW_TITLE,
         30.0,
         theme.window.editor_foreground,
         measurer,

@@ -67,7 +67,7 @@ $windowChecks = @()
 $externalChecks = @()
 foreach ($file in Get-ChildItem -Path $PSScriptRoot -Filter '*-check.ps1' -File | Sort-Object Name) {
     $text = Get-Content -Path $file.FullName -Raw
-    if ($text -like '*EndsWith("CodeWeaver")*') {
+    if ($text -like '*EndsWith("M\u00f6bius Editor")*') {
         $windowChecks += $file
     } else {
         $externalChecks += $file
