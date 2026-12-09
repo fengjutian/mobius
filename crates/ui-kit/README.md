@@ -25,7 +25,7 @@ cargo run -p mobius-ui-kit --example file_picker
 ```
 
 Before enabling registry publication, add the approved license and its file to
-the package metadata and include list, set the public repository URL, and verify
-the package name. Run `cargo test`, `cargo package --list`, and
+the package metadata and include list, and verify the package name. Run
+`cargo test`, `cargo package --list`, and
 `cargo publish --dry-run` from the standalone crate checkout before uploading.
 The editor's text engine and document layout are maintained separately.

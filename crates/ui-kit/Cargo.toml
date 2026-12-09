@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.96"
 description = "Renderer-independent UI layout and geometry for Rust applications"
+repository = "https://github.com/fengjutian/mobius-ui"
 readme = "README.md"
 publish = false
 include = ["src/**", "examples/**", "README.md", "Cargo.toml"]
