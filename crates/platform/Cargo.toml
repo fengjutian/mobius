@@ -20,7 +20,7 @@ mobius-lsp = { path = "../lsp" }
 mobius-render = { path = "../render" }
 mobius-syntax = { path = "../syntax" }
 mobius-text = { path = "../text" }
-mobius-ui = { path = "../ui" }
+mobius-ui = { package = "mobius-editor-ui", path = "../ui" }
 mobius-workbench = { path = "../workbench" }
 mobius-workspace = { path = "../workspace" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

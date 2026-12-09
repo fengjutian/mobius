@@ -1,13 +1,13 @@
-# `mobius-ui`
+# `mobius-editor-ui`
 
-`mobius-ui` 是 Möbius Editor 的无 GPU UI 基础包。它把文本缓冲区转换为视口内的可见行，计算光标、选区、命中测试和滚动所需的几何数据，并提供固定行高列表、树和单行输入框使用的小型状态模型。
+`mobius-editor-ui` 是 Möbius Editor 的无 GPU UI 基础包。它把文本缓冲区转换为视口内的可见行，计算光标、选区、命中测试和滚动所需的几何数据，并提供固定行高列表、树和单行输入框使用的小型状态模型。
 
-这个 crate 通过 [`mobius-text`](../text/src/lib.rs) 读取正文，通过 [`mobius-ui-kit`](../ui-kit/README.md) 复用通用布局组件。`platform` 负责输入和状态编排，`render` 负责字体整形与 GPU 绘制。
+这个 crate 通过 [`mobius-text`](../text/src/lib.rs) 读取正文，通过公开包 [`mobius-ui`](../ui-kit/README.md) 复用通用布局组件。`platform` 以 `mobius_ui` 为依赖别名接入编辑器 UI，负责输入和状态编排。`render` 负责字体整形与 GPU 绘制。
 
 ```text
 platform ──> render
-    └──> mobius-ui ──> mobius-text
-                   └──> mobius-ui-kit
+    └──> mobius-editor-ui ──> mobius-text
+                          └──> mobius-ui
 ```
 
 设计理由见 [ADR-0005](../../docs/adr/0005-ui-layer.md)，完整分层约束见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md)。
@@ -116,8 +116,8 @@ let scrollbar = viewport.scrollbar(first, 400.0);
 在仓库根目录运行：
 
 ```powershell
-cargo test --manifest-path Cargo.toml -p mobius-ui
-cargo clippy --manifest-path Cargo.toml -p mobius-ui --all-targets -- -D warnings
+cargo test --manifest-path Cargo.toml -p mobius-editor-ui -p mobius-ui
+cargo clippy --manifest-path Cargo.toml -p mobius-editor-ui -p mobius-ui --all-targets -- -D warnings
 ```
 
 单元测试与实现放在同一模块中，覆盖 UTF-8 边界、软换行亲和性、折叠、虚拟内容、命中测试、滚动范围和几何计算。涉及 `platform` 接线的改动还应运行对应的 `mobius-platform` 测试。

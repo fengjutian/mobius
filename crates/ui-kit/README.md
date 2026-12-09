@@ -1,4 +1,4 @@
-# mobius-ui-kit
+# mobius-ui
 
 Renderer-independent UI layout helpers with zero Cargo dependencies.
 
@@ -11,7 +11,7 @@ Renderer-independent UI layout helpers with zero Cargo dependencies.
 | `single_line` | Compute horizontal scrolling and caret geometry for an input |
 
 ```rust
-use mobius_ui_kit::list::ListViewport;
+use mobius_ui::list::ListViewport;
 
 let viewport = ListViewport::new(100, 200.0, 20.0);
 assert_eq!(viewport.visible(viewport.scroll(0, 5)), 5..15);
@@ -21,7 +21,7 @@ Run the file picker example from the editor workspace or the standalone crate
 checkout. It prints visible tree rows, input geometry, and a menu hit result.
 
 ```sh
-cargo run -p mobius-ui-kit --example file_picker
+cargo run -p mobius-ui --example file_picker
 ```
 
 Before enabling registry publication, add the approved license and its file to

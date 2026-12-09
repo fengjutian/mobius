@@ -1,8 +1,8 @@
-use mobius_ui_kit::list::ListViewport;
-use mobius_ui_kit::popup_menu::PopupMenuLayout;
-use mobius_ui_kit::single_line::SingleLineLayout;
-use mobius_ui_kit::tree::TreeRows;
-use mobius_ui_kit::{MonospaceMeasurer, TextMeasurer};
+use mobius_ui::list::ListViewport;
+use mobius_ui::popup_menu::PopupMenuLayout;
+use mobius_ui::single_line::SingleLineLayout;
+use mobius_ui::tree::TreeRows;
+use mobius_ui::{MonospaceMeasurer, TextMeasurer};
 
 fn main() {
     let labels = ["src", "main.rs", "lib.rs", "README.md"];
