@@ -972,6 +972,85 @@ fn opening_a_second_file_gives_a_second_tab() {
 
 
 #[test]
+fn the_next_tab_key_walks_to_the_next_tab() {
+    let directory = scratch_dir("tabs-next");
+    let first = directory.join("first.txt");
+    let second = directory.join("second.txt");
+    fs::write(&first, "one\n").unwrap();
+    fs::write(&second, "two\n").unwrap();
+
+    let mut app = NativeApplication::new(Some(first.clone())).expect("the application starts");
+    app.open_file(&second);
+    assert_eq!(front_tab(&app.groups), 1, "the file that was opened is in front");
+
+    app.modifiers = ModifiersState::CONTROL;
+    // Ctrl+PageUp goes back to the tab before this one.
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::PageUp)));
+    assert_eq!(front_tab(&app.groups), 0, "the tab before it is in front now");
+    assert_eq!(app.editor().text(), "one\n", "the text of that tab is on screen");
+
+    // And Ctrl+PageDown goes forward to the next one.
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::PageDown)));
+    assert_eq!(front_tab(&app.groups), 1, "the tab after it is in front now");
+    assert_eq!(app.editor().text(), "two\n", "the text of that tab is on screen");
+}
+
+
+#[test]
+fn the_next_tab_key_stops_at_the_end_of_the_column() {
+    let directory = scratch_dir("tabs-next-end");
+    let first = directory.join("first.txt");
+    fs::write(&first, "one\n").unwrap();
+
+    let mut app = NativeApplication::new(Some(first.clone())).expect("the application starts");
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::PageDown)));
+
+    // VS Code does not go round to the beginning: there is no next tab.
+    assert_eq!(front_tab(&app.groups), 0, "the tab stays where it is");
+    let said = app.status.clone().expect("the editor says something");
+    assert!(said.contains("没有下一个标签页"), "got {said}");
+}
+
+
+#[test]
+fn the_recent_editor_key_goes_back_to_the_file_that_was_used_before() {
+    let directory = scratch_dir("tabs-recent");
+    let first = directory.join("first.txt");
+    let second = directory.join("second.txt");
+    fs::write(&first, "one\n").unwrap();
+    fs::write(&second, "two\n").unwrap();
+
+    let mut app = NativeApplication::new(Some(first.clone())).expect("the application starts");
+    app.open_file(&second);
+    assert_eq!(front_tab(&app.groups), 1, "the file that was opened is in front");
+
+    // Ctrl+Tab is the file that was in front before this one — not the tab
+    // that is written next to this one.
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::Tab)));
+
+    assert_eq!(front_tab(&app.groups), 0, "the file that was used before is in front");
+    assert_eq!(app.editor().text(), "one\n", "the text of that file is on screen");
+}
+
+
+#[test]
+fn the_side_bar_key_gives_the_keyboard_to_the_tree() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&character("0")));
+
+    assert!(
+        app.explorer_state.explorer_focus,
+        "the tree of the files has the keyboard"
+    );
+    assert_eq!(app.the_keyboard(), Keyboard::Explorer, "the keyboard is in the tree");
+}
+
+
+#[test]
 fn a_file_that_is_already_open_comes_to_the_front_instead() {
     let directory = scratch_dir("tabs-same");
     let first = directory.join("first.txt");

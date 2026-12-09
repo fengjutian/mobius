@@ -626,10 +626,7 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, body: Rect, panel: &QuickOpe
     scene.push_overlay_quad(Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0), border, viewport);
     scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height), border, viewport);
     scene.push_overlay_quad(Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height), border, viewport);
-    // The name of the box says what it is asking for: the files, the
-    // commands, or a line of the file that is open.
-    let label = panel.label();
-    scene.push_overlay_text(format!("{label}  {}", panel.input().text()), Rect::new(rect.origin.x + 12.0, rect.origin.y + 9.0, rect.size.width - 24.0, 24.0), TextStyle { clip: rect, color: theme.window.quick_input_foreground, font_size: 14.0, line_height: 20.0, family: TextFamily::SansSerif });
+    draw_query(scene, rect, panel, measurer, theme);
     match panel.mode() {
         Mode::Files => draw_the_files(scene, viewport, rect, panel, first, measurer, theme),
         Mode::Commands => draw_the_commands(scene, viewport, rect, panel, first, measurer, theme),
@@ -654,6 +651,44 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, body: Rect, panel: &QuickOpe
         };
         scene.push_overlay_text(hint.to_owned(), Rect::new(rect.origin.x + 12.0, rect.origin.y + HEADER_HEIGHT + 2.0, rect.size.width - 24.0, 20.0), TextStyle { clip: rect, color: theme.window.description_foreground, font_size: 13.0, line_height: 19.0, family: TextFamily::SansSerif });
     }
+}
+
+fn draw_query(
+    scene: &mut FrameScene,
+    rect: Rect,
+    panel: &QuickOpen,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
+    let input = panel.input();
+    let label = panel.label();
+    let query = format!("{label}  {}", input.text());
+    let font_size = 14.0;
+    let metrics = measurer.measure(&query, font_size);
+    let caret = metrics.offset_at(label.len() + 2 + input.caret());
+    let width = rect.size.width - 24.0;
+    if width <= 1.0 {
+        return;
+    }
+    let clip = Rect::new(rect.origin.x + 12.0, rect.origin.y + 9.0, width, 24.0);
+    let scroll = (caret - (width - 1.0)).max(0.0);
+    let text_x = clip.origin.x - scroll;
+    scene.push_overlay_text(
+        query,
+        Rect::new(text_x, clip.origin.y, metrics.width.max(width) + 1.0, clip.size.height),
+        TextStyle {
+            clip,
+            color: theme.window.quick_input_foreground,
+            font_size,
+            line_height: 20.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+    scene.push_overlay_quad(
+        Rect::new(text_x + caret, clip.origin.y + 3.0, 1.0, 16.0),
+        theme.window.quick_input_foreground,
+        clip,
+    );
 }
 
 /// Draws the files of the list.
@@ -739,6 +774,32 @@ mod tests {
     use crate::i18n::{self, Translator};
     use crate::when::ContextKeys;
     use std::fs;
+
+    #[test]
+    fn quick_open_keeps_a_long_query_caret_inside_the_header() {
+        let mut panel = QuickOpen::new(Vec::new());
+        let query = "符号".repeat(20);
+        panel.handle(&Key::Character(query.as_str()), Some(&query), false);
+
+        let rect = Rect::new(20.0, 10.0, 160.0, 90.0);
+        let themes = crate::theme::builtin::registry();
+        let theme = &themes.default_theme().palette;
+        let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
+        let mut scene = FrameScene::default();
+        draw_query(&mut scene, rect, &panel, &mut measurer, theme);
+        let run = &scene.overlay_glyph_runs[0];
+        assert!(run.bounds.origin.x < run.clip.origin.x);
+        assert_eq!(scene.overlay_quads[0].bounds.max_x(), run.clip.max_x());
+
+        panel.handle::<&str>(&Key::Named(NamedKey::Home), None, false);
+        panel.handle::<&str>(&Key::Named(NamedKey::ArrowRight), None, false);
+        let mut scene = FrameScene::default();
+        draw_query(&mut scene, rect, &panel, &mut measurer, theme);
+        let run = &scene.overlay_glyph_runs[0];
+        assert_eq!(run.bounds.origin.x, run.clip.origin.x);
+        let before_caret = panel.label().chars().count() + 2 + 1;
+        assert_eq!(scene.overlay_quads[0].bounds.origin.x, run.clip.origin.x + before_caret as f32 * 8.0);
+    }
 
     /// The panel of the commands, with the commands the checks need.
     fn commands() -> CommandPalette {

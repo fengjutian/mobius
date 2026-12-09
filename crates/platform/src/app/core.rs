@@ -235,6 +235,11 @@ impl NativeApplication {
         if preparation.mixed_endings {
             application.say_the_file_mixes_its_endings();
         }
+        // The file the editor was started with is a file that was used: the
+        // list of the files that were used begins with it. The panes were
+        // made before the window existed, so nobody has told the list about
+        // it yet.
+        application.remember_the_tab_that_was_used(front_tab(&application.groups));
         Self::the_finishing(
             &mut application,
             preparation.repository_root,

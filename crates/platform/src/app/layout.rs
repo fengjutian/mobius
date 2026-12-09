@@ -352,6 +352,17 @@ impl NativeApplication {
         self.status = Some("活动栏：↑↓ 换分区，Enter 选中，Esc 回到正文".to_owned());
     }
 
+    /// Gives the keyboard to the side bar.
+    ///
+    /// VS Code 的 Ctrl+0 是这个意思：键盘走进侧栏，树从那时起认方向键。侧栏
+    /// 先得开着，而且得是文件那一栏——人按这个键是为了在文件之间走。
+    pub(crate) fn focus_the_sidebar(&mut self) {
+        self.layout_state.activity_focus = false;
+        self.layout_state.sidebar.show(Section::Builtin(Activity::Files));
+        self.explorer_state.explorer_focus = true;
+        self.status = Some("侧栏：↑↓ 走文件，Enter 打开，Esc 回到正文".to_owned());
+    }
+
     pub(crate) fn visible_bottom_tab(&self) -> Option<BottomTab> {
         if self.layout_state.bottom_hidden {
             return None;

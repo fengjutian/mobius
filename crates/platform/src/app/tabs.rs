@@ -181,6 +181,10 @@ impl NativeApplication {
         if index >= self.panes.len() {
             return;
         }
+        // The tab is the one that is being used now, whether it came to the
+        // front or it was in front already: the list of the files that were
+        // used has to say so in both cases.
+        self.remember_the_tab_that_was_used(index);
         let column = self.groups.column_of(index);
         if column == Some(self.groups.active())
             && self.groups.front() == Some(index)
@@ -199,6 +203,138 @@ impl NativeApplication {
         // now in front.
         self.note_new_diff();
         self.save_session();
+    }
+
+    /// 记住刚刚用的是哪一个标签页。
+    ///
+    /// Ctrl+Tab 要回到**上一个用过的**文件去，所以这份名单得说清楚「刚才在
+    /// 哪个文件里」。最新的在最前面。
+    pub(crate) fn remember_the_tab_that_was_used(&mut self, index: usize) {
+        let Some(id) = self.tabs_state.tabs.tabs().get(index).map(|tab| tab.id) else {
+            return;
+        };
+        self.tabs_state.recent_tabs.retain(|old| *old != id);
+        self.tabs_state.recent_tabs.insert(0, id);
+    }
+
+    /// 走到下一个标签页去。
+    ///
+    /// VS Code 的 Ctrl+PageDown 是这么走的：先在**这一栏**里往后走，走到这
+    /// 一栏的末尾就到旁边那一栏的第一个标签页；旁边也没有了就停下来——它不
+    /// 绕回开头。
+    pub(crate) fn go_to_the_next_tab(&mut self) {
+        self.walk_the_tabs(true);
+    }
+
+    /// 走到上一个标签页去。
+    ///
+    /// 与下一个对称：先在这一栏里往前走，走到这一栏的开头就到旁边那一栏的
+    /// 最后一个标签页；旁边也没有了就停下来。
+    pub(crate) fn go_to_the_previous_tab(&mut self) {
+        self.walk_the_tabs(false);
+    }
+
+    /// 在标签页之间走一步。
+    fn walk_the_tabs(&mut self, forwards: bool) {
+        let column = self.groups.active();
+        let tabs: Vec<usize> = self.groups.tabs_of(column).to_vec();
+        // 这一栏里的下一个（或上一个）。
+        if let Some(front) = self.groups.front()
+            && let Some(place) = tabs.iter().position(|tab| *tab == front)
+        {
+            let wanted = if forwards {
+                place + 1
+            } else {
+                place.saturating_sub(1)
+            };
+            if let Some(tab) = tabs.get(wanted).copied()
+                && tab != front
+            {
+                self.activate_tab(tab);
+                return;
+            }
+        }
+        // 这一栏到头了：到旁边那一栏去。旁边的顺序是人读出来的顺序：从左到
+        // 右，一栏里从上到下。
+        let others: Vec<usize> = (0..self.groups.len())
+            .filter(|other| *other != column)
+            .filter(|other| !self.groups.tabs_of(*other).is_empty())
+            .collect();
+        let wanted = if forwards {
+            others.iter().copied().find(|other| *other > column)
+        } else {
+            others.iter().copied().rev().find(|other| *other < column)
+        };
+        let Some(other) = wanted else {
+            self.status = Some(if forwards {
+                "没有下一个标签页了".to_owned()
+            } else {
+                "没有上一个标签页了".to_owned()
+            });
+            return;
+        };
+        let first = self.groups.tabs_of(other).first().copied();
+        let last = self.groups.tabs_of(other).last().copied();
+        let tab = if forwards { first } else { last };
+        if let Some(tab) = tab {
+            self.activate_tab(tab);
+        }
+    }
+
+    /// 回到上一个用过的文件去。
+    ///
+    /// VS Code 的 Ctrl+Tab 是这个意思：走到**刚刚还在的那个文件**。它说的
+    /// 「上一个」是**用过**的上一个，不是标签栏里挨着的上一个。
+    pub(crate) fn switch_to_the_editor_used_before(&mut self) {
+        self.switch_to_a_tab_of_the_list(false);
+    }
+
+    /// 走到最久没用过的那个文件去。
+    ///
+    /// VS Code 的 Ctrl+Shift+Tab 是这个意思：走到名单的最后那一个。
+    pub(crate) fn switch_to_the_editor_used_longest_ago(&mut self) {
+        self.switch_to_a_tab_of_the_list(true);
+    }
+
+    /// 从「最近用过的」那份名单里挑一个标签页。
+    fn switch_to_a_tab_of_the_list(&mut self, the_oldest: bool) {
+        let column = self.groups.active();
+        let current = self.tabs_state.tabs.active().map(|tab| tab.id);
+        // 名单只在这一栏里算：VS Code 的那个键说的是「这一栏里的」。
+        let list: Vec<TabId> = self
+            .tabs_state
+            .recent_tabs
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.tabs_state
+                    .tabs
+                    .index_of(*id)
+                    .and_then(|index| self.groups.column_of(index))
+                    == Some(column)
+            })
+            .collect();
+        let wanted = if the_oldest {
+            list.iter().rev().find(|id| Some(**id) != current).copied()
+        } else {
+            // 名单的第一个是当前这个（它刚被用过），所以要看挨着它的下一个。
+            match list.iter().position(|id| Some(*id) == current) {
+                Some(place) => list.get(place + 1).copied(),
+                None => list.first().copied(),
+            }
+        };
+        let Some(wanted) = wanted else {
+            self.status = Some(if the_oldest {
+                "没有更久没用过的文件了".to_owned()
+            } else {
+                "没有上一个用过的文件了".to_owned()
+            });
+            return;
+        };
+        let Some(index) = self.tabs_state.tabs.index_of(wanted) else {
+            return;
+        };
+        self.activate_tab(index);
     }
 
     /// Opens a column to the right of the active one.
@@ -484,6 +620,9 @@ impl NativeApplication {
         }
         let tab = self.tabs_state.tabs.tabs()[index].id;
         self.tabs_state.pinned_tabs.remove(&tab);
+        // A tab that is closed is not in the list of the files that were used
+        // any more: the list only ever names tabs that are open.
+        self.tabs_state.recent_tabs.retain(|old| *old != tab);
         let preview = self.tabs_state.preview_tabs.remove(&tab);
         if let Some(image) = self.tabs_state.images.remove(&tab) {
             if !preview { self.tabs_state.closed_tabs.push(image.path); }

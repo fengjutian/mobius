@@ -297,6 +297,7 @@ impl NativeApplication {
             }
             "workbench.developerPanel" => self.open_developer_panel(),
             "view.activityBar" => self.focus_the_activity_bar(),
+            "view.focusSidebar" => self.focus_the_sidebar(),
             "view.toggleSidebar" => {
                 if self.layout_state.sidebar.is_open() {
                     self.layout_state.sidebar.hide();
@@ -342,6 +343,10 @@ impl NativeApplication {
                 }
             }
             "workbench.closeTab" => self.request_close(front_tab(&self.groups)),
+            "workbench.nextTab" => self.go_to_the_next_tab(),
+            "workbench.previousTab" => self.go_to_the_previous_tab(),
+            "workbench.switchToRecentEditor" => self.switch_to_the_editor_used_before(),
+            "workbench.switchToLeastRecentEditor" => self.switch_to_the_editor_used_longest_ago(),
             "workbench.reopenClosedTab" => self.reopen_closed_tab(),
             "workbench.saveAll" => self.save_all_tabs(),
             "workbench.closeSaved" => self.close_tabs_in_bulk(true),

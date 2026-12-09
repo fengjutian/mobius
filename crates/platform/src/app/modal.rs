@@ -239,14 +239,18 @@ impl NativeApplication {
         if self.find.is_some() || self.panels_state.prompt.is_some() {
             return Keyboard::Document;
         }
+        // The tree took the keyboard on purpose: the person asked for it (a
+        // click on a row, or the key that gives the keyboard to the side
+        // bar). The page has it only because it is the one in front, so the
+        // tree comes first.
+        if self.explorer_state.explorer_focus {
+            return Keyboard::Explorer;
+        }
         if matches!(
             self.page_in_front(),
             Some(TabKind::Welcome) | Some(TabKind::Settings) | Some(TabKind::Shortcuts)
         ) {
             return Keyboard::Page;
-        }
-        if self.explorer_state.explorer_focus {
-            return Keyboard::Explorer;
         }
         Keyboard::Text
     }

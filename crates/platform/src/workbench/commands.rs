@@ -83,7 +83,7 @@ impl Keybinding {
         if self.cmd {
             text.push_str("Cmd+");
         }
-        text.push_str(&self.key.to_uppercase());
+        text.push_str(&the_name_of_the_key(&self.key));
         text
     }
 
@@ -124,6 +124,39 @@ impl Keybinding {
             match pressed.name.as_deref() {
                 Some(name) => self.key == name,
                 None => false,
+            }
+        }
+    }
+}
+
+/// The name of a key, the way a person reads it.
+///
+/// A letter is written in capitals (`P`), a key that has a name is written
+/// the way VS Code writes it (`PageDown`, `ArrowLeft`). Writing every name in
+/// capitals would say `Ctrl+PAGEDOWN`, which reads like a shout.
+fn the_name_of_the_key(key: &str) -> String {
+    match key {
+        "pagedown" => "PageDown".to_owned(),
+        "pageup" => "PageUp".to_owned(),
+        "arrowleft" => "ArrowLeft".to_owned(),
+        "arrowright" => "ArrowRight".to_owned(),
+        "arrowup" => "ArrowUp".to_owned(),
+        "arrowdown" => "ArrowDown".to_owned(),
+        "backspace" => "Backspace".to_owned(),
+        "escape" => "Escape".to_owned(),
+        "delete" => "Delete".to_owned(),
+        "space" => "Space".to_owned(),
+        "tab" => "Tab".to_owned(),
+        "home" => "Home".to_owned(),
+        "end" => "End".to_owned(),
+        other if other.chars().count() == 1 => other.to_uppercase(),
+        other => {
+            // A key that has a name but is not one of the ones above: the
+            // first letter is capitalized and the rest is left as it is.
+            let mut characters = other.chars();
+            match characters.next() {
+                Some(first) => first.to_uppercase().chain(characters).collect(),
+                None => String::new(),
             }
         }
     }
@@ -641,6 +674,16 @@ fn the_commands_of_the_files() -> Vec<Command> {
         // can read yet.
         command("workbench.saveAs", "另存为…", "文件", "ctrl+shift+s", When::Always),
         command("workbench.closeTab", "关闭标签页", "文件", "ctrl+w", When::Always),
+        // The two keys that walk from one tab to the next. They are the keys
+        // VS Code gives them: the hand that wants the next file presses them
+        // without looking.
+        command("workbench.nextTab", "下一个标签页", "文件", "ctrl+pagedown", When::Always),
+        command("workbench.previousTab", "上一个标签页", "文件", "ctrl+pageup", When::Always),
+        // The two keys that go back to the file that was in front before this
+        // one. VS Code asks for the previous one with Ctrl+Tab and for the
+        // one that was used longest ago with Ctrl+Shift+Tab.
+        command("workbench.switchToRecentEditor", "切到上一个用过的文件", "文件", "ctrl+tab", When::Always),
+        command("workbench.switchToLeastRecentEditor", "切到最久没用过的文件", "文件", "ctrl+shift+tab", When::Always),
         command("workspace.save", "保存工作区", "文件", "ctrl+alt+shift+z", When::Always),
         command("workspace.openFolder", "打开文件夹", "文件", "alt+o", When::Always),
         command("workbench.reopenClosedTab", "恢复关闭的标签页", "文件", "ctrl+shift+t", When::Always),
@@ -1314,6 +1357,9 @@ mod tests {
             // Taking a folder out of the workspace has no key either: the
             // key it had is the one VS Code gives to the refactoring.
             "workspace.removeFolder",
+            // The zoom is reset from the panel of the commands: VS Code does
+            // it with the number pad, and this editor cannot say that key.
+            "view.zoomReset",
         ];
         assert!(
             registry.all().iter().all(|command| {

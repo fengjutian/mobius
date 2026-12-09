@@ -422,228 +422,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mobius-agent-acp"
-version = "0.12.0"
-dependencies = [
- "mobius-rpc-framing",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "mobius-agent-ui"
-version = "0.12.0"
-dependencies = [
- "mobius-agent-acp",
- "mobius-context",
- "mobius-diff",
-]
-
-[[package]]
-name = "mobius-context"
-version = "0.12.0"
-dependencies = [
- "mobius-text",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "mobius-dap"
-version = "0.12.0"
-dependencies = [
- "mobius-rpc-framing",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "mobius-diff"
-version = "0.12.0"
-
-[[package]]
-name = "mobius-editor-core"
-version = "0.12.0"
-dependencies = [
- "mobius-text",
- "regex",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "mobius-env"
-version = "0.12.0"
-dependencies = [
- "tracing",
-]
-
-[[package]]
-name = "mobius-extension-host"
-version = "0.12.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "wasmtime 49.0.7",
- "wasmtime-wasi",
- "wat",
-]
-
-[[package]]
-name = "mobius-extensions"
-version = "0.12.0"
-dependencies = [
- "futures",
- "http_client",
- "reqwest_client",
- "serde_json",
- "tempfile",
- "zip",
-]
-
-[[package]]
-name = "mobius-inference"
-version = "0.12.0"
-dependencies = [
- "futures",
- "http_client",
- "reqwest_client",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "mobius-lsp"
-version = "0.12.0"
-dependencies = [
- "mobius-rpc-framing",
- "mobius-text",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "mobius-platform"
-version = "0.12.0"
-dependencies = [
- "anyhow",
- "mobius-agent-acp",
- "mobius-agent-ui",
- "mobius-context",
- "mobius-dap",
- "mobius-diff",
- "mobius-editor-core",
- "mobius-extension-host",
- "mobius-extensions",
- "mobius-inference",
- "mobius-lsp",
- "mobius-render",
- "mobius-syntax",
- "mobius-text",
- "mobius-ui",
- "mobius-workbench",
- "mobius-workspace",
- "image",
- "log",
- "pollster",
- "portable-pty",
- "pulldown-cmark",
- "regex",
- "resvg",
- "serde_json",
- "serde_yaml",
- "tiny-skia",
- "tracing",
- "tracing-log",
- "tracing-subscriber",
- "usvg",
- "vt100",
- "wgpu",
- "windows",
- "winit",
- "zip",
-]
-
-[[package]]
-name = "mobius-render"
-version = "0.12.0"
-dependencies = [
- "bytemuck",
- "mobius-env",
- "glyphon",
- "pollster",
- "thiserror 2.0.21",
- "tracing",
- "wgpu",
- "winit",
-]
-
-[[package]]
-name = "mobius-rpc-framing"
-version = "0.12.0"
-
-[[package]]
-name = "mobius-syntax"
-version = "0.12.0"
-dependencies = [
- "mobius-text",
- "tree-sitter",
- "tree-sitter-c",
- "tree-sitter-cpp",
- "tree-sitter-go",
- "tree-sitter-html",
- "tree-sitter-javascript",
- "tree-sitter-json",
- "tree-sitter-md",
- "tree-sitter-python",
- "tree-sitter-rust",
- "tree-sitter-typescript",
- "tree-sitter-yaml",
- "wasmtime 29.0.1",
-]
-
-[[package]]
-name = "mobius-text"
-version = "0.12.0"
-dependencies = [
- "regex",
- "ropey",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "mobius-ui"
-version = "0.12.0"
-dependencies = [
- "mobius-text",
-]
-
-[[package]]
-name = "mobius-workbench"
-version = "0.12.0"
-
-[[package]]
-name = "mobius-workspace"
-version = "0.12.0"
-dependencies = [
- "chardetng",
- "mobius-inference",
- "mobius-syntax",
- "mobius-text",
- "encoding_rs",
- "regex",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "windows",
- "zed-path",
-]
-
-[[package]]
 name = "combine"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2360,6 +2138,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "mobius-agent-acp"
+version = "0.12.0"
+dependencies = [
+ "mobius-rpc-framing",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mobius-agent-ui"
+version = "0.12.0"
+dependencies = [
+ "mobius-agent-acp",
+ "mobius-context",
+ "mobius-diff",
+]
+
+[[package]]
+name = "mobius-context"
+version = "0.12.0"
+dependencies = [
+ "mobius-text",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mobius-dap"
+version = "0.12.0"
+dependencies = [
+ "mobius-rpc-framing",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mobius-diff"
+version = "0.12.0"
+
+[[package]]
 name = "mobius-editor"
 version = "0.12.0"
 dependencies = [
@@ -2368,6 +2188,186 @@ dependencies = [
  "mobius-extensions",
  "mobius-lsp",
  "mobius-platform",
+]
+
+[[package]]
+name = "mobius-editor-core"
+version = "0.12.0"
+dependencies = [
+ "mobius-text",
+ "regex",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mobius-env"
+version = "0.12.0"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
+name = "mobius-extension-host"
+version = "0.12.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "wasmtime 49.0.7",
+ "wasmtime-wasi",
+ "wat",
+]
+
+[[package]]
+name = "mobius-extensions"
+version = "0.12.0"
+dependencies = [
+ "futures",
+ "http_client",
+ "reqwest_client",
+ "serde_json",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "mobius-inference"
+version = "0.12.0"
+dependencies = [
+ "futures",
+ "http_client",
+ "reqwest_client",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mobius-lsp"
+version = "0.12.0"
+dependencies = [
+ "mobius-rpc-framing",
+ "mobius-text",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mobius-platform"
+version = "0.12.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "log",
+ "mobius-agent-acp",
+ "mobius-agent-ui",
+ "mobius-context",
+ "mobius-dap",
+ "mobius-diff",
+ "mobius-editor-core",
+ "mobius-extension-host",
+ "mobius-extensions",
+ "mobius-inference",
+ "mobius-lsp",
+ "mobius-render",
+ "mobius-syntax",
+ "mobius-text",
+ "mobius-ui",
+ "mobius-workbench",
+ "mobius-workspace",
+ "pollster",
+ "portable-pty",
+ "pulldown-cmark",
+ "regex",
+ "resvg",
+ "serde_json",
+ "serde_yaml",
+ "tiny-skia",
+ "tracing",
+ "tracing-log",
+ "tracing-subscriber",
+ "usvg",
+ "vt100",
+ "wgpu",
+ "windows",
+ "winit",
+ "zip",
+]
+
+[[package]]
+name = "mobius-render"
+version = "0.12.0"
+dependencies = [
+ "bytemuck",
+ "glyphon",
+ "mobius-env",
+ "pollster",
+ "thiserror 2.0.21",
+ "tracing",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
+name = "mobius-rpc-framing"
+version = "0.12.0"
+
+[[package]]
+name = "mobius-syntax"
+version = "0.12.0"
+dependencies = [
+ "mobius-text",
+ "tree-sitter",
+ "tree-sitter-c",
+ "tree-sitter-cpp",
+ "tree-sitter-go",
+ "tree-sitter-html",
+ "tree-sitter-javascript",
+ "tree-sitter-json",
+ "tree-sitter-md",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
+ "tree-sitter-yaml",
+ "wasmtime 29.0.1",
+]
+
+[[package]]
+name = "mobius-text"
+version = "0.12.0"
+dependencies = [
+ "regex",
+ "ropey",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mobius-ui"
+version = "0.12.0"
+dependencies = [
+ "mobius-text",
+]
+
+[[package]]
+name = "mobius-workbench"
+version = "0.12.0"
+
+[[package]]
+name = "mobius-workspace"
+version = "0.12.0"
+dependencies = [
+ "chardetng",
+ "encoding_rs",
+ "mobius-inference",
+ "mobius-syntax",
+ "mobius-text",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "windows",
+ "zed-path",
 ]
 
 [[package]]

@@ -303,3 +303,24 @@ fn the_folder_that_leaves_the_workspace_has_no_key_of_its_own() {
         .expect("the command is in the table");
     assert_eq!(remove.key_text(), None, "the key is the one of the refactoring");
 }
+
+
+#[test]
+fn the_keys_of_the_tabs_are_the_keys_of_vs_code() {
+    let registry = commands::default_registry();
+    for (id, key) in [
+        ("workbench.nextTab", "Ctrl+PageDown"),
+        ("workbench.previousTab", "Ctrl+PageUp"),
+        ("workbench.switchToRecentEditor", "Ctrl+Tab"),
+        ("workbench.switchToLeastRecentEditor", "Ctrl+Shift+Tab"),
+        ("view.focusSidebar", "Ctrl+0"),
+    ] {
+        let command = registry.get(id).expect("the command is in the table");
+        assert_eq!(command.key_text().as_deref(), Some(key), "the key of {id}");
+    }
+
+    // The zoom is reset from the panel of the commands: VS Code does it with
+    // the number pad, and this editor cannot say that key.
+    let zoom = registry.get("view.zoomReset").expect("the command is in the table");
+    assert_eq!(zoom.key_text(), None, "the reset of the zoom has no key");
+}
