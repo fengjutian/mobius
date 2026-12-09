@@ -4,6 +4,46 @@
 
 use super::*;
 
+/// 服务器被问的是哪几种事情。
+///
+/// 服务器可以只答某几种：请求里写着的那份名单（协议里的 `only`）写的是人
+/// 想问的东西。快速修复和重构是两个问题——分开问，单子里就只有人想看的那
+/// 些事情，不用在一堆重构里翻那个小小的修复。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TheKindOfAction {
+    /// 服务器关于这个地方能做的所有事情。
+    Everything,
+    /// 把一处小毛病修好的那个小动作。
+    QuickFix,
+    /// 把代码的样子改一改的那个大动作。
+    Refactor,
+}
+
+impl TheKindOfAction {
+    /// 写进请求里的那份名单。
+    ///
+    /// 名单原样进了请求：服务器答的就是这些种类的事情，别的事情它可以不说。
+    pub(crate) fn the_kinds(&self) -> &'static [&'static str] {
+        match self {
+            TheKindOfAction::Everything => &THE_KINDS,
+            TheKindOfAction::QuickFix => &THE_QUICK_FIX_KINDS,
+            TheKindOfAction::Refactor => &THE_REFACTOR_KINDS,
+        }
+    }
+
+    /// 这件事在人嘴里叫什么。
+    ///
+    /// 状态栏里说的就是它：没有服务器的时候，人要知道是快速修复做不了，还
+    /// 是重构做不了。
+    pub(crate) fn the_name(&self) -> &'static str {
+        match self {
+            TheKindOfAction::Everything => "代码操作",
+            TheKindOfAction::QuickFix => "快速修复",
+            TheKindOfAction::Refactor => "重构",
+        }
+    }
+}
+
 impl NativeApplication {
     /// How long the window waits before it wakes up again.
     ///
@@ -157,6 +197,106 @@ impl NativeApplication {
         }
         self.jump_to_place(place, false);
         self.status = Some("已前进到下一个位置".to_owned());
+    }
+
+    /// 跳到光标之后最近的那条问题。
+    ///
+    /// 走的是 VS Code `editor.action.marker.next` 的路子（F8）：光标落到那条
+    /// 问题的范围上，那一段被选中，人一眼就知道服务器说的是哪一处，不用自
+    /// 己去数是第几个波浪线。
+    ///
+    /// 光标所在的那条问题也算「下一个」——它到光标这里还没有结束。后面再没
+    /// 有问题了就把话说清楚，让人知道这一次没有跳。
+    ///
+    /// 返回有没有跳到。
+    pub(crate) fn goto_the_next_problem(&mut self) -> bool {
+        self.goto_the_problem(true)
+    }
+
+    /// 跳到光标之前最近的那条问题。
+    ///
+    /// 走的是 VS Code `editor.action.marker.prev` 的路子（Shift+F8）：方向跟
+    /// 「下一个」是反的，回着看代码的人按的就是这个键。
+    ///
+    /// 前面再没有问题了就同样把话说清楚。
+    ///
+    /// 返回有没有跳到。
+    pub(crate) fn goto_the_previous_problem(&mut self) -> bool {
+        self.goto_the_problem(false)
+    }
+
+    /// 跳到一个方向上的那条问题。
+    ///
+    /// 方向是键给出来的：「下一个」是光标后面最近的那条，「上一个」是光标
+    /// 前面最近的那条。两条路走的是同一个办法——先把问题按它在文件里的位
+    /// 置排好，再从光标那里往一个方向上找第一条。
+    ///
+    /// 服务器给的是行和列，编辑器数的是字节，换算在 `lsp::offset_of` 里做，
+    /// 和别处问服务器的那些地方用的是同一个换算。
+    fn goto_the_problem(&mut self, forwards: bool) -> bool {
+        let Some(uri) = self.uri_of_the_open_file() else {
+            self.status = Some("没有打开的文件".to_owned());
+            return false;
+        };
+        let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
+        let problems = self.the_problems_of_the_file(&uri);
+        // 「下一个」是还没有结束的那一条里最早的一条，「上一个」是已经在光标
+        // 之前结束的那一条里最晚的一条。跳完以后光标落在那条问题的末尾，
+        // 再按同一个键就跳到它后面去了。
+        let found = if forwards {
+            problems.iter().find(|(_, end, _)| *end > caret)
+        } else {
+            problems.iter().rev().find(|(_, end, _)| *end < caret)
+        };
+        let Some((start, end, line)) = found.copied() else {
+            self.status = Some(if forwards {
+                "没有下一个问题了".to_owned()
+            } else {
+                "没有上一个问题了".to_owned()
+            });
+            return false;
+        };
+        // 问题的那一段被选中：光标落在里面，服务器说的是哪一处就看得见。
+        self.panes[front_tab(&self.groups)]
+            .editor
+            .select_range(TextOffset(start), TextOffset(end));
+        self.status = Some(format!(
+            "跳到{}问题：第 {line} 行",
+            if forwards { "下一个" } else { "上一个" }
+        ));
+        true
+    }
+
+    /// 这个文件的问题，按它们在文件里的位置排好。
+    ///
+    /// 服务器给的地方是行和列，编辑器数的是字节：换算在 `lsp::offset_of` 里
+    /// 做，和别处问服务器的那些地方用的是同一个换算。
+    ///
+    /// 排好序是有用的：服务器可以按任何顺序说这些问题，而人是要按文件里的
+    /// 顺序一条一条走过去的。
+    ///
+    /// 地方不在这个文件里的问题不算数——那是别的文件的事。
+    fn the_problems_of_the_file(&self, uri: &str) -> Vec<(usize, usize, usize)> {
+        let pane = &self.panes[front_tab(&self.groups)];
+        let buffer = pane.editor.buffer();
+        let lines = buffer.line_count();
+        let mut problems = Vec::new();
+        for diagnostic in self.language_state.diagnostics.get(uri).into_iter().flatten() {
+            if diagnostic.range.start.line as usize >= lines
+                || diagnostic.range.end.line as usize >= lines
+            {
+                continue;
+            }
+            let Some(start) = lsp::offset_of(buffer, diagnostic.range.start) else {
+                continue;
+            };
+            let Some(end) = lsp::offset_of(buffer, diagnostic.range.end) else {
+                continue;
+            };
+            problems.push((start, end, diagnostic.range.start.line as usize + 1));
+        }
+        problems.sort_by_key(|(start, end, _)| (*start, *end));
+        problems
     }
 
     /// Collects what the language server has said.
@@ -2113,9 +2253,46 @@ impl NativeApplication {
     ///
     /// The answer comes later: the window collects it and opens the list of
     /// the things the server offers.
+    ///
+    /// This is the question that is not split: every kind of the things the
+    /// server has to say is asked for, and the list holds all of them.
     pub(crate) fn request_code_action(&mut self) {
+        self.request_the_code_actions_of(TheKindOfAction::Everything);
+    }
+
+    /// Asks the server for the quick fixes of the place of the caret.
+    ///
+    /// A quick fix is the small repair of one mistake: "add the missing
+    /// import", "change this type". VS Code asks for it with Ctrl+..
+    ///
+    /// It is asked for on its own, apart from the refactorings: the list the
+    /// person picks from then holds only the quick fixes, and not the bigger
+    /// things that change the code around it.
+    pub(crate) fn request_the_quick_fix(&mut self) {
+        self.request_the_code_actions_of(TheKindOfAction::QuickFix);
+    }
+
+    /// Asks the server for the refactorings of the place of the caret.
+    ///
+    /// A refactoring is the bigger change of the shape of the code: "pull
+    /// this into a function", "rename this everywhere". VS Code asks for it
+    /// with Ctrl+Shift+R.
+    ///
+    /// It is asked for on its own, apart from the quick fixes, for the same
+    /// reason: the list holds what was asked for and nothing else.
+    pub(crate) fn request_the_refactor(&mut self) {
+        self.request_the_code_actions_of(TheKindOfAction::Refactor);
+    }
+
+    /// Asks the server what it offers to do about the place of the caret,
+    /// and asks only for one kind of the things.
+    ///
+    /// The three ways in are one way: the kinds are the list that goes into
+    /// the request (the `only` of the protocol), and a server is free to
+    /// answer with the things of those kinds only.
+    fn request_the_code_actions_of(&mut self, kind: TheKindOfAction) {
         let Some(uri) = self.panes[front_tab(&self.groups)].document_uri.clone() else {
-            self.status = Some("这个文件没有语言服务器，代码操作不了".to_owned());
+            self.status = Some(format!("这个文件没有语言服务器，{}不了", kind.the_name()));
             return;
         };
         let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
@@ -2125,13 +2302,13 @@ impl NativeApplication {
                 && diagnostic.range.end.line >= range.start.line)
             .cloned()
             .collect();
-        let outcome = self.language_state.server
-            .as_ref()
-            .map(|server| server.request_code_action(&uri, range, &diagnostics, &THE_KINDS));
+        let outcome = self.language_state.server.as_ref().map(|server| {
+            server.request_code_action(&uri, range, &diagnostics, kind.the_kinds())
+        });
         match outcome {
             Some(Ok(())) => {
-                // The file the operations are about, and the version of its
-                // text: the list may be picked much later.
+                // 这些操作是关于哪个文件的，和那个文件当时是第几版：单子上的
+                // 东西可能过很久才被选中。
                 self.language_state.action_target = Some((
                     uri,
                     self.panes[front_tab(&self.groups)].editor.version(),
@@ -2140,9 +2317,9 @@ impl NativeApplication {
             }
             Some(Err(error)) => {
                 tracing::warn!("could not ask the server for code actions: {error}");
-                self.status = Some(format!("代码操作请求失败：{error}"));
+                self.status = Some(format!("{}请求失败：{error}", kind.the_name()));
             }
-            None => self.status = Some("没有语言服务器，代码操作不了".to_owned()),
+            None => self.status = Some(format!("没有语言服务器，{}不了", kind.the_name())),
         }
     }
 

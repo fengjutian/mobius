@@ -201,7 +201,7 @@ use codeweaver_workspace::{
     index::SymbolIndex,
 };
 use codeweaver_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
-use code_action::{ActionPopup, THE_KINDS};
+use code_action::{ActionPopup, THE_KINDS, THE_QUICK_FIX_KINDS, THE_REFACTOR_KINDS};
 use command::CommandBox;
 use command_palette::{CommandPalette, PaletteCommand};
 use commands::{CommandRegistry, Keybinding, Context as CommandContext, When};

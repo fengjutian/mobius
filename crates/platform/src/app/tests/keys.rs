@@ -244,3 +244,62 @@ fn ctrl_g_asks_for_the_line_to_go_to() {
         .expect("the box of the line is open");
     assert_eq!(panel.mode(), quick_open::Mode::Line);
 }
+
+
+#[test]
+fn the_keys_of_the_second_round_are_the_keys_of_vs_code() {
+    let path = scratch("second-round-keys.txt");
+    fs::write(&path, "one\n").unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+
+    // F10 is the single stepping and F8 goes from one problem to the next.
+    // The two of them are not the same key in VS Code either, and the hands
+    // that know VS Code reach for F10 when they mean to step over.
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F10)).as_deref(),
+        Some("debug.stepOver")
+    );
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F8)).as_deref(),
+        Some("editor.nextProblem")
+    );
+
+    // The quick fix and the refactoring have a key each.
+    app.modifiers = ModifiersState::CONTROL;
+    assert_eq!(
+        app.command_of_the_key(&character(".")).as_deref(),
+        Some("editor.quickFix")
+    );
+    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    assert_eq!(
+        app.command_of_the_key(&character("r")).as_deref(),
+        Some("editor.refactor")
+    );
+
+    // The two keys that take a word away.
+    app.modifiers = ModifiersState::CONTROL;
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::Backspace)).as_deref(),
+        Some("editor.deleteWordLeft")
+    );
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::Delete)).as_deref(),
+        Some("editor.deleteWordRight")
+    );
+
+    // Ctrl+F2 changes every place the word is in at once.
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F2)).as_deref(),
+        Some("editor.changeAll")
+    );
+}
+
+
+#[test]
+fn the_folder_that_leaves_the_workspace_has_no_key_of_its_own() {
+    let registry = commands::default_registry();
+    let remove = registry
+        .get("workspace.removeFolder")
+        .expect("the command is in the table");
+    assert_eq!(remove.key_text(), None, "the key is the one of the refactoring");
+}

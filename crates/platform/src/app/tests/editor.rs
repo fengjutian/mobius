@@ -716,6 +716,65 @@ fn the_word_cursor_takes_the_next_place_of_the_same_word() {
 
 
 #[test]
+fn the_word_on_the_left_of_the_caret_goes_away_with_the_control_key_and_the_backspace() {
+    let mut app = app_with_body("one two");
+    // The caret is behind the space that follows the first word.
+    app.pane_mut().editor.set_carets(&[TextOffset(4)]);
+    app.modifiers = ModifiersState::CONTROL;
+
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::Backspace)));
+    assert_eq!(app.editor().text(), "two", "the word and the space are gone");
+}
+
+
+#[test]
+fn two_spaces_before_the_caret_are_the_ones_that_go_away() {
+    let mut app = app_with_body("one  two");
+    // The caret is behind the two spaces.
+    app.pane_mut().editor.set_carets(&[TextOffset(5)]);
+    app.modifiers = ModifiersState::CONTROL;
+
+    // Two spaces are not a word: only the spaces are taken away, and the
+    // words on both sides of them stay where they are.
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::Backspace)));
+    assert_eq!(app.editor().text(), "onetwo", "only the spaces are gone");
+}
+
+
+#[test]
+fn the_word_on_the_right_of_the_caret_goes_away_with_the_control_key_and_the_delete() {
+    let mut app = app_with_body("one two");
+    app.pane_mut().editor.set_carets(&[TextOffset(0)]);
+    app.modifiers = ModifiersState::CONTROL;
+
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::Delete)));
+    assert_eq!(app.editor().text(), " two", "the word is gone");
+}
+
+
+#[test]
+fn every_place_of_the_word_is_picked_at_once() {
+    let mut app = app_with_body("one two one two one");
+    app.pane_mut().editor.set_carets(&[TextOffset(5)]);
+    app.modifiers = ModifiersState::CONTROL;
+
+    // Ctrl+F2: the word under the caret is picked everywhere it is, and
+    // the change that is typed afterwards reaches all of those places.
+    assert!(app.run_the_command_of_the_key(&named(NamedKey::F2)));
+    let buffer = app.editor().buffer();
+    let places: Vec<_> = app
+        .editor()
+        .selections()
+        .iter()
+        .map(|selection| selection.range(buffer))
+        .collect();
+    assert_eq!(places.len(), 2, "the word is in two places");
+    assert_eq!(places[0], TextOffset(4)..TextOffset(7));
+    assert_eq!(places[1], TextOffset(12)..TextOffset(15));
+}
+
+
+#[test]
 fn the_word_cursor_says_when_there_is_no_next_one() {
     let mut app = app_with_body("one two");
     app.pane_mut().editor.set_carets(&[TextOffset(1)]);

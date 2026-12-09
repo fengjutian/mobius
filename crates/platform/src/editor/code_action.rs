@@ -33,6 +33,19 @@ const PADDING: f32 = 6.0;
 /// fixes and gets them.
 pub const THE_KINDS: [&str; 3] = ["quickfix", "refactor", "source"];
 
+/// The kinds of the quick fixes.
+///
+/// The quick fix is asked for on its own: the list that comes back then holds
+/// only the small repairs, and not the bigger things that change the code
+/// around it.
+pub const THE_QUICK_FIX_KINDS: [&str; 1] = ["quickfix"];
+
+/// The kinds of the refactorings.
+///
+/// The refactoring is asked for on its own, for the same reason the quick
+/// fix is.
+pub const THE_REFACTOR_KINDS: [&str; 1] = ["refactor"];
+
 /// The things the server offers, and the one that is picked.
 pub struct ActionPopup {
     actions: Vec<CodeAction>,

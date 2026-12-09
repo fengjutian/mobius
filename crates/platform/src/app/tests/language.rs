@@ -1,6 +1,25 @@
 use super::*;
 
 
+/// A problem the server found, in the words of the protocol.
+///
+/// The place is a line and two columns in it, the way the server says it.
+fn a_problem(line: u32, from: u32, to: u32) -> codeweaver_lsp::protocol::Diagnostic {
+    codeweaver_lsp::protocol::Diagnostic {
+        range: codeweaver_lsp::protocol::Range {
+            start: codeweaver_lsp::protocol::Position::new(line, from),
+            end: codeweaver_lsp::protocol::Position::new(line, to),
+        },
+        severity: Some(codeweaver_lsp::protocol::DiagnosticSeverity::Error),
+        message: "这里不对".to_owned(),
+        source: None,
+        code: None,
+        tags: None,
+        related_information: None,
+    }
+}
+
+
 #[test]
 fn the_model_of_the_line_completion_is_named_in_the_status_line_when_it_changes() {
     let directory = scratch_dir("ai-endpoint-status");
@@ -1060,14 +1079,14 @@ fn the_keys_of_vs_code_are_the_keys_of_this_editor() {
         app.command_of_the_key(&named(NamedKey::Enter)),
         Some("editor.insertLineBelow".to_owned())
     );
-    // The keys of the debugger: F5 goes on, F8 goes over, F11 goes in.
+    // The keys of the debugger: F5 goes on, F10 goes over, F11 goes in.
     app.modifiers = ModifiersState::default();
     assert_eq!(
         app.command_of_the_key(&named(NamedKey::F5)),
         Some("debug.start".to_owned())
     );
     assert_eq!(
-        app.command_of_the_key(&named(NamedKey::F8)),
+        app.command_of_the_key(&named(NamedKey::F10)),
         Some("debug.stepOver".to_owned())
     );
     assert_eq!(
@@ -1084,4 +1103,147 @@ fn the_keys_of_vs_code_are_the_keys_of_this_editor() {
         app.command_of_the_key(&named(NamedKey::F5)),
         Some("debug.stop".to_owned())
     );
+    // F8 goes to the next problem, the way it does in VS Code.
+    app.modifiers = ModifiersState::default();
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F8)),
+        Some("editor.nextProblem".to_owned())
+    );
+    app.modifiers = ModifiersState::SHIFT;
+    assert_eq!(
+        app.command_of_the_key(&named(NamedKey::F8)),
+        Some("editor.previousProblem".to_owned())
+    );
+}
+
+
+#[test]
+fn a_file_without_problems_has_no_next_problem() {
+    let path = scratch("problems-none.rs");
+    fs::write(&path, "fn main() {}\n").unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+
+    assert!(!app.goto_the_next_problem(), "there is no problem to jump to");
+    let said = app.status.clone().expect("the editor said something");
+    assert!(
+        said.contains("没有下一个问题"),
+        "the editor has to say that there is no problem to jump to, got {said}"
+    );
+    assert!(!app.goto_the_previous_problem(), "there is no problem to jump to");
+    let said = app.status.clone().expect("the editor said something");
+    assert!(
+        said.contains("没有上一个问题"),
+        "the editor has to say that there is no problem to jump to, got {said}"
+    );
+}
+
+
+#[test]
+fn the_next_problem_is_the_one_the_server_said_about() {
+    let path = scratch("problems-next.rs");
+    fs::write(&path, "fn first() {}\nfn second() {}\n").unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+    let uri = app.uri_of_the_open_file().expect("the file has an address");
+    // The server says that the second line is wrong.
+    app.language_state
+        .diagnostics
+        .insert(uri, vec![a_problem(1, 3, 9)]);
+
+    assert!(app.goto_the_next_problem(), "the problem is there to jump to");
+
+    // The range of the problem is the one that is picked: the text the
+    // server talked about is the text that is selected.
+    let selection = app.editor().selection().range(app.editor().buffer());
+    let picked = app.editor().buffer().slice(selection.clone());
+    assert_eq!(picked, "second", "the part the server talked about is selected");
+    let caret = app.editor().caret().0;
+    assert!(
+        caret >= selection.start.0 && caret <= selection.end.0,
+        "the caret is on the problem, got {caret}"
+    );
+    let said = app.status.clone().expect("the editor said something");
+    assert!(
+        said.contains("第 2 行"),
+        "the editor says which line it jumped to, got {said}"
+    );
+}
+
+
+#[test]
+fn the_previous_problem_is_the_one_before_the_caret() {
+    let path = scratch("problems-previous.rs");
+    fs::write(&path, "fn first() {}\nfn second() {}\n").unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+    let uri = app.uri_of_the_open_file().expect("the file has an address");
+    app.language_state
+        .diagnostics
+        .insert(uri, vec![a_problem(0, 3, 8), a_problem(1, 3, 9)]);
+    // The caret is at the end of the file: the problem before it is the one
+    // on the second line.
+    let end = app.editor().buffer().len().0;
+    app.editor_mut().set_carets(&[TextOffset(end)]);
+
+    assert!(
+        app.goto_the_previous_problem(),
+        "there is a problem before the caret"
+    );
+    let selection = app.editor().selection().range(app.editor().buffer());
+    let picked = app.editor().buffer().slice(selection.clone());
+    assert_eq!(
+        picked, "second",
+        "the problem before the caret is the one on the second line"
+    );
+
+    // The one before that is the problem on the first line: the way back is
+    // the way back.
+    assert!(
+        app.goto_the_previous_problem(),
+        "there is a problem before that one too"
+    );
+    let selection = app.editor().selection().range(app.editor().buffer());
+    let picked = app.editor().buffer().slice(selection.clone());
+    assert_eq!(
+        picked, "first",
+        "the way back goes to the earlier problem"
+    );
+}
+
+
+#[test]
+fn the_quick_fix_and_the_refactoring_are_asked_for_apart() {
+    use crate::app_language::TheKindOfAction;
+
+    // The list that goes into the request is the list of the kinds: the
+    // quick fix asks for the quick fixes only, and the refactoring for the
+    // refactorings only.
+    assert_eq!(
+        TheKindOfAction::QuickFix.the_kinds(),
+        &["quickfix"][..],
+        "the quick fix asks for the quick fixes only"
+    );
+    assert_eq!(
+        TheKindOfAction::Refactor.the_kinds(),
+        &["refactor"][..],
+        "the refactoring asks for the refactorings only"
+    );
+    assert_ne!(
+        TheKindOfAction::QuickFix.the_kinds(),
+        TheKindOfAction::Refactor.the_kinds(),
+        "the two keys of VS Code ask two different questions"
+    );
+    assert_eq!(
+        TheKindOfAction::Everything.the_kinds(),
+        &THE_KINDS[..],
+        "the question that is not split asks for everything"
+    );
+
+    // The two keys say which one of them they are, even when there is no
+    // server to ask: the person has to know what did not work.
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.request_the_quick_fix();
+    let said = app.status.clone().expect("the editor said something");
+    assert!(said.contains("快速修复"), "got {said}");
+    app.request_the_refactor();
+    let said = app.status.clone().expect("the editor said something");
+    assert!(said.contains("重构"), "got {said}");
 }

@@ -374,6 +374,127 @@ impl Editor {
         self.replace_ranges(ranges, "")
     }
 
+    /// 删掉光标左边的那一个词。
+    ///
+    /// VS Code 的 Ctrl+Backspace 是这么做的：光标左边紧挨着的那一串空白先被
+    /// 吃掉。一串空白有两个以上的时候，光标就站在空白里，删掉的是那串空白，
+    /// 词留在原地；空白只有一个的时候，它不够吃，词跟它一起走。
+    ///
+    /// 空白不算词的一部分，所以词和光标之间的那点空白是跟着词一起走的；光标
+    /// 站在词中间的时候，删掉的是词的前半截。
+    ///
+    /// 词是字母、数字和下划线连起来的东西；标点这些自己是一个词。这一行左
+    /// 边没有词的时候，它接到上一行后面去，VS Code 也是这么做的。
+    ///
+    /// 每一个光标都删自己那一段，整件事是文本的一次变化：一次撤销就把它们
+    /// 全拿回来。
+    pub fn delete_word_left(&mut self) -> Result<(), ApplyError> {
+        let ranges = self
+            .selections
+            .iter()
+            .map(|selection| self.the_range_to_delete_on_the_left(selection))
+            .collect();
+        self.replace_ranges(ranges, "")
+    }
+
+    /// 删掉光标右边的那一个词。
+    ///
+    /// VS Code 的 Ctrl+Delete 是这么做的：光标右边紧挨着的那一串空白先被吃
+    /// 掉，删到下一个词的开头；光标右边是词的时候，删掉的是那一个词。
+    ///
+    /// 空白不算词的一部分，所以光标站在词中间的时候，删掉的是词剩下的那一
+    /// 半；光标站在词后面的时候，删掉的是空白，词还在。
+    ///
+    /// 这一行右边没有词的时候，下一行接上来，接到下一个词的开头；文件的最
+    /// 后面没有东西可删。
+    ///
+    /// 每一个光标都删自己那一段，整件事是文本的一次变化：一次撤销就把它们
+    /// 全拿回来。
+    pub fn delete_word_right(&mut self) -> Result<(), ApplyError> {
+        let ranges = self
+            .selections
+            .iter()
+            .map(|selection| self.the_range_to_delete_on_the_right(selection))
+            .collect();
+        self.replace_ranges(ranges, "")
+    }
+
+    /// 光标左边的那一段是要删掉的哪儿。
+    ///
+    /// 选区不是空的时候删的是选区：词在选区里面的时候，先把选区拿掉。
+    fn the_range_to_delete_on_the_left(&self, selection: &Selection) -> Range<TextOffset> {
+        let range = selection.range(&self.buffer);
+        if !range.is_empty() {
+            return range;
+        }
+        let caret = selection.head(&self.buffer);
+        let line = self.buffer.line_of_offset(caret.0);
+        let line_range = self.buffer.line_range(line);
+        let text = self.buffer.line_text(line);
+        let column = caret.0 - line_range.start.0;
+
+        // 光标左边紧挨着的那一串空白：有两个以上的时候先把空白吃掉，词留在
+        // 原地。这是 VS Code 的空白启发式。
+        let spaces = the_start_of_the_spaces_on_the_left(&text, column);
+        if column - spaces >= 2 {
+            return TextOffset(line_range.start.0 + spaces)..caret;
+        }
+
+        if let Some(start) = the_start_of_the_word_on_the_left(&text, column) {
+            return TextOffset(line_range.start.0 + start)..caret;
+        }
+
+        // 这一行左边没有词：光标不在行首的时候，删掉的是这一行前面的空白；
+        // 在行首的时候，这一行接到上一行后面去。
+        if column > 0 {
+            return line_range.start..caret;
+        }
+        if line == 0 {
+            // 文件的开头，左边没有东西可以删。
+            return caret..caret;
+        }
+        let previous = self.buffer.line_range(line - 1);
+        previous.end..caret
+    }
+
+    /// 光标右边的那一段是要删掉的哪儿。
+    fn the_range_to_delete_on_the_right(&self, selection: &Selection) -> Range<TextOffset> {
+        let range = selection.range(&self.buffer);
+        if !range.is_empty() {
+            return range;
+        }
+        let caret = selection.head(&self.buffer);
+        let line = self.buffer.line_of_offset(caret.0);
+        let line_range = self.buffer.line_range(line);
+        let text = self.buffer.line_text(line);
+        let column = caret.0 - line_range.start.0;
+
+        // 文件的最后面：右边没有东西了。
+        if line + 1 == self.buffer.line_count() && column == text.len() {
+            return caret..caret;
+        }
+
+        // 光标右边紧挨着的那一串空白先被吃掉，删到下一个词的开头。
+        let spaces = the_end_of_the_spaces_on_the_right(&text, column);
+        if spaces > column {
+            return caret..TextOffset(line_range.start.0 + spaces);
+        }
+
+        if column < text.len() {
+            // 右边有词：删掉它。光标站在词的中间的时候，删掉的是词剩下的那
+            // 一半。
+            let end = the_end_of_the_word_on_the_right(&text, column)
+                .expect("there is a word on the right of the caret");
+            return caret..TextOffset(line_range.start.0 + end);
+        }
+
+        // 行尾：下一行接上来，接到下一个词的开头。
+        let next = self.buffer.line_range(line + 1);
+        let next_text = self.buffer.line_text(line + 1);
+        let spaces = the_end_of_the_spaces_on_the_right(&next_text, 0);
+        caret..TextOffset(next.start.0 + spaces)
+    }
+
     /// 在光标所在的那一行下面插一行。
     ///
     /// VS Code 的做法是：在那一行的末尾按一次回车。文字不被切开——光标前面的
@@ -1202,6 +1323,103 @@ fn covers_same_text(a: &Range<TextOffset>, b: &Range<TextOffset>) -> bool {
     range.start <= point && point <= range.end
 }
 
+/// 空白只有空格和制表符。
+///
+/// VS Code 也是这么认空白的：换行是行和行之间的事，不是一行里的空白。
+fn is_a_space(ch: char) -> bool {
+    ch == ' ' || ch == '\t'
+}
+
+/// 词是字母、数字和下划线连起来的东西。
+///
+/// 标点这些不算词：它们自己是一个词。
+fn is_a_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+/// 光标左边那一串空白是从哪儿开始的。
+///
+/// 光标紧挨着的空白是一串：从光标那里往回数，数到第一个不是空白的地方。
+/// 光标左边不是空白的时候，就是光标自己。
+fn the_start_of_the_spaces_on_the_left(line: &str, caret: usize) -> usize {
+    let mut start = caret;
+    while start > 0 {
+        let Some(ch) = line[..start].chars().next_back() else {
+            break;
+        };
+        if !is_a_space(ch) {
+            break;
+        }
+        start -= ch.len_utf8();
+    }
+    start
+}
+
+/// 光标右边那一串空白是到哪儿为止的。
+fn the_end_of_the_spaces_on_the_right(line: &str, caret: usize) -> usize {
+    let mut end = caret;
+    let Some(rest) = line.get(caret..) else {
+        return end;
+    };
+    for ch in rest.chars() {
+        if !is_a_space(ch) {
+            break;
+        }
+        end += ch.len_utf8();
+    }
+    end
+}
+
+/// 光标左边那一个词是从哪儿开始的。
+///
+/// 光标和词之间的空白先跳过去：空白不算词的一部分，它站在词和光标中间，
+/// 删的时候跟着词一起走。
+///
+/// 左边只有空白的时候没有词。
+fn the_start_of_the_word_on_the_left(line: &str, caret: usize) -> Option<usize> {
+    let index = the_start_of_the_spaces_on_the_left(line, caret);
+    if index == 0 {
+        return None;
+    }
+    let ch = line[..index].chars().next_back()?;
+    if !is_a_word_char(ch) {
+        // 标点这些自己是一个词。
+        return Some(index - ch.len_utf8());
+    }
+    // 一个词是字母、数字和下划线连起来的东西。
+    let mut start = index;
+    while start > 0 {
+        let Some(ch) = line[..start].chars().next_back() else {
+            break;
+        };
+        if !is_a_word_char(ch) {
+            break;
+        }
+        start -= ch.len_utf8();
+    }
+    Some(start)
+}
+
+/// 光标右边那一个词是到哪儿为止的。
+///
+/// 光标右边是空白的时候没有词：空白先被吃掉了，到这里来的都是词或者标点。
+fn the_end_of_the_word_on_the_right(line: &str, caret: usize) -> Option<usize> {
+    let rest = line.get(caret..)?;
+    let ch = rest.chars().next()?;
+    if !is_a_word_char(ch) {
+        // 标点这些自己是一个词。
+        return Some(caret + ch.len_utf8());
+    }
+    let mut end = caret;
+    for ch in rest.chars() {
+        if !is_a_word_char(ch) {
+            break;
+        }
+        end += ch.len_utf8();
+    }
+    Some(end)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1914,5 +2132,149 @@ mod tests {
             .expect("the carets go in");
         editor.insert("!").expect("the text goes in");
         assert_eq!(editor.text(), "one!\ntwo!");
+    }
+
+    #[test]
+    fn the_word_before_the_caret_goes_away() {
+        let mut editor = editor_with("one two", 7);
+        editor.delete_word_left().expect("the word goes away");
+        assert_eq!(editor.text(), "one ");
+        assert_eq!(editor.caret(), TextOffset(4));
+    }
+
+    #[test]
+    fn the_space_right_before_the_caret_goes_with_the_word() {
+        // One space is not enough to eat on its own, so the word goes with it.
+        let mut editor = editor_with("one two", 4);
+        editor.delete_word_left().expect("the word goes away");
+        assert_eq!(editor.text(), "two");
+        assert_eq!(editor.caret(), TextOffset(0));
+    }
+
+    #[test]
+    fn a_run_of_spaces_right_before_the_caret_goes_instead_of_the_word() {
+        // Two spaces are enough: the whitespace is eaten and both words stay.
+        let mut editor = editor_with("one  two", 5);
+        editor.delete_word_left().expect("the spaces go away");
+        assert_eq!(editor.text(), "onetwo");
+        assert_eq!(editor.caret(), TextOffset(3));
+    }
+
+    #[test]
+    fn the_half_of_the_word_that_is_left_of_the_caret_goes_away() {
+        let mut editor = editor_with("one two", 2);
+        editor.delete_word_left().expect("the word goes away");
+        assert_eq!(editor.text(), "e two");
+        assert_eq!(editor.caret(), TextOffset(0));
+    }
+
+    #[test]
+    fn the_punctuation_at_the_end_of_a_word_is_a_word_of_its_own() {
+        // The full stop stands next to the caret, so it is the full stop that
+        // goes away and not the word in front of it.
+        let mut editor = editor_with("one.two", 4);
+        editor.delete_word_left().expect("the word goes away");
+        assert_eq!(editor.text(), "onetwo");
+        assert_eq!(editor.caret(), TextOffset(3));
+    }
+
+    #[test]
+    fn the_punctuation_does_not_go_with_the_word_before_it() {
+        let mut editor = editor_with("one.two", 3);
+        editor.delete_word_left().expect("the word goes away");
+        assert_eq!(editor.text(), ".two");
+        assert_eq!(editor.caret(), TextOffset(0));
+    }
+
+    #[test]
+    fn the_word_before_the_caret_goes_away_even_when_it_is_one_letter() {
+        let mut editor = editor_with("a bc", 1);
+        editor.delete_word_left().expect("the word goes away");
+        assert_eq!(editor.text(), " bc");
+        assert_eq!(editor.caret(), TextOffset(0));
+    }
+
+    #[test]
+    fn the_empty_line_is_joined_with_the_line_above_it() {
+        let mut editor = editor_with("one\n\ntwo", 4);
+        editor.delete_word_left().expect("the line goes away");
+        assert_eq!(editor.text(), "one\ntwo");
+        assert_eq!(editor.caret(), TextOffset(3));
+    }
+
+    #[test]
+    fn there_is_nothing_to_delete_at_the_start_of_the_text() {
+        let mut editor = editor_with("one two", 0);
+        editor.delete_word_left().expect("nothing happens");
+        assert_eq!(editor.text(), "one two");
+        assert_eq!(editor.caret(), TextOffset(0));
+    }
+
+    #[test]
+    fn the_word_after_the_caret_goes_away() {
+        let mut editor = editor_with("one two", 0);
+        editor.delete_word_right().expect("the word goes away");
+        assert_eq!(editor.text(), " two");
+        assert_eq!(editor.caret(), TextOffset(0));
+    }
+
+    #[test]
+    fn the_half_of_the_word_that_is_right_of_the_caret_goes_away() {
+        let mut editor = editor_with("one two", 2);
+        editor.delete_word_right().expect("the word goes away");
+        assert_eq!(editor.text(), "on two");
+        assert_eq!(editor.caret(), TextOffset(2));
+    }
+
+    #[test]
+    fn the_spaces_after_the_caret_go_instead_of_the_word() {
+        let mut editor = editor_with("one  two", 3);
+        editor.delete_word_right().expect("the spaces go away");
+        assert_eq!(editor.text(), "onetwo");
+        assert_eq!(editor.caret(), TextOffset(3));
+    }
+
+    #[test]
+    fn the_line_below_comes_up_when_there_is_no_word_to_the_right() {
+        let mut editor = editor_with("one\ntwo", 3);
+        editor.delete_word_right().expect("the line goes away");
+        assert_eq!(editor.text(), "onetwo");
+        assert_eq!(editor.caret(), TextOffset(3));
+    }
+
+    #[test]
+    fn there_is_nothing_to_delete_at_the_end_of_the_text() {
+        let mut editor = editor_with("one two", 7);
+        editor.delete_word_right().expect("nothing happens");
+        assert_eq!(editor.text(), "one two");
+        assert_eq!(editor.caret(), TextOffset(7));
+    }
+
+    #[test]
+    fn every_caret_deletes_the_word_of_its_own() {
+        let mut editor = Editor::new("one two three");
+        editor.set_selection_ranges(&[TextOffset(3)..TextOffset(3), TextOffset(7)..TextOffset(7)]);
+        editor.delete_word_left().expect("the words go away");
+        assert_eq!(editor.text(), "  three");
+        assert_eq!(editor.carets(), vec![TextOffset(0), TextOffset(1)]);
+    }
+
+    #[test]
+    fn every_caret_deletes_the_word_on_its_right() {
+        let mut editor = Editor::new("one two three");
+        editor.set_selection_ranges(&[TextOffset(0)..TextOffset(0), TextOffset(4)..TextOffset(4)]);
+        editor.delete_word_right().expect("the words go away");
+        assert_eq!(editor.text(), "  three");
+        assert_eq!(editor.carets(), vec![TextOffset(0), TextOffset(1)]);
+    }
+
+    #[test]
+    fn the_words_of_all_the_carets_are_one_step_of_the_undo_history() {
+        let mut editor = Editor::new("one two three");
+        editor.set_selection_ranges(&[TextOffset(3)..TextOffset(3), TextOffset(7)..TextOffset(7)]);
+        editor.delete_word_left().expect("the words go away");
+        editor.undo().expect("the undo goes through");
+        assert_eq!(editor.text(), "one two three");
+        assert!(!editor.can_undo(), "the whole edit was undone at once");
     }
 }

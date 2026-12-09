@@ -183,16 +183,24 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 | # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|
 | K-1 | **F8 键位与 VS Code 相反** | 上一批把「单步跳过」放在 F8。VS Code 的单步跳过是 **F10**；**F8 是「跳到下一个问题」** | ✅ 「单步跳过」改到 **F10**，F8 让给 K-2。调试的单步键现在与 VS Code 一致：F5 开始也是继续、F10 跳过、F11 进去、Shift+F11 出来、Shift+F5 结束 | `vs/workbench/contrib/debug/browser/debugCommands.ts:504` |
-| K-2 | **没有「跳到下一个/上一个问题」** | 命令表里没有这一对命令；问题面板能看见问题，却没法从一个跳到下一个 | ✅ **F8 / Shift+F8** 在当前文件的问题之间走：光标落在问题的那一段上，问题面板里的那一条跟着亮。没有下一条问题时，把实情说出来，不假装跳了 | `vs/editor/contrib/gotoError/browser/gotoError.ts:249` |
+| K-2 | **没有「跳到下一个/上一个问题」** | 命令表里没有这一对命令；问题面板能看见问题，却没法从一个跳到下一个 | ✅ **F8 / Shift+F8** 在当前文件的问题之间走：光标落在问题的那一段上（那一段被选中），状态栏说跳到了第几行。诊断的行/列用 `services/lsp.rs` 的 `offset_of` 换算成字节偏移。**不回绕**：走到头就没有了，编辑器把实情说出来，不假装跳了 | `vs/editor/contrib/gotoError/browser/gotoError.ts:249` |
 | K-3 | **快速修复没有键** | `editor.quickFix` 是一条**无键**命令，只在命令面板和右键菜单里 | ✅ **Ctrl+.**（VS Code 的 `editor.action.quickFix` 用的就是这个键） | `vs/editor/contrib/codeAction/browser/codeActionCommands.ts:80` |
 | K-4 | **重构与快速修复混在一起** | `editor.quickFix` 与 `editor.codeAction` 问的是同一样东西：三种类（quickfix / refactor / source）一次全问，列出来的单子里得自己找 | ✅ 拆开：**Ctrl+.** 只问 `quickfix`（把这一行修好），**Ctrl+Shift+R** 只问 `refactor`（把周围的代码改掉）；Alt+Enter 仍旧是三类全列出来 | `codeActionCommands.ts:142` |
-| K-5 | **不能删掉一个词** | 命令表里没有这一对命令；写错半个词只能按方向键一个字一个字地退 | ✅ **Ctrl+Backspace** 删掉光标左边那个词（连着它后面的空白），**Ctrl+Delete** 删掉右边那个。空白怎么处理照 VS Code 的启发式：光标紧挨着空白时，空白先被吃掉 | `vs/editor/contrib/wordOperations/browser/wordOperations.ts:423` |
+| K-5 | **不能删掉一个词** | 命令表里没有这一对命令；写错半个词只能按方向键一个字一个字地退 | ✅ **Ctrl+Backspace** 删掉光标左边那个词（连着它后面的空白），**Ctrl+Delete** 删掉右边那个。空白怎么处理照 VS Code 的启发式（`cursorWordOperations.ts:413`）：光标左边紧挨着**两个以上**空白时只删空白，词留在原地；只有一个空白时它不够吃，空白跟词一起走 | `vs/editor/contrib/wordOperations/browser/wordOperations.ts:423` |
 | K-6 | **不能一次改掉所有同名的地方** | Ctrl+D 是一次一处地加光标，按到底还得一个一个来 | ✅ **Ctrl+F2** 把光标下那个词的**每一处**都选中，之后打的那个字同时落到所有地方 | `vs/editor/contrib/multicursor/browser/multicursor.ts:832` |
 | K-7 | **Ctrl+Shift+R 被占着** | `workspace.removeFolder`（把文件夹拿出工作区）占着这个键 | ✅ 让给「重构…」。把文件夹拿出工作区改成**无键命令**——VS Code 里它本来也没有键 | VS Code 的默认键位 |
 
 > 这一批的取舍：**F8 在 VS Code 里是「在文件之间找问题」**，本编辑器现在只在**当前
 > 文件**里走（本编辑器只为打开着的文件记着诊断）。这是有意留下的差距，不是漏做：
 > 跨文件去找问题要先有「所有打开文件的诊断」这一层，而问题面板现在只画当前文件。
+
+> 这一批的第二处取舍：**「词」的定义没有照抄 VS Code**。VS Code 用的是一张
+> ASCII 的分隔符表（`` `~!@#$%^&*()-=+[{]}\\|;:'",.<>/? ``），表里没有中文的标点，
+> 所以在 VS Code 里 `你好，世界。` 是**一整个词**。本编辑器的删词用的是「字母、
+> 数字、下划线连起来的东西」，于是 `你好` 和 `世界` 是两个词——这跟本编辑器
+> **已有的** Ctrl+D（加下一个同样的词）和 F2（重命名）是一套的（那两个走的是
+> `editor/rename.rs` 的 `word_at_caret`），三处对同一个词的说法是一致的。代价是
+> 与 VS Code 不一致，收益是中文里按词删、按词改是对的。
 
 ---
 

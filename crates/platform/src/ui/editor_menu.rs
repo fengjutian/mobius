@@ -76,7 +76,10 @@ impl Action {
             Self::FindReferences => "editor.findReferences",
             Self::Rename => "editor.rename",
             Self::QuickFix => "editor.quickFix",
-            Self::Refactor => "editor.codeAction",
+            // The menu asks for the refactorings and not for everything the
+            // server offers: the quick fix above is the small thing, this is
+            // the bigger one that changes the code around the caret.
+            Self::Refactor => "editor.refactor",
             Self::OpenWith => "editor.openWith",
         }
     }
