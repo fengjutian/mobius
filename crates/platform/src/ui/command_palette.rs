@@ -13,20 +13,13 @@ use winit::keyboard::{Key, NamedKey};
 
 use crate::commands::{Command, CommandRegistry, Context};
 use crate::i18n::{self, Translator};
+use crate::picker_layout::{self, HEADER_HEIGHT, ITEM_HEIGHT, PADDING, VISIBLE};
 use crate::rename::RenameBox;
 use crate::theme::Palette;
 use crate::when::ContextKeys;
 
 /// The width of the panel.
 const WIDTH: f32 = 640.0;
-/// The height of one command of the list.
-const ITEM_HEIGHT: f32 = 24.0;
-/// How many commands are shown at once.
-const VISIBLE: usize = 10;
-/// The padding around the list.
-const PADDING: f32 = 8.0;
-/// The height of the line the text is written in.
-const HEADER_HEIGHT: f32 = 36.0;
 
 /// What the panel wants the editor to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,18 +129,8 @@ impl CommandPalette {
     }
 
     pub fn command_at(&self, point: Point, viewport: Rect) -> Option<&Command> {
-        let panel = panel_rect(viewport, self.shown.len());
-        if !panel.contains(point) {
-            return None;
-        }
-        let y = point.y - panel.origin.y - PADDING - HEADER_HEIGHT;
-        if y < 0.0 {
-            return None;
-        }
-        let row = (y / ITEM_HEIGHT) as usize;
-        if row >= VISIBLE {
-            return None;
-        }
+        let count = self.shown.len();
+        let row = picker_layout::row_at(picker_layout::panel_rect(viewport, WIDTH, count), count, point)?;
         let entry = self.rows.get(*self.shown.get(row)?)?;
         entry.enabled.then_some(&entry.command)
     }
@@ -322,17 +305,6 @@ impl CommandPalette {
     }
 }
 
-fn panel_rect(viewport: Rect, rows: usize) -> Rect {
-    let width = WIDTH.min(viewport.size.width - 40.0).max(200.0).min(viewport.size.width);
-    let height = HEADER_HEIGHT + rows.min(VISIBLE) as f32 * ITEM_HEIGHT + PADDING * 2.0;
-    Rect::new(
-        viewport.origin.x + (viewport.size.width - width) / 2.0,
-        viewport.origin.y + 32.0,
-        width,
-        height,
-    )
-}
-
 /// Draws the panel over the window.
 ///
 /// The panel covers the window: it is what the person is looking at, and the
@@ -348,7 +320,7 @@ pub fn draw(
     scene.push_quad(viewport, theme.window.panel_background, viewport);
 
     let rows = palette.rows();
-    let panel = panel_rect(viewport, rows.len());
+    let panel = picker_layout::panel_rect(viewport, WIDTH, rows.len());
     scene.push_quad(panel, theme.window.quick_input_background, viewport);
     // The line on the top of the box: it says that the box has the focus.
     scene.push_quad(
@@ -414,7 +386,7 @@ pub fn draw(
         panel,
         &rows,
         palette.selected,
-        panel.origin.y + PADDING + HEADER_HEIGHT,
+        picker_layout::row_top(panel),
         measurer,
         theme,
     );

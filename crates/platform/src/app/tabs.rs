@@ -1153,7 +1153,7 @@ impl NativeApplication {
         self.search_state.palette = None;
         self.take_the_keyboard_from_the_terminal();
         let context = self.command_context();
-        let state = MenuState::open(menu, &self.commands, &context);
+        let state = MenuState::open(menu, &self.commands, &context, &self.settings_state.translator);
         self.tabs_state.app_menu = Some(state);
     }
 

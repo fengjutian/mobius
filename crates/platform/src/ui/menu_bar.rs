@@ -11,6 +11,7 @@ use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
 
 use crate::commands::{CommandRegistry, Context};
+use crate::i18n::{self, Translator};
 use crate::theme::Palette;
 
 const LEFT: f32 = 8.0;
@@ -251,7 +252,7 @@ pub fn index_at(bar: Rect, point: Point, measurer: &mut dyn TextMeasurer) -> Opt
 #[derive(Clone, Debug)]
 pub struct Item {
     /// The name that is written.
-    pub label: &'static str,
+    pub label: String,
     /// The keys that run it, the way a person reads them.
     pub keys: Option<String>,
     /// Whether it can be used right now.
@@ -277,14 +278,26 @@ impl MenuState {
     /// The things of the menu are looked up in the commands of the editor:
     /// the keys that are written next to them are the keys of the command,
     /// and a thing that cannot be used now is written dim.
-    pub fn open(menu: usize, registry: &CommandRegistry, context: &Context) -> Self {
+    pub fn open(
+        menu: usize,
+        registry: &CommandRegistry,
+        context: &Context,
+        translator: &Translator,
+    ) -> Self {
         let items = MENUS
             .get(menu)
             .map(|menu| menu.entries)
             .unwrap_or(&[])
             .iter()
             .map(|entry| Item {
-                label: entry.label,
+                label: entry.command.map_or_else(String::new, |id| {
+                    let key = i18n::command_key(id);
+                    if translator.has_key(&key) {
+                        translator.t(&key).to_owned()
+                    } else {
+                        entry.label.to_owned()
+                    }
+                }),
                 keys: entry
                     .command
                     .and_then(|id| registry.get(id))
@@ -573,7 +586,7 @@ pub fn draw_menu(
         // The name is written where there is room for it: a name that does not
         // fit is cut and marked, and never quietly cut in the middle.
         let room = (row.size.width - keys_width - PADDING * 2.0 - 16.0).max(20.0);
-        let label = fitted(measurer, item.label, 13.0, room);
+        let label = fitted(measurer, &item.label, 13.0, room);
         scene.push_overlay_text(
             label,
             Rect::new(
@@ -623,6 +636,7 @@ pub fn draw_menu(
 mod tests {
     use super::*;
     use crate::commands::{default_registry, Context};
+    use crate::i18n::Locale;
     use mobius_ui::MonospaceMeasurer;
 
     fn bar() -> Rect {
@@ -631,6 +645,10 @@ mod tests {
 
     fn viewport() -> Rect {
         Rect::new(0.0, 0.0, 800.0, 600.0)
+    }
+
+    fn english() -> Translator {
+        Translator::new(Locale::EnUs)
     }
 
     /// The colors of the window, as the theme that is in force has them.
@@ -698,7 +716,7 @@ mod tests {
     fn the_keys_written_next_to_a_thing_are_the_keys_of_its_command() {
         let registry = default_registry();
         let context = Context::default();
-        let menu = MenuState::open(0, &registry, &context);
+        let menu = MenuState::open(0, &registry, &context, &english());
         for item in menu.items() {
             let Some(id) = item.command else { continue };
             let command = registry.get(id).expect("the command is there");
@@ -707,11 +725,41 @@ mod tests {
     }
 
     #[test]
+    fn an_english_menu_uses_english_command_names() {
+        let registry = default_registry();
+        let context = Context::default();
+        let menu = MenuState::open(2, &registry, &context, &english());
+        let labels: Vec<&str> = menu
+            .items()
+            .iter()
+            .filter(|item| item.command.is_some())
+            .map(|item| item.label.as_str())
+            .collect();
+
+        assert_eq!(labels[0], "Select All");
+        assert_eq!(labels[1], "Expand Selection");
+        assert_eq!(labels[2], "Shrink Selection");
+        assert!(labels.iter().all(|label| label.is_ascii()));
+    }
+
+    #[test]
+    fn every_menu_command_has_an_english_name() {
+        let translator = english();
+        for menu in MENUS {
+            for entry in menu.entries {
+                let Some(command) = entry.command else { continue };
+                let key = i18n::command_key(command);
+                assert!(translator.has_key(&key), "missing English text for {command}");
+            }
+        }
+    }
+
+    #[test]
     fn a_thing_that_cannot_be_used_now_is_not_written_bright() {
         let registry = default_registry();
         // No workspace is open, so a folder cannot be put into one now.
         let context = Context::default();
-        let menu = MenuState::open(0, &registry, &context);
+        let menu = MenuState::open(0, &registry, &context, &english());
         let add = menu
             .items()
             .iter()
@@ -727,7 +775,7 @@ mod tests {
             .expect("saving is in the file menu");
         assert!(save.enabled);
         // Opening the command palette is always possible.
-        let view = MenuState::open(3, &registry, &context);
+        let view = MenuState::open(3, &registry, &context, &english());
         let palette = view
             .items()
             .iter()
@@ -740,7 +788,7 @@ mod tests {
     fn the_menu_opens_under_its_own_title() {
         let registry = default_registry();
         let context = Context::default();
-        let menu = MenuState::open(1, &registry, &context);
+        let menu = MenuState::open(1, &registry, &context, &english());
         let rect = menu_rect(bar(), &menu, viewport(), &mut MonospaceMeasurer::new(8.0));
         let title = items(bar(), &mut MonospaceMeasurer::new(8.0)).get(1).expect("the title is there").1;
         assert_eq!(rect.origin.x, title.origin.x);
@@ -751,7 +799,7 @@ mod tests {
     fn a_point_on_a_thing_of_the_menu_finds_that_thing() {
         let registry = default_registry();
         let context = Context::default();
-        let menu = MenuState::open(1, &registry, &context);
+        let menu = MenuState::open(1, &registry, &context, &english());
         let rect = menu_rect(bar(), &menu, viewport(), &mut MonospaceMeasurer::new(8.0));
         // The first thing of the menu is under the top of the menu.
         let point = Point { x: rect.origin.x + 20.0, y: rect.origin.y + PADDING + 4.0 };
@@ -765,7 +813,7 @@ mod tests {
     fn the_line_that_separates_two_things_is_not_a_thing() {
         let registry = default_registry();
         let context = Context::default();
-        let menu = MenuState::open(1, &registry, &context);
+        let menu = MenuState::open(1, &registry, &context, &english());
         let rect = menu_rect(bar(), &menu, viewport(), &mut MonospaceMeasurer::new(8.0));
         // The edit menu has a line between the two groups of things.
         let separator = menu
@@ -788,7 +836,7 @@ mod tests {
     fn the_pick_never_lands_on_the_line_that_separates_two_things() {
         let registry = default_registry();
         let context = Context::default();
-        let mut menu = MenuState::open(1, &registry, &context);
+        let mut menu = MenuState::open(1, &registry, &context, &english());
         for _ in 0..menu.items().len() + 2 {
             menu.select_next();
             assert!(menu.items()[menu.selected()].command.is_some());
@@ -803,7 +851,7 @@ mod tests {
     fn the_open_menu_is_drawn_over_the_text_of_the_window() {
         let registry = default_registry();
         let context = Context::default();
-        let menu = MenuState::open(0, &registry, &context);
+        let menu = MenuState::open(0, &registry, &context, &english());
         let mut scene = FrameScene::default();
         let mut measurer = MonospaceMeasurer::new(8.0);
 
@@ -824,7 +872,11 @@ mod tests {
                 scene
                     .overlay_glyph_runs
                     .iter()
-                    .any(|run| run.text == item.label),
+                    .any(|run| run.text == item.label
+                        || run
+                            .text
+                            .strip_suffix('…')
+                            .is_some_and(|prefix| item.label.starts_with(prefix))),
                 "「{}」is written",
                 item.label
             );
@@ -860,7 +912,7 @@ mod tests {
     fn the_pick_goes_around_the_end_of_the_menu() {
         let registry = default_registry();
         let context = Context::default();
-        let mut menu = MenuState::open(1, &registry, &context);
+        let mut menu = MenuState::open(1, &registry, &context, &english());
         menu.select_previous();
         let last = menu.items().len() - 1;
         assert_eq!(menu.selected(), last);

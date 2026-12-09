@@ -665,17 +665,15 @@ fn draw_query(
     let query = format!("{label}  {}", input.text());
     let font_size = 14.0;
     let metrics = measurer.measure(&query, font_size);
-    let caret = metrics.offset_at(label.len() + 2 + input.caret());
     let width = rect.size.width - 24.0;
     if width <= 1.0 {
         return;
     }
     let clip = Rect::new(rect.origin.x + 12.0, rect.origin.y + 9.0, width, 24.0);
-    let scroll = (caret - (width - 1.0)).max(0.0);
-    let text_x = clip.origin.x - scroll;
+    let layout = mobius_ui::single_line::SingleLineLayout::new(&metrics, label.len() + 2 + input.caret(), width);
     scene.push_overlay_text(
         query,
-        Rect::new(text_x, clip.origin.y, metrics.width.max(width) + 1.0, clip.size.height),
+        Rect::new(clip.origin.x + layout.text_x, clip.origin.y, layout.text_width, clip.size.height),
         TextStyle {
             clip,
             color: theme.window.quick_input_foreground,
@@ -685,7 +683,7 @@ fn draw_query(
         },
     );
     scene.push_overlay_quad(
-        Rect::new(text_x + caret, clip.origin.y + 3.0, 1.0, 16.0),
+        Rect::new(clip.origin.x + layout.caret_x, clip.origin.y + 3.0, 1.0, 16.0),
         theme.window.quick_input_foreground,
         clip,
     );

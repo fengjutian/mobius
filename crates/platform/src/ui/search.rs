@@ -1111,21 +1111,21 @@ fn sidebar_controls(area: Rect) -> [Rect; 6] {
     ))
 }
 
-fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &str, Rect)> {
+fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &RenameBox, Rect)> {
     let width = (area.size.width - 2.0 * SIDEBAR_FIELD_INSET).max(1.0);
     let x = area.origin.x + SIDEBAR_FIELD_INSET;
     // The boxes that are there: the one the text is looked for in is always
     // there, the others are there when they are shown.
-    let boxes: Vec<(SearchFocus, &str)> = {
-        let mut boxes = vec![(SearchFocus::Input, panel.needle())];
+    let boxes = {
+        let mut boxes = vec![(SearchFocus::Input, panel.field())];
         if panel.is_replacing() {
-            boxes.push((SearchFocus::Replace, panel.replacement()));
+            boxes.push((SearchFocus::Replace, panel.replace_field()));
         }
         if panel.show_path {
-            boxes.push((SearchFocus::Path, panel.path.text()));
+            boxes.push((SearchFocus::Path, &panel.path));
         }
         if panel.show_type {
-            boxes.push((SearchFocus::Type, panel.type_filter.text()));
+            boxes.push((SearchFocus::Type, &panel.type_filter));
         }
         boxes
     };
@@ -1166,7 +1166,8 @@ pub fn draw_sidebar_boxes(
     theme: &Palette,
 ) {
     let Some(clip) = area.intersection(viewport) else { return; };
-    for (focus, text, bounds) in sidebar_fields(panel, area) {
+    for (focus, input, bounds) in sidebar_fields(panel, area) {
+        let text = input.text();
         let focused = panel.focus() == focus;
         let border = if focused { theme.window.focus_border } else { theme.window.input_border };
         scene.push_quad(bounds, border, clip);
@@ -1178,11 +1179,11 @@ pub fn draw_sidebar_boxes(
             (bounds.size.width - 16.0).max(0.0), 18.0);
         let Some(field_clip) = field.intersection(clip) else { continue; };
         let placeholder = placeholder_of(focus);
-        let advance = measurer.measure(text, 13.0).width;
-        let offset = (advance + 1.0 - field.size.width).max(0.0);
+        let metrics = measurer.measure(text, 13.0);
+        let layout = mobius_ui::single_line::SingleLineLayout::new(&metrics, input.caret(), field.size.width);
         scene.push_text(
             if text.is_empty() { placeholder } else { text },
-            Rect::new(field.origin.x - offset, field.origin.y, field.size.width + offset, 18.0),
+            Rect::new(field.origin.x + layout.text_x, field.origin.y, layout.text_width, 18.0),
             TextStyle {
                 clip: field_clip,
                 color: if text.is_empty() { theme.window.input_placeholder_foreground } else { theme.window.input_foreground },
@@ -1192,7 +1193,7 @@ pub fn draw_sidebar_boxes(
             },
         );
         if focused {
-            scene.push_quad(Rect::new(field.origin.x + advance - offset, field.origin.y, 1.0, 18.0),
+            scene.push_quad(Rect::new(field.origin.x + layout.caret_x, field.origin.y, 1.0, 18.0),
                 theme.window.editor_cursor_foreground, field_clip);
         }
     }

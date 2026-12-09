@@ -12,6 +12,7 @@
 pub mod layout;
 pub mod list;
 pub mod measure;
+pub mod single_line;
 pub mod tree;
 pub mod view;
 

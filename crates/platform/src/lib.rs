@@ -69,6 +69,7 @@ pub mod index_process;
 #[path = "ui/quick_open.rs"] mod quick_open;
 #[path = "ui/task_picker.rs"] mod task_picker;
 #[path = "ui/profile_picker.rs"] mod profile_picker;
+#[path = "ui/picker_layout.rs"] mod picker_layout;
 #[path = "editor/multicursor.rs"] mod multicursor;
 #[path = "editor/pane.rs"] mod pane;
 #[path = "workbench/panes.rs"] mod panes;
