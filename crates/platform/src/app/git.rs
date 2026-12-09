@@ -4,6 +4,16 @@
 
 use super::*;
 
+type LoadedGitPanel = (GitStatus, Option<String>, Option<GitPanel>);
+const GIT_PANEL_LOADING: &str = "正在读取 Git 状态…";
+
+pub(super) struct GitPanelLoad {
+    path: PathBuf,
+    sidebar: Option<Section>,
+    view: Option<GitView>,
+    result: Receiver<std::result::Result<LoadedGitPanel, String>>,
+}
+
 impl NativeApplication {
     /// Records the baseline of a change the agent just proposed.
     ///
@@ -292,6 +302,10 @@ impl NativeApplication {
         // find bar give up their place to the panel of the changes.
         self.panels_state.rename_box = None;
         self.find = None;
+        self.start_git_panel_load(Some(view));
+    }
+
+    fn start_git_panel_load(&mut self, view: Option<GitView>) {
         let Some(path) = self.panes[front_tab(&self.groups)]
             .document
             .as_ref()
@@ -300,28 +314,82 @@ impl NativeApplication {
             self.status = Some("这个文件不在任何工程里".to_owned());
             return;
         };
-        let Some(root) = git::repository_root(&path) else {
-            self.status = Some("这个文件不在 git 仓库里".to_owned());
+        let sidebar = self.layout_state.sidebar.selected().cloned();
+        if self.git_state.panel_load.as_ref().is_some_and(|load| {
+            load.path == path && load.view == view && load.sidebar == sidebar
+        }) {
             return;
-        };
-        match self.load_git_panel(&root, view) {
-            Ok(panel) => {
-                let count = panel.entries.len();
-                self.take_the_keyboard_from_the_terminal();
-                self.remember_the_branch(&root);
-                self.git_state.git = Some(panel);
-                self.status = Some(match view {
-                    GitView::Files => format!("改动面板打开了（{count} 个文件）"),
-                    GitView::Commits => "提交记录打开了".to_owned(),
-                    GitView::Branches => "分支与远端打开了".to_owned(),
-                    GitView::Hunks => "一处一处的改动打开了".to_owned(),
-                });
-            }
-            Err(error) => {
-                tracing::warn!("could not ask git about the files: {error}");
-                self.status = Some(format!("git 问不了：{error}"));
-            }
         }
+        let (send, result) = std::sync::mpsc::channel();
+        let worker_path = path.clone();
+        match std::thread::Builder::new().name("git-panel-load".to_owned()).spawn(move || {
+            let load = || {
+                let root = git::repository_root(&worker_path)
+                    .ok_or_else(|| "这个文件不在 git 仓库里".to_owned())?;
+                let status = git::status(&root)?;
+                let branch = git::current_branch(&root).ok().filter(|name| !name.is_empty());
+                let panel = view.map(|view| Self::read_git_panel(&root, view, 0, &status)).transpose()?;
+                Ok((status, branch, panel))
+            };
+            let _ = send.send(load());
+        }) {
+            Ok(_) => {
+                self.git_state.panel_load = Some(GitPanelLoad { path, sidebar, view, result });
+                self.status = Some(GIT_PANEL_LOADING.to_owned());
+            }
+            Err(error) => self.status = Some(format!("无法启动 Git 查询：{error}")),
+        }
+    }
+
+    pub(crate) fn pump_git_panel_load(&mut self) -> bool {
+        let Some(load) = self.git_state.panel_load.as_ref() else { return false; };
+        let result = match load.result.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err("Git 查询提前结束".to_owned()),
+        };
+        let load = self.git_state.panel_load.take().expect("pending Git load");
+        if self.panes[front_tab(&self.groups)].document.as_ref()
+            .is_none_or(|document| document.path() != load.path)
+            || self.layout_state.sidebar.selected() != load.sidebar.as_ref()
+        {
+            return self.clear_git_loading_status();
+        }
+        match result {
+            Ok((status, branch, panel)) => {
+                let count = status.entries.len();
+                self.git_state.source_control = Some(status);
+                self.git_state.current_branch = branch;
+                if let Some(panel) = panel {
+                    if self.a_modal_is_open() {
+                        self.clear_git_loading_status();
+                        return true;
+                    }
+                    self.take_the_keyboard_from_the_terminal();
+                    self.git_state.git = Some(panel);
+                    self.status = Some(format!("Git 面板已加载：{count} 个文件有改动"));
+                } else {
+                    self.status = Some(format!("源代码管理已刷新：{count} 个文件有改动"));
+                }
+            }
+            Err(error) => self.status = Some(format!("git 问不了：{error}")),
+        }
+        true
+    }
+
+    pub(crate) fn cancel_pending_git_overlay(&mut self) {
+        if self.git_state.panel_load.as_ref().is_some_and(|load| load.view.is_some()) {
+            self.git_state.panel_load = None;
+            self.clear_git_loading_status();
+        }
+    }
+
+    fn clear_git_loading_status(&mut self) -> bool {
+        if self.status.as_deref() == Some(GIT_PANEL_LOADING) {
+            self.status = None;
+            return true;
+        }
+        false
     }
 
     /// Reads what git knows and puts it in the panel.
@@ -342,8 +410,13 @@ impl NativeApplication {
         let status = git::status(root)?;
         // What git knows is kept, so that the badge on the activity bar can
         // say how many files changed without asking git again.
-        self.git_state.source_control = Some(status.clone());
-        let mut panel = GitPanel::new(root.to_path_buf(), status.entries);
+        let panel = Self::read_git_panel(root, view, file, &status);
+        self.git_state.source_control = Some(status);
+        panel
+    }
+
+    fn read_git_panel(root: &Path, view: GitView, file: usize, status: &GitStatus) -> Result<GitPanel, String> {
+        let mut panel = GitPanel::new(root.to_path_buf(), status.entries.clone());
         panel.view = view;
         panel.selected = file.min(panel.entries.len().saturating_sub(1));
         if view == GitView::Branches {
@@ -357,7 +430,7 @@ impl NativeApplication {
         // What was put away is read here too: the panel says that something
         // is waiting.
         panel.load_the_stashes();
-        self.load_git_diff(&mut panel)?;
+        Self::load_git_diff(&mut panel)?;
         // The marks in the gutter are worked out here: git is asked about
         // every changed file once, and the answer is kept, because the marks
         // are drawn on every frame.
@@ -367,20 +440,9 @@ impl NativeApplication {
 
     /// Refreshes the source-control side bar without covering the editor.
     pub(crate) fn refresh_source_control_sidebar(&mut self) {
-        let Some(root) = self.the_repository_of_the_open_file() else {
-            self.status = Some("这个文件不在 git 仓库里".to_owned());
-            return;
-        };
-        match git::status(&root) {
-            Ok(status) => {
-                let count = status.entries.len();
-                self.git_state.source_control = Some(status);
-                self.remember_the_branch(&root);
-                self.layout_state.sidebar.show(Section::Builtin(Activity::SourceControl));
-                self.status = Some(format!("源代码管理已刷新：{count} 个文件有改动"));
-            }
-            Err(error) => self.status = Some(format!("git 问不了：{error}")),
-        }
+        self.layout_state.sidebar.show(Section::Builtin(Activity::SourceControl));
+        self.git_state.source_control = None;
+        self.start_git_panel_load(None);
     }
 
     /// Stages every unstaged entry currently shown in the source-control side bar.
@@ -462,7 +524,7 @@ impl NativeApplication {
 
     /// Reads the diff of the file that is picked, or of the commit that is
     /// picked.
-    pub(crate) fn load_git_diff(&mut self, panel: &mut GitPanel) -> Result<(), String> {
+    fn load_git_diff(panel: &mut GitPanel) -> Result<(), String> {
         if panel.view() == GitView::Commits {
             let Some(commit) = panel.selected_commit() else {
                 panel.diff.clear();
@@ -553,7 +615,7 @@ impl NativeApplication {
         };
         // The diff of the file that is picked is read again.
         if reread
-            && let Err(error) = self.load_git_diff(&mut panel)
+            && let Err(error) = Self::load_git_diff(&mut panel)
         {
             self.status = Some(format!("差别读不了：{error}"));
         }

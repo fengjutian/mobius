@@ -236,6 +236,13 @@ pub enum When {
     /// the caret while the text has them. A command with this condition does
     /// not take a key at all while the tree does not have it.
     ExplorerFocus,
+    /// The keyboard is on the text of the editor.
+    ///
+    /// A key that says "the whole text" — Ctrl+A — means the text of the
+    /// document while the document has the keyboard. While the tree of the
+    /// Explorer has it, the same key says "every file of the tree", the way
+    /// VS Code says it.
+    EditorTextFocus,
     /// A condition written out in words.
     Clause(Clause),
 }
@@ -273,6 +280,8 @@ impl When {
             When::HasWorkspace => context.has_workspace,
             // The tree is not asked about here: this answer has no keys.
             When::ExplorerFocus => true,
+            // The text is not asked about here either.
+            When::EditorTextFocus => true,
             When::Clause(_) => true,
         }
     }
@@ -290,6 +299,9 @@ impl When {
             When::HasWorkspace => context.has_workspace,
             When::ExplorerFocus => keys
                 .get("explorerFocus")
+                .is_some_and(|value| matches!(value, ContextValue::Bool(true))),
+            When::EditorTextFocus => keys
+                .get("editorTextFocus")
                 .is_some_and(|value| matches!(value, ContextValue::Bool(true))),
             When::Clause(clause) => clause.allows(keys),
         }
@@ -674,6 +686,10 @@ fn the_commands_of_the_files() -> Vec<Command> {
         // can read yet.
         command("workbench.saveAs", "另存为…", "文件", "ctrl+shift+s", When::Always),
         command("workbench.closeTab", "关闭标签页", "文件", "ctrl+w", When::Always),
+        // A new, nameless text document. VS Code gives it Ctrl+N, and the
+        // document it opens has no file behind it yet: it is written to a
+        // file when it is saved.
+        command("workbench.newFile", "新建文件", "文件", "ctrl+n", When::Always),
         // The two keys that walk from one tab to the next. They are the keys
         // VS Code gives them: the hand that wants the next file presses them
         // without looking.
@@ -690,7 +706,10 @@ fn the_commands_of_the_files() -> Vec<Command> {
         command("workbench.saveAll", "保存全部", "文件", "alt+shift+s", When::Always),
         command("workbench.closeSaved", "关闭已保存的标签页", "文件", "alt+shift+w", When::Always),
         command("workbench.closeAll", "关闭所有标签页", "文件", "ctrl+alt+shift+w", When::Always),
-        command("workspace.addFolder", "把文件夹加进工作区", "文件", "ctrl+shift+a", When::HasWorkspace),
+        // The folder goes into the workspace with Ctrl+Alt+Shift+A: the key that
+        // VS Code gives to the block comment is Ctrl+Shift+A, and VS Code's
+        // key comes first.
+        command("workspace.addFolder", "把文件夹加进工作区", "文件", "ctrl+alt+shift+a", When::HasWorkspace),
         // Removing a folder from the workspace has no key of its own any
         // more: VS Code gives Ctrl+Shift+R to the refactoring of the code,
         // and the hand that reaches for it wants the refactoring. Taking a
@@ -721,6 +740,10 @@ fn the_commands_of_the_explorer() -> Vec<Command> {
         command("explorer.cut", "资源管理器：剪切", "文件", "ctrl+x", When::ExplorerFocus),
         command("explorer.paste", "资源管理器：粘贴", "文件", "ctrl+v", When::ExplorerFocus),
         command("explorer.undoDelete", "资源管理器：撤销删除", "文件", "ctrl+z", When::ExplorerFocus),
+        // Ctrl+A says "everything" in VS Code, and in the tree of the files
+        // that is every file of it. While the text has the keyboard, the
+        // same key says the whole text (the command `editor.selectAll`).
+        command("explorer.selectAll", "资源管理器：全选", "文件", "ctrl+a", When::ExplorerFocus),
         command("explorer.copyPath", "资源管理器：复制路径", "文件", "ctrl+alt+shift+p", When::Always),
         command(
             "explorer.copyRelativePath",
@@ -817,22 +840,28 @@ fn the_commands_of_the_text() -> Vec<Command> {
         command("editor.insertLineBelow", "在下面插入一行", "编辑", "ctrl+enter", When::Always),
         command("editor.insertLineAbove", "在上面插入一行", "编辑", "ctrl+shift+enter", When::Always),
         // The ends of the lines get a caret each, so that a change can be
-        // made at all of them at once. VS Code gives this key to the same
-        // thing, and the sorting of the lines moves to the panel of the
-        // commands, where VS Code has it too.
+        // made at all of them at once. The key is the one VS Code gives to
+        // the same thing (`editor.action.insertCursorAtEndOfEachLineSelected`):
+        // Shift with Alt and the letter I.
         command(
             "editor.insertCursorAtEndOfEachLine",
             "在每行的末尾加光标",
             "编辑",
-            "ctrl+shift+l",
+            "shift+alt+i",
             When::Always,
         ),
         // To the line the person names. The quick open is what takes the
         // number: it is the same box that `:` opens, and it is already
         // there.
         command("editor.gotoLine", "转到行", "编辑", "ctrl+g", When::Always),
-        // The menu of the right button of the editor.
-        plain_command("editor.selectAll", "全选", "编辑", When::Always),
+        // Ctrl+A is the key of VS Code for the whole text. It says the text
+        // of the document while the document has the keyboard; while the
+        // tree of the Explorer has it, the same key says "every file of the
+        // tree", the way VS Code says it.
+        command("editor.selectAll", "全选", "编辑", "ctrl+a", When::EditorTextFocus),
+        // The whole line, with its line break. VS Code gives this key to
+        // the same thing (`expandLineSelection`).
+        command("editor.selectLine", "选中整行", "编辑", "ctrl+l", When::HasFile),
         // The two keys of the code actions. VS Code keeps them apart: the
         // quick fix is the small thing that puts the line under the caret
         // right, and the refactoring is the bigger thing that changes the
@@ -858,7 +887,9 @@ fn the_commands_of_the_editing() -> Vec<Command> {
         command("editor.indent", "增加缩进", "编辑", "ctrl+]", When::Always),
         command("editor.outdent", "减少缩进", "编辑", "ctrl+[", When::Always),
         command("editor.toggleComment", "切换行注释", "编辑", "ctrl+/", When::HasFile),
-        command("editor.toggleBlockComment", "切换块注释", "编辑", "ctrl+shift+/", When::HasFile),
+        // The block comment is the other one of the two: VS Code gives it
+        // Ctrl+Shift+A on Windows and Linux, and Shift+Alt+A on the Mac.
+        command("editor.toggleBlockComment", "切换块注释", "编辑", "ctrl+shift+a", When::HasFile),
         // The keys of the lines. Alt+the arrow moves the line, which is what
         // the hand of everybody expects; the control key with it adds a caret
         // above or below.
@@ -1341,7 +1372,6 @@ mod tests {
             // lines lost its key to the carets at the ends of the lines,
             // and the two others never had one.
             "editor.sortLines",
-            "editor.selectAll",
             "editor.openWith",
             // The box of the command line lost its key to the panel of the
             // output, the way VS Code gives the same key to the output.

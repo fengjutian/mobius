@@ -792,6 +792,7 @@ pub struct ExplorerState {
 pub struct GitState {
     /// The panel of the changes of the repository, when it is open.
     git: Option<GitPanel>,
+    panel_load: Option<app_git::GitPanelLoad>,
     /// The box that asks git something, when it is asking.
     git_box: Option<GitBox>,
     git_clone_result: Option<Receiver<std::result::Result<PathBuf, String>>>,

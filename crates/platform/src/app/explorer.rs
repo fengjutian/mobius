@@ -697,6 +697,27 @@ impl NativeApplication {
         self.explorer_state.explorer_anchor = Some(path.to_path_buf());
     }
 
+    /// 把树上看得见的行都选中。
+    ///
+    /// Ctrl+A 在树有键盘的时候走这条路：VS Code 的 Ctrl+A 在资源管理器里
+    /// 说的也是这件事。筛选框里筛出来的树算数，筛之前的树不算。
+    pub(crate) fn select_every_row_of_the_tree(&mut self) {
+        let tree = self
+            .explorer_state
+            .filtered_tree
+            .as_ref()
+            .or(self.explorer_state.tree.as_ref());
+        let Some(tree) = tree else {
+            self.explorer_state.explorer_selection.clear();
+            self.explorer_state.explorer_anchor = None;
+            return;
+        };
+        self.explorer_state.explorer_selection =
+            tree.nodes().iter().map(|node| node.path.clone()).collect();
+        self.explorer_state.explorer_anchor = self.explorer_state.explorer_selection.first().cloned();
+        self.status = Some(format!("选中了 {} 个", self.explorer_state.explorer_selection.len()));
+    }
+
     /// Adds a path to the pick, or takes it away when it was already picked.
     pub(crate) fn explorer_pick_more(&mut self, path: &Path) {
         if let Some(index) = self.explorer_state.explorer_selection

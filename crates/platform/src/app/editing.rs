@@ -1800,6 +1800,29 @@ impl NativeApplication {
         pane.editor.select_range(TextOffset(0), end);
     }
 
+    /// 选中光标所在的那一整行。
+    ///
+    /// Ctrl+L 走这条路。行是**连着它的换行**一起被选中的：选区到下一行的第
+    /// 一列为止，这样把它打掉以后，文档的行数不变——这是 VS Code 的
+    /// `expandLineSelection` 的做法（`editor-core/src/select.rs` 的
+    /// `the_lines_of_the_selection`）。
+    pub(crate) fn select_the_whole_line(&mut self) {
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        let ranges: Vec<(TextOffset, TextOffset)> = pane
+            .editor
+            .selections()
+            .iter()
+            .map(|selection| {
+                let buffer = pane.editor.buffer();
+                let range = selection.range(buffer);
+                let lines = mobius_editor_core::select::the_lines_of_the_selection(buffer, range);
+                (lines.start, lines.end)
+            })
+            .collect();
+        pane.editor.select_ranges(&ranges);
+    }
+
     /// Opens the box that asks for the line to go to.
     ///
     /// Ctrl+G 走这条路。盒子就是快速打开的那个：开头的 `:` 让它问的是行号

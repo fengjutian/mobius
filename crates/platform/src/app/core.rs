@@ -1107,6 +1107,7 @@ mod states {
                 git: None,
                 git_box: None,
                 git_clone_result: None,
+                panel_load: None,
                 current_branch: None,
                 source_control: None,
                 commit_box: None,

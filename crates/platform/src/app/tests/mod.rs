@@ -519,6 +519,20 @@ fn a_disabled_action() -> CodeAction {
 ///
 /// Nothing comes back when git cannot be started here: the checks that
 /// need it are not run at all.
+fn open_git_panel_and_wait(app: &mut NativeApplication) {
+    app.open_git_panel();
+    wait_for_git_panel_load(app);
+}
+
+fn wait_for_git_panel_load(app: &mut NativeApplication) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.git_state.panel_load.is_some() {
+        app.pump_git_panel_load();
+        assert!(Instant::now() < deadline, "Git panel load timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn git_project(name: &str) -> Option<(PathBuf, PathBuf)> {
     if git::git_is_blocked() {
         return None;

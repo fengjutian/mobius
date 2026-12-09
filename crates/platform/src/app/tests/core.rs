@@ -206,7 +206,7 @@ fn the_letter_u_says_so_when_there_is_nothing_to_unstage() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     assert!(app.handle_git_key(&character("u"), None));
 
     let status = app.status.clone().unwrap_or_default();

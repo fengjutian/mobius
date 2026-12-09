@@ -1612,7 +1612,7 @@ fn the_up_and_down_keys_walk_through_the_messages_that_were_written() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     let root = app.the_root_of_the_session().expect("the repository is there");
     app.session_state
         .commit_messages
@@ -1654,7 +1654,7 @@ fn what_the_person_writes_is_not_a_message_of_the_history() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     let root = app.the_root_of_the_session().expect("the repository is there");
     app.session_state
         .commit_messages
@@ -1709,7 +1709,7 @@ fn an_empty_message_is_not_committed() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("s"), None);
     app.handle_git_key(&character("c"), None);
     app.handle_git_key(&named(NamedKey::Enter), None);
@@ -1727,7 +1727,7 @@ fn the_space_bar_goes_into_the_message_of_the_commit() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("s"), None);
     app.handle_git_key(&character("c"), None);
     assert!(app.git_state.commit_box.is_some(), "the box asks for the message");

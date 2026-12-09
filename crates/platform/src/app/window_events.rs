@@ -247,6 +247,9 @@ impl NativeApplication {
 
     /// A button of the mouse was pressed or let go.
     pub(crate) fn on_the_mouse(&mut self, window: &Window, state: ElementState, button: MouseButton) {
+        if state == ElementState::Pressed {
+            self.cancel_pending_git_overlay();
+        }
         if button == MouseButton::Left && state == ElementState::Released {
             self.layout_state.minimap_drag = None;
         }
@@ -461,6 +464,9 @@ impl NativeApplication {
 
     /// A key was pressed. The panel that is on top takes it; otherwise the text does.
     pub(crate) fn on_a_key(&mut self, window: &Window, event: KeyEvent) {
+        if event.state == ElementState::Pressed {
+            self.cancel_pending_git_overlay();
+        }
         if self.the_key_goes_to_a_box(window, &event) {
             return;
         }

@@ -343,6 +343,7 @@ impl NativeApplication {
                 }
             }
             "workbench.closeTab" => self.request_close(front_tab(&self.groups)),
+            "workbench.newFile" => self.open_new_file(),
             "workbench.nextTab" => self.go_to_the_next_tab(),
             "workbench.previousTab" => self.go_to_the_previous_tab(),
             "workbench.switchToRecentEditor" => self.switch_to_the_editor_used_before(),
@@ -411,6 +412,7 @@ impl NativeApplication {
             "explorer.newFile" => self.open_explorer_edit("newFile"),
             "explorer.newFolder" => self.open_explorer_edit("newFolder"),
             "explorer.copy" => self.remember_explorer_clipboard(false),
+            "explorer.selectAll" => self.select_every_row_of_the_tree(),
             "explorer.cut" => self.remember_explorer_clipboard(true),
             "explorer.paste" => self.paste_explorer_clipboard(),
             "explorer.reveal" => self.reveal_current_file(),
@@ -470,6 +472,7 @@ impl NativeApplication {
             "editor.insertCursorAtEndOfEachLine" => self.add_a_cursor_at_the_end_of_every_line(),
             "editor.gotoLine" => self.open_the_box_of_the_line(),
             "editor.selectAll" => self.select_the_whole_document(),
+            "editor.selectLine" => self.select_the_whole_line(),
             // The two keys of the code actions. The quick fix asks the server
             // for the small things it can do about the line under the caret,
             // the refactoring for the bigger ones that change the code

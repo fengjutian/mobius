@@ -1,5 +1,21 @@
 use super::*;
 
+#[test]
+fn a_pending_git_load_does_not_reopen_the_panel_after_switching_to_search() {
+    let Some((_, file)) = git_project("git-panel-stale") else {
+        return;
+    };
+    let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+    app.open_git_panel();
+    assert!(app.git_state.panel_load.is_some());
+    assert!(app.git_state.git.is_none());
+
+    app.open_search_panel(false);
+    wait_for_git_panel_load(&mut app);
+    assert!(app.git_state.git.is_none());
+    assert!(app.search_state.search.is_some());
+}
+
 
 #[test]
 fn the_git_panel_opens_and_shows_what_changed() {
@@ -9,7 +25,7 @@ fn the_git_panel_opens_and_shows_what_changed() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
 
     let panel = app.git_state.git.as_ref().expect("the panel is open");
     assert_eq!(panel.entries.len(), 1, "the changed file is in the panel");
@@ -31,7 +47,7 @@ fn the_letter_s_stages_the_file_that_is_picked() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     assert!(app.handle_git_key(&character("s"), None));
 
     let panel = app.git_state.git.as_ref().expect("the panel is still open");
@@ -46,7 +62,7 @@ fn the_letter_a_changes_the_message_of_the_last_commit() {
     };
 
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     // The letter a asks for the new message of the last commit.
     app.handle_git_key(&character("a"), None);
     assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
@@ -69,7 +85,7 @@ fn the_message_of_a_commit_is_remembered() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     // The file goes into the staging area.
     app.handle_git_key(&character("s"), None);
     // The letter c opens the box that asks for the message.
@@ -112,7 +128,7 @@ fn the_letter_z_puts_the_changes_away_and_x_takes_them_back() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("z"), None);
 
     // The changes are not on the disk any more.
@@ -139,7 +155,7 @@ fn a_branch_can_be_merged_from_the_panel() {
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     // The letter b opens the page of the branches.
     app.handle_git_key(&character("b"), None);
     let place = {
@@ -169,7 +185,7 @@ fn the_three_sides_are_shown_when_two_branches_are_compared() {
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("b"), None);
     let place = {
         let panel = app.git_state.git.as_ref().expect("the panel is open");
@@ -198,7 +214,7 @@ fn the_enter_key_opens_the_pieces_of_the_change_of_the_file_that_is_picked() {
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     assert!(app.handle_git_key(&named(NamedKey::Enter), None));
 
     let panel = app.git_state.git.as_ref().expect("the panel is still open");
@@ -214,7 +230,7 @@ fn one_piece_of_the_change_can_be_staged_from_the_panel() {
     };
 
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&named(NamedKey::Enter), None);
     // The letter s stages the piece that is picked, not the whole file.
     assert!(app.handle_git_key(&character("s"), None));
@@ -237,7 +253,7 @@ fn one_piece_of_the_change_can_be_left_out_of_the_staging_area_from_the_panel() 
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     // The letter s stages the whole file: the file is picked on the page
     // of the files.
     app.handle_git_key(&character("s"), None);
@@ -267,7 +283,7 @@ fn the_panel_commits_what_was_staged() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("s"), None);
     // C opens the box that asks for the message of the commit.
     app.handle_git_key(&character("c"), None);
@@ -297,7 +313,7 @@ fn the_letter_u_takes_the_file_out_of_the_staging_area() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("s"), None);
     let panel = app.git_state.git.as_ref().expect("the panel is still open");
     assert!(panel.entries[0].staged, "the change is staged");
@@ -323,7 +339,7 @@ fn the_letter_l_shows_the_commits_of_the_repository() {
     fs::write(&file, "the second line\n").expect("the file is changed");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     assert!(app.handle_git_key(&character("l"), None));
 
     let panel = app.git_state.git.as_ref().expect("the panel is still open");
@@ -368,7 +384,7 @@ fn the_git_branch_view_shows_the_branches_and_the_remotes() {
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     assert!(app.handle_git_key(&character("b"), None));
 
     let panel = app.git_state.git.as_ref().expect("the panel is still open");
@@ -394,7 +410,7 @@ fn the_git_branch_view_goes_back_to_the_changed_files() {
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("b"), None);
     assert!(app.handle_git_key(&character("b"), None));
 
@@ -422,7 +438,7 @@ fn a_git_branch_can_be_made_from_the_panel() {
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("b"), None);
     app.handle_git_key(&character("n"), None);
     assert!(app.git_state.git_box.is_some(), "the box asks for the name");
@@ -451,7 +467,7 @@ fn a_git_branch_can_be_gone_to_from_the_panel() {
     git::switch_to(&directory, &first).expect("the branch is gone to");
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("b"), None);
 
     // The other branch is picked: the list is walked until it is there.
@@ -482,7 +498,7 @@ fn the_git_push_is_asked_for_first() {
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("b"), None);
     app.handle_git_key(&character("p"), None);
 
@@ -506,7 +522,7 @@ fn the_git_push_says_so_when_there_is_no_remote() {
     };
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
-    app.open_git_panel();
+    open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("b"), None);
     app.handle_git_key(&character("p"), None);
 

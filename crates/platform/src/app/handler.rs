@@ -147,6 +147,9 @@ impl ApplicationHandler for NativeApplication {
         if self.pump_repository_clone() {
             self.ask_the_windows_to_be_drawn();
         }
+        if self.pump_git_panel_load() {
+            self.ask_the_windows_to_be_drawn();
+        }
         if self.poll_explorer_tree()
         {
             self.ask_the_windows_to_be_drawn();
