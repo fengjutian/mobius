@@ -27,6 +27,7 @@ use crate::rename::RenameBox;
 ///
 /// A kind that has no settings is not shown: an empty branch of the tree is
 /// a branch the person clicks and finds nothing in.
+#[cfg(test)]
 const CATEGORY_TITLES: &[(&str, &str)] = &[
     ("general", "常规"),
     ("text", "文本编辑器"),
@@ -137,6 +138,7 @@ pub enum Scope {
 
 impl Scope {
     /// The name of the scope, for the person.
+    #[cfg(test)]
     pub fn title(self) -> &'static str {
         match self {
             Scope::User => "用户",
@@ -339,6 +341,7 @@ impl Setting {
     }
 
     /// The kind of setting it is, by name.
+    #[cfg(test)]
     pub fn category_title(&self) -> &'static str {
         CATEGORY_TITLES
             .iter()
@@ -1174,6 +1177,7 @@ pub struct Page {
 
 impl Page {
     /// The page, with the settings the editor has.
+    #[cfg(test)]
     pub fn new(settings: Vec<Setting>) -> Self {
         Self::new_localized(settings, &Translator::new(Locale::ZhCn))
     }
@@ -1934,7 +1938,7 @@ fn draw_header(
             Scope::Workspace => "settings.scope.workspace",
         };
         let title = page.text(key);
-        let width = measurer.measure(title, 13.0).width;
+        let width = measurer.measure(&title, 13.0).width;
         scene.push_text(
             title.to_owned(),
             Rect::new(
@@ -2059,7 +2063,7 @@ fn draw_list(
         let title = Rect::new(text_left, rect.origin.y + 8.0, title_width, 20.0);
         scene.push_text(
             setting.title.to_owned(),
-            &title,
+            title,
             TextStyle {
                 clip: title,
                 color: colors.foreground,
@@ -2548,14 +2552,14 @@ mod tests {
         let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         let categories = page.categories();
         assert_eq!(categories.len(), 6);
-        assert_eq!(categories[0], ("general".to_owned(), "常规"));
-        assert_eq!(categories[1], ("text".to_owned(), "文本编辑器"));
-        assert_eq!(categories[2], ("files".to_owned(), "文件"));
-        assert_eq!(categories[3], ("telemetry".to_owned(), "遥测"));
-        assert_eq!(categories[4], ("ai".to_owned(), "AI"));
+        assert_eq!(categories[0], ("general".to_owned(), "常规".to_owned()));
+        assert_eq!(categories[1], ("text".to_owned(), "文本编辑器".to_owned()));
+        assert_eq!(categories[2], ("files".to_owned(), "文件".to_owned()));
+        assert_eq!(categories[3], ("telemetry".to_owned(), "遥测".to_owned()));
+        assert_eq!(categories[4], ("ai".to_owned(), "AI".to_owned()));
         // The limits of the modules of the extensions are of their own kind:
         // they are about the extensions, and not about the editor itself.
-        assert_eq!(categories[5], ("extensions".to_owned(), "扩展"));
+        assert_eq!(categories[5], ("extensions".to_owned(), "扩展".to_owned()));
     }
 
     #[test]
