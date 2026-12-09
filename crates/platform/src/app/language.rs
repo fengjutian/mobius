@@ -1447,6 +1447,12 @@ impl NativeApplication {
             self.panes[index].symbols = symbols.clone();
             self.panes[index].crumb_line = None;
             self.refresh_crumbs_of(index);
+            if index == front_tab(&self.groups)
+                && let Some(picker) = self.search_state.quick_open.as_mut()
+                && picker.mode() == quick_open::Mode::Symbols
+            {
+                picker.set_symbols(outline_entries(&path, &symbols));
+            }
             kept = true;
         }
         if !request.panel {

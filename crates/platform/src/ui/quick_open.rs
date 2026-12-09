@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 use codeweaver_workspace::ignore::{self, IgnoreRules};
+use codeweaver_workspace::index::SymbolEntry;
 use codeweaver_workspace::tree;
 use codeweaver_workspace::worktree::Worktree;
 use codeweaver_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
@@ -33,7 +34,7 @@ const MAX_FILES: usize = 5000;
 /// What the picker shows now.
 ///
 /// The first character of the box says: a `>` asks for the commands of the
-/// editor, a `:` asks for a line of the file that is open, and anything else
+/// editor, a `:` asks for a line, an `@` asks for a symbol in the open file, and anything else
 /// asks for the files of the project. The character stays in the box, and
 /// deleting it asks for the files again. This is what VS Code does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,7 @@ pub enum Mode {
     Commands,
     /// A line of the file that is open.
     Line,
+    Symbols,
 }
 
 /// What the picker wants the editor to do.
@@ -86,6 +88,8 @@ pub struct QuickOpen {
     commands: Option<CommandPalette>,
     /// The lines of the file that is open, for the `:` in the box.
     line: Option<GotoLine>,
+    symbols: Vec<SymbolEntry>,
+    shown_symbols: Vec<usize>,
 }
 
 impl QuickOpen {
@@ -118,6 +122,8 @@ impl QuickOpen {
             recent,
             commands,
             line: None,
+            symbols: Vec::new(),
+            shown_symbols: Vec::new(),
         };
         // The files that were opened lately come first.
         picker.shown = picker.in_the_order_of_use();
@@ -156,6 +162,9 @@ impl QuickOpen {
         let old_row = self.selected;
         let selected_path = self.shown().nth(old_row).cloned();
         self.files = files;
+        if self.mode() != Mode::Files {
+            return false;
+        }
         self.filter();
         let restored_row = selected_path
             .and_then(|path| self.shown().position(|candidate| *candidate == path));
@@ -175,6 +184,7 @@ impl QuickOpen {
         match self.input.text().chars().next() {
             Some('>') => Mode::Commands,
             Some(':') => Mode::Line,
+            Some('@') => Mode::Symbols,
             _ => Mode::Files,
         }
     }
@@ -185,6 +195,7 @@ impl QuickOpen {
             Mode::Files => "快速打开",
             Mode::Commands => "命令",
             Mode::Line => "跳到行",
+            Mode::Symbols => "文件符号",
         }
     }
 
@@ -198,6 +209,7 @@ impl QuickOpen {
             Mode::Files => text,
             Mode::Commands => text.strip_prefix('>').unwrap_or(text),
             Mode::Line => text.strip_prefix(':').unwrap_or(text),
+            Mode::Symbols => text.strip_prefix('@').unwrap_or(text),
         }
     }
 
@@ -210,6 +222,7 @@ impl QuickOpen {
                 .as_ref()
                 .map_or(0, |commands| commands.rows().len()),
             Mode::Line => self.line.as_ref().map_or(0, |line| line.len()),
+            Mode::Symbols => self.shown_symbols.len(),
         }
     }
 
@@ -268,6 +281,10 @@ impl QuickOpen {
                 .and_then(|line| line.the_place_at(row))
                 .map(|(line, column)| Command::GoTo { line, column })
                 .unwrap_or(Command::None),
+            Mode::Symbols => self.shown_symbols.get(row).map_or(Command::None, |&index| {
+                let symbol = &self.symbols[index];
+                Command::GoTo { line: symbol.line as u32, column: None }
+            }),
         }
     }
 
@@ -290,7 +307,22 @@ impl QuickOpen {
                     line.set_the_text(&needle);
                 }
             }
+            Mode::Symbols => self.filter_symbols(),
         }
+    }
+
+    pub fn set_symbols(&mut self, symbols: Vec<SymbolEntry>) {
+        self.symbols = symbols;
+        self.filter_symbols();
+    }
+
+    fn filter_symbols(&mut self) {
+        let needle = self.the_needle().trim().to_lowercase();
+        self.shown_symbols = self.symbols.iter().enumerate()
+            .filter(|(_, symbol)| symbol.name.to_lowercase().contains(&needle))
+            .map(|(index, _)| index)
+            .collect();
+        self.selected = 0;
     }
 
     /// Keeps the files that hold what is written.
@@ -388,12 +420,18 @@ impl QuickOpen {
                 .and_then(|line| line.the_place())
                 .map(|(line, column)| Command::GoTo { line, column })
                 .unwrap_or(Command::None),
+            Mode::Symbols => self.command_at(self.selected),
         }
     }
 
     /// Picks the row after this one.
     fn move_down(&mut self) {
         match self.mode() {
+            Mode::Symbols => {
+                if !self.shown_symbols.is_empty() {
+                    self.selected = (self.selected + 1) % self.shown_symbols.len();
+                }
+            }
             Mode::Files => {
                 if !self.shown.is_empty() {
                     self.selected = (self.selected + 1) % self.shown.len();
@@ -415,6 +453,11 @@ impl QuickOpen {
     /// Picks the row before this one.
     fn move_up(&mut self) {
         match self.mode() {
+            Mode::Symbols => {
+                if !self.shown_symbols.is_empty() {
+                    self.selected = self.selected.checked_sub(1).unwrap_or(self.shown_symbols.len() - 1);
+                }
+            }
             Mode::Files => {
                 if !self.shown.is_empty() {
                     self.selected = self.selected.checked_sub(1).unwrap_or(self.shown.len() - 1);
@@ -537,7 +580,7 @@ pub(crate) fn panel_bounds(viewport: Rect, body: Rect, panel: &QuickOpen) -> Rec
 /// The first row of the list that is drawn.
 fn first_row(panel: &QuickOpen) -> usize {
     match panel.mode() {
-        Mode::Files => panel.selected().saturating_sub(VISIBLE_ROWS - 1),
+        Mode::Files | Mode::Symbols => panel.selected().saturating_sub(VISIBLE_ROWS - 1),
         Mode::Commands => panel
             .commands
             .as_ref()
@@ -591,12 +634,23 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, body: Rect, panel: &QuickOpe
         Mode::Files => draw_the_files(scene, viewport, rect, panel, first, measurer, theme),
         Mode::Commands => draw_the_commands(scene, viewport, rect, panel, first, measurer, theme),
         Mode::Line => draw_the_lines(scene, viewport, rect, panel, first, measurer, theme),
+        Mode::Symbols => {
+            let rows: Vec<_> = panel.shown_symbols.iter().skip(first).take(VISIBLE_ROWS)
+                .map(|&index| {
+                    let symbol = &panel.symbols[index];
+                    (symbol.line, symbol.name.as_str())
+                })
+                .collect();
+            crate::goto_line::draw_rows(scene, viewport, rect, rect.origin.y + HEADER_HEIGHT,
+                &rows, panel.selected().saturating_sub(first), measurer, theme);
+        }
     }
     if empty {
         let hint = match panel.mode() {
             Mode::Files => "没有匹配的文件",
             Mode::Commands => "没有匹配的命令",
             Mode::Line => "写下行的号",
+            Mode::Symbols => "没有可显示的文件符号",
         };
         scene.push_overlay_text(hint.to_owned(), Rect::new(rect.origin.x + 12.0, rect.origin.y + HEADER_HEIGHT + 2.0, rect.size.width - 24.0, 20.0), TextStyle { clip: rect, color: theme.window.description_foreground, font_size: 13.0, line_height: 19.0, family: TextFamily::SansSerif });
     }
@@ -938,6 +992,32 @@ mod tests {
             Mode::Files,
             "the files are asked for again when the prefix is deleted"
         );
+    }
+
+    #[test]
+    fn quick_open_filters_symbols_and_returns_to_files() {
+        let mut panel = QuickOpen::new(Vec::new());
+        panel.handle(&Key::Character("@"), Some("@"), false);
+        panel.handle(&Key::Character("beta"), Some("beta"), false);
+        panel.set_symbols(
+            [("Alpha", 2), ("Beta", 9)].into_iter().map(|(name, line)| SymbolEntry {
+                path: PathBuf::from("module.rs"),
+                name: name.to_owned(),
+                kind: codeweaver_syntax::SymbolKind::Function,
+                line,
+                column: 1,
+                depth: 0,
+            }).collect(),
+        );
+        assert_eq!(panel.mode(), Mode::Symbols);
+        assert!(matches!(panel.command_at(0), Command::GoTo { line: 9, .. }));
+        assert!(matches!(panel.command_at(1), Command::None));
+        assert!(matches!(panel.handle::<&str>(&Key::Named(NamedKey::Enter), None, false),
+            Command::GoTo { line: 9, .. }));
+        for _ in 0..5 {
+            panel.handle::<&str>(&Key::Named(NamedKey::Backspace), None, false);
+        }
+        assert_eq!(panel.mode(), Mode::Files);
     }
 
     #[test]

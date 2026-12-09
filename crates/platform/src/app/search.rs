@@ -473,6 +473,13 @@ impl NativeApplication {
                 if panel.mode() == quick_open::Mode::Line && !panel.has_the_lines() {
                     panel.set_the_lines(self.the_lines_of_the_open_file());
                 }
+                if panel.mode() == quick_open::Mode::Symbols && panel.mode() != was {
+                    let pane = &self.panes[front_tab(&self.groups)];
+                    if let Some(document) = &pane.document {
+                        panel.set_symbols(outline_entries(document.path(), &pane.symbols));
+                        self.request_the_symbols_for_the_crumbs();
+                    }
+                }
                 // The first character of the box says what the list shows, and
                 // the person is told what to write in it.
                 if panel.mode() != was {
@@ -480,6 +487,7 @@ impl NativeApplication {
                         quick_open::Mode::Commands => "写下命令的名字，回车就跑".to_owned(),
                         quick_open::Mode::Line => "写下行的号，回车就跳过去".to_owned(),
                         quick_open::Mode::Files => "输入文件名过滤，回车就打开".to_owned(),
+                        quick_open::Mode::Symbols => "输入符号名称，回车跳到所在行".to_owned(),
                     });
                 }
                 self.search_state.quick_open = Some(panel);

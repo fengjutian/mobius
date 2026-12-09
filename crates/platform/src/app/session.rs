@@ -628,7 +628,7 @@ impl NativeApplication {
             Some(commands),
         ));
         self.status = Some(
-            "输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭；开头打 > 找命令，: 跳到行".to_owned(),
+            "输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭；> 找命令，: 跳到行，@ 找文件符号".to_owned(),
         );
     }
 

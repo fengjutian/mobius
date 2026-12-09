@@ -1,5 +1,7 @@
 # 与 VS Code 的实现差距清单
 
+工作台视觉、焦点与端到端交互的后续验收见 [工作台体验路线图](WORKBENCH_UX_ROADMAP.md)。
+
 这份清单记的是 **CodeWeaver 相对 VS Code 的实现差距**。
 参照物是仓库里 vendored 的 VS Code 源码（`vscode-main/`，MIT 许可），
 抄的是它的**行为定义与边界条件**，不是它的 DOM 渲染层。
