@@ -2,12 +2,12 @@
 
 `mobius-ui` 是 Möbius Editor 的无 GPU UI 基础包。它把文本缓冲区转换为视口内的可见行，计算光标、选区、命中测试和滚动所需的几何数据，并提供固定行高列表、树和单行输入框使用的小型状态模型。
 
-这个 crate 只依赖 [`mobius-text`](../text/src/lib.rs)。它不创建窗口，不读取文件，不持有编辑器业务状态，也不提交绘制命令。`platform` 负责输入和状态编排，`render` 负责字体整形与 GPU 绘制：
+这个 crate 通过 [`mobius-text`](../text/src/lib.rs) 读取正文，通过 [`mobius-ui-kit`](../ui-kit/README.md) 复用通用布局组件。`platform` 负责输入和状态编排，`render` 负责字体整形与 GPU 绘制。
 
 ```text
-mobius-text ──> mobius-ui <── platform ──> render
-                    │
-                    └── 布局、命中测试、滚动与几何结果
+platform ──> render
+    └──> mobius-ui ──> mobius-text
+                   └──> mobius-ui-kit
 ```
 
 设计理由见 [ADR-0005](../../docs/adr/0005-ui-layer.md)，完整分层约束见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md)。
@@ -16,13 +16,13 @@ mobius-text ──> mobius-ui <── platform ──> render
 
 | 模块 | 职责 | 主要 API |
 | --- | --- | --- |
-| [`measure`](src/measure.rs) | 把字体测量能力注入布局层 | `TextMeasurer`、`LineMetrics`、`MonospaceMeasurer` |
+| [`measure`](../ui-kit/src/measure.rs) | 把字体测量能力注入布局层 | `TextMeasurer`、`LineMetrics`、`MonospaceMeasurer` |
 | [`layout`](src/layout.rs) | 只排版视口内的文本，处理软换行、折叠、行内提示和装饰行 | `TextLayout`、`VisualLine`、`VisualPosition`、`InlineHint`、`Decoration` |
 | [`view`](src/view.rs) | 编辑器滚动状态以及光标、选区几何 | `ViewState`、`caret_shape`、`selection_rects` |
-| [`single_line`](src/single_line.rs) | 让单行输入框水平滚动并保持光标可见 | `SingleLineLayout` |
-| [`list`](src/list.rs) | 固定行高列表的可见区间、滚动和滚动条几何 | `ListViewport`、`Scrollbar` |
-| [`popup_menu`](src/popup_menu.rs) | 计算锚点菜单的边缘定位、行矩形和命中索引 | `PopupMenuLayout` |
-| [`tree`](src/tree.rs) | 用先序深度序列维护树的展开、折叠和可见行 | `TreeRows`、`indent_x` |
+| [`single_line`](../ui-kit/src/single_line.rs) | 让单行输入框水平滚动并保持光标可见 | `SingleLineLayout` |
+| [`list`](../ui-kit/src/list.rs) | 固定行高列表的可见区间、滚动和滚动条几何 | `ListViewport`、`Scrollbar` |
+| [`popup_menu`](../ui-kit/src/popup_menu.rs) | 计算锚点菜单的边缘定位、行矩形和命中索引 | `PopupMenuLayout` |
+| [`tree`](../ui-kit/src/tree.rs) | 用先序深度序列维护树的展开、折叠和可见行 | `TreeRows`、`indent_x` |
 
 crate 根重新导出了正文布局常用类型；列表、树和单行输入框通过各自模块访问。
 

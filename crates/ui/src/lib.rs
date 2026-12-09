@@ -10,12 +10,9 @@
 //! - [`view`] holds the scroll position and the caret's shape.
 
 pub mod layout;
-pub mod list;
-pub mod measure;
-pub mod popup_menu;
-pub mod single_line;
-pub mod tree;
 pub mod view;
+
+pub use mobius_ui_kit::{list, measure, popup_menu, single_line, tree};
 
 pub use layout::{
     Decoration, InlineHint, RowKind, TextLayout, VisualLine, VisualPosition, WrapAffinity,

@@ -22,6 +22,7 @@ members = [
     "crates/syntax",
     "crates/text",
     "crates/ui",
+    "crates/ui-kit",
     "crates/workbench",
     "crates/workspace",
     "crates/zed-path",

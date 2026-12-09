@@ -1,0 +1,9 @@
+[package]
+name = "mobius-ui-kit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "Renderer-independent UI layout and geometry for Rust applications"
+readme = "README.md"
+publish = false
+include = ["src/**", "README.md", "Cargo.toml"]
