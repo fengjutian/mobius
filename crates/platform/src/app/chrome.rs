@@ -42,6 +42,7 @@ impl NativeApplication {
                 title: "替换".to_owned(),
                 command: "search.replaceInFiles".to_owned(),
             }],
+            Section::Builtin(Activity::SourceControl) if self.git_state.source_control.is_none() => Vec::new(),
             Section::Builtin(Activity::SourceControl) => vec![
                 sidebar::TitleAction {
                     title: "刷新".to_owned(),
@@ -486,7 +487,16 @@ panel,
     /// The changes that are staged and the ones that are not are two groups,
     /// and every change may be staged or taken back on its own.
     pub(crate) fn rows_of_the_changes(&self, panel: Rect) -> Vec<SideBarRow> {
+        let translator = &self.settings_state.translator;
+        let command = |label, id: &str| {
+            let mut row = sidebar::Row::text(translator.t(label), "");
+            row.action = SideBarAction::RunCommand(id.to_owned());
+            row
+        };
         match self.git_state.source_control.as_ref() {
+            Some(status) if status.entries.is_empty() => sidebar::list_rows(panel, vec![
+                sidebar::Row::text(translator.t("panel.git.no_changes"), ""),
+            ]),
             Some(status) => {
                 let root = self.the_repository_of_the_open_file();
                 let mut rows = Vec::new();
@@ -535,16 +545,17 @@ panel,
                 }
                 sidebar::list_rows(panel, rows)
             }
-            None => sidebar::list_rows(panel, vec![sidebar::Row {
-                title: "打开源代码管理…".to_owned(),
-                detail: "读取当前仓库的改动".to_owned(),
-                depth: 0,
-                directory: false,
-                expanded: false,
-                action: SideBarAction::RunCommand("git.showChanges".to_owned()),
-                selected: false,
-                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
-            }]),
+            None if self.git_state.panel_load.is_some() => sidebar::list_rows(panel, vec![
+                sidebar::Row::text(translator.t("panel.git.loading"), ""),
+            ]),
+            None if self.the_repository_of_the_open_file().is_some() => sidebar::list_rows(panel, vec![
+                command("panel.git.load", "git.refreshSidebar"),
+            ]),
+            None => sidebar::list_rows(panel, vec![
+                sidebar::Row::text(translator.t("panel.git.no_repository"), ""),
+                command("command.workspace.openFolder", "workspace.openFolder"),
+                command("command.git.clone", "git.clone"),
+            ]),
         }
     }
 

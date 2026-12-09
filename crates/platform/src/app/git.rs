@@ -8,7 +8,7 @@ type LoadedGitPanel = (GitStatus, Option<String>, Option<GitPanel>);
 const GIT_PANEL_LOADING: &str = "正在读取 Git 状态…";
 
 pub(super) struct GitPanelLoad {
-    path: PathBuf,
+    context: (Option<PathBuf>, Option<PathBuf>),
     sidebar: Option<Section>,
     view: Option<GitView>,
     result: Receiver<std::result::Result<LoadedGitPanel, String>>,
@@ -306,25 +306,23 @@ impl NativeApplication {
     }
 
     fn start_git_panel_load(&mut self, view: Option<GitView>) {
-        let Some(path) = self.panes[front_tab(&self.groups)]
-            .document
-            .as_ref()
-            .map(|document| document.path().to_path_buf())
-        else {
+        let context = self.git_repository_context();
+        if context == (None, None) {
             self.status = Some("这个文件不在任何工程里".to_owned());
             return;
-        };
+        }
         let sidebar = self.layout_state.sidebar.selected().cloned();
         if self.git_state.panel_load.as_ref().is_some_and(|load| {
-            load.path == path && load.view == view && load.sidebar == sidebar
+            load.context == context && load.view == view && load.sidebar == sidebar
         }) {
             return;
         }
         let (send, result) = std::sync::mpsc::channel();
-        let worker_path = path.clone();
+        let (file, folder) = context.clone();
         match std::thread::Builder::new().name("git-panel-load".to_owned()).spawn(move || {
             let load = || {
-                let root = git::repository_root(&worker_path)
+                let root = file.as_deref().and_then(git::repository_root)
+                    .or_else(|| folder.as_deref().and_then(git::repository_root_from_directory))
                     .ok_or_else(|| "这个文件不在 git 仓库里".to_owned())?;
                 let status = git::status(&root)?;
                 let branch = git::current_branch(&root).ok().filter(|name| !name.is_empty());
@@ -334,7 +332,7 @@ impl NativeApplication {
             let _ = send.send(load());
         }) {
             Ok(_) => {
-                self.git_state.panel_load = Some(GitPanelLoad { path, sidebar, view, result });
+                self.git_state.panel_load = Some(GitPanelLoad { context, sidebar, view, result });
                 self.status = Some(GIT_PANEL_LOADING.to_owned());
             }
             Err(error) => self.status = Some(format!("无法启动 Git 查询：{error}")),
@@ -349,8 +347,7 @@ impl NativeApplication {
             Err(TryRecvError::Disconnected) => Err("Git 查询提前结束".to_owned()),
         };
         let load = self.git_state.panel_load.take().expect("pending Git load");
-        if self.panes[front_tab(&self.groups)].document.as_ref()
-            .is_none_or(|document| document.path() != load.path)
+        if self.git_repository_context() != load.context
             || self.layout_state.sidebar.selected() != load.sidebar.as_ref()
         {
             return self.clear_git_loading_status();

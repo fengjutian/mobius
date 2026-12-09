@@ -385,6 +385,7 @@ impl NativeApplication {
         // The project the window is working on is the folder that was opened:
         // the work that is not saved is kept under that project's own name.
         self.session_state.project_roots = vec![path.clone()];
+        self.git_state.source_control = None;
         self.open_the_folders_that_were_open();
         self.explorer_state.folder_opened_explicitly = true;
         self.explorer_state.explorer_selection.clear();
@@ -405,6 +406,9 @@ impl NativeApplication {
         // The tasks of the project are read: the file of the tasks belongs to
         // the folder that was opened.
         self.read_the_tasks_of_the_project();
+        if self.layout_state.sidebar.selected() == Some(&Section::Builtin(Activity::SourceControl)) {
+            self.refresh_source_control_sidebar();
+        }
         true
     }
 

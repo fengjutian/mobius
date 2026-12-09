@@ -229,7 +229,11 @@ pub fn parse_remotes(output: &str) -> Vec<Remote> {
 /// The root is the folder that holds the `.git` directory. A file that
 /// belongs to no repository has no root.
 pub fn repository_root(path: &Path) -> Option<PathBuf> {
-    let mut directory = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    repository_root_from_directory(path.parent()?)
+}
+
+pub(crate) fn repository_root_from_directory(path: &Path) -> Option<PathBuf> {
+    let mut directory = path.to_path_buf();
     loop {
         if directory.join(".git").exists() {
             return Some(directory);

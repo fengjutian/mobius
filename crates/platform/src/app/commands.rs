@@ -27,11 +27,7 @@ impl NativeApplication {
     pub(crate) fn command_context(&self) -> CommandContext {        let pane = &self.panes[front_tab(&self.groups)];
         let has_name_at_caret = rename::word_at_caret(pane.editor.buffer(), pane.editor.caret().0)
             .is_some();
-        let has_repository = pane
-            .document
-            .as_ref()
-            .and_then(|document| git::repository_root(document.path()))
-            .is_some();
+        let has_repository = self.the_repository_of_the_open_file().is_some();
         CommandContext {
             has_file: pane.document.is_some(),
             has_name_at_caret,

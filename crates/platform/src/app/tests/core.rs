@@ -363,10 +363,11 @@ fn empty_tool_sections_offer_real_commands_instead_of_dead_text() {
         SideBarAction::RunCommand("workspace.openFolder".to_owned())
     );
     app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
-    assert_eq!(
-        app.sidebar_rows(panel)[0].action,
-        SideBarAction::RunCommand("git.showChanges".to_owned())
-    );
+    let rows = app.sidebar_rows(panel);
+    assert_eq!(rows[0].action, SideBarAction::None);
+    assert_eq!(rows[1].action, SideBarAction::RunCommand("workspace.openFolder".to_owned()));
+    assert_eq!(rows[2].action, SideBarAction::RunCommand("git.clone".to_owned()));
+    assert!(app.the_actions_of_the_title_bar().is_empty());
     app.layout_state.sidebar.section = Section::Builtin(Activity::Debug);
     assert_eq!(
         app.sidebar_rows(panel)[0].action,

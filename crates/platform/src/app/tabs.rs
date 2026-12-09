@@ -1077,13 +1077,23 @@ impl NativeApplication {
         git::repository_root(&path)
     }
 
-    /// The root of the repository of the file that is open.
+    /// Resolves the current file first and falls back to a single project folder.
     pub(crate) fn the_repository_of_the_open_file(&self) -> Option<PathBuf> {
-        let path = self.panes[front_tab(&self.groups)]
+        let (file, folder) = self.git_repository_context();
+        file.as_deref().and_then(git::repository_root)
+            .or_else(|| folder.as_deref().and_then(git::repository_root_from_directory))
+    }
+
+    pub(crate) fn git_repository_context(&self) -> (Option<PathBuf>, Option<PathBuf>) {
+        let file = self.panes[front_tab(&self.groups)]
             .document
             .as_ref()
-            .map(|document| document.path().to_path_buf())?;
-        git::repository_root(&path)
+            .map(|document| document.path().to_path_buf());
+        let folder = match self.session_state.project_roots.as_slice() {
+            [folder] => Some(folder.clone()),
+            _ => None,
+        };
+        (file, folder)
     }
 
     /// The address of the file that is on screen.

@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn source_control_loads_an_open_repository_folder_without_an_editor_file() {
+    let Some((root, _)) = git_project("git-sidebar-folder-only") else {
+        return;
+    };
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.layout_state.sidebar.show(Section::Builtin(Activity::SourceControl));
+    assert!(app.open_project_folder(&root));
+    assert!(app.git_state.panel_load.is_some());
+    wait_for_git_panel_load(&mut app);
+    let status = app.git_state.source_control.as_ref().expect("repository loaded");
+    assert!(status.entries.is_empty());
+    assert_eq!(app.the_repository_of_the_open_file().as_deref(), Some(root.as_path()));
+}
+
+#[test]
 fn a_pending_git_load_does_not_reopen_the_panel_after_switching_to_search() {
     let Some((_, file)) = git_project("git-panel-stale") else {
         return;
