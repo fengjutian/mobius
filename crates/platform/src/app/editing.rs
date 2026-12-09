@@ -124,6 +124,78 @@ impl NativeApplication {
         true
     }
 
+    /// 把光标下那个词的每一处都选中。
+    ///
+    /// Ctrl+F2 走这条路。之后打的那个字会同时落到每一处去：改一个名字和
+    /// 改整个文件里所有同名的东西，中间隔着的就是这一个键。VS Code 给
+    /// 这个键的就是这个意思。
+    pub(crate) fn select_all_the_places_the_word_is_in(&mut self) {
+        // 太多处一起选中时，编辑器的负担会大得让人后悔按了这个键。
+        // 到这个数就停，并把实情说出来，而不是把机器拖住。
+        const THE_MOST_PLACES: usize = 10_000;
+        let tab = front_tab(&self.groups);
+        let pane = &mut self.panes[tab];
+        let buffer = pane.editor.buffer();
+        let primary = *pane.editor.selection();
+        // 已经选中的那一片，或者光标下的那个词。
+        let word = if primary.is_empty(buffer) {
+            rename::word_at_caret(buffer, primary.head(buffer).0)
+        } else {
+            let range = primary.range(buffer);
+            Some((range.start.0, range.end.0))
+        };
+        let Some((start, end)) = word else {
+            self.status = Some("光标处没有词".to_owned());
+            return;
+        };
+        let text = buffer.slice(TextOffset(start)..TextOffset(end));
+        if text.is_empty() {
+            self.status = Some("光标处没有词".to_owned());
+            return;
+        }
+        // 一处一处地找。已经找到的地方不会再被找到一次，所以这个循环一定
+        // 会停：找不到新地方的时候它就停了。
+        let mut places: Vec<Range<usize>> = Vec::new();
+        let mut from = 0;
+        while places.len() < THE_MOST_PLACES {
+            let Some(found) = multicursor::next_occurrence(buffer, &text, from, &places) else {
+                break;
+            };
+            from = found.start + 1;
+            places.push(found);
+        }
+        if places.is_empty() {
+            self.status = Some(format!("文件里没有 {text}"));
+            return;
+        }
+        let ranges: Vec<Range<TextOffset>> = places
+            .iter()
+            .map(|place| TextOffset(place.start)..TextOffset(place.end))
+            .collect();
+        pane.editor.set_selection_ranges(&ranges);
+        self.status = Some(format!("选中了 {text} 的 {} 处", ranges.len()));
+    }
+
+    /// 把光标左边那个词删掉。
+    ///
+    /// Ctrl+Backspace 走这条路：写错了半个词想把它拿掉时，方向键是绕远路
+    /// ——按住 ctrl 按退格，词连着它后面的空白一起没了。
+    pub(crate) fn delete_the_word_on_the_left(&mut self) {
+        let tab = front_tab(&self.groups);
+        let result = self.panes[tab].editor.delete_word_left();
+        self.after_the_edit_was_made(result, "那个词删不掉");
+    }
+
+    /// 把光标右边那个词删掉。
+    ///
+    /// Ctrl+Delete 走这条路：光标停在词中间时，把右半边连着后面的空白
+    /// 一起拿走。
+    pub(crate) fn delete_the_word_on_the_right(&mut self) {
+        let tab = front_tab(&self.groups);
+        let result = self.panes[tab].editor.delete_word_right();
+        self.after_the_edit_was_made(result, "那个词删不掉");
+    }
+
     /// Collects the answer of the highlighter.
     ///
     /// The highlighter runs on a thread of its own, so the window keeps

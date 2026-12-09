@@ -1227,10 +1227,10 @@ mod tests {
     fn the_stepping_keys_are_not_taken_anymore() {
         let app = NativeApplication::new(None).expect("the application starts");
 
-        // F8 是单步跳过，F11 是单步进去：它们是命令表里的命令，不再是调试器
-        // 写死的键。
+        // F10 是单步跳过，F11 是单步进去：它们是命令表里的命令，不再是调试器
+        // 写死的键。F8 让给了「跳到下一个问题」，那才是 VS Code 给它的键。
         assert_eq!(
-            app.command_of_the_key(&named(NamedKey::F8)),
+            app.command_of_the_key(&named(NamedKey::F10)),
             Some("debug.stepOver".to_owned())
         );
         assert_eq!(

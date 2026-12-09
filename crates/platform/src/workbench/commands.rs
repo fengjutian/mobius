@@ -641,7 +641,12 @@ fn the_commands_of_the_files() -> Vec<Command> {
         command("workbench.closeSaved", "关闭已保存的标签页", "文件", "alt+shift+w", When::Always),
         command("workbench.closeAll", "关闭所有标签页", "文件", "ctrl+alt+shift+w", When::Always),
         command("workspace.addFolder", "把文件夹加进工作区", "文件", "ctrl+shift+a", When::HasWorkspace),
-        command("workspace.removeFolder", "把文件夹拿出工作区", "文件", "ctrl+shift+r", When::HasWorkspace),
+        // Removing a folder from the workspace has no key of its own any
+        // more: VS Code gives Ctrl+Shift+R to the refactoring of the code,
+        // and the hand that reaches for it wants the refactoring. Taking a
+        // folder out of the workspace is a rare thing to do, and it is one
+        // keystroke away in the panel of the commands.
+        plain_command("workspace.removeFolder", "把文件夹拿出工作区", "文件", When::HasWorkspace),
         command("explorer.refresh", "刷新资源管理器", "文件", "ctrl+alt+shift+e", When::Always),
         command("explorer.collapseAll", "折叠资源管理器中的文件夹", "文件", "ctrl+alt+shift+c", When::Always),
         command("explorer.newFile", "资源管理器：新建文件", "文件", "ctrl+alt+shift+n", When::Always),
@@ -726,6 +731,13 @@ fn the_commands_of_the_text() -> Vec<Command> {
         command("editor.gotoTypeDefinition", "转到类型定义", "导航", "ctrl+f12", When::HasFile),
         command("editor.gotoImplementation", "转到实现", "导航", "ctrl+shift+f12", When::HasFile),
         command("editor.findReferences", "查找所有引用", "导航", "shift+f12", When::HasFile),
+        // The two keys that walk from one problem to the next. F8 is the
+        // key VS Code gives to this, and the single stepping of the
+        // debugger is F10 there: the two of them cannot both have F8, and
+        // the hand that presses F8 while the code does not run wants to
+        // see the next problem.
+        command("editor.nextProblem", "跳到下一个问题", "导航", "f8", When::HasFile),
+        command("editor.previousProblem", "跳到上一个问题", "导航", "shift+f8", When::HasFile),
         command("editor.showOutline", "显示文档大纲", "导航", "ctrl+alt+t", When::HasFile),
         command("editor.showHover", "显示悬浮提示", "导航", "ctrl+alt+h", When::HasFile),
         command("editor.signatureHelp", "显示签名提示", "导航", "ctrl+shift+space", When::HasFile),
@@ -737,6 +749,18 @@ fn the_commands_of_the_text() -> Vec<Command> {
         command("editor.columnSelectRight", "列选择向右", "编辑", "ctrl+shift+alt+arrowright", When::Always),
         command("editor.columnSelectLeft", "列选择向左", "编辑", "ctrl+shift+alt+arrowleft", When::Always),
         command("editor.addWordCursor", "在下一个同样的词上加光标", "编辑", "ctrl+d", When::Always),
+        // The key that changes every place the word appears at once. VS
+        // Code gives this key to the same thing: the word under the caret
+        // is picked everywhere it is, and the change that is typed then
+        // reaches all of those places at once.
+        command("editor.changeAll", "把当前词的所有出现处都改掉", "编辑", "ctrl+f2", When::Always),
+        // The two keys that take a word away. The hand that has written a
+        // word and found a mistake in it wants the word gone without the
+        // arrow keys in between: the control key with the backspace takes
+        // the word on the left of the caret, the control key with the
+        // delete takes the one on the right.
+        command("editor.deleteWordLeft", "删掉左边的词", "编辑", "ctrl+backspace", When::Always),
+        command("editor.deleteWordRight", "删掉右边的词", "编辑", "ctrl+delete", When::Always),
         // The two keys that open a line. They are the keys VS Code gives
         // them, and they are the ones the hands reach for when a line is
         // wanted in the middle of a block.
@@ -759,7 +783,13 @@ fn the_commands_of_the_text() -> Vec<Command> {
         command("editor.gotoLine", "转到行", "编辑", "ctrl+g", When::Always),
         // The menu of the right button of the editor.
         plain_command("editor.selectAll", "全选", "编辑", When::Always),
-        plain_command("editor.quickFix", "快速修复…", "编辑", When::HasFile),
+        // The two keys of the code actions. VS Code keeps them apart: the
+        // quick fix is the small thing that puts the line under the caret
+        // right, and the refactoring is the bigger thing that changes the
+        // code around it. One key for both of them means a list in which
+        // the thing wanted has to be looked for.
+        command("editor.quickFix", "快速修复…", "编辑", "ctrl+.", When::HasFile),
+        command("editor.refactor", "重构…", "编辑", "ctrl+shift+r", When::HasFile),
         plain_command("editor.openWith", "打开方式…", "编辑", When::Always),
     ]
 }
@@ -890,7 +920,7 @@ fn the_commands_of_the_repository() -> Vec<Command> {
         // The three steps of the program. The step that goes over the call
         // is F8, the step that goes into it is F11, and the step that comes
         // back out of it is Shift+F11.
-        command("debug.stepOver", "单步跳过", "调试", "f8", When::Always),
+        command("debug.stepOver", "单步跳过", "调试", "f10", When::Always),
         command("debug.stepInto", "单步调试", "调试", "f11", When::Always),
         command("debug.stepOut", "单步跳出", "调试", "shift+f11", When::Always),
         command("debug.stop", "结束调试", "调试", "shift+f5", When::Always),
@@ -1256,13 +1286,12 @@ mod tests {
             // way VS Code gives its own accessible view none: it is reached
             // from the command panel.
             "workbench.showAccessibilityView",
-            // The four commands of the editor that VS Code reaches from the
+            // The three commands of the editor that VS Code reaches from the
             // menu of the right button of the editor: the sorting of the
             // lines lost its key to the carets at the ends of the lines,
-            // and the three others never had one.
+            // and the two others never had one.
             "editor.sortLines",
             "editor.selectAll",
-            "editor.quickFix",
             "editor.openWith",
             // The box of the command line lost its key to the panel of the
             // output, the way VS Code gives the same key to the output.
@@ -1275,6 +1304,9 @@ mod tests {
             // none in VS Code either.
             "file.openRecent",
             "file.reopenWithEncoding",
+            // Taking a folder out of the workspace has no key either: the
+            // key it had is the one VS Code gives to the refactoring.
+            "workspace.removeFolder",
         ];
         assert!(
             registry.all().iter().all(|command| {

@@ -465,9 +465,12 @@ impl NativeApplication {
             "editor.insertCursorAtEndOfEachLine" => self.add_a_cursor_at_the_end_of_every_line(),
             "editor.gotoLine" => self.open_the_box_of_the_line(),
             "editor.selectAll" => self.select_the_whole_document(),
-            // The quick fix is the code action of the server: it is the same
-            // thing under the name VS Code uses in its menu.
-            "editor.quickFix" => self.request_code_action(),
+            // The two keys of the code actions. The quick fix asks the server
+            // for the small things it can do about the line under the caret,
+            // the refactoring for the bigger ones that change the code
+            // around it. VS Code keeps them apart, and so does this.
+            "editor.quickFix" => self.request_the_quick_fix(),
+            "editor.refactor" => self.request_the_refactor(),
             "editor.openWith" => self.open_the_file_with_another_program(),
             "editor.expandSelection" => self.grow_the_selection(),
             "editor.shrinkSelection" => self.shrink_the_selection(),
@@ -510,6 +513,21 @@ impl NativeApplication {
             }
             "editor.addWordCursor" => {
                 self.add_the_next_word();
+            }
+            "editor.changeAll" => {
+                self.select_all_the_places_the_word_is_in();
+            }
+            "editor.deleteWordLeft" => {
+                self.delete_the_word_on_the_left();
+            }
+            "editor.deleteWordRight" => {
+                self.delete_the_word_on_the_right();
+            }
+            "editor.nextProblem" => {
+                self.goto_the_next_problem();
+            }
+            "editor.previousProblem" => {
+                self.goto_the_previous_problem();
             }
             "editor.foldAll" => self.fold_every_region(),
             "editor.unfoldAll" => self.open_every_region(),
