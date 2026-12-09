@@ -130,7 +130,7 @@ impl CommandPalette {
 
     pub fn command_at(&self, point: Point, viewport: Rect) -> Option<&Command> {
         let count = self.shown.len();
-        let row = picker_layout::row_at(picker_layout::panel_rect(viewport, WIDTH, count), count, point)?;
+        let row = picker_layout::layout(viewport, WIDTH, count).row_at([point.x, point.y])?;
         let entry = self.rows.get(*self.shown.get(row)?)?;
         entry.enabled.then_some(&entry.command)
     }
@@ -320,7 +320,9 @@ pub fn draw(
     scene.push_quad(viewport, theme.window.panel_background, viewport);
 
     let rows = palette.rows();
-    let panel = picker_layout::panel_rect(viewport, WIDTH, rows.len());
+    let layout = picker_layout::layout(viewport, WIDTH, rows.len());
+    let [x, y, width, height] = layout.bounds();
+    let panel = Rect::new(x, y, width, height);
     scene.push_quad(panel, theme.window.quick_input_background, viewport);
     // The line on the top of the box: it says that the box has the focus.
     scene.push_quad(
@@ -386,7 +388,7 @@ pub fn draw(
         panel,
         &rows,
         palette.selected,
-        picker_layout::row_top(panel),
+        layout.first_row_y(),
         measurer,
         theme,
     );

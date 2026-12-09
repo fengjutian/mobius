@@ -20,6 +20,7 @@ layout before hit testing.
 | Module | Use |
 | --- | --- |
 | `popup_menu` | Position an anchored menu and map pointer coordinates to rows |
+| `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `tree` | Track expanded and visible rows from preorder depths |
 | `measure` | Supply text measurements and UTF-8 byte boundaries |
@@ -81,16 +82,23 @@ checkout. It prints visible tree rows, input geometry, and a menu hit result.
 cargo run -p mobius-ui --example file_picker
 ```
 
+### Picker panels
+
+Pass the viewport as `[x, y, width, height]`, a preferred width, and the
+number of results to `PickerLayout::new`. Use `bounds` for the panel rectangle,
+`first_row_y` and `ITEM_HEIGHT` for drawing, and `visible_rows` to limit the
+result slice. `row_at` returns a zero-based visible row index in the viewport's
+coordinate space.
+
 ## Candidates for future components
 
 These are proposed APIs for future releases.
 
 | Priority | Candidate | Scope |
 | --- | --- | --- |
-| 1 | Picker panel layout | Center a panel with a header and fixed-height rows. Reuse the geometry for drawing and hit testing in command, task, and terminal profile pickers. |
-| 2 | Split-pane geometry | Compute pane bounds, divider hit areas, and clamped drag positions from minimum pane sizes. |
-| 3 | Variable-height list viewport | Map pixel scroll offsets to visible rows and hit indices for search results, settings, or wrapped entries. |
-| 4 | Anchored popup placement | Place tooltips or completion panels around an anchor and choose a side based on available viewport space. |
+| 1 | Split-pane geometry | Compute pane bounds, divider hit areas, and clamped drag positions from minimum pane sizes. |
+| 2 | Variable-height list viewport | Map pixel scroll offsets to visible rows and hit indices for search results, settings, or wrapped entries. |
+| 3 | Anchored popup placement | Place tooltips or completion panels around an anchor and choose a side based on available viewport space. |
 
 ## License
 

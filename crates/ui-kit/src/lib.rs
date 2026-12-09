@@ -2,6 +2,7 @@
 
 pub mod list;
 pub mod measure;
+pub mod picker;
 pub mod popup_menu;
 pub mod single_line;
 pub mod tree;

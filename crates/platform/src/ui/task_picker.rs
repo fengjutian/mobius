@@ -9,7 +9,7 @@ use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
 use winit::keyboard::{Key, NamedKey};
 
-use crate::picker_layout::{self, HEADER_HEIGHT, ITEM_HEIGHT, PADDING, VISIBLE};
+use crate::picker_layout::{self, HEADER_HEIGHT, ITEM_HEIGHT, PADDING};
 use crate::rename::RenameBox;
 use crate::theme::Palette;
 
@@ -87,7 +87,7 @@ impl TaskPicker {
     /// The task at that place on the screen.
     pub fn task_at(&self, point: Point, viewport: Rect) -> Option<usize> {
         let count = self.shown.len();
-        let row = picker_layout::row_at(picker_layout::panel_rect(viewport, WIDTH, count), count, point)?;
+        let row = picker_layout::layout(viewport, WIDTH, count).row_at([point.x, point.y])?;
         let number = self.shown.get(row)?;
         self.rows.get(*number).filter(|task| task.runnable).map(|_| *number)
     }
@@ -191,7 +191,9 @@ pub fn draw(
     scene.push_quad(viewport, theme.window.panel_background, viewport);
 
     let rows = picker.rows();
-    let panel = picker_layout::panel_rect(viewport, WIDTH, rows.len());
+    let layout = picker_layout::layout(viewport, WIDTH, rows.len());
+    let [x, y, width, height] = layout.bounds();
+    let panel = Rect::new(x, y, width, height);
     scene.push_quad(panel, theme.window.quick_input_background, viewport);
     // The line on the top of the box: it says that the box has the focus.
     scene.push_quad(
@@ -249,8 +251,8 @@ pub fn draw(
     );
 
     // The tasks.
-    for (index, row) in rows.iter().take(VISIBLE).enumerate() {
-        let y = picker_layout::row_top(panel) + index as f32 * ITEM_HEIGHT;
+    for (index, row) in rows.iter().take(layout.visible_rows()).enumerate() {
+        let y = layout.first_row_y() + index as f32 * ITEM_HEIGHT;
         if index == picker.selected() {
             // The row that is picked is the one that stands out.
             scene.push_overlay_quad(
