@@ -11,7 +11,7 @@ name = "mobius_ui"
 
 [dependencies]
 mobius-text = { path = "../text" }
-mobius-ui-kit = { package = "mobius-ui", path = "../ui-kit", version = "0.1.0" }
+mobius-ui-kit = { package = "mobius-ui", path = "../ui-kit", version = "0.1.1" }
 
 [lints]
 workspace = true
