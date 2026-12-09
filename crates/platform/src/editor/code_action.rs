@@ -228,15 +228,7 @@ pub fn draw(
     let height = rows.iter().map(|row| row.height()).sum::<f32>() + PADDING * 2.0;
     let width = WIDTH.min(body.size.width.max(1.0));
 
-    // The list goes under the caret, unless there is no room for it there.
-    let below = body.origin.y + caret.1 + ITEM_HEIGHT;
-    let y = if below + height <= body.max_y() {
-        below
-    } else {
-        (body.origin.y + caret.1 - height).max(body.origin.y)
-    };
-    let x = (body.origin.x + caret.0).min(body.max_x() - width);
-    let list = Rect::new(x.max(body.origin.x), y, width, height);
+    let list = crate::popup_menu_layout::at_caret(body, caret, [width, height], ITEM_HEIGHT);
 
     // The ground of the list: the list floats over the document, so it is a
     // block of colour of its own.

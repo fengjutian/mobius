@@ -20,6 +20,7 @@ layout before hit testing.
 | Module | Use |
 | --- | --- |
 | `popup_menu` | Position an anchored menu and map pointer coordinates to rows |
+| `anchored_popup` | Place a floating panel below an anchor or flip it above |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `tree` | Track expanded and visible rows from preorder depths |
@@ -100,6 +101,14 @@ budgets the two pane extents and persists the selected size or fraction.
 Expand the divider hit target with `divider_hit_bounds` and pass pointer
 positions to `SplitAxis::drag_fraction` with your allowed fraction range.
 
+### Anchored popups
+
+Call `anchored_popup::below_or_above` with the anchor, popup size, viewport
+rectangle, and the clearance below the anchor. The result uses
+`[x, y, width, height]` in the same coordinate space as the viewport.
+The popup flips above when it would cross the bottom edge, and its x-coordinate
+is adjusted to fit. Clip oversized content in the application.
+
 ## Candidates for future components
 
 These are proposed APIs for future releases.
@@ -107,7 +116,6 @@ These are proposed APIs for future releases.
 | Priority | Candidate | Scope |
 | --- | --- | --- |
 | 1 | Variable-height list viewport | Map pixel scroll offsets to visible rows and hit indices for search results, settings, or wrapped entries. |
-| 2 | Anchored popup placement | Place tooltips or completion panels around an anchor and choose a side based on available viewport space. |
 
 ## License
 

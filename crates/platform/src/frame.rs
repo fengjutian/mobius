@@ -1428,10 +1428,8 @@ pub(crate) fn push_hover(
     let width = 460.0_f32.min(body.size.width.max(1.0));
     let lines = text.lines().count().clamp(1, 12) as f32;
     let height = lines * 19.0 + 20.0;
-    let x = (body.origin.x + caret.0).min(body.max_x() - width).max(body.origin.x);
-    let below = body.origin.y + caret.1 + 24.0;
-    let y = if below + height <= body.max_y() { below } else { (body.origin.y + caret.1 - height).max(body.origin.y) };
-    let panel = Rect::new(x, y, width, height);
+    let panel = crate::popup_menu_layout::at_caret(body, caret, [width, height], 24.0);
+    let Point { x, y } = panel.origin;
     // The tip floats over the text of the document: it is drawn in the round
     // that comes after the text, or the text of the document would be
     // painted over it.

@@ -12,7 +12,7 @@
 pub mod layout;
 pub mod view;
 
-pub use mobius_ui_kit::{list, measure, picker, popup_menu, single_line, split_pane, tree};
+pub use mobius_ui_kit::{anchored_popup, list, measure, picker, popup_menu, single_line, split_pane, tree};
 
 pub use layout::{
     Decoration, InlineHint, RowKind, TextLayout, VisualLine, VisualPosition, WrapAffinity,
