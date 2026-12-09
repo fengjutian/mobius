@@ -24,8 +24,6 @@ checkout. It prints visible tree rows, input geometry, and a menu hit result.
 cargo run -p mobius-ui --example file_picker
 ```
 
-Before enabling registry publication, add the approved license and its file to
-the package metadata and include list, and verify the package name. Run
-`cargo test`, `cargo package --list`, and
-`cargo publish --dry-run` from the standalone crate checkout before uploading.
-The editor's text engine and document layout are maintained separately.
+## License
+
+This crate is distributed under the [MIT License](LICENSE).
