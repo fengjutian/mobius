@@ -371,6 +371,7 @@ fn the_git_branch_command_opens_the_branches() {
     app.modifiers = ModifiersState::CONTROL | ModifiersState::ALT;
     assert!(app.run_the_command_of_the_key(&character("b")));
     app.modifiers = ModifiersState::default();
+    wait_for_git_panel_load(&mut app);
 
     let panel = app.git_state.git.as_ref().expect("the panel is open");
     assert_eq!(panel.view(), GitView::Branches, "the branches are shown");

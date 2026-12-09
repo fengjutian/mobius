@@ -375,4 +375,25 @@ mod tests {
         let ranges = the_ranges_around(&text, TextOffset(0));
         assert_eq!(ranges.last(), Some(&(TextOffset(0)..TextOffset(4))));
     }
+
+    #[test]
+    fn the_line_of_a_caret_comes_with_its_break() {
+        let text = buffer("one\ntwo\nthree\n");
+        let line = the_lines_of_the_selection(&text, TextOffset(1)..TextOffset(1));
+        assert_eq!(line, TextOffset(0)..TextOffset(4));
+    }
+
+    #[test]
+    fn the_lines_of_a_selection_end_at_the_line_below_them() {
+        let text = buffer("one\ntwo\nthree\n");
+        let lines = the_lines_of_the_selection(&text, TextOffset(1)..TextOffset(5));
+        assert_eq!(lines, TextOffset(0)..TextOffset(8));
+    }
+
+    #[test]
+    fn the_last_line_of_a_document_has_no_line_below_it() {
+        let text = buffer("one\ntwo");
+        let lines = the_lines_of_the_selection(&text, TextOffset(4)..TextOffset(7));
+        assert_eq!(lines, TextOffset(4)..TextOffset(7));
+    }
 }

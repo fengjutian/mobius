@@ -163,6 +163,7 @@ impl NativeApplication {
                 When::HasRepository => "要仓库".to_owned(),
                 When::HasWorkspace => "要工作区".to_owned(),
                 When::ExplorerFocus => "要资源管理器".to_owned(),
+                When::EditorTextFocus => "编辑器文本有焦点".to_owned(),
                 When::Clause(clause) => clause.text(),
             };
             lines.push(DeveloperLine::text(format!(

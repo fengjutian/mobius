@@ -169,6 +169,28 @@ fn the_file_tree_lists_the_files_of_the_folder() {
 
 
 #[test]
+fn the_key_of_everything_selects_every_file_of_the_tree() {
+    let directory = scratch_dir("tree-select-all");
+    fs::write(directory.join("one.txt"), "one\n").unwrap();
+    fs::write(directory.join("two.txt"), "two\n").unwrap();
+    let file = directory.join("one.txt");
+
+    let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+    // The tree has the keyboard: the key says the files of the tree, not
+    // the text of the document behind it.
+    app.explorer_state.explorer_focus = true;
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&character("a")));
+
+    assert_eq!(
+        app.explorer_state.explorer_selection.len(),
+        2,
+        "every file of the tree is picked"
+    );
+}
+
+
+#[test]
 fn a_workspace_file_that_is_opened_names_the_folders_of_the_project() {
     let (_, file) = a_workspace_file("workspace-open");
     let mut app = NativeApplication::new(None).expect("the application starts");

@@ -84,6 +84,7 @@
 | 第 23 批 | I-1 调试继续与单步 · I-2 编辑区右键菜单 · I-3 插行 · I-4 键位对齐 · I-5 鼠标手势 · I-6 悬停自动弹 · I-7 打开最近 · I-8 以其他编码重新打开 | ✅ 已补 |
 | 第 24 批 | K-1 F8/F10 键位纠正 · K-2 跳到下一个问题 · K-3 快速修复的键 · K-4 重构与快速修复分开 · K-5 删掉一个词 · K-6 一次改掉所有同名的地方 · K-7 Ctrl+Shift+R 让位 | ✅ 已补 |
 | 第 25 批 | L-1 下一个/上一个标签页 · L-2 切到上一个用过的文件 · L-3 Ctrl+0 让给侧栏 | ✅ 已补 |
+| 第 26 批 | N-1 Ctrl+A 全选 · N-2 Ctrl+Shift+A 块注释 · N-3 Ctrl+N 新建文件 · N-4 Ctrl+L 选中整行 · N-5 Shift+Alt+I 每行末尾加光标 | ✅ 已补 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -224,6 +225,32 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 > 记进去（窗口是在它准备好之后才有的）。
 > ② 侧栏的键盘排在欢迎页前面：树是**人特意叫过去的**，页面只是因为它在前面才有
 > 键盘（`app/modal.rs` 的 `the_keyboard`）。
+
+---
+
+## 第 26 批：编辑区里最常用的那几个键（2026-12-09）
+
+这一批是拿脚本把 vendored 的 VS Code 的 `keybinding.primary` 全抽出来（698 条），
+再和本编辑器的命令表（165 条）机器比对出来的缺口。全选、新建文件、块注释这三个键
+**在 VS Code 里人人会用**，本编辑器要么没有、要么按的不是那个键。
+
+| # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
+|---|---|---|---|---|
+| N-1 | **Ctrl+A 按不出来** | `editor.selectAll` 这条命令是有的，但它在「没有键」的那张名单里——Ctrl+A 在编辑区里什么也不做 | ✅ **Ctrl+A** 选中整个文档。键属于**文本**的时候是这个意思；**树**有键盘的时候，同一个键说的是「树上的文件都选中」（`explorer.selectAll`），跟 VS Code 一样 | `vs/editor/browser/editorExtensions.ts:708` |
+| N-2 | **块注释按的不是 VS Code 的键** | 块注释是 Ctrl+Shift+/，而 VS Code 在 Windows 与 Linux 上给块注释的是 **Ctrl+Shift+A**（Mac 上是 Shift+Alt+A）；Ctrl+Shift+A 在我们这儿是「把文件夹加进工作区」 | ✅ 块注释改成 **Ctrl+Shift+A**；「把文件夹加进工作区」挪到 Ctrl+Alt+Shift+A。VS Code 的键优先 | `vs/editor/contrib/comment/browser/comment.ts:139` |
+| N-3 | **没有「新建文件」** | 只有资源管理器里的「新建文件」（Ctrl+Alt+Shift+N），没有 VS Code 那个 Ctrl+N | ✅ 新命令 **Ctrl+N**：开一个还没有文件在后面的新文档，保存的时候才问写到哪儿 | `workbench/contrib/files/browser/fileCommands.ts:702` |
+| N-4 | **没有「选中整行」** | 扩展选区只有 Shift+Alt+→（扩到词、括号、整个文档），没有 VS Code 的 Ctrl+L | ✅ 新命令 **Ctrl+L**：选中光标所在的那一整行，**连着它的换行**——行数不变，打字盖上去也不多不少一行（VS Code 的 `expandLineSelection`） | `vs/editor/contrib/lineSelection/browser/lineSelection.ts:22`、`vs/editor/common/cursor/cursorMoveCommands.ts:124` |
+| N-5 | **「每行末尾加光标」按的不是 VS Code 的键** | 那是 Ctrl+Shift+L，VS Code 的 Ctrl+Shift+L 是「选中所有相同的地方」 | ✅ 改成 **Shift+Alt+I**（VS Code 的 `insertCursorAtEndOfEachLineSelected`） | `vs/editor/contrib/multicursor/browser/multicursor.ts:154` |
+
+> 顺带做的两件事：
+> ① 命令表里多了一个条件 `When::EditorTextFocus`（`workbench/commands.rs`）：条件是
+> 「键盘在文本上」，和 VS Code 的 `editorTextFocus` 是一个意思。Ctrl+A 靠它分清
+> 「文本」和「树」。
+> ② 键位文字现在是 VS Code 的写法（`Ctrl+PageDown` 而不是 `Ctrl+PAGEDOWN`），
+> 这是上一批顺手做的。
+
+**没做的**：VS Code 的 **Alt+Z（自动换行开关）**本编辑器还没有「自动换行」这个能力
+（`editor.wordWrap` 现在还是不认识的用户设置），等自动换行做出来再说。
 
 ---
 

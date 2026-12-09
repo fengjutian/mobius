@@ -324,3 +324,27 @@ fn the_keys_of_the_tabs_are_the_keys_of_vs_code() {
     let zoom = registry.get("view.zoomReset").expect("the command is in the table");
     assert_eq!(zoom.key_text(), None, "the reset of the zoom has no key");
 }
+
+
+#[test]
+fn the_keys_of_the_third_round_are_the_keys_of_vs_code() {
+    let registry = commands::default_registry();
+    for (id, key) in [
+        ("editor.selectAll", "Ctrl+A"),
+        ("editor.selectLine", "Ctrl+L"),
+        ("editor.toggleBlockComment", "Ctrl+Shift+A"),
+        ("editor.insertCursorAtEndOfEachLine", "Shift+Alt+I"),
+        ("workbench.newFile", "Ctrl+N"),
+        // The same key says something else while the tree has it: every
+        // file of the tree.
+        ("explorer.selectAll", "Ctrl+A"),
+    ] {
+        let command = registry.get(id).expect("the command is in the table");
+        assert_eq!(command.key_text().as_deref(), Some(key), "the key of {id}");
+    }
+
+    // The folder that goes into the workspace gives way to the block
+    // comment: VS Code's key comes first.
+    let add = registry.get("workspace.addFolder").expect("the command is in the table");
+    assert_eq!(add.key_text().as_deref(), Some("Ctrl+Alt+Shift+A"));
+}

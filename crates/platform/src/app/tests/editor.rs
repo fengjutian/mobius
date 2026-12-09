@@ -188,6 +188,64 @@ fn the_comment_of_a_line_is_turned_on_and_off() {
 
 
 #[test]
+fn the_key_of_the_whole_text_selects_the_whole_text() {
+    let mut app = app_with_body("one\ntwo\n");
+    app.pane_mut().editor.select_range(TextOffset(0), TextOffset(3));
+
+    app.modifiers = ModifiersState::CONTROL;
+    let ran = app.run_the_command_of_the_key(&character("a"));
+    println!("ran: {ran} status: {:?}", app.status);
+    assert!(ran);
+
+    let range = app.editor().selection().range(app.editor().buffer());
+    assert_eq!(range, TextOffset(0)..TextOffset(8), "the whole text is selected");
+}
+
+
+#[test]
+fn the_key_of_the_whole_line_selects_the_whole_line() {
+    let mut app = app_with_body("one\ntwo\nthree\n");
+    app.pane_mut().editor.set_carets(&[TextOffset(1)]);
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&character("l")));
+
+    // The line comes with its break: the range ends at the first column of
+    // the line below it, so that typing over it leaves the document with
+    // the same number of lines.
+    let range = app.editor().selection().range(app.editor().buffer());
+    assert_eq!(range, TextOffset(0)..TextOffset(4), "the whole line is selected");
+}
+
+
+#[test]
+fn the_block_comment_is_turned_on_with_the_key_of_vs_code() {
+    let directory = scratch_dir("block-comment-key");
+    let file = directory.join("main.rs");
+    fs::write(&file, "let x = 1;\n").unwrap();
+    let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+    app.editor_mut().select_range(TextOffset(0), TextOffset(10));
+
+    app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    assert!(app.run_the_command_of_the_key(&character("a")));
+    assert_eq!(app.editor().text(), "/*let x = 1;*/\n");
+}
+
+
+#[test]
+fn the_key_of_a_new_file_opens_a_new_document() {
+    let mut app = app_with_body("one\n");
+    let before = app.tabs_state.tabs.len();
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.run_the_command_of_the_key(&character("n")));
+
+    assert_eq!(app.tabs_state.tabs.len(), before + 1, "a new tab is open");
+    assert_eq!(app.editor().text(), "", "the new document is empty");
+}
+
+
+#[test]
 fn the_copy_key_without_a_selection_says_so() {
     let mut app = app_with_body("one two");
     app.modifiers = ModifiersState::CONTROL;
