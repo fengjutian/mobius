@@ -489,7 +489,7 @@ fn divide(
         SEPARATOR,
         second_share + SEPARATOR * second.lines() as f32,
     );
-    let rect = |[x, y, width, height]| Rect::new(x, y, width, height);
+    let rect = |[x, y, width, height]: [f32; 4]| Rect::new(x, y, width, height);
     lines.push(rect(split.divider));
     divide(first, rect(split.first), places, lines, bounds, ratios);
     divide(second, rect(split.second), places, lines, bounds, ratios);
