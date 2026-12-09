@@ -1583,9 +1583,18 @@ fn draw_the_places(
             );
         }
         // Where the place is.
+        let place_inset = if collapsed {
+            crate::icons::draw(
+                scene, viewport, Rect::new(list.origin.x, y, 14.0, ROW_HEIGHT),
+                crate::icons::Icon::ChevronRight, theme.window.text_soft,
+            );
+            16.0
+        } else {
+            0.0
+        };
         scene.push_text(
-            if collapsed { format!("▸ {}", hit.path.display()) } else { panel.place_of(hit) },
-            Rect::new(list.origin.x, y + 1.0, PLACE_WIDTH, 20.0),
+            if collapsed { hit.path.display().to_string() } else { panel.place_of(hit) },
+            Rect::new(list.origin.x + place_inset, y + 1.0, PLACE_WIDTH - place_inset, 20.0),
             TextStyle {
                 clip: viewport,
                 color: theme.window.text_soft,

@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
 
+use crate::icons::{self, Icon};
+
 const MAX_RECENT: usize = 5;
 const ROW_HEIGHT: f32 = 30.0;
 
@@ -86,22 +88,26 @@ pub fn draw(
         theme.window.editor_foreground,
         measurer,
     );
-    link(
-        scene,
-        viewport,
-        layout.new_file,
-        &format!("＋  {}", translator.t("welcome.new_file")),
-        measurer,
-        theme,
-    );
-    link(
-        scene,
-        viewport,
-        layout.open_folder,
-        &format!("▱  {}", translator.t("panel.explorer.open_folder")),
-        measurer,
-        theme,
-    );
+    for (row, icon, label) in [
+        (layout.new_file, Icon::NewFile, "welcome.new_file"),
+        (layout.open_folder, Icon::FolderOpened, "panel.explorer.open_folder"),
+    ] {
+        icons::draw(
+            scene,
+            viewport,
+            Rect::new(row.origin.x, row.origin.y + 3.0, 16.0, 16.0),
+            icon,
+            theme.window.focus_border,
+        );
+        link(
+            scene,
+            viewport,
+            Rect::new(row.origin.x + 24.0, row.origin.y, row.size.width - 24.0, row.size.height),
+            translator.t(label),
+            measurer,
+            theme,
+        );
+    }
     text(
         scene,
         viewport,
@@ -215,6 +221,23 @@ fn text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_actions_use_the_workbench_icon_font() {
+        let body = Rect::new(0.0, 0.0, 1000.0, 700.0);
+        let mut scene = FrameScene::default();
+        let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
+        let themes = crate::theme::builtin::registry();
+        draw(
+            &mut scene, body, body, &[], &mut measurer, &themes.default_theme().palette,
+            &crate::i18n::Translator::new(crate::i18n::Locale::EnUs),
+        );
+        let icons: Vec<_> = scene.glyph_runs.iter()
+            .filter(|run| run.family == TextFamily::Icon)
+            .map(|run| run.text.as_str())
+            .collect();
+        assert_eq!(icons, [Icon::NewFile.codepoint().to_string(), Icon::FolderOpened.codepoint().to_string()]);
+    }
 
     #[test]
     fn actions_and_recent_rows_are_hit_tested() {

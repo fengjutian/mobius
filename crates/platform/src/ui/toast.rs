@@ -601,21 +601,8 @@ fn draw_one(
         );
     }
     // The cross that closes the message.
-    scene.push_overlay_text(
-        "×".to_owned(),
-        Rect::new(
-            box_.close.origin.x,
-            box_.close.origin.y - 2.0,
-            box_.close.size.width,
-            18.0,
-        ),
-        TextStyle {
-            clip: viewport,
-            color: theme.window.text_faint,
-            font_size: 14.0,
-            line_height: 18.0,
-            family: TextFamily::SansSerif,
-        },
+    crate::icons::draw_overlay(
+        scene, viewport, box_.close, crate::icons::Icon::Close, theme.window.text_faint,
     );
     // The buttons of the message.
     for (rect, title) in &box_.buttons {

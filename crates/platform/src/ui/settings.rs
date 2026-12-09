@@ -19,6 +19,7 @@ use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
 
 use crate::extension_host::ExtensionSetting;
+use crate::i18n::{Locale, Translator};
 use crate::icons::{self, Icon};
 use crate::rename::RenameBox;
 
@@ -281,7 +282,13 @@ impl Control {
                 *number = *wanted;
                 true
             }
-            (Control::Choice { value: picked, options }, Value::Text(text)) => {
+            (
+                Control::Choice {
+                    value: picked,
+                    options,
+                },
+                Value::Text(text),
+            ) => {
                 if !options.iter().any(|option| option.value == *text) {
                     return false;
                 }
@@ -339,6 +346,57 @@ impl Setting {
             .map(|(_, title)| *title)
             .unwrap_or("其他")
     }
+}
+
+fn localize_catalog(settings: &mut [Setting], translator: &Translator) {
+    for setting in settings {
+        let key = match setting.id.as_str() {
+            COLOR_THEME => Some("settings.theme"),
+            TRIM_TRAILING_WHITESPACE => Some("settings.trim_trailing_whitespace"),
+            FORMAT_ON_SAVE => Some("settings.format_on_save"),
+            FORMAT_ON_TYPE => Some("settings.format_on_type"),
+            FONT_SIZE => Some("settings.font_size"),
+            MAX_LINES => Some("settings.highlight_line_limit"),
+            MAX_BYTES => Some("settings.highlight_size_limit"),
+            AUTO_SAVE => Some("settings.auto_save"),
+            AUTO_SAVE_DELAY => Some("settings.auto_save_delay"),
+            HOT_EXIT => Some("settings.hot_exit"),
+            UI_LANGUAGE => Some("settings.language"),
+            _ => None,
+        };
+        if let Some(key) = key {
+            setting.title = translator.t(&format!("{key}.title")).to_owned();
+            setting.description = translator.t(&format!("{key}.description")).to_owned();
+        }
+        if setting.id == UI_LANGUAGE
+            && let Control::Choice { options, .. } = &mut setting.control
+        {
+            for option in options {
+                option.title = match option.value.as_str() {
+                    "zh-CN" => translator.t("settings.language.zh_cn").to_owned(),
+                    "en-US" => translator.t("settings.language.en_us").to_owned(),
+                    _ => option.title.clone(),
+                };
+            }
+        }
+    }
+}
+
+fn category_title(locale: Locale, category: &str) -> String {
+    let translator = Translator::new(locale);
+    let key = match category {
+        "general" => "settings.category.general",
+        "text" => "settings.category.text",
+        "search" => "settings.category.search",
+        "files" => "settings.category.files",
+        "debug" => "settings.category.debug",
+        "telemetry" => "settings.category.telemetry",
+        "ai" => "settings.category.ai",
+        "secrets" => "settings.category.secrets",
+        EXTENSIONS => "settings.category.extensions",
+        _ => "settings.scope.other",
+    };
+    translator.t(key).to_owned()
 }
 
 /// The values the editor has now.
@@ -539,7 +597,8 @@ fn the_general_settings(values: &Values, themes: &crate::theme::Registry) -> Vec
         Setting {
             id: FORMAT_ON_SAVE.to_owned(),
             title: "保存时格式化".to_owned(),
-            description: "文件写进磁盘之后，语言服务器会把它排好版，排好的样子再写回去。".to_owned(),
+            description: "文件写进磁盘之后，语言服务器会把它排好版，排好的样子再写回去。"
+                .to_owned(),
             category: "general".to_owned(),
             control: Control::Toggle {
                 value: values.format_on_save,
@@ -549,7 +608,9 @@ fn the_general_settings(values: &Values, themes: &crate::theme::Registry) -> Vec
         Setting {
             id: FORMAT_ON_TYPE.to_owned(),
             title: "打完就格式化".to_owned(),
-            description: "打字的时候，语言服务器会把这行排好版。服务器没有这个本事时，编辑器一次也不会问。".to_owned(),
+            description:
+                "打字的时候，语言服务器会把这行排好版。服务器没有这个本事时，编辑器一次也不会问。"
+                    .to_owned(),
             category: "general".to_owned(),
             control: Control::Toggle {
                 value: values.format_on_type,
@@ -827,7 +888,8 @@ fn the_files_large_settings(values: &Values) -> Vec<Setting> {
         Setting {
             id: LARGE_FILE_OPTIMIZATIONS.to_owned(),
             title: "大文件优化".to_owned(),
-            description: "太大的文件不再交给语言服务器，也不再能改：编辑器跟不上这么大的文件。".to_owned(),
+            description: "太大的文件不再交给语言服务器，也不再能改：编辑器跟不上这么大的文件。"
+                .to_owned(),
             category: "files".to_owned(),
             control: Control::Toggle {
                 value: values.large_file_optimizations,
@@ -866,44 +928,66 @@ fn the_files_large_settings(values: &Values) -> Vec<Setting> {
 /// The setting of the kind `general` that is about the language of the
 /// interface.
 fn the_general_language_settings(values: &Values) -> Vec<Setting> {
-    vec![
-        Setting {
-            id: UI_LANGUAGE.to_owned(),
-            title: "界面语言".to_owned(),
-            description: "编辑器用哪一种语言说话。改完要重新启动编辑器。".to_owned(),
-            category: "general".to_owned(),
-            control: Control::Choice {
-                options: vec![
-                    Choice {
-                        value: "zh-CN".to_owned(),
-                        title: "简体中文".to_owned(),
-                    },
-                    Choice {
-                        value: "en-US".to_owned(),
-                        title: "English".to_owned(),
-                    },
-                ],
-                value: values.ui_language.clone(),
-            },
-            default: Value::Text("en-US".to_owned()),
+    vec![Setting {
+        id: UI_LANGUAGE.to_owned(),
+        title: "界面语言".to_owned(),
+        description: "编辑器用哪一种语言说话。改完要重新启动编辑器。".to_owned(),
+        category: "general".to_owned(),
+        control: Control::Choice {
+            options: vec![
+                Choice {
+                    value: "zh-CN".to_owned(),
+                    title: "简体中文".to_owned(),
+                },
+                Choice {
+                    value: "en-US".to_owned(),
+                    title: "English".to_owned(),
+                },
+            ],
+            value: values.ui_language.clone(),
         },
-    ]
+        default: Value::Text("en-US".to_owned()),
+    }]
 }
 
 /// The provider settings for AI conversations.
 fn the_ai_chat_settings() -> Vec<Setting> {
     ai_text_settings(&[
-        (crate::agent::PROVIDER, "AI 对话供应商", "填写 deepseek 或 minimax-cn。留空沿用 ACP 运行时配置。"),
-        (crate::agent::BASE_URL, "AI 对话 API 基础地址", "留空使用供应商默认地址。DeepSeek 使用 https://api.deepseek.com，MiniMax 中国站使用 https://api.minimaxi.com/anthropic。"),
-        (crate::agent::MODEL, "AI 对话模型", "例如 DeepSeek 的 deepseek-flash 或 MiniMax 的 MiniMax-M3。"),
+        (
+            crate::agent::PROVIDER,
+            "AI 对话供应商",
+            "填写 deepseek 或 minimax-cn。留空沿用 ACP 运行时配置。",
+        ),
+        (
+            crate::agent::BASE_URL,
+            "AI 对话 API 基础地址",
+            "留空使用供应商默认地址。DeepSeek 使用 https://api.deepseek.com，MiniMax 中国站使用 https://api.minimaxi.com/anthropic。",
+        ),
+        (
+            crate::agent::MODEL,
+            "AI 对话模型",
+            "例如 DeepSeek 的 deepseek-flash 或 MiniMax 的 MiniMax-M3。",
+        ),
     ])
 }
 
 fn the_ai_acp_settings() -> Vec<Setting> {
     ai_text_settings(&[
-        (crate::agent::COMMAND, "ACP 启动命令", "启动 AI 对话使用的本机程序，例如 node 或可执行文件的完整路径。"),
-        (crate::agent::ARGS, "ACP 启动参数", "填写 JSON 字符串数组，例如 [\"D:/agents/acp-server.js\"]。"),
-        (crate::agent::CWD, "ACP 工作目录", "留空时使用当前文件所在目录，未打开文件时使用编辑器的工作目录。"),
+        (
+            crate::agent::COMMAND,
+            "ACP 启动命令",
+            "启动 AI 对话使用的本机程序，例如 node 或可执行文件的完整路径。",
+        ),
+        (
+            crate::agent::ARGS,
+            "ACP 启动参数",
+            "填写 JSON 字符串数组，例如 [\"D:/agents/acp-server.js\"]。",
+        ),
+        (
+            crate::agent::CWD,
+            "ACP 工作目录",
+            "留空时使用当前文件所在目录，未打开文件时使用编辑器的工作目录。",
+        ),
     ])
 }
 
@@ -915,7 +999,9 @@ fn ai_text_settings(rows: &[(&str, &str, &str)]) -> Vec<Setting> {
             title: title.to_owned(),
             description: description.to_owned(),
             category: "ai".to_owned(),
-            control: Control::Text { value: String::new() },
+            control: Control::Text {
+                value: String::new(),
+            },
             default: Value::Text(String::new()),
         });
     }
@@ -931,13 +1017,17 @@ fn the_secret_settings(secrets: &[(String, bool)]) -> Vec<Setting> {
     // for writing a new one. The value of a secret is never in the row: the
     // box shows dots, and the name of the secret is what is written.
     for (name, is_set) in secrets {
-        if matches!(name.as_str(), crate::agent::DEEPSEEK_KEY | crate::agent::MINIMAX_KEY) {
+        if matches!(
+            name.as_str(),
+            crate::agent::DEEPSEEK_KEY | crate::agent::MINIMAX_KEY
+        ) {
             continue;
         }
         settings.push(Setting {
             id: SECRETS.to_owned(),
             title: "机密".to_owned(),
-            description: "编辑器的机密：值不显示，也不写进设置文件。它用 Windows 的账号加密。".to_owned(),
+            description: "编辑器的机密：值不显示，也不写进设置文件。它用 Windows 的账号加密。"
+                .to_owned(),
             category: "secrets".to_owned(),
             control: Control::Secret {
                 name: name.clone(),
@@ -978,9 +1068,10 @@ pub fn extension_settings(settings: &[ExtensionSetting]) -> (Vec<Setting>, Vec<S
         page.push(Setting {
             id: setting.name.clone(),
             title: setting.name.clone(),
-            description: setting.description.clone().unwrap_or_else(|| {
-                format!("扩展 {} 带来的设置。", setting.extension)
-            }),
+            description: setting
+                .description
+                .clone()
+                .unwrap_or_else(|| format!("扩展 {} 带来的设置。", setting.extension)),
             category: EXTENSIONS.to_owned(),
             control,
             default,
@@ -1029,9 +1120,7 @@ fn the_control_of(setting: &ExtensionSetting, default: &Value) -> Option<Control
             return None;
         }
         let value = match default {
-            Value::Text(text) if options.iter().any(|choice| choice.value == *text) => {
-                text.clone()
-            }
+            Value::Text(text) if options.iter().any(|choice| choice.value == *text) => text.clone(),
             _ => options[0].value.clone(),
         };
         return Some(Control::Choice { value, options });
@@ -1044,7 +1133,9 @@ fn the_control_of(setting: &ExtensionSetting, default: &Value) -> Option<Control
             max: 1_000_000.0,
             step: 1.0,
         }),
-        ("string", Value::Text(text)) => Some(Control::Text { value: text.clone() }),
+        ("string", Value::Text(text)) => Some(Control::Text {
+            value: text.clone(),
+        }),
         _ => None,
     }
 }
@@ -1077,20 +1168,29 @@ pub struct Page {
     editing: Option<usize>,
     /// The text that is written in the box of the setting.
     box_: RenameBox,
+    /// The language used by labels owned by the settings page.
+    locale: Locale,
 }
 
 impl Page {
     /// The page, with the settings the editor has.
     pub fn new(settings: Vec<Setting>) -> Self {
+        Self::new_localized(settings, &Translator::new(Locale::ZhCn))
+    }
+
+    /// The page, with its built-in labels translated for the interface.
+    pub fn new_localized(mut settings: Vec<Setting>, translator: &Translator) -> Self {
+        localize_catalog(&mut settings, translator);
         Page {
             settings,
-            search: RenameBox::message("搜索设置"),
+            search: RenameBox::message(translator.t("settings.search_placeholder")),
             category: None,
             selected: 0,
             open: None,
             scope: Scope::User,
             editing: None,
-            box_: RenameBox::message("设置"),
+            box_: RenameBox::message(translator.t("settings.title")),
+            locale: translator.locale(),
         }
     }
 
@@ -1107,15 +1207,19 @@ impl Page {
     /// The kinds of settings that are shown, and the titles of them.
     ///
     /// A kind that has no settings is not in the list.
-    pub fn categories(&self) -> Vec<(String, &'static str)> {
+    pub fn categories(&self) -> Vec<(String, String)> {
         let mut titles = Vec::new();
         for setting in &self.settings {
-            let title = setting.category_title();
+            let title = category_title(self.locale, &setting.category);
             if !titles.iter().any(|(_, name)| *name == title) {
                 titles.push((setting.category.clone(), title));
             }
         }
         titles
+    }
+
+    fn text(&self, key: &str) -> String {
+        Translator::new(self.locale).t(key).to_owned()
     }
 
     /// The kind of settings that is shown.
@@ -1173,7 +1277,9 @@ impl Page {
     pub fn visible(&self) -> Vec<usize> {
         let needle = self.search.text().trim().to_lowercase();
         let categories = self.categories();
-        let category = self.category.and_then(|index| categories.get(index))
+        let category = self
+            .category
+            .and_then(|index| categories.get(index))
             .map(|(id, _)| id.as_str());
         self.settings
             .iter()
@@ -1259,7 +1365,10 @@ impl Page {
         if !matches!(setting.control, Control::Choice { .. }) {
             return false;
         }
-        self.open = Some(Open { setting: index, choice: 0 });
+        self.open = Some(Open {
+            setting: index,
+            choice: 0,
+        });
         true
     }
 
@@ -1654,12 +1763,7 @@ fn choice_rect(page: &Page, layout: &Layout, open: Open) -> Option<Rect> {
     // The list of choices opens under the control, and it never hangs over
     // the bottom of the page.
     let top = (control.max_y() + 2.0).min(layout.list.max_y() - height);
-    Some(Rect::new(
-        control.origin.x,
-        top,
-        control.size.width,
-        height,
-    ))
+    Some(Rect::new(control.origin.x, top, control.size.width, height))
 }
 
 /// The colors the page is drawn with.
@@ -1788,7 +1892,12 @@ fn draw_header(
     );
     icons::draw(scene, viewport, icon, Icon::Search, colors.placeholder);
     let text = page.search();
-    let shown = if text.is_empty() { "搜索设置" } else { text };
+    let placeholder = page.text("settings.search_placeholder");
+    let shown = if text.is_empty() {
+        placeholder.as_str()
+    } else {
+        text
+    };
     let color = if text.is_empty() {
         colors.placeholder
     } else {
@@ -1819,7 +1928,12 @@ fn draw_header(
         (Scope::Workspace, layout.scope_workspace),
     ] {
         let picked = page.scope() == scope;
-        let title = scope.title();
+        let key = match scope {
+            Scope::User => "settings.scope.user",
+            Scope::Folder => "settings.scope.folder",
+            Scope::Workspace => "settings.scope.workspace",
+        };
+        let title = page.text(key);
         let width = measurer.measure(title, 13.0).width;
         scene.push_text(
             title.to_owned(),
@@ -1843,12 +1957,7 @@ fn draw_header(
         );
         if picked {
             scene.push_quad(
-                Rect::new(
-                    rect.origin.x,
-                    rect.max_y() - 2.0,
-                    rect.size.width,
-                    2.0,
-                ),
+                Rect::new(rect.origin.x, rect.max_y() - 2.0, rect.size.width, 2.0),
                 colors.accent,
                 viewport,
             );
@@ -1882,12 +1991,7 @@ fn draw_tree(
         let width = measurer.measure(title, 13.0).width;
         scene.push_text(
             (*title).to_owned(),
-            Rect::new(
-                rect.origin.x + 16.0,
-                rect.origin.y + 3.0,
-                width + 2.0,
-                20.0,
-            ),
+            Rect::new(rect.origin.x + 16.0, rect.origin.y + 3.0, width + 2.0, 20.0),
             TextStyle {
                 clip: viewport,
                 color: if picked {
@@ -1928,7 +2032,12 @@ fn draw_list(
         let picked = page.selected_index() == Some(*index);
         if picked {
             scene.push_quad(
-                Rect::new(rect.origin.x, rect.origin.y, rect.size.width, rect.size.height),
+                Rect::new(
+                    rect.origin.x,
+                    rect.origin.y,
+                    rect.size.width,
+                    rect.size.height,
+                ),
                 colors.row,
                 viewport,
             );
@@ -1937,7 +2046,12 @@ fn draw_list(
         // blue bar on its left, the way VS Code says it.
         if setting.is_changed() {
             scene.push_quad(
-                Rect::new(rect.origin.x, rect.origin.y + 6.0, 2.0, rect.size.height - 12.0),
+                Rect::new(
+                    rect.origin.x,
+                    rect.origin.y + 6.0,
+                    2.0,
+                    rect.size.height - 12.0,
+                ),
                 colors.accent,
                 viewport,
             );
@@ -1945,7 +2059,7 @@ fn draw_list(
         let title = Rect::new(text_left, rect.origin.y + 8.0, title_width, 20.0);
         scene.push_text(
             setting.title.to_owned(),
-            title,
+            &title,
             TextStyle {
                 clip: title,
                 color: colors.foreground,
@@ -1956,12 +2070,7 @@ fn draw_list(
         );
         scene.push_text(
             setting.description.to_owned(),
-            Rect::new(
-                text_left,
-                control.max_y() + 2.0,
-                detail_width,
-                16.0,
-            ),
+            Rect::new(text_left, control.max_y() + 2.0, detail_width, 16.0),
             TextStyle {
                 clip: viewport,
                 color: colors.description,
@@ -1972,12 +2081,7 @@ fn draw_list(
         );
         scene.push_text(
             setting.id.to_owned(),
-            Rect::new(
-                text_left,
-                rect.origin.y + 50.0,
-                detail_width,
-                16.0,
-            ),
+            Rect::new(text_left, rect.origin.y + 50.0, detail_width, 16.0),
             TextStyle {
                 clip: viewport,
                 color: colors.description,
@@ -2002,6 +2106,7 @@ fn draw_list(
             control,
             &setting.control,
             written,
+            page,
             colors,
             measurer,
         );
@@ -2015,6 +2120,7 @@ fn draw_control(
     rect: Rect,
     control: &Control,
     written: Option<&str>,
+    page: &Page,
     colors: &Colors,
     measurer: &mut dyn TextMeasurer,
 ) {
@@ -2029,28 +2135,21 @@ fn draw_control(
             draw_choice(scene, viewport, rect, options, value, colors);
         }
         Control::Text { value } => {
-            draw_text(scene, viewport, rect, value, written, colors, measurer);
+            draw_text(
+                scene, viewport, rect, value, written, page, colors, measurer,
+            );
         }
         Control::Secret { name, is_set } => {
-            draw_secret(scene, viewport, rect, name, is_set, written, colors, measurer);
+            draw_secret(
+                scene, viewport, rect, name, is_set, written, colors, measurer,
+            );
         }
     }
 }
 
 /// Draws the control that is a switch that is on or off.
-fn draw_toggle(
-    scene: &mut FrameScene,
-    viewport: Rect,
-    rect: Rect,
-    value: &bool,
-    colors: &Colors,
-) {
-    let box_rect = Rect::new(
-        rect.max_x() - 16.0,
-        rect.origin.y + 5.0,
-        16.0,
-        16.0,
-    );
+fn draw_toggle(scene: &mut FrameScene, viewport: Rect, rect: Rect, value: &bool, colors: &Colors) {
+    let box_rect = Rect::new(rect.max_x() - 16.0, rect.origin.y + 5.0, 16.0, 16.0);
     scene.push_quad(box_rect, colors.input, viewport);
     stroke(scene, viewport, box_rect, colors.border);
     if *value {
@@ -2137,13 +2236,14 @@ fn draw_choice(
             family: TextFamily::SansSerif,
         },
     );
-    let chevron = Rect::new(
-        rect.max_x() - 22.0,
-        rect.origin.y + 6.0,
-        14.0,
-        14.0,
+    let chevron = Rect::new(rect.max_x() - 22.0, rect.origin.y + 6.0, 14.0, 14.0);
+    icons::draw(
+        scene,
+        viewport,
+        chevron,
+        Icon::ChevronDown,
+        colors.description,
     );
-    icons::draw(scene, viewport, chevron, Icon::ChevronDown, colors.description);
 }
 
 /// Draws the control that is a text that is written in a box.
@@ -2153,6 +2253,7 @@ fn draw_text(
     rect: Rect,
     value: &str,
     written: Option<&str>,
+    page: &Page,
     colors: &Colors,
     measurer: &mut dyn TextMeasurer,
 ) {
@@ -2162,7 +2263,12 @@ fn draw_text(
     let text = written.unwrap_or(value);
     scene.push_quad(rect, colors.input, viewport);
     stroke(scene, viewport, rect, colors.border);
-    let shown = if text.is_empty() { "未设置" } else { text };
+    let unset = page.text("settings.unset");
+    let shown = if text.is_empty() {
+        unset.as_str()
+    } else {
+        text
+    };
     let color = if text.is_empty() {
         colors.placeholder
     } else {
@@ -2373,7 +2479,10 @@ mod tests {
             panic!("the automatic save is a list of choices");
         };
         assert_eq!(options.len(), 4);
-        assert_eq!(options[0].value, "off", "nothing is saved by itself by default");
+        assert_eq!(
+            options[0].value, "off",
+            "nothing is saved by itself by default"
+        );
         assert_eq!(
             auto_save.default,
             Value::Text("off".to_owned()),
@@ -2484,10 +2593,16 @@ mod tests {
     #[test]
     fn clicking_ai_shows_acp_fields_in_user_settings() {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-        let ai = page.categories().iter().position(|(id, _)| id == "ai").unwrap();
+        let ai = page
+            .categories()
+            .iter()
+            .position(|(id, _)| id == "ai")
+            .unwrap();
         page.pick_category(Some(ai));
         let shown = |page: &Page, id: &str| {
-            page.visible().iter().any(|&index| page.settings()[index].id == id)
+            page.visible()
+                .iter()
+                .any(|&index| page.settings()[index].id == id)
         };
         for id in [crate::agent::COMMAND, crate::agent::ARGS, crate::agent::CWD] {
             assert!(shown(&page, id));
@@ -2559,24 +2674,22 @@ mod tests {
         let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
         page.pick_category(Some(0));
         let visible = page.visible();
-        assert_eq!(visible.len(), 5, "the general settings are the five of them");
+        assert_eq!(
+            visible.len(),
+            5,
+            "the general settings are the five of them"
+        );
         assert_eq!(page.setting(COLOR_THEME).unwrap().title, "颜色主题");
         assert_eq!(
             page.setting(TRIM_TRAILING_WHITESPACE).unwrap().title,
             "保存时删除行尾空格"
         );
-        assert_eq!(
-            page.setting(FORMAT_ON_SAVE).unwrap().title,
-            "保存时格式化"
-        );
-        assert_eq!(
-            page.setting(FORMAT_ON_TYPE).unwrap().title,
-            "打完就格式化"
-        );
+        assert_eq!(page.setting(FORMAT_ON_SAVE).unwrap().title, "保存时格式化");
+        assert_eq!(page.setting(FORMAT_ON_TYPE).unwrap().title, "打完就格式化");
         assert!(
-            visible.iter().all(|index| {
-                page.settings()[*index].category == "general"
-            }),
+            visible
+                .iter()
+                .all(|index| { page.settings()[*index].category == "general" }),
             "no setting of another kind is shown"
         );
     }
@@ -2659,7 +2772,11 @@ mod tests {
         assert!(layout.list.contains(Point { x: 600.0, y: 100.0 }));
         // The search box is above the tree, not inside it.
         assert!(layout.search.max_y() <= layout.tree.origin.y);
-        assert_eq!(page.categories().len(), 6, "the tree has the kinds of settings");
+        assert_eq!(
+            page.categories().len(),
+            6,
+            "the tree has the kinds of settings"
+        );
     }
 
     #[test]

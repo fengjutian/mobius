@@ -58,6 +58,7 @@ pub enum Icon {
     ChevronDown,
     /// The mark of a folder that is folded shut.
     ChevronRight,
+    Close,
     /// Application settings.
     Settings,
     NewFile,
@@ -99,6 +100,7 @@ impl Icon {
             Icon::FolderOpened => '\u{eaf7}',
             Icon::ChevronDown => '\u{eab4}',
             Icon::ChevronRight => '\u{eab6}',
+            Icon::Close => '\u{ea76}',
             Icon::Settings => '\u{eaf8}',
             Icon::NewFile => '\u{ea7f}',
             Icon::NewFolder => '\u{ea80}',
@@ -135,6 +137,7 @@ impl Icon {
             Icon::FolderOpened => "folder-opened",
             Icon::ChevronDown => "chevron-down",
             Icon::ChevronRight => "chevron-right",
+            Icon::Close => "close",
             Icon::Settings => "gear",
             Icon::NewFile => "new-file",
             Icon::NewFolder => "new-folder",
@@ -170,7 +173,11 @@ pub fn codepoint_of_name(name: &str) -> Option<char> {
 /// The glyph is centered in `rect` and is drawn at the size of the smaller
 /// side, so that an icon in a wide row and in a square box look the same.
 pub fn draw(scene: &mut FrameScene, viewport: Rect, rect: Rect, icon: Icon, color: Color) {
-    push_glyph(scene, viewport, rect, icon.codepoint(), color);
+    push_glyph(scene, viewport, rect, icon.codepoint(), color, false);
+}
+
+pub fn draw_overlay(scene: &mut FrameScene, viewport: Rect, rect: Rect, icon: Icon, color: Color) {
+    push_glyph(scene, viewport, rect, icon.codepoint(), color, true);
 }
 
 /// Draws the glyph of that name in the room the caller gives it.
@@ -188,7 +195,7 @@ pub fn draw_by_name(
 ) -> bool {
     match codepoint_of_name(name) {
         Some(glyph) => {
-            push_glyph(scene, viewport, rect, glyph, color);
+            push_glyph(scene, viewport, rect, glyph, color, false);
             true
         }
         None => false,
@@ -196,7 +203,7 @@ pub fn draw_by_name(
 }
 
 /// Draws one glyph of the icon font.
-fn push_glyph(scene: &mut FrameScene, viewport: Rect, rect: Rect, glyph: char, color: Color) {
+fn push_glyph(scene: &mut FrameScene, viewport: Rect, rect: Rect, glyph: char, color: Color, overlay: bool) {
     let size = rect.size.width.min(rect.size.height).max(1.0);
     let bounds = Rect::new(
         rect.origin.x + (rect.size.width - size) / 2.0,
@@ -204,24 +211,25 @@ fn push_glyph(scene: &mut FrameScene, viewport: Rect, rect: Rect, glyph: char, c
         size,
         size,
     );
-    scene.push_text(
-        glyph.to_string(),
-        bounds,
-        TextStyle {
-            clip: viewport,
-            color,
-            font_size: size,
-            line_height: size,
-            family: TextFamily::Icon,
-        },
-    );
+    let style = TextStyle {
+        clip: viewport,
+        color,
+        font_size: size,
+        line_height: size,
+        family: TextFamily::Icon,
+    };
+    if overlay {
+        scene.push_overlay_text(glyph.to_string(), bounds, style);
+    } else {
+        scene.push_text(glyph.to_string(), bounds, style);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 30] = [
+    const ALL: [Icon; 31] = [
         Icon::Files,
         Icon::Search,
         Icon::SourceControl,
@@ -239,6 +247,7 @@ mod tests {
         Icon::FolderOpened,
         Icon::ChevronDown,
         Icon::ChevronRight,
+        Icon::Close,
         Icon::Settings,
         Icon::NewFile,
         Icon::NewFolder,

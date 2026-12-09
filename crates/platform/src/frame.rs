@@ -1607,21 +1607,8 @@ pub(crate) fn push_tab_bar(
         }
         // The way to close the tab is on the tab: a tab without a visible
         // close button is a tab a person closes by hunting for the key.
-        scene.push_text(
-            "×".to_owned(),
-            Rect::new(
-                item.close.origin.x,
-                item.close.origin.y - 2.0,
-                item.close.size.width,
-                18.0,
-            ),
-            TextStyle {
-                clip: viewport,
-                color: theme.window.tab_close_foreground,
-                font_size: 14.0,
-                line_height: 18.0,
-                family: TextFamily::SansSerif,
-            },
+        crate::icons::draw(
+            scene, viewport, item.close, crate::icons::Icon::Close, theme.window.tab_close_foreground,
         );
     }
 }

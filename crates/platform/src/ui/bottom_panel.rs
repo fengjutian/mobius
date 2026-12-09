@@ -125,7 +125,15 @@ pub fn draw(scene: &mut FrameScene, panel: Rect, active: Tab, problems: usize, t
         let label = match action {
             Action::Select(Tab::Problems) if problems > 0 => format!("问题 {problems}"),
             Action::Select(tab) => tab.label().to_owned(),
-            Action::Hide => "×".to_owned(),
+            Action::Hide => {
+                crate::icons::draw(
+                    scene, rect,
+                    Rect::new(rect.origin.x + (rect.size.width - 16.0) / 2.0,
+                        rect.origin.y + (rect.size.height - 16.0) / 2.0, 16.0, 16.0),
+                    crate::icons::Icon::Close, theme.window.text_muted,
+                );
+                continue;
+            }
         };
         scene.push_text(label, Rect::new(rect.origin.x + 7.0, rect.origin.y + 6.0,
             (rect.size.width - 10.0).max(1.0), 18.0), TextStyle {

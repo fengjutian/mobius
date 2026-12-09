@@ -156,7 +156,8 @@ impl NativeApplication {
                 tracing::error!("could not save the document: {error}");
                 // The mistake is written down when the person allows it. The
                 // name of the file is not: what went wrong is enough.
-                self.settings_state.telemetry
+                self.settings_state
+                    .telemetry
                     .record_error("file.save_failed");
                 // The file changed behind the editor's back: the user is
                 // asked what to do with it.
@@ -183,7 +184,9 @@ impl NativeApplication {
         let editor_has_the_keyboard = self.the_editor_has_the_keyboard();
         if editor_has_the_keyboard != self.settings_state.auto_save_editor_focused {
             self.settings_state.auto_save_editor_focused = editor_has_the_keyboard;
-            if !editor_has_the_keyboard && self.settings_state.auto_save_mode == auto_save::Mode::OnFocusChange {
+            if !editor_has_the_keyboard
+                && self.settings_state.auto_save_mode == auto_save::Mode::OnFocusChange
+            {
                 return self.save_the_dirty_ones("焦点离开编辑器");
             }
         }
@@ -194,7 +197,9 @@ impl NativeApplication {
         // of a file is not compared with the disk ten times a second: a
         // hundred megabyte document is compared when it changes, not when
         // nothing happens.
-        let dirty: Vec<TabId> = self.tabs_state.tabs
+        let dirty: Vec<TabId> = self
+            .tabs_state
+            .tabs
             .tabs()
             .iter()
             .filter(|tab| tab.dirty)
@@ -212,14 +217,19 @@ impl NativeApplication {
             }
             let version = self.panes[index].editor.version();
             self.settings_state.auto_save_timer.note(id, version, now);
-            if !self.settings_state.auto_save_timer
-                .quiet_for(id, version, now, self.settings_state.auto_save_delay)
-            {
+            if !self.settings_state.auto_save_timer.quiet_for(
+                id,
+                version,
+                now,
+                self.settings_state.auto_save_delay,
+            ) {
                 continue;
             }
             // The clock starts again: a file that could not be written is
             // not written again and again, it is tried once per delay.
-            self.settings_state.auto_save_timer.restart(id, version, now);
+            self.settings_state
+                .auto_save_timer
+                .restart(id, version, now);
             self.save_tab(id);
             saved = true;
         }
@@ -249,7 +259,10 @@ impl NativeApplication {
             .hot_exit_folder
             .clone()
             .or_else(hot_exit::folder)?;
-        Some(hot_exit::folder_for(&base, &self.session_state.project_roots))
+        Some(hot_exit::folder_for(
+            &base,
+            &self.session_state.project_roots,
+        ))
     }
 
     /// Writes the work that is not saved into the folder of the backups.
@@ -264,7 +277,9 @@ impl NativeApplication {
             return false;
         };
         let now = Instant::now();
-        if self.settings_state.hot_exit_written_at
+        if self
+            .settings_state
+            .hot_exit_written_at
             .is_some_and(|at| now.duration_since(at) < Duration::from_secs(5))
         {
             return false;
@@ -345,14 +360,17 @@ impl NativeApplication {
                 if !missing.is_empty() {
                     said.push_str(&format!("，其中的 {} 不在了", missing.join("、")));
                 }
-                if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
+                if self.settings_state.settings_in_force.source != workspace_settings::Source::User
+                {
                     said.push_str(&format!(
                         "，字号 {}（{}定的）",
                         self.settings_state.zoom.label(),
                         self.settings_state.settings_in_force.source.title()
                     ));
                 }
-                let fixed: Vec<&str> = self.settings_state.settings_in_force
+                let fixed: Vec<&str> = self
+                    .settings_state
+                    .settings_in_force
                     .fixed_by_the_workspace
                     .iter()
                     .copied()
@@ -405,8 +423,7 @@ impl NativeApplication {
             return;
         }
         self.settings_state.user_zoom = zoom;
-        if let Err(error) = self.write_the_setting_of_the_user(settings::FONT_SIZE, zoom.pixels())
-        {
+        if let Err(error) = self.write_the_setting_of_the_user(settings::FONT_SIZE, zoom.pixels()) {
             self.status = Some(format!("字号没有记住：{error}"));
         }
         self.apply_the_settings_of_the_workspace();
@@ -419,17 +436,22 @@ impl NativeApplication {
     /// who writes a setting down in a workspace file writes it down for that
     /// one project, and not for every project they open afterwards.
     pub(crate) fn apply_the_settings_of_the_workspace(&mut self) {
-        let workspace = self.session_state.open_workspace.as_ref().map(|workspace| {
-            workspace_settings::Settings::new(workspace.settings.clone())
-        });
+        let workspace = self
+            .session_state
+            .open_workspace
+            .as_ref()
+            .map(|workspace| workspace_settings::Settings::new(workspace.settings.clone()));
         // The settings of the folder are in the file of that folder, the way
         // VS Code keeps them.
         let (folder, mistakes) = match self.the_folder_of_the_settings() {
             Some(root) => workspace_settings::read_the_folder(&root),
             None => (None, Vec::new()),
         };
-        let mut resolved =
-            workspace_settings::resolve(self.settings_state.user_zoom, folder.as_ref(), workspace.as_ref());
+        let mut resolved = workspace_settings::resolve(
+            self.settings_state.user_zoom,
+            folder.as_ref(),
+            workspace.as_ref(),
+        );
         // The mistakes of the file of the folder are named as well: they are
         // the mistakes of the person too.
         resolved.errors.splice(0..0, mistakes);
@@ -523,7 +545,11 @@ impl NativeApplication {
         self.settings_state.auto_save_mode = auto_save::Mode::parse(auto_save.as_deref());
         self.settings_state.auto_save_delay = Duration::from_millis(auto_save_delay);
         if let Some(id) = color_theme {
-            self.theme = self.extensions_state.theme_registry.by_id_or_first(&id).clone();
+            self.theme = self
+                .extensions_state
+                .theme_registry
+                .by_id_or_first(&id)
+                .clone();
         }
         self.settings_state.settings_in_force = resolved;
         self.settings_state.zoom = self.settings_state.settings_in_force.zoom;
@@ -536,16 +562,18 @@ impl NativeApplication {
     /// here, and the person has to be told that: the size they changed is not
     /// the size that is on the screen.
     pub(crate) fn say_the_size(&mut self) {
-        self.status = Some(if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
-            format!(
-                "{}把字号定成 {} 了，你的 {} 这里用不上",
-                self.settings_state.settings_in_force.source.title(),
-                self.settings_state.zoom.label(),
-                self.settings_state.user_zoom.label()
-            )
-        } else {
-            format!("字号 {}", self.settings_state.zoom.label())
-        });
+        self.status = Some(
+            if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
+                format!(
+                    "{}把字号定成 {} 了，你的 {} 这里用不上",
+                    self.settings_state.settings_in_force.source.title(),
+                    self.settings_state.zoom.label(),
+                    self.settings_state.user_zoom.label()
+                )
+            } else {
+                format!("字号 {}", self.settings_state.zoom.label())
+            },
+        );
     }
 
     /// Opens the page of the settings.
@@ -616,7 +644,9 @@ impl NativeApplication {
             return;
         }
         let tab = self.tabs_state.tabs.open_page(title, kind);
-        let index = self.tabs_state.tabs
+        let index = self
+            .tabs_state
+            .tabs
             .index_of(tab)
             .expect("the page was just opened, so it is in the strip");
         self.panes.push(EditorPane::scratch(tab, None));
@@ -626,7 +656,9 @@ impl NativeApplication {
             TabKind::Settings => {
                 // The secrets of the person are on the page too: their names
                 // are shown, their values are not.
-                let secrets: Vec<(String, bool)> = self.settings_state.secrets
+                let secrets: Vec<(String, bool)> = self
+                    .settings_state
+                    .secrets
                     .names()
                     .into_iter()
                     .map(|name| (name.to_owned(), true))
@@ -645,7 +677,10 @@ impl NativeApplication {
                 for refusal in brought.refusals.iter().chain(refusals.iter()) {
                     self.note(refusal);
                 }
-                self.settings_state.settings_page = Some(SettingsPage::new(catalog));
+                self.settings_state.settings_page = Some(SettingsPage::new_localized(
+                    catalog,
+                    &self.settings_state.translator,
+                ));
             }
             TabKind::Shortcuts => {
                 self.settings_state.shortcuts_page = Some(ShortcutsPage::new(self.command_rows()));
@@ -665,8 +700,16 @@ impl NativeApplication {
             trim_trailing_whitespace: self.settings_state.trim_trailing_whitespace,
             format_on_save: self.settings_state.format_on_save,
             format_on_type: self.settings_state.format_on_type,
-            tab_size: self.settings_state.indent.map(|indent| indent.tab_size as f64).unwrap_or(4.0),
-            insert_spaces: self.settings_state.indent.map(|indent| indent.insert_spaces).unwrap_or(true),
+            tab_size: self
+                .settings_state
+                .indent
+                .map(|indent| indent.tab_size as f64)
+                .unwrap_or(4.0),
+            insert_spaces: self
+                .settings_state
+                .indent
+                .map(|indent| indent.insert_spaces)
+                .unwrap_or(true),
             detect_indentation: self.settings_state.detect_indentation,
             eol: self.settings_state.eol.id().to_owned(),
             encoding: self
@@ -685,19 +728,27 @@ impl NativeApplication {
             large_file_lines: self.settings_state.large_file_policy.max_lines as f64,
             large_file_optimizations: self.settings_state.large_file_policy.enabled(),
             ui_language: self.settings_state.translator.locale().code().to_owned(),
-            completion_url: self.settings_state.user_settings
+            completion_url: self
+                .settings_state
+                .user_settings
                 .text(ai_endpoints::COMPLETION_URL)
                 .unwrap_or_default()
                 .to_owned(),
-            completion_model: self.settings_state.user_settings
+            completion_model: self
+                .settings_state
+                .user_settings
                 .text(ai_endpoints::COMPLETION_MODEL)
                 .unwrap_or_default()
                 .to_owned(),
-            embedding_url: self.settings_state.user_settings
+            embedding_url: self
+                .settings_state
+                .user_settings
                 .text(ai_endpoints::EMBEDDING_URL)
                 .unwrap_or_default()
                 .to_owned(),
-            embedding_model: self.settings_state.user_settings
+            embedding_model: self
+                .settings_state
+                .user_settings
                 .text(ai_endpoints::EMBEDDING_MODEL)
                 .unwrap_or_default()
                 .to_owned(),
@@ -709,10 +760,16 @@ impl NativeApplication {
     /// Ctrl+, opens the settings and Ctrl+K the keys of the commands. A page
     /// takes every key while it is in front: what is typed is typed into the
     /// page, not into the document behind it.
-    pub(crate) fn handle_page_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_page_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         // A page that waits for a key takes the key first: the chords of the
         // editor must not swallow the key a person is giving to a command.
-        if self.settings_state.shortcuts_page
+        if self
+            .settings_state
+            .shortcuts_page
             .as_ref()
             .is_some_and(|page| page.recording())
         {
@@ -763,7 +820,11 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the page of the settings.
-    pub(crate) fn handle_the_settings_page<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) {
+    pub(crate) fn handle_the_settings_page<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) {
         let Some(mut page) = self.settings_state.settings_page.take() else {
             return;
         };
@@ -898,7 +959,9 @@ impl NativeApplication {
         let Some(text) = keybinding_text(self.modifiers, key) else {
             return true;
         };
-        let Some(row) = self.settings_state.shortcuts_page
+        let Some(row) = self
+            .settings_state
+            .shortcuts_page
             .as_ref()
             .and_then(|page| page.selected())
             .cloned()
@@ -960,10 +1023,13 @@ impl NativeApplication {
         let Some(path) = self.settings_state.keybindings_path.clone() else {
             return "，但这次没有写进文件".to_owned();
         };
-        let when = self.commands.get(command).and_then(|command| match &command.when {
-            When::Clause(clause) => Some(clause.text()),
-            _ => None,
-        });
+        let when = self
+            .commands
+            .get(command)
+            .and_then(|command| match &command.when {
+                When::Clause(clause) => Some(clause.text()),
+                _ => None,
+            });
         let binding = keybindings::Binding {
             key: key.to_owned(),
             command: command.to_owned(),
@@ -1125,7 +1191,11 @@ impl NativeApplication {
                 if let SettingValue::Text(id) = value {
                     // The theme of the window is changed at once: the person
                     // sees the theme they picked.
-                    self.theme = self.extensions_state.theme_registry.by_id_or_first(id).clone();
+                    self.theme = self
+                        .extensions_state
+                        .theme_registry
+                        .by_id_or_first(id)
+                        .clone();
                 }
             }
             settings::AUTO_SAVE => {
@@ -1161,7 +1231,9 @@ impl NativeApplication {
         }
         // The page says what the setting is now, so that the person sees the
         // value that is in force.
-        let now = self.settings_state.settings_page
+        let now = self
+            .settings_state
+            .settings_page
             .as_ref()
             .and_then(|page| page.value_of(id))
             .map(|value| match value {
@@ -1197,8 +1269,10 @@ impl NativeApplication {
     /// told which model it is and where its data ends up: a model that is
     /// somewhere else is not the same thing as a model on this machine.
     pub(crate) fn apply_the_endpoints_of_the_models(&mut self) {
-        let backend =
-            ai_endpoints::the_completion_backend_on(&self.settings_state.user_settings, self.agent_state.device_state);
+        let backend = ai_endpoints::the_completion_backend_on(
+            &self.settings_state.user_settings,
+            self.agent_state.device_state,
+        );
         self.inline.set_backend(backend);
         // Where the work of the completion goes is written down with the work
         // ([ADR-0013] §6).
@@ -1253,7 +1327,9 @@ impl NativeApplication {
     /// the file does not say are left alone: they are the ones the editor
     /// has of its own.
     pub(crate) fn reload_the_settings_page(&mut self) {
-        let scope = self.settings_state.settings_page
+        let scope = self
+            .settings_state
+            .settings_page
             .as_ref()
             .map(|page| page.scope())
             .unwrap_or(SettingScope::User);
@@ -1284,7 +1360,9 @@ impl NativeApplication {
                         .get(&id)
                         .map(workspace_settings::the_value_with_its_kind)
                 }),
-                SettingScope::Workspace => self.session_state.open_workspace
+                SettingScope::Workspace => self
+                    .session_state
+                    .open_workspace
                     .as_ref()
                     .and_then(|workspace| workspace.settings.get(&id))
                     // The values of a workspace file are all texts, so the
@@ -1323,8 +1401,14 @@ impl NativeApplication {
 
     /// Writes a setting down, in the file of the user, in the file of the
     /// folder, or in the file of the workspace.
-    pub(crate) fn write_the_setting(&mut self, id: &str, value: &SettingValue) -> Result<(), String> {
-        let scope = self.settings_state.settings_page
+    pub(crate) fn write_the_setting(
+        &mut self,
+        id: &str,
+        value: &SettingValue,
+    ) -> Result<(), String> {
+        let scope = self
+            .settings_state
+            .settings_page
             .as_ref()
             .map(|page| page.scope())
             .unwrap_or(SettingScope::User);
@@ -1332,9 +1416,7 @@ impl NativeApplication {
             return Err("ACP 启动设置仅可在用户设置中修改。".to_owned());
         }
         let result = match scope {
-            SettingScope::User => {
-                self.write_the_setting_of_the_user(id, value.to_json())
-            }
+            SettingScope::User => self.write_the_setting_of_the_user(id, value.to_json()),
             SettingScope::Folder => self.write_the_setting_of_the_folder(id, value),
             SettingScope::Workspace => self.write_the_setting_of_the_workspace(id, value),
         };
@@ -1363,16 +1445,18 @@ impl NativeApplication {
     pub(crate) fn press_the_page(&mut self, cursor: Point, place: &ColumnLayout, kind: TabKind) {
         let area = page_area(place);
         match kind {
-            TabKind::Welcome => match welcome::hit(area, cursor, self.session_state.recent_projects.len()) {
-                welcome::Action::NewFile => self.open_new_file(),
-                welcome::Action::OpenFolder => self.open_the_folder_box(),
-                welcome::Action::OpenRecent(index) => {
-                    if let Some(path) = self.session_state.recent_projects.get(index).cloned() {
-                        self.open_project_folder(&path);
+            TabKind::Welcome => {
+                match welcome::hit(area, cursor, self.session_state.recent_projects.len()) {
+                    welcome::Action::NewFile => self.open_new_file(),
+                    welcome::Action::OpenFolder => self.open_the_folder_box(),
+                    welcome::Action::OpenRecent(index) => {
+                        if let Some(path) = self.session_state.recent_projects.get(index).cloned() {
+                            self.open_project_folder(&path);
+                        }
                     }
+                    welcome::Action::None => {}
                 }
-                welcome::Action::None => {}
-            },
+            }
             TabKind::Settings => {
                 let Some(mut page) = self.settings_state.settings_page.take() else {
                     return;
@@ -1444,7 +1528,8 @@ impl NativeApplication {
         match delta {
             MouseScrollDelta::LineDelta(_, y) => y * 3.0,
             MouseScrollDelta::PixelDelta(pixels) => {
-                (pixels.y / (scale_factor * f64::from(self.settings_state.zoom.line_height()))) as f32
+                (pixels.y / (scale_factor * f64::from(self.settings_state.zoom.line_height())))
+                    as f32
             }
         }
     }
@@ -1478,11 +1563,15 @@ impl NativeApplication {
     /// A recorder that is turned off has no events to write and does
     /// nothing at all.
     pub(crate) fn write_the_telemetry(&mut self) {
-        if !self.settings_state.telemetry.is_enabled() || self.settings_state.telemetry.pending().is_empty() {
+        if !self.settings_state.telemetry.is_enabled()
+            || self.settings_state.telemetry.pending().is_empty()
+        {
             return;
         }
         let now = Instant::now();
-        if self.settings_state.telemetry_written_at
+        if self
+            .settings_state
+            .telemetry_written_at
             .is_some_and(|written| now.duration_since(written) < Duration::from_secs(30))
         {
             return;

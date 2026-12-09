@@ -224,10 +224,12 @@ impl Preview {
                 let y = content.origin.y + index as f32 * ROW_HEIGHT;
                 if let Some(tree) = &self.tree {
                     if let Some(expanded) = tree.expanded(row_index) {
-                        scene.push_text(
-                            if expanded { "▾" } else { "▸" },
+                        crate::icons::draw(
+                            scene,
+                            content,
                             Rect::new(x, y, 16.0, ROW_HEIGHT),
-                            style,
+                            if expanded { crate::icons::Icon::ChevronDown } else { crate::icons::Icon::ChevronRight },
+                            style.color,
                         );
                     }
                     x += 16.0;
