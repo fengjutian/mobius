@@ -816,6 +816,7 @@ mod states {
                 tabs,
                 pinned_tabs: Default::default(),
                 preview_tabs: Default::default(),
+                recent_tabs: Vec::new(),
                 closed_tabs: Vec::new(),
                 images: Default::default(),
                 tab_menu: None,

@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn workbench_focus_follows_the_keyboard_between_editor_and_explorer() {
+    let mut app = app_with_search("workbench-focus");
+    app.search_state.search = None;
+    let layout = app.window_layout(Size { width: 1200.0, height: 800.0 });
+    assert!(layout.sidebar.size.width > 0.0);
+    assert_eq!(app.workbench_focus_bounds(&layout), Some(layout.columns[0].tab_bar));
+
+    app.explorer_state.explorer_focus = true;
+    assert_eq!(app.workbench_focus_bounds(&layout), Some(layout.sidebar));
+
+    app.open_quick_open();
+    assert!(app.workbench_focus_bounds(&layout).is_none());
+    assert!(app.handle_quick_open_key::<&str>(&Key::Named(NamedKey::Escape), None));
+    assert_eq!(app.workbench_focus_bounds(&layout), Some(layout.sidebar));
+    app.window_focused = false;
+    assert!(app.workbench_focus_bounds(&layout).is_none());
+}
+
 
 #[test]
 fn the_side_bar_of_the_search_leaves_room_for_the_boxes() {

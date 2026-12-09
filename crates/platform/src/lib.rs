@@ -1599,6 +1599,13 @@ pub struct TabsState {
     tabs: TabBar,
     pinned_tabs: std::collections::HashSet<TabId>,
     preview_tabs: std::collections::HashSet<TabId>,
+    /// The tabs that were used lately, the one that was used last first.
+    ///
+    /// The list says where the hand was a moment ago: Ctrl+Tab goes back to
+    /// the file that was in front before this one. A tab that is closed is
+    /// taken out of the list, so that the list only ever names tabs that are
+    /// open.
+    recent_tabs: Vec<TabId>,
     closed_tabs: Vec<PathBuf>,
     images: std::collections::HashMap<TabId, OpenImage>,
     /// The context menu opened over an editor tab.
@@ -2074,6 +2081,8 @@ fn key_name<T: AsRef<str>>(key: &Key<T>) -> Option<String> {
         NamedKey::Delete => "delete",
         NamedKey::Home => "home",
         NamedKey::End => "end",
+        NamedKey::PageUp => "pageup",
+        NamedKey::PageDown => "pagedown",
         NamedKey::ArrowUp => "arrowup",
         NamedKey::ArrowDown => "arrowdown",
         NamedKey::ArrowLeft => "arrowleft",

@@ -4,6 +4,7 @@
 // window events reads like a list of the things that can happen.
 
 use super::*;
+use crate::app_modal::Keyboard;
 use winit::dpi::PhysicalPosition;
 use winit::event::{KeyEvent, Modifiers};
 
@@ -1033,6 +1034,7 @@ impl NativeApplication {
             completion_is_current,
             ghost,
         } = self.the_parts_of_the_window();
+        let explorer_focus = focus_bounds.is_some() && self.the_keyboard() == Keyboard::Explorer;
         let renderer = self.renderer.as_mut()?;
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 {
@@ -1057,7 +1059,7 @@ impl NativeApplication {
                 problem_filter: &self.layout_state.problem_filter,
                 focus_bounds,
                 agent: &self.agent_state,
-                explorer_focus: self.explorer_state.explorer_focus,
+                explorer_focus,
                 status,
                 toasts: &self.toasts,
                 sidebar: self.layout_state.sidebar.clone(),
@@ -1147,17 +1149,7 @@ rename_preview: self.language_state.rename_preview.as_ref(),
         // shows, are worked out before the renderer is borrowed.
         let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
-        let focus_bounds = if !self.window_focused || self.a_modal_is_open() {
-            None
-        } else if self.agent_state.agent_input_focused {
-            Some(layout.agent_panel)
-        } else if self.layout_state.activity_focus {
-            Some(layout.activity_bar)
-        } else if self.tasks_state.terminal_has_focus || self.console_receives_input() {
-            Some(layout.bottom_panel)
-        } else {
-            layout.column(self.groups.active()).map(|column| column.tab_bar)
-        };
+        let focus_bounds = self.workbench_focus_bounds(&layout);
         let sidebar_rows = self.sidebar_rows(layout.sidebar_content());
         let problems = if bottom_tab == Some(BottomTab::Problems) {
             self.bottom_problem_rows(bottom_panel::content(layout.bottom_panel))
@@ -1179,6 +1171,23 @@ rename_preview: self.language_state.rename_preview.as_ref(),
             sidebar_title,
             sidebar_actions,
         }
+    }
+
+    pub(crate) fn workbench_focus_bounds(&self, layout: &WindowLayout) -> Option<Rect> {
+        if !self.window_focused || self.a_modal_is_open() {
+            return None;
+        }
+        let bounds = match self.the_keyboard() {
+            Keyboard::AgentInput => layout.agent_panel,
+            Keyboard::ActivityBar => layout.activity_bar,
+            Keyboard::Explorer => layout.sidebar,
+            Keyboard::Terminal | Keyboard::Console => layout.bottom_panel,
+            Keyboard::Text | Keyboard::Document | Keyboard::Page => {
+                layout.column(self.groups.active())?.tab_bar
+            }
+            Keyboard::Modal(_) => return None,
+        };
+        (bounds.size.width > 0.0 && bounds.size.height > 0.0).then_some(bounds)
     }
 
     /// The parts of the window that are not its shape: the numbers on the

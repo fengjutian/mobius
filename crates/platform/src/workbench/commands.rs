@@ -582,7 +582,14 @@ fn the_commands_of_the_workbench() -> Vec<Command> {
         command("view.toggleSidebar", "收起或展开侧边栏", "视图", "ctrl+b", When::Always),
         command("view.zoomIn", "放大", "视图", "ctrl+=", When::Always),
         command("view.zoomOut", "缩小", "视图", "ctrl+-", When::Always),
-        command("view.zoomReset", "重置缩放", "视图", "ctrl+0", When::Always),
+        // The zoom is reset by the number pad in VS Code (Ctrl+Numpad0), and
+        // this editor cannot say a key of the number pad. The reset is still
+        // one command away in the panel of the commands, and Ctrl+0 goes to
+        // the side bar, the way VS Code has it.
+        plain_command("view.zoomReset", "重置缩放", "视图", When::Always),
+        // The keyboard goes into the side bar: the tree of the files takes the
+        // arrows from then on, the way it does in VS Code.
+        command("view.focusSidebar", "把键盘交给侧栏", "视图", "ctrl+0", When::Always),
         command("view.splitRight", "向右分屏", "视图", "ctrl+\\", When::Always),
     command("view.splitDown", "向下分屏", "视图", "ctrl+shift+\\", When::Always),
         // The two commands that move a tab into the column next to it. The
