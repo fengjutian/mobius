@@ -22,10 +22,20 @@
 //! its height to it.
 
 use mobius_render::{Rect, Size};
+use mobius_ui::split_pane::{SplitAxis, SplitLayout};
 
 use crate::breadcrumbs;
 use crate::minimap;
 use crate::panes::{Axis, Shape};
+
+impl From<Axis> for SplitAxis {
+    fn from(axis: Axis) -> Self {
+        match axis {
+            Axis::Side => Self::Horizontal,
+            Axis::Stacked => Self::Vertical,
+        }
+    }
+}
 
 /// The width of the bar with the activities on the left.
 pub const ACTIVITY_BAR_WIDTH: f32 = 48.0;
@@ -472,52 +482,17 @@ fn divide(
     bounds.push((area, *axis));
     let first_share = usable * ratio;
     let second_share = usable - first_share;
-    match axis {
-        Axis::Side => {
-            let first_place = Rect::new(
-                area.origin.x,
-                area.origin.y,
-                first_share + SEPARATOR * first.lines() as f32,
-                area.size.height,
-            );
-            let second_place = Rect::new(
-                first_place.max_x() + SEPARATOR,
-                area.origin.y,
-                second_share + SEPARATOR * second.lines() as f32,
-                area.size.height,
-            );
-            lines.push(Rect::new(
-                first_place.max_x(),
-                area.origin.y,
-                SEPARATOR,
-                area.size.height,
-            ));
-            divide(first, first_place, places, lines, bounds, ratios);
-            divide(second, second_place, places, lines, bounds, ratios);
-        }
-        Axis::Stacked => {
-            let first_place = Rect::new(
-                area.origin.x,
-                area.origin.y,
-                area.size.width,
-                first_share + SEPARATOR * first.lines() as f32,
-            );
-            let second_place = Rect::new(
-                area.origin.x,
-                first_place.max_y() + SEPARATOR,
-                area.size.width,
-                second_share + SEPARATOR * second.lines() as f32,
-            );
-            lines.push(Rect::new(
-                area.origin.x,
-                first_place.max_y(),
-                area.size.width,
-                SEPARATOR,
-            ));
-            divide(first, first_place, places, lines, bounds, ratios);
-            divide(second, second_place, places, lines, bounds, ratios);
-        }
-    }
+    let split = SplitLayout::from_extents(
+        [area.origin.x, area.origin.y, area.size.width, area.size.height],
+        (*axis).into(),
+        first_share + SEPARATOR * first.lines() as f32,
+        SEPARATOR,
+        second_share + SEPARATOR * second.lines() as f32,
+    );
+    let rect = |[x, y, width, height]| Rect::new(x, y, width, height);
+    lines.push(rect(split.divider));
+    divide(first, rect(split.first), places, lines, bounds, ratios);
+    divide(second, rect(split.second), places, lines, bounds, ratios);
 }
 
 /// The height of the title of a section of the side bar.

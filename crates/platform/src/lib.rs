@@ -474,9 +474,11 @@ fn panel_edge_at(layout: &WindowLayout, point: Point) -> Option<PanelEdge> {
     }
     layout.separators.iter().copied().enumerate().find_map(|(index, line)| {
         let axis = layout.split_bounds[index].1;
-        let hit = Rect::new(line.origin.x - 3.0, line.origin.y - 3.0,
-            line.size.width + 6.0, line.size.height + 6.0);
-        hit.contains(point).then_some(PanelEdge::Split(index, axis))
+        let [x, y, width, height] = mobius_ui::split_pane::divider_hit_bounds(
+            [line.origin.x, line.origin.y, line.size.width, line.size.height],
+            3.0,
+        );
+        Rect::new(x, y, width, height).contains(point).then_some(PanelEdge::Split(index, axis))
     })
 }
 

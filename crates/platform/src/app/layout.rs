@@ -244,12 +244,13 @@ impl NativeApplication {
             match edge {
                 PanelEdge::Split(index, axis) => {
                     if let Some((area, _)) = self.window_layout(size).split_bounds.get(index) {
-                        let ratio = match axis {
-                            Axis::Side => (cursor.x - area.origin.x) / area.size.width.max(1.0),
-                            Axis::Stacked => (cursor.y - area.origin.y) / area.size.height.max(1.0),
-                        };
+                        let ratio = mobius_ui::split_pane::SplitAxis::from(axis).drag_fraction(
+                            [area.origin.x, area.origin.y, area.size.width, area.size.height],
+                            [cursor.x, cursor.y],
+                            0.15..=0.85,
+                        );
                         self.layout_state.split_ratios.resize(self.layout_state.split_ratios.len().max(index + 1), None);
-                        self.layout_state.split_ratios[index] = Some(ratio.clamp(0.15, 0.85));
+                        self.layout_state.split_ratios[index] = Some(ratio);
                     }
                 }
                 PanelEdge::Agent => self.layout_state.agent_width = Some((size.width - cursor.x).max(140.0)),

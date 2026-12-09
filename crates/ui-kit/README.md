@@ -25,6 +25,7 @@ layout before hit testing.
 | `tree` | Track expanded and visible rows from preorder depths |
 | `measure` | Supply text measurements and UTF-8 byte boundaries |
 | `single_line` | Compute horizontal scrolling and caret geometry for an input |
+| `split_pane` | Lay out two panes and compute divider hit targets and drag fractions |
 
 ### Fixed-height lists
 
@@ -90,15 +91,23 @@ number of results to `PickerLayout::new`. Use `bounds` for the panel rectangle,
 result slice. `row_at` returns a zero-based visible row index in the viewport's
 coordinate space.
 
+### Split panes
+
+Use `SplitLayout::from_extents` with the pane container's bounds, the
+split axis, and the primary-axis extents of both panes and the divider.
+It returns rectangles in the container's coordinate space. The application
+budgets the two pane extents and persists the selected size or fraction.
+Expand the divider hit target with `divider_hit_bounds` and pass pointer
+positions to `SplitAxis::drag_fraction` with your allowed fraction range.
+
 ## Candidates for future components
 
 These are proposed APIs for future releases.
 
 | Priority | Candidate | Scope |
 | --- | --- | --- |
-| 1 | Split-pane geometry | Compute pane bounds, divider hit areas, and clamped drag positions from minimum pane sizes. |
-| 2 | Variable-height list viewport | Map pixel scroll offsets to visible rows and hit indices for search results, settings, or wrapped entries. |
-| 3 | Anchored popup placement | Place tooltips or completion panels around an anchor and choose a side based on available viewport space. |
+| 1 | Variable-height list viewport | Map pixel scroll offsets to visible rows and hit indices for search results, settings, or wrapped entries. |
+| 2 | Anchored popup placement | Place tooltips or completion panels around an anchor and choose a side based on available viewport space. |
 
 ## License
 

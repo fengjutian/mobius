@@ -5,6 +5,7 @@ pub mod measure;
 pub mod picker;
 pub mod popup_menu;
 pub mod single_line;
+pub mod split_pane;
 pub mod tree;
 
 pub use measure::{LineMetrics, MonospaceMeasurer, TextMeasurer};
