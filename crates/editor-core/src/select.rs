@@ -142,6 +142,29 @@ pub fn the_line_at(buffer: &Buffer, offset: TextOffset) -> Range<TextOffset> {
     range.start..end
 }
 
+/// The range of the lines a selection reaches into.
+///
+/// The lines come with their line breaks: the range ends at the first
+/// column of the line after the last one the selection reaches into. A
+/// selection that ends at the first column of a line has not reached that
+/// line — it has reached the line above it, and the line above it is the
+/// last one of the range.
+///
+/// This is the rule VS Code uses for its Ctrl+L (`expandLineSelection`): the
+/// line is taken with its break, so that a selection that is typed over
+/// leaves the document with the same number of lines.
+pub fn the_lines_of_the_selection(buffer: &Buffer, selection: Range<TextOffset>) -> Range<TextOffset> {
+    let first = buffer.line_of_offset(selection.start.0);
+    let last = buffer.line_of_offset(selection.end.0);
+    let start = buffer.line_range(first).start;
+    let end = if last + 1 < buffer.line_count() {
+        buffer.line_range(last + 1).start
+    } else {
+        buffer.len()
+    };
+    start..end
+}
+
 /// The text of the line the offset is on, with the range it starts at.
 fn the_line_of_the_buffer(buffer: &Buffer, offset: TextOffset) -> (Range<TextOffset>, String) {
     let line = buffer.line_of_offset(offset.0);

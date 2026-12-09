@@ -1,8 +1,7 @@
 //! The strip with the line numbers, on the left of the text.
 //!
 //! The numbers are the numbers of the **logical** lines of the document: a
-//! line that is too long and wraps into two rows has one number, and the
-//! second row has the same number. A number that counts the rows on screen
+//! line that wraps shows its number beside its first row. Counting screen rows
 //! would say something different from what the status bar says about the
 //! caret, and the person would not know which of the two is right.
 
@@ -35,6 +34,8 @@ const GIT_BAND_WIDTH: f32 = 3.0;
 pub struct GutterLine {
     /// The number of the line, counting from one.
     pub number: usize,
+    /// Whether this visual row starts the logical line.
+    pub show_number: bool,
     /// Whether the caret is on this line.
     pub current: bool,
     /// Where the number is drawn.
@@ -66,7 +67,6 @@ pub fn lines(
     if buffer.is_empty() {
         return Vec::new();
     }
-    let mut previous: Option<usize> = None;
     visual
         .iter()
         // A row that holds a code lens is not a row of the document: it has
@@ -74,11 +74,12 @@ pub fn lines(
         // the line itself.
         .filter(|row| row.kind == RowKind::Text)
         .map(|row| {
-            let number = buffer.line_of_offset(row.range.start) + 1;
-            let first_row = previous != Some(number - 1);
-            previous = Some(number - 1);
+            let logical_line = buffer.line_of_offset(row.range.start);
+            let first_row = row.range.start == buffer.line_range(logical_line).start.0;
+            let number = logical_line + 1;
             GutterLine {
                 number,
+                show_number: first_row,
                 current: number == current + 1,
                 rect: Rect::new(
                     gutter.origin.x,
@@ -187,6 +188,9 @@ pub fn draw(
                 theme.window.gutter_arrow_foreground,
             );
         }
+        if !number.show_number {
+            continue;
+        }
         let text = number.number.to_string();
         let width = measurer.measure(&text, font_size).width;
         scene.push_text(
@@ -259,6 +263,28 @@ mod tests {
     }
 
     #[test]
+    fn wrapped_rows_keep_git_marks_without_repeating_the_line_number() {
+        let buffer = Buffer::new("one two three four five\nend");
+        let mut measurer = MonospaceMeasurer::new(8.0);
+        let rows = mobius_ui::TextLayout::build(
+            &buffer, 0, 10, 40.0, 16.0, LINE_HEIGHT, &[], &mut measurer,
+        ).lines;
+        let gutter = gutter();
+        let git = BTreeMap::from([(1, GitMark::Added)]);
+        let numbers = lines_with_git(&buffer, &rows, gutter, 0, LINE_HEIGHT, &[], &git);
+        assert!(numbers[0].show_number);
+        assert_eq!(numbers[1].number, 1);
+        assert!(!numbers[1].show_number);
+        assert_eq!(numbers[1].git, Some(GitMark::Added));
+        assert!(!lines(&buffer, &rows[1..], gutter, 0, LINE_HEIGHT, &[])[0].show_number);
+
+        let mut scene = FrameScene::default();
+        draw(&mut scene, gutter, gutter, &numbers, FONT_SIZE, LINE_HEIGHT, &mut measurer, &theme());
+        let labels: Vec<_> = scene.glyph_runs.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(labels, ["1", "2"]);
+    }
+
+    #[test]
     fn the_number_is_the_number_of_the_line_of_the_document() {
         let buffer = buffer();
         let rows = rows(&buffer);
@@ -293,6 +319,7 @@ mod tests {
         let numbers = vec![
             GutterLine {
                 number: 9,
+                show_number: true,
                 current: false,
                 rect: Rect::new(0.0, 0.0, 56.0, 22.0),
                 fold: None,
@@ -300,6 +327,7 @@ mod tests {
             },
             GutterLine {
                 number: 100,
+                show_number: true,
                 current: false,
                 rect: Rect::new(0.0, 22.0, 56.0, 22.0),
                 fold: None,
@@ -341,6 +369,7 @@ mod tests {
         let mut measurer = MonospaceMeasurer::new(8.0);
         let numbers = vec![GutterLine {
             number: 1,
+            show_number: true,
             current: false,
             rect: Rect::new(0.0, 0.0, 56.0, 22.0),
             fold: Some(FoldArrow {
@@ -491,6 +520,7 @@ index 1111111..2222222 100644
         let theme = theme();
         let numbers = vec![GutterLine {
             number: 1,
+            show_number: true,
             current: false,
             rect: Rect::new(gutter().origin.x, gutter().origin.y, 56.0, LINE_HEIGHT),
             fold: None,
