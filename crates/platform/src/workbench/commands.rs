@@ -679,7 +679,9 @@ fn the_commands_of_the_settings() -> Vec<Command> {
 /// /// the workspace.
 fn the_commands_of_the_files() -> Vec<Command> {
     vec![
-        command("workbench.save", "保存文件", "文件", "ctrl+s", When::HasFile),
+        // Saving is always there: a document that has no file behind it yet
+        // asks where it goes when it is saved, the way VS Code asks it.
+        command("workbench.save", "保存文件", "文件", "ctrl+s", When::Always),
         // The key of "save as" is the one VS Code gives it. The key of the
         // workspace is taken away from it for that: VS Code gives that one
         // to "save as" as well, and a chord is not something this editor
@@ -861,7 +863,7 @@ fn the_commands_of_the_text() -> Vec<Command> {
         command("editor.selectAll", "全选", "编辑", "ctrl+a", When::EditorTextFocus),
         // The whole line, with its line break. VS Code gives this key to
         // the same thing (`expandLineSelection`).
-        command("editor.selectLine", "选中整行", "编辑", "ctrl+l", When::HasFile),
+        command("editor.selectLine", "选中整行", "编辑", "ctrl+l", When::EditorTextFocus),
         // The two keys of the code actions. VS Code keeps them apart: the
         // quick fix is the small thing that puts the line under the caret
         // right, and the refactoring is the bigger thing that changes the

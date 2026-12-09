@@ -189,13 +189,14 @@ fn the_comment_of_a_line_is_turned_on_and_off() {
 
 #[test]
 fn the_key_of_the_whole_text_selects_the_whole_text() {
-    let mut app = app_with_body("one\ntwo\n");
-    app.pane_mut().editor.select_range(TextOffset(0), TextOffset(3));
+    let directory = scratch_dir("select-all-key");
+    let file = directory.join("notes.txt");
+    fs::write(&file, "one\ntwo\n").unwrap();
+    let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+    app.editor_mut().select_range(TextOffset(0), TextOffset(3));
 
     app.modifiers = ModifiersState::CONTROL;
-    let ran = app.run_the_command_of_the_key(&character("a"));
-    println!("ran: {ran} status: {:?}", app.status);
-    assert!(ran);
+    assert!(app.run_the_command_of_the_key(&character("a")));
 
     let range = app.editor().selection().range(app.editor().buffer());
     assert_eq!(range, TextOffset(0)..TextOffset(8), "the whole text is selected");
@@ -204,8 +205,11 @@ fn the_key_of_the_whole_text_selects_the_whole_text() {
 
 #[test]
 fn the_key_of_the_whole_line_selects_the_whole_line() {
-    let mut app = app_with_body("one\ntwo\nthree\n");
-    app.pane_mut().editor.set_carets(&[TextOffset(1)]);
+    let directory = scratch_dir("select-line-key");
+    let file = directory.join("notes.txt");
+    fs::write(&file, "one\ntwo\nthree\n").unwrap();
+    let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+    app.editor_mut().set_carets(&[TextOffset(1)]);
 
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.run_the_command_of_the_key(&character("l")));
@@ -242,6 +246,13 @@ fn the_key_of_a_new_file_opens_a_new_document() {
 
     assert_eq!(app.tabs_state.tabs.len(), before + 1, "a new tab is open");
     assert_eq!(app.editor().text(), "", "the new document is empty");
+
+    // Saving it asks where it goes: there is no file behind it yet.
+    assert!(app.run_the_command_of_the_key(&character("s")));
+    assert!(
+        app.panels_state.save_as_box.is_some(),
+        "the box asks for the path of the file"
+    );
 }
 
 

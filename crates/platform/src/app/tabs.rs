@@ -799,6 +799,21 @@ impl NativeApplication {
         self.activate_tab(index);
     }
 
+    /// The tab has no file behind it yet: it is a document that has not
+    /// been written anywhere.
+    ///
+    /// Such a document is asked where it goes when it is saved.
+    pub(crate) fn the_tab_is_an_untitled_document(&self, tab: TabId) -> bool {
+        let Some(index) = self.tabs_state.tabs.index_of(tab) else {
+            return false;
+        };
+        self.tabs_state
+            .tabs
+            .tabs()
+            .get(index)
+            .is_some_and(|entry| entry.kind == TabKind::Scratch)
+    }
+
     /// The place of the page of that kind, if it is open.
     pub(crate) fn page_tab(&self, kind: TabKind) -> Option<usize> {
         self.tabs_state.tabs.tabs().iter().position(|tab| tab.kind == kind)

@@ -333,7 +333,7 @@ fn the_keys_of_the_third_round_are_the_keys_of_vs_code() {
         ("editor.selectAll", "Ctrl+A"),
         ("editor.selectLine", "Ctrl+L"),
         ("editor.toggleBlockComment", "Ctrl+Shift+A"),
-        ("editor.insertCursorAtEndOfEachLine", "Shift+Alt+I"),
+        ("editor.insertCursorAtEndOfEachLine", "Alt+Shift+I"),
         ("workbench.newFile", "Ctrl+N"),
         // The same key says something else while the tree has it: every
         // file of the tree.

@@ -228,6 +228,7 @@ impl NativeApplication {
                 Some(When::HasRepository) => "这个文件不在仓库里，这条命令用不了".to_owned(),
                 Some(When::HasWorkspace) => "还没有工作区，先打开一个工作区文件".to_owned(),
                 Some(When::ExplorerFocus) => "先把键盘交给资源管理器".to_owned(),
+                Some(When::EditorTextFocus) => "先把键盘交给文本，这条命令用不了".to_owned(),
                 Some(When::Clause(clause)) => {
                     format!("条件「{}」现在不成立，这条命令用不了", clause.text())
                 }
@@ -333,8 +334,15 @@ impl NativeApplication {
             "workbench.moveTabRight" => self.move_the_tab_to_the_next_column(true),
             "workbench.save" => {
                 if let Some(tab) = self.tabs_state.tabs.active().map(|tab| tab.id) {
-                    self.save_tab(tab);
-                    self.sync_dirty_flags();
+                    // A document that has no file behind it yet asks where it
+                    // goes when it is saved: the box that asks is the same
+                    // one the "save as" opens.
+                    if self.the_tab_is_an_untitled_document(tab) {
+                        self.open_the_save_as_box(tab);
+                    } else {
+                        self.save_tab(tab);
+                        self.sync_dirty_flags();
+                    }
                 }
             }
             "workbench.saveAs" => {

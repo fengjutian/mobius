@@ -68,6 +68,7 @@ pub const MENUS: [Menu; 8] = [
     Menu {
         title: "File",
         entries: &[
+            Entry::run("新建文本文件", "workbench.newFile"),
             Entry::run("快速打开文件…", "workbench.quickOpen"),
             Entry::run("打开最近…", "file.openRecent"),
             Entry::run("以其他编码重新打开…", "file.reopenWithEncoding"),
@@ -121,6 +122,9 @@ pub const MENUS: [Menu; 8] = [
     Menu {
         title: "Selection",
         entries: &[
+            // VS Code keeps "Select All" in this menu, next to the growing and
+            // the shrinking of the selection.
+            Entry::run("全选", "editor.selectAll"),
             Entry::run("扩展选区", "editor.expandSelection"),
             Entry::run("收缩选区", "editor.shrinkSelection"),
             Entry::separator(),
@@ -705,15 +709,23 @@ mod tests {
     #[test]
     fn a_thing_that_cannot_be_used_now_is_not_written_bright() {
         let registry = default_registry();
-        // No file is open, so saving is not a thing that can be done now.
+        // No workspace is open, so a folder cannot be put into one now.
         let context = Context::default();
         let menu = MenuState::open(0, &registry, &context);
+        let add = menu
+            .items()
+            .iter()
+            .find(|item| item.command == Some("workspace.addFolder"))
+            .expect("adding a folder is in the file menu");
+        assert!(!add.enabled);
+        // Saving is always there: a document that has no file behind it yet
+        // asks where it goes when it is saved.
         let save = menu
             .items()
             .iter()
             .find(|item| item.command == Some("workbench.save"))
             .expect("saving is in the file menu");
-        assert!(!save.enabled);
+        assert!(save.enabled);
         // Opening the command palette is always possible.
         let view = MenuState::open(3, &registry, &context);
         let palette = view

@@ -1059,9 +1059,11 @@ fn the_keys_of_vs_code_are_the_keys_of_this_editor() {
         app.command_of_the_key(&character("t")),
         Some("workbench.reopenClosedTab".to_owned())
     );
-    // Ctrl+Shift+L puts a caret at the end of every line.
+    // Shift+Alt+I puts a caret at the end of every line: that is the key
+    // VS Code gives it.
+    app.modifiers = ModifiersState::SHIFT | ModifiersState::ALT;
     assert_eq!(
-        app.command_of_the_key(&character("l")),
+        app.command_of_the_key(&character("i")),
         Some("editor.insertCursorAtEndOfEachLine".to_owned())
     );
     // Ctrl+` opens the terminal, the way it does in VS Code.
