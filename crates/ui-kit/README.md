@@ -17,6 +17,13 @@ let viewport = ListViewport::new(100, 200.0, 20.0);
 assert_eq!(viewport.visible(viewport.scroll(0, 5)), 5..15);
 ```
 
+Run the file picker example from the editor workspace or the standalone crate
+checkout. It prints visible tree rows, input geometry, and a menu hit result.
+
+```sh
+cargo run -p mobius-ui-kit --example file_picker
+```
+
 Before enabling registry publication, add the approved license and its file to
 the package metadata and include list, set the public repository URL, and verify
 the package name. Run `cargo test`, `cargo package --list`, and

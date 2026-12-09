@@ -6,4 +6,4 @@ rust-version = "1.96"
 description = "Renderer-independent UI layout and geometry for Rust applications"
 readme = "README.md"
 publish = false
-include = ["src/**", "README.md", "Cargo.toml"]
+include = ["src/**", "examples/**", "README.md", "Cargo.toml"]
