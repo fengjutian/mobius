@@ -23,6 +23,7 @@ layout before hit testing.
 | `anchored_popup` | Place a floating panel below an anchor or flip it above |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
+| `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |
 | `tree` | Track expanded and visible rows from preorder depths |
 | `measure` | Supply text measurements and UTF-8 byte boundaries |
 | `single_line` | Compute horizontal scrolling and caret geometry for an input |
@@ -109,13 +110,23 @@ rectangle, and the clearance below the anchor. The result uses
 The popup flips above when it would cross the bottom edge, and its x-coordinate
 is adjusted to fit. Clip oversized content in the application.
 
-## Candidates for future components
+### Variable-height lists
 
-These are proposed APIs for future releases.
+Build a `VariableListLayout` from positive, finite logical-pixel heights.
+Rebuild it when the rows or their heights change. Keep the scroll position
+in the application and apply `clamp_scroll` after scrolling.
 
-| Priority | Candidate | Scope |
-| --- | --- | --- |
-| 1 | Variable-height list viewport | Map pixel scroll offsets to visible rows and hit indices for search results, settings, or wrapped entries. |
+```rust
+use mobius_ui::variable_list::VariableListLayout;
+
+let list = VariableListLayout::new([18.0, 28.0, 42.0]);
+assert_eq!(list.visible(12.0, 34.0), 0..2);
+assert_eq!(list.row_at(12.0, 34.0, 6.0), Some(1));
+```
+
+Use `row_span` to draw each visible row at its content y-coordinate minus
+the scroll offset. The viewport includes partially visible rows and
+excludes hits on its bottom edge.
 
 ## License
 

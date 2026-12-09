@@ -225,7 +225,10 @@ pub fn draw(
     theme: &Palette,
 ) {
     let rows = popup.the_visible_rows();
-    let height = rows.iter().map(|row| row.height()).sum::<f32>() + PADDING * 2.0;
+    let row_layout = mobius_ui::variable_list::VariableListLayout::new(
+        rows.iter().map(|row| row.height()),
+    );
+    let height = row_layout.content_height() + PADDING * 2.0;
     let width = WIDTH.min(body.size.width.max(1.0));
 
     let list = crate::popup_menu_layout::at_caret(body, caret, [width, height], ITEM_HEIGHT);
@@ -240,8 +243,9 @@ pub fn draw(
         viewport,
     );
 
-    let mut y = list.origin.y + PADDING;
-    for row in rows {
+    for (index, row) in rows.into_iter().enumerate() {
+        let span = row_layout.row_span(index).expect("each row has a height");
+        let y = list.origin.y + PADDING + span.start;
         match row {
             Row::Group(name) => {
                 // The name of the group is in a quieter colour: the things
@@ -262,7 +266,6 @@ pub fn draw(
                         family: TextFamily::SansSerif,
                     },
                 );
-                y += GROUP_HEIGHT;
             }
             Row::Action(index) => {
                 let action = &popup.actions()[*index];
@@ -321,7 +324,6 @@ pub fn draw(
                         },
                     );
                 }
-                y += ITEM_HEIGHT;
             }
         }
     }

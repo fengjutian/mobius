@@ -8,5 +8,6 @@ pub mod popup_menu;
 pub mod single_line;
 pub mod split_pane;
 pub mod tree;
+pub mod variable_list;
 
 pub use measure::{LineMetrics, MonospaceMeasurer, TextMeasurer};
