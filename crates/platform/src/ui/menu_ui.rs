@@ -806,8 +806,9 @@ pub(crate) mod menu_bar {
             assert_eq!(title_bar_hit(bar(), Point { x: 790.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Close));
             assert_eq!(title_bar_hit(bar(), Point { x: 710.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Maximize));
             assert_eq!(title_bar_hit(bar(), Point { x: 670.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Minimize));
-            let center = command_center(bar(), &mut measurer);
-            assert_eq!(title_bar_hit(bar(), Point { x: center.origin.x + 4.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::CommandCenter));
+            let wide_bar = Rect::new(0.0, 0.0, 1100.0, bar().size.height);
+            let center = command_center(wide_bar, &mut measurer);
+            assert_eq!(title_bar_hit(wide_bar, Point { x: center.origin.x + 4.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::CommandCenter));
         }
 
         #[test]
