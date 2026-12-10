@@ -340,7 +340,7 @@ function Count-Bright-In($shot, [int]$left, [int]$top, [int]$width, [int]$height
 # The numbers are the ones of the editor: the width of the panel, the height
 # of the line the text is written in, the padding around the list, the height
 # of one command of the list and how many of them are shown are in
-# crates/platform/src/ui/command_palette.rs (the constants WIDTH, ITEM_HEIGHT,
+# crates/platform/src/ui/command_ui.rs (the constants WIDTH, ITEM_HEIGHT,
 # VISIBLE, PADDING and HEADER_HEIGHT, and the function panel_rect).
 function Get-PaletteRect($shot) {
     $logicalWidth = $shot.Width / $script:Scale

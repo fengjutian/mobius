@@ -15,7 +15,7 @@ pub fn install_from_url(
     folder: &Path,
     known: &[Installed],
 ) -> Result<Installed, String> {
-    let package = download_to_a_file(url)?;
+    let package = download_to_a_file(url, folder)?;
     install_from_zip(&package, folder, known)
 }
 
@@ -24,7 +24,7 @@ pub fn install_from_url(
 /// The file is **temporary**: it is gone when the value is dropped, so a
 /// package that was downloaded for an upgrade does not stay behind on the
 /// disk of the person.
-pub fn download_to_a_file(url: &str) -> Result<tempfile::TempPath, String> {
+pub(crate) fn download_to_a_file(url: &str, folder: &Path) -> Result<tempfile::TempPath, String> {
     let url = Url::parse(url).map_err(|error| format!("无效的扩展下载地址：{error}"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err("扩展下载地址必须是 HTTP 或 HTTPS URL".into());
@@ -36,8 +36,10 @@ pub fn download_to_a_file(url: &str) -> Result<tempfile::TempPath, String> {
         .map_err(|error| format!("无法创建扩展下载请求：{error}"))?;
     let client = reqwest_client::ReqwestClient::proxy_and_user_agent(None, "CodeWeaver")
         .map_err(|_| "无法初始化扩展下载客户端".to_owned())?;
-    let mut package =
-        tempfile::NamedTempFile::new().map_err(|error| format!("无法创建扩展临时文件：{error}"))?;
+    std::fs::create_dir_all(folder)
+        .map_err(|error| format!("无法创建扩展下载目录：{error}"))?;
+    let mut package = tempfile::NamedTempFile::new_in(folder)
+        .map_err(|error| format!("无法创建扩展临时文件：{error}"))?;
 
     futures::executor::block_on(async {
         let mut response = client.send(request).await.map_err(|_| "扩展下载失败")?;
@@ -109,10 +111,10 @@ mod tests {
             .unwrap();
             stream.write_all(&bytes).unwrap();
         });
-        let folder = tempfile::tempdir().unwrap();
+        let folder = crate::testing::scratch_dir("download-and-install");
         let installed = install_from_url(
             &format!("http://{address}/extension.zip"),
-            folder.path(),
+            &folder,
             &[],
         )
         .unwrap();

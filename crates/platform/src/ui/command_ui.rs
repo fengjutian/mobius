@@ -1,0 +1,2186 @@
+pub(crate) mod command {
+    //! The box that asks for a command.
+    //!
+    //! The task runner knows how to build the project on its own; this box is
+    //! for the commands the editor does not know: the ones a person types.
+    //!
+    //! The commands that were run are kept, so that the last one can be run
+    //! again without typing it a second time.
+
+    use crate::rename::RenameBox;
+
+    /// The box that asks for a command.
+    pub struct CommandBox {
+        /// The command that is being typed.
+        text: RenameBox,
+        /// Which of the commands in the history the box is on.
+        ///
+        /// Nothing means that what is in the box is not from the history.
+        at: Option<usize>,
+    }
+
+    impl CommandBox {
+        /// Opens the box, ready to take a command.
+        pub fn new() -> Self {
+            Self::titled("运行命令")
+        }
+
+        /// Opens the box with a title of its own.
+        ///
+        /// The terminal asks for a line of its own, and says so.
+        pub fn titled(title: &str) -> Self {
+            CommandBox {
+                text: RenameBox::message(title),
+                at: None,
+            }
+        }
+
+        /// The command as it is now.
+        pub fn text(&self) -> &str {
+            self.text.text()
+        }
+
+        /// The text of the box, for the window to draw.
+        pub fn field(&self) -> &RenameBox {
+            &self.text
+        }
+
+        /// Puts a command into the box, the way the history does.
+        pub fn set_text(&mut self, text: &str) {
+            self.text.set_text(text);
+        }
+
+        /// Adds text at the caret of the command.
+        ///
+        /// The text that an input method composes goes into the box, not into
+        /// the document behind it.
+        pub fn type_text(&mut self, text: &str) {
+            self.text.type_text(text);
+        }
+
+        /// Replaces a part of the command with something else.
+        ///
+        /// `start` and `length` say which part is to be replaced, and they are
+        /// counted in bytes.
+        pub fn replace(&mut self, start: usize, length: usize, text: &str) {
+            self.text.replace(start, length, text);
+        }
+
+        /// Gives a key to the text of the command.
+        ///
+        /// Returns whether the key was one of the box's.
+        pub fn handle_key<T: AsRef<str>>(
+            &mut self,
+            key: &winit::keyboard::Key<T>,
+            text: Option<&str>,
+            control: bool,
+        ) -> bool {
+            self.text.handle_key(key, text, control)
+        }
+
+        /// The command that was before this one in the history.
+        ///
+        /// The oldest one is the first that is asked for, and asking for it
+        /// again stays there.
+        pub fn previous(&mut self, history: &[String]) -> Option<String> {
+            if history.is_empty() {
+                return None;
+            }
+            let at = match self.at {
+                Some(at) => at.saturating_sub(1),
+                None => history.len() - 1,
+            };
+            self.at = Some(at);
+            Some(history[at].clone())
+        }
+
+        /// The command that was after this one in the history.
+        ///
+        /// Past the newest one the box is empty again: what is being typed is
+        /// a new command.
+        pub fn next(&mut self, history: &[String]) -> Option<String> {
+            let at = self.at?;
+            let next = at + 1;
+            if next >= history.len() {
+                self.at = None;
+                return Some(String::new());
+            }
+            self.at = Some(next);
+            Some(history[next].clone())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_box_starts_empty_and_says_what_it_asks_for() {
+            let box_ = CommandBox::new();
+            assert_eq!(box_.text(), "");
+            assert_eq!(box_.field().title(), "运行命令");
+        }
+
+        #[test]
+        fn the_history_is_walked_back_and_forth() {
+            let history = vec!["cargo build".to_owned(), "npm test".to_owned()];
+            let mut box_ = CommandBox::new();
+
+            // The newest one comes first.
+            assert_eq!(box_.previous(&history).as_deref(), Some("npm test"));
+            assert_eq!(box_.previous(&history).as_deref(), Some("cargo build"));
+            // The oldest one stays there.
+            assert_eq!(box_.previous(&history).as_deref(), Some("cargo build"));
+
+            assert_eq!(box_.next(&history).as_deref(), Some("npm test"));
+            // Past the newest one the box is empty again.
+            assert_eq!(box_.next(&history).as_deref(), Some(""));
+        }
+
+        #[test]
+        fn there_is_no_history_to_walk() {
+            let mut box_ = CommandBox::new();
+            assert_eq!(box_.previous(&[]), None);
+            assert_eq!(box_.next(&[]), None);
+        }
+    }
+}
+
+pub(crate) mod command_palette {
+    //! The panel that lists the commands of the editor.
+    //!
+    //! It is opened with `Ctrl+Shift+P`, the way VS Code opens its own: the
+    //! panel shows every command the editor has, the person writes a few letters
+    //! to narrow the list down, and the command that is picked is run.
+    //!
+    //! Running a command from the panel is the same thing as pressing its key:
+    //! both go through the one place that knows what a command does.
+
+    use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+    use mobius_ui::TextMeasurer;
+    use winit::keyboard::{Key, NamedKey};
+
+    use crate::commands::{Command, CommandRegistry, Context};
+    use crate::i18n::{self, Translator};
+    use crate::picker_layout::{self, HEADER_HEIGHT, ITEM_HEIGHT, PADDING, VISIBLE};
+    use crate::rename::RenameBox;
+    use crate::theme::Palette;
+    use crate::when::ContextKeys;
+
+    /// The width of the panel.
+    const WIDTH: f32 = 640.0;
+
+    /// What the panel wants the editor to do.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum PaletteCommand {
+        /// Nothing.
+        None,
+        /// The panel is closed.
+        Close,
+        /// The command with that id is to be run.
+        Run(String),
+    }
+
+    /// One command of the list.
+    #[derive(Clone, Debug)]
+    pub struct PaletteRow {
+        /// The command itself.
+        pub command: Command,
+        /// Whether it can be used right now.
+        pub enabled: bool,
+    }
+
+    /// The text of a command in the language of the interface.
+    ///
+    /// A key that no language has gives the key itself back, and a key that only
+    /// the Chinese texts have gives the Chinese text. The title the command has
+    /// is the last resort: a command always has a name that a person can read.
+    fn translate(text: &str, fallback: &str) -> String {
+        if text.starts_with("command.") {
+            return fallback.to_owned();
+        }
+        text.to_owned()
+    }
+
+    /// The panel that lists the commands of the editor.
+    pub struct CommandPalette {
+        /// The text that is written to narrow the list down.
+        input: RenameBox,
+        /// Every command that is on offer.
+        rows: Vec<PaletteRow>,
+        /// The rows that are shown now, as places in `rows`.
+        shown: Vec<usize>,
+        /// Which of the shown rows is picked.
+        selected: usize,
+        /// The commands that were used lately, the newest first.
+        ///
+        /// They come before the others when nothing has been written: the person
+        /// reaches for the same command every day.
+        recent: Vec<String>,
+    }
+
+    impl CommandPalette {
+        /// Opens the panel with the commands that the editor has.
+        ///
+        /// The commands are shown in groups, the way a person reads them: the
+        /// group of the command comes first, and the title of the command inside
+        /// the group.
+        ///
+        /// The titles and the groups are **translated** into the language of the
+        /// interface, so that the panel is looked for in the language it is
+        /// written in. A command whose title has no translation keeps the title
+        /// it has.
+        pub fn open(
+            registry: &CommandRegistry,
+            context: &Context,
+            keys: &ContextKeys,
+            translator: &Translator,
+            recent: &[String],
+        ) -> Self {
+            let mut rows: Vec<PaletteRow> = registry
+                .all()
+                .iter()
+                .map(|command| {
+                    let mut command = command.clone();
+                    command.title = translate(translator.t(&i18n::command_key(&command.id)), &command.title);
+                    command.category =
+                        translate(translator.t(&i18n::category_key(&command.category)), &command.category);
+                    PaletteRow {
+                        enabled: command.when.allows_with(context, keys),
+                        command,
+                    }
+                })
+                .collect();
+            rows.sort_by(|left, right| {
+                left.command
+                    .category
+                    .cmp(&right.command.category)
+                    .then_with(|| left.command.title.cmp(&right.command.title))
+            });
+            let mut palette = Self {
+                input: RenameBox::message("命令"),
+                rows,
+                shown: Vec::new(),
+                selected: 0,
+                recent: recent.to_vec(),
+            };
+            // The commands that were used lately come first.
+            palette.shown = palette.in_the_order_of_use();
+            palette
+        }
+
+        /// The commands that are shown now.
+        pub fn rows(&self) -> Vec<&PaletteRow> {
+            self.shown
+                .iter()
+                .filter_map(|index| self.rows.get(*index))
+                .collect()
+        }
+
+        pub fn command_at(&self, point: Point, viewport: Rect) -> Option<&Command> {
+            let count = self.shown.len();
+            let row = picker_layout::layout(viewport, WIDTH, count).row_at([point.x, point.y])?;
+            let entry = self.rows.get(*self.shown.get(row)?)?;
+            entry.enabled.then_some(&entry.command)
+        }
+
+        /// Which of the shown commands is picked.
+        pub fn selected(&self) -> usize {
+            self.selected
+        }
+
+        /// The command that is picked.
+        pub fn selected_command(&self) -> Option<&Command> {
+            self.shown
+                .get(self.selected)
+                .and_then(|index| self.rows.get(*index))
+                .map(|row| &row.command)
+        }
+
+        /// The command at that place in the list.
+        ///
+        /// A click gives a place on the screen; the panel turns it into a place
+        /// in the list with [`row_at`] and then asks for the command.
+        pub fn command_at_row(&self, row: usize) -> Option<&Command> {
+            self.shown
+                .get(row)
+                .and_then(|index| self.rows.get(*index))
+                .map(|entry| &entry.command)
+        }
+
+        /// Puts the text in the box and keeps the commands that hold it.
+        ///
+        /// The quick open uses the panel as the list of its commands: the text is
+        /// what is written in the box of the picker, without the `>` in front of
+        /// it.
+        pub fn set_the_text(&mut self, text: &str) {
+            self.input.set_text(text);
+            self.filter();
+        }
+
+        /// The text that is written in the box.
+        pub fn input(&self) -> &RenameBox {
+            &self.input
+        }
+
+        /// Puts composed text into the box.
+        ///
+        /// A machine with a Chinese input method does not send the letters one by
+        /// one: it sends the text that was composed. The text goes into the box
+        /// of the panel, the way it goes into the other boxes of the editor, and
+        /// the list follows it.
+        pub fn type_text(&mut self, text: &str) {
+            self.input.type_text(text);
+            self.filter();
+        }
+
+        /// Whether the panel has any command to show.
+        pub fn is_empty(&self) -> bool {
+            self.rows.is_empty()
+        }
+
+        /// Gives a key to the panel.
+        pub fn handle_key<T: AsRef<str>>(
+            &mut self,
+            key: &Key<T>,
+            text: Option<&str>,
+            control: bool,
+        ) -> PaletteCommand {
+            match key {
+                Key::Named(NamedKey::Escape) => return PaletteCommand::Close,
+                Key::Named(NamedKey::Enter) => {
+                    let Some(command) = self.selected_command() else {
+                        return PaletteCommand::None;
+                    };
+                    return PaletteCommand::Run(command.id.clone());
+                }
+                Key::Named(NamedKey::ArrowDown) => {
+                    self.select_next();
+                    return PaletteCommand::None;
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    self.select_previous();
+                    return PaletteCommand::None;
+                }
+                _ => {}
+            }
+            // Everything else goes into the box: the list follows the text.
+            self.input.handle_key(key, text, control);
+            self.filter();
+            PaletteCommand::None
+        }
+
+        /// Keeps the commands that hold what is written.
+        ///
+        /// The case of the letters does not count: `for` finds「格式化」as well
+        /// as `FOR`. The group is looked at too: the name of an extension finds
+        /// the commands of that extension.
+        ///
+        /// The letters of the word do not have to stand next to each other:
+        /// `fb` finds `formatBar`, the way VS Code finds it. The command that
+        /// matches the word best comes first, and the commands that were used
+        /// lately come before the others when nothing has been written.
+        fn filter(&mut self) {
+            let needle = self.input.text().trim();
+            if needle.is_empty() {
+                // Nothing has been written: the commands that were used lately
+                // come first, and the rest keep the order of their groups.
+                self.shown = self.in_the_order_of_use();
+                self.selected = 0;
+                return;
+            }
+            let mut scored: Vec<(i32, usize)> = self
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(index, row)| {
+                    let score = crate::fuzzy::the_best_score_of(
+                        [
+                            row.command.title.as_str(),
+                            row.command.id.as_str(),
+                            row.command.category.as_str(),
+                        ],
+                        needle,
+                    )?;
+                    Some((score, index))
+                })
+                .collect();
+            // The sort is stable: the commands that match the word equally well
+            // keep the order of their groups.
+            scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+            self.shown = scored.into_iter().map(|(_, index)| index).collect();
+            self.selected = 0;
+        }
+
+        /// The commands in the order they are shown when nothing has been written.
+        ///
+        /// The commands that were used lately come first, the newest first. The
+        /// rest keep the order of their groups.
+        fn in_the_order_of_use(&self) -> Vec<usize> {
+            let mut order: Vec<usize> = Vec::with_capacity(self.rows.len());
+            for id in &self.recent {
+                if let Some(index) = self.rows.iter().position(|row| &row.command.id == id)
+                    && !order.contains(&index)
+                {
+                    order.push(index);
+                }
+            }
+            for index in 0..self.rows.len() {
+                if !order.contains(&index) {
+                    order.push(index);
+                }
+            }
+            order
+        }
+
+        /// Picks the command after this one.
+        pub fn select_next(&mut self) {
+            if self.shown.is_empty() {
+                return;
+            }
+            self.selected = (self.selected + 1) % self.shown.len();
+        }
+
+        /// Picks the command before this one.
+        pub fn select_previous(&mut self) {
+            if self.shown.is_empty() {
+                return;
+            }
+            self.selected = if self.selected == 0 {
+                self.shown.len() - 1
+            } else {
+                self.selected - 1
+            };
+        }
+    }
+
+    /// Draws the panel over the window.
+    ///
+    /// The panel covers the window: it is what the person is looking at, and the
+    /// text behind it is not.
+    pub fn draw(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        palette: &CommandPalette,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
+        // The ground of the panel: it covers the whole window.
+        scene.push_quad(viewport, theme.window.panel_background, viewport);
+
+        let rows = palette.rows();
+        let layout = picker_layout::layout(viewport, WIDTH, rows.len());
+        let [x, y, width, height] = layout.bounds();
+        let panel = Rect::new(x, y, width, height);
+        scene.push_quad(panel, theme.window.quick_input_background, viewport);
+        // The line on the top of the box: it says that the box has the focus.
+        scene.push_quad(
+            Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 2.0),
+            theme.window.focus_border,
+            viewport,
+        );
+
+        // The line the text is written in.
+        let header = Rect::new(
+            panel.origin.x + PADDING,
+            panel.origin.y + PADDING,
+            panel.size.width - PADDING * 2.0,
+            HEADER_HEIGHT,
+        );
+        let label = "命令";
+        let label_width = measurer.measure(label, 13.0).width;
+        scene.push_text(
+            label.to_owned(),
+            Rect::new(
+                header.origin.x,
+                header.origin.y + 6.0,
+                label_width + 4.0,
+                20.0,
+            ),
+            TextStyle {
+                clip: viewport,
+                // The name of the box is said in the quiet colour of the theme.
+                color: theme.window.description_foreground,
+                font_size: 13.0,
+                line_height: 20.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+        let text = palette.input().text();
+        let shown_text = if text.is_empty() { "（还没有写）" } else { text };
+        scene.push_text(
+            shown_text.to_owned(),
+            Rect::new(
+                header.origin.x + label_width + 8.0,
+                header.origin.y + 4.0,
+                (header.size.width - label_width - 16.0).max(1.0),
+                24.0,
+            ),
+            TextStyle {
+                clip: header,
+                color: if text.is_empty() {
+                    // The text that is not written yet is a hint, not a text.
+                    theme.window.input_placeholder_foreground
+                } else {
+                    theme.window.input_foreground
+                },
+                font_size: 14.0,
+                line_height: 20.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+
+        // The commands.
+        draw_rows(
+            scene,
+            viewport,
+            panel,
+            &rows,
+            palette.selected,
+            layout.first_row_y(),
+            measurer,
+            theme,
+        );
+    }
+
+    /// Draws the commands of a list.
+    ///
+    /// The rows stand under a box: the panel of the commands draws them under
+    /// its own header, and the picker of the files draws them when the box asks
+    /// for commands. The rows are drawn over the text of the window, because the
+    /// picker floats over the document.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_rows(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        panel: Rect,
+        rows: &[&PaletteRow],
+        selected: usize,
+        first_y: f32,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
+        for (index, row) in rows.iter().take(VISIBLE).enumerate() {
+            let y = first_y + index as f32 * ITEM_HEIGHT;
+            if index == selected {
+                // The row that is picked is the one that stands out.
+                scene.push_overlay_quad(
+                    Rect::new(panel.origin.x, y, panel.size.width, ITEM_HEIGHT),
+                    theme.window.quick_input_list_focus_background,
+                    viewport,
+                );
+            }
+            // A command that cannot be used is drawn dim: it is there, but it is
+            // not for now.
+            let color = if row.enabled {
+                theme.window.list_foreground
+            } else {
+                theme.window.text_faint
+            };
+            // The group the command belongs to is written before its name: the
+            // person sees which group the command is in — for a command of an
+            // extension, that group is the name of the extension.
+            let left = panel.origin.x + PADDING + 4.0;
+            let group = row.command.category.clone();
+            let group_width = if group.is_empty() {
+                0.0
+            } else {
+                measurer.measure(&group, 12.0).width
+            };
+            if !group.is_empty() {
+                scene.push_overlay_text(
+                    group,
+                    Rect::new(left, y + 5.0, group_width + 2.0, 16.0),
+                    TextStyle {
+                        clip: viewport,
+                        color: theme.window.description_foreground,
+                        font_size: 12.0,
+                        line_height: 16.0,
+                        family: TextFamily::SansSerif,
+                    },
+                );
+            }
+            scene.push_overlay_text(
+                row.command.title.clone(),
+                Rect::new(
+                    left + group_width + if group_width > 0.0 { 6.0 } else { 0.0 },
+                    y + 2.0,
+                    (panel.size.width * 0.7 - group_width).max(20.0),
+                    ITEM_HEIGHT,
+                ),
+                TextStyle {
+                    clip: viewport,
+                    color,
+                    font_size: 14.0,
+                    line_height: 20.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+            if let Some(keybinding) = row.command.keybinding.as_ref() {
+                let keys = keybinding.text();
+                let width = measurer.measure(&keys, 12.0).width;
+                scene.push_overlay_text(
+                    keys,
+                    Rect::new(
+                        panel.origin.x + panel.size.width - width - PADDING - 4.0,
+                        y + 4.0,
+                        width + 2.0,
+                        18.0,
+                    ),
+                    TextStyle {
+                        clip: viewport,
+                        // The keys of the command are said quietly: they are the
+                        // detail of the command, not the command itself.
+                        color: theme.window.description_foreground,
+                        font_size: 12.0,
+                        line_height: 16.0,
+                        family: TextFamily::SansSerif,
+                    },
+                );
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::commands::{When};
+
+        fn registry() -> CommandRegistry {
+            let mut registry = CommandRegistry::new();
+            registry
+                .register(
+                    Command::new("editor.format", "格式化文档", "编辑")
+                        .with_key("alt+shift+f")
+                        .expect("the key is read"),
+                )
+                .expect("the command is added");
+            registry
+                .register(
+                    Command::new("editor.rename", "重命名", "编辑").when(When::HasNameAtCaret),
+                )
+                .expect("the command is added");
+            registry
+                .register(
+                    Command::new("terminal.open", "打开终端", "终端")
+                        .with_key("ctrl+shift+t")
+                        .expect("the key is read"),
+                )
+                .expect("the command is added");
+            registry
+        }
+
+        /// The translator the tests use: the language of the editor itself.
+        fn translator() -> Translator {
+            Translator::new(i18n::Locale::ZhCn)
+        }
+
+        #[test]
+        fn the_panel_lists_the_commands_of_the_editor() {
+            let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let titles: Vec<&str> = palette
+                .rows()
+                .into_iter()
+                .map(|row| row.command.title.as_str())
+                .collect();
+            // The commands are shown in groups: the group comes first, and the
+            // title inside the group.
+            assert_eq!(titles, vec!["打开终端", "格式化文档", "重命名"]);
+        }
+
+        #[test]
+        fn writing_in_the_box_narrows_the_list_down() {
+            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            for letter in ["t", "e", "r"] {
+                palette.handle_key(&Key::Character(letter), Some(letter), false);
+            }
+            let titles: Vec<&str> = palette
+                .rows()
+                .iter()
+                .map(|row| row.command.title.as_str())
+                .collect();
+            assert_eq!(titles, vec!["打开终端"]);
+        }
+
+        #[test]
+        fn the_letters_are_matched_without_the_case_counting() {
+            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            palette.handle_key(&Key::Character("F"), Some("F"), false);
+            let titles: Vec<&str> = palette
+                .rows()
+                .iter()
+                .map(|row| row.command.title.as_str())
+                .collect();
+            assert_eq!(titles, vec!["格式化文档"]);
+        }
+
+        #[test]
+        fn a_command_that_cannot_be_used_is_still_listed() {
+            let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let rename = palette
+                .rows()
+                .into_iter()
+                .find(|row| row.command.id == "editor.rename")
+                .expect("the command is listed");
+            assert!(!rename.enabled, "there is no name at the caret");
+        }
+
+        #[test]
+        fn the_enter_key_runs_the_command_that_is_picked() {
+            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            // The first command of the list is picked: the down key takes the
+            // next one.
+            palette.handle_key(&Key::<&str>::Named(NamedKey::ArrowDown), None, false);
+            let command = palette.handle_key(&Key::<&str>::Named(NamedKey::Enter), None, false);
+            assert_eq!(command, PaletteCommand::Run("editor.format".to_owned()));
+        }
+
+        #[test]
+        fn the_group_of_a_command_is_what_is_written_to_find_it() {
+            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            // The group is part of what the panel looks for: the name of an
+            // extension finds the commands of that extension.
+            for letter in ["终", "端"] {
+                palette.handle_key(&Key::Character(letter), Some(letter), false);
+            }
+            let titles: Vec<&str> = palette
+                .rows()
+                .iter()
+                .map(|row| row.command.title.as_str())
+                .collect();
+            assert_eq!(titles, vec!["打开终端"]);
+        }
+
+        #[test]
+        fn the_group_of_a_command_is_carried_by_its_row() {
+            let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let row = palette
+                .rows()
+                .into_iter()
+                .find(|row| row.command.id == "editor.format")
+                .expect("the command is listed");
+            assert_eq!(row.command.category, "编辑", "the group is in the row");
+        }
+
+        #[test]
+        fn the_escape_key_closes_the_panel() {
+            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            assert_eq!(
+                palette.handle_key(&Key::<&str>::Named(NamedKey::Escape), None, false),
+                PaletteCommand::Close
+            );
+        }
+
+        #[test]
+        fn the_letters_of_the_word_may_stand_apart() {
+            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            // The word is in the id of the command, spread over it: `fmt` finds
+            // `editor.format`, the way VS Code finds it.
+            for letter in ["f", "m", "t"] {
+                palette.handle_key(&Key::Character(letter), Some(letter), false);
+            }
+            let ids: Vec<&str> = palette
+                .rows()
+                .iter()
+                .map(|row| row.command.id.as_str())
+                .collect();
+            assert_eq!(ids, vec!["editor.format"]);
+        }
+
+        #[test]
+        fn the_commands_that_were_used_lately_come_first() {
+            let palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &["editor.rename".to_owned()],
+            );
+            let ids: Vec<&str> = palette
+                .rows()
+                .iter()
+                .map(|row| row.command.id.as_str())
+                .collect();
+            assert_eq!(
+                ids,
+                vec!["editor.rename", "terminal.open", "editor.format"],
+                "the command that was used lately comes first, the rest keep the order of their groups"
+            );
+        }
+    }
+}
+
+pub(crate) mod quick_open {
+    //! The file picker opened by Ctrl+P.
+
+    use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::{self, Receiver, TryRecvError};
+    use std::time::{Duration, Instant};
+    use mobius_workspace::ignore::{self, IgnoreRules};
+    use mobius_workspace::index::SymbolEntry;
+    use mobius_workspace::tree;
+    use mobius_workspace::worktree::Worktree;
+    use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+    use mobius_ui::TextMeasurer;
+    use winit::keyboard::{Key, NamedKey};
+    use crate::command_palette::CommandPalette;
+    use crate::goto_line::GotoLine;
+    use crate::rename::RenameBox;
+    use crate::theme::Palette;
+
+    const ROW_HEIGHT: f32 = 24.0;
+    const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+    const VISIBLE_ROWS: usize = 12;
+    /// The width of the picker.
+    const WIDTH: f32 = 640.0;
+    /// The room the text that is written in is given before the list starts.
+    const HEADER_HEIGHT: f32 = 40.0;
+    /// The line between the text and the last row.
+    const BOTTOM_PADDING: f32 = 2.0;
+    /// How far below the top of the text the picker sits.
+    const TOP_GAP: f32 = 12.0;
+    /// The most files that are listed: a project that has more than this is not
+    /// made easier to search by listing all of them.
+    const MAX_FILES: usize = 5000;
+
+    /// What the picker shows now.
+    ///
+    /// The first character of the box says: a `>` asks for the commands of the
+    /// editor, a `:` asks for a line, an `@` asks for a symbol in the open file, and anything else
+    /// asks for the files of the project. The character stays in the box, and
+    /// deleting it asks for the files again. This is what VS Code does.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Mode {
+        /// The files of the project.
+        Files,
+        /// The commands of the editor.
+        Commands,
+        /// A line of the file that is open.
+        Line,
+        Symbols,
+    }
+
+    /// What the picker wants the editor to do.
+    pub enum Command {
+        /// Nothing.
+        None,
+        /// The picker is closed.
+        Close,
+        /// The file is opened.
+        Open(PathBuf),
+        /// The command with that id is run.
+        Run(String),
+        /// The caret goes to that line, and to that column of it when one is
+        /// named.
+        GoTo { line: u32, column: Option<u32> },
+    }
+
+    pub struct QuickOpen {
+        input: RenameBox,
+        roots: Vec<PathBuf>,
+        files: Vec<PathBuf>,
+        shown: Vec<usize>,
+        selected: usize,
+        worktree: Worktree,
+        /// What git said is ignored, per root. Asking git is slower than walking
+        /// the folders, so the answer is asked for once and kept: a refresh walks
+        /// the folders again, it does not ask git again.
+        git_ignored: Vec<Option<HashSet<String>>>,
+        next_refresh: Instant,
+        refresh: Option<Receiver<Vec<PathBuf>>>,
+        /// The files that were opened lately, the newest first.
+        ///
+        /// They come before the others when nothing has been written: the person
+        /// reaches for the same file every day.
+        recent: Vec<PathBuf>,
+        /// The commands of the editor, for the `>` in the box.
+        ///
+        /// It is the same list the command palette shows: the picker does not
+        /// know about commands, it asks the panel of the commands for them.
+        commands: Option<CommandPalette>,
+        /// The lines of the file that is open, for the `:` in the box.
+        line: Option<GotoLine>,
+        symbols: Vec<SymbolEntry>,
+        shown_symbols: Vec<usize>,
+    }
+
+    impl QuickOpen {
+        #[cfg(test)]
+        pub fn new(roots: Vec<PathBuf>) -> Self {
+            Self::with_worktree_and_recent(roots, &Worktree::default(), Vec::new(), None)
+        }
+
+        pub fn with_worktree_and_recent(
+            roots: Vec<PathBuf>,
+            worktree: &Worktree,
+            recent: Vec<PathBuf>,
+            commands: Option<CommandPalette>,
+        ) -> Self {
+            let git_ignored: Vec<_> = roots
+                .iter()
+                .map(|root| ignore::ignored_by_git(root))
+                .collect();
+            let files = list_files(worktree, &roots, &git_ignored);
+            let mut picker = Self {
+                input: RenameBox::message("快速打开"),
+                roots,
+                files,
+                shown: Vec::new(),
+                selected: 0,
+                worktree: worktree.clone(),
+                git_ignored,
+                next_refresh: Instant::now() + REFRESH_INTERVAL,
+                refresh: None,
+                recent,
+                commands,
+                line: None,
+                symbols: Vec::new(),
+                shown_symbols: Vec::new(),
+            };
+            // The files that were opened lately come first.
+            picker.shown = picker.in_the_order_of_use();
+            picker
+        }
+
+        /// Polls the background directory refresh. Returns true when the picker changed.
+        pub fn poll_refresh(&mut self, now: Instant) -> bool {
+            if let Some(refresh) = &self.refresh {
+                let result = match refresh.try_recv() {
+                    Ok(files) => Some(files),
+                    Err(TryRecvError::Empty) => return false,
+                    Err(TryRecvError::Disconnected) => None,
+                };
+                self.refresh = None;
+                self.next_refresh = now + REFRESH_INTERVAL;
+                return result.is_some_and(|files| self.replace_files(files));
+            }
+            if now >= self.next_refresh {
+                let roots = self.roots.clone();
+                let worktree = self.worktree.clone();
+                let git_ignored = self.git_ignored.clone();
+                let (sender, receiver) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = sender.send(list_files(&worktree, &roots, &git_ignored));
+                });
+                self.refresh = Some(receiver);
+            }
+            false
+        }
+
+        fn replace_files(&mut self, files: Vec<PathBuf>) -> bool {
+            if files == self.files {
+                return false;
+            }
+            let old_row = self.selected;
+            let selected_path = self.shown().nth(old_row).cloned();
+            self.files = files;
+            if self.mode() != Mode::Files {
+                return false;
+            }
+            self.filter();
+            let restored_row = selected_path
+                .and_then(|path| self.shown().position(|candidate| *candidate == path));
+            self.selected = restored_row.unwrap_or_else(|| old_row.min(self.shown.len().saturating_sub(1)));
+            true
+        }
+
+        pub fn shown(&self) -> impl Iterator<Item=&PathBuf> { self.shown.iter().filter_map(|i| self.files.get(*i)) }
+        pub fn selected(&self) -> usize { self.selected }
+        pub fn input(&self) -> &RenameBox { &self.input }
+
+        /// What the box asks for now.
+        ///
+        /// The first character of the box says it: a `>` asks for the commands,
+        /// a `:` for a line of the file that is open.
+        pub fn mode(&self) -> Mode {
+            match self.input.text().chars().next() {
+                Some('>') => Mode::Commands,
+                Some(':') => Mode::Line,
+                Some('@') => Mode::Symbols,
+                _ => Mode::Files,
+            }
+        }
+
+        /// The name of the box, which says what it is asking for.
+        pub fn label(&self) -> &'static str {
+            match self.mode() {
+                Mode::Files => "快速打开",
+                Mode::Commands => "命令",
+                Mode::Line => "跳到行",
+                Mode::Symbols => "文件符号",
+            }
+        }
+
+        /// The text the list is filtered by: the text **after** the prefix.
+        ///
+        /// The prefix stays in the box: the person sees what they asked for, and
+        /// deleting it asks for something else.
+        fn the_needle(&self) -> &str {
+            let text = self.input.text();
+            match self.mode() {
+                Mode::Files => text,
+                Mode::Commands => text.strip_prefix('>').unwrap_or(text),
+                Mode::Line => text.strip_prefix(':').unwrap_or(text),
+                Mode::Symbols => text.strip_prefix('@').unwrap_or(text),
+            }
+        }
+
+        /// How many files the list has now.
+        pub fn len(&self) -> usize {
+            match self.mode() {
+                Mode::Files => self.shown.len(),
+                Mode::Commands => self
+                    .commands
+                    .as_ref()
+                    .map_or(0, |commands| commands.rows().len()),
+                Mode::Line => self.line.as_ref().map_or(0, |line| line.len()),
+                Mode::Symbols => self.shown_symbols.len(),
+            }
+        }
+
+        /// Puts other text into the box.
+        ///
+        /// The first character says what the list shows: a `:` at the start asks
+        /// for a line of the file that is open. The box of the jump to a line
+        /// opens with it, so that the person is asked for a number and not for a
+        /// file.
+        pub fn set_the_text(&mut self, text: &str) {
+            self.input.set_text(text);
+            self.filter();
+        }
+
+        /// Whether the list has nothing to show.
+        pub fn is_empty(&self) -> bool { self.len() == 0 }
+
+        /// Puts the lines of the file that is open in the box.
+        ///
+        /// The lines are read by the editor: the picker knows nothing about the
+        /// file, only about the numbers.
+        pub fn set_the_lines(&mut self, lines: Vec<String>) {
+            self.line = Some(GotoLine::new(lines));
+            self.filter();
+        }
+
+        /// Whether the box has the lines of the file that is open.
+        pub fn has_the_lines(&self) -> bool {
+            self.line.is_some()
+        }
+
+        /// The file at that place in the list, counted from the top of the list.
+        ///
+        /// A click gives a place on the screen; the panel turns it into a place in
+        /// the list with [`row_at`] and then asks for the path.
+        pub fn path_at(&self, row: usize) -> Option<PathBuf> {
+            self.shown.get(row).and_then(|index| self.files.get(*index)).cloned()
+        }
+
+        /// What is at that place in the list.
+        ///
+        /// It is a file, a command, or a line, according to what the box asks
+        /// for.
+        pub fn command_at(&self, row: usize) -> Command {
+            match self.mode() {
+                Mode::Files => self.path_at(row).map(Command::Open).unwrap_or(Command::None),
+                Mode::Commands => self
+                    .commands
+                    .as_ref()
+                    .and_then(|commands| commands.command_at_row(row))
+                    .map(|command| Command::Run(command.id.clone()))
+                    .unwrap_or(Command::None),
+                Mode::Line => self
+                    .line
+                    .as_ref()
+                    .and_then(|line| line.the_place_at(row))
+                    .map(|(line, column)| Command::GoTo { line, column })
+                    .unwrap_or(Command::None),
+                Mode::Symbols => self.shown_symbols.get(row).map_or(Command::None, |&index| {
+                    let symbol = &self.symbols[index];
+                    Command::GoTo { line: symbol.line as u32, column: None }
+                }),
+            }
+        }
+
+        pub fn place(&self, path: &Path) -> String {
+            self.roots.iter().find_map(|root| path.strip_prefix(root).ok())
+                .unwrap_or(path).to_string_lossy().replace('\\', "/")
+        }
+        fn filter(&mut self) {
+            match self.mode() {
+                Mode::Files => self.filter_the_files(),
+                Mode::Commands => {
+                    let needle = self.the_needle().to_owned();
+                    if let Some(commands) = self.commands.as_mut() {
+                        commands.set_the_text(&needle);
+                    }
+                }
+                Mode::Line => {
+                    let needle = self.the_needle().to_owned();
+                    if let Some(line) = self.line.as_mut() {
+                        line.set_the_text(&needle);
+                    }
+                }
+                Mode::Symbols => self.filter_symbols(),
+            }
+        }
+
+        pub fn set_symbols(&mut self, symbols: Vec<SymbolEntry>) {
+            self.symbols = symbols;
+            self.filter_symbols();
+        }
+
+        fn filter_symbols(&mut self) {
+            let needle = self.the_needle().trim().to_lowercase();
+            self.shown_symbols = self.symbols.iter().enumerate()
+                .filter(|(_, symbol)| symbol.name.to_lowercase().contains(&needle))
+                .map(|(index, _)| index)
+                .collect();
+            self.selected = 0;
+        }
+
+        /// Keeps the files that hold what is written.
+        fn filter_the_files(&mut self) {
+            let query = self.input.text().trim();
+            if query.is_empty() {
+                // Nothing has been written: the files that were opened lately come
+                // first, and the rest keep the order they were found in.
+                self.shown = self.in_the_order_of_use();
+                self.selected = 0;
+                return;
+            }
+            let roots = &self.roots;
+            let mut scored: Vec<(i32, usize)> = self
+                .files
+                .iter()
+                .enumerate()
+                .filter_map(|(index, path)| {
+                    let relative = roots
+                        .iter()
+                        .find_map(|root| path.strip_prefix(root).ok())
+                        .unwrap_or(path);
+                    let relative = relative.to_string_lossy().replace('\\', "/");
+                    let score = crate::fuzzy::the_score_of(&relative, query)?;
+                    Some((score, index))
+                })
+                .collect();
+            // The sort is stable: the files that match the word equally well keep
+            // the order they were found in.
+            scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+            self.shown = scored.into_iter().map(|(_, index)| index).collect();
+            self.selected = 0;
+        }
+
+        /// The files in the order they are shown when nothing has been written.
+        ///
+        /// The files that were opened lately come first, the newest first. The
+        /// rest keep the order they were found in.
+        fn in_the_order_of_use(&self) -> Vec<usize> {
+            let mut order: Vec<usize> = Vec::with_capacity(self.files.len());
+            for path in &self.recent {
+                if let Some(index) = self.files.iter().position(|file| file == path)
+                    && !order.contains(&index)
+                {
+                    order.push(index);
+                }
+            }
+            for index in 0..self.files.len() {
+                if !order.contains(&index) {
+                    order.push(index);
+                }
+            }
+            order
+        }
+        pub fn handle<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>, control: bool) -> Command {
+            match key {
+                Key::Named(NamedKey::Escape) => return Command::Close,
+                Key::Named(NamedKey::Enter) => return self.pick(),
+                Key::Named(NamedKey::ArrowDown) => {
+                    self.move_down();
+                    return Command::None;
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    self.move_up();
+                    return Command::None;
+                }
+                _ => {}
+            }
+            self.input.handle_key(key, text, control);
+            // The first character of the box says what the list shows, so the
+            // list is filtered again: the person may have typed a `>` or a `:`.
+            self.filter();
+            Command::None
+        }
+
+        /// What the picked row means.
+        fn pick(&self) -> Command {
+            match self.mode() {
+                Mode::Files => self
+                    .shown
+                    .get(self.selected)
+                    .and_then(|index| self.files.get(*index))
+                    .cloned()
+                    .map(Command::Open)
+                    .unwrap_or(Command::None),
+                Mode::Commands => self
+                    .commands
+                    .as_ref()
+                    .and_then(|commands| commands.selected_command())
+                    .map(|command| Command::Run(command.id.clone()))
+                    .unwrap_or(Command::None),
+                Mode::Line => self
+                    .line
+                    .as_ref()
+                    .and_then(|line| line.the_place())
+                    .map(|(line, column)| Command::GoTo { line, column })
+                    .unwrap_or(Command::None),
+                Mode::Symbols => self.command_at(self.selected),
+            }
+        }
+
+        /// Picks the row after this one.
+        fn move_down(&mut self) {
+            match self.mode() {
+                Mode::Symbols => {
+                    if !self.shown_symbols.is_empty() {
+                        self.selected = (self.selected + 1) % self.shown_symbols.len();
+                    }
+                }
+                Mode::Files => {
+                    if !self.shown.is_empty() {
+                        self.selected = (self.selected + 1) % self.shown.len();
+                    }
+                }
+                Mode::Commands => {
+                    if let Some(commands) = self.commands.as_mut() {
+                        commands.select_next();
+                    }
+                }
+                Mode::Line => {
+                    if let Some(line) = self.line.as_mut() {
+                        line.select_next();
+                    }
+                }
+            }
+        }
+
+        /// Picks the row before this one.
+        fn move_up(&mut self) {
+            match self.mode() {
+                Mode::Symbols => {
+                    if !self.shown_symbols.is_empty() {
+                        self.selected = self.selected.checked_sub(1).unwrap_or(self.shown_symbols.len() - 1);
+                    }
+                }
+                Mode::Files => {
+                    if !self.shown.is_empty() {
+                        self.selected = self.selected.checked_sub(1).unwrap_or(self.shown.len() - 1);
+                    }
+                }
+                Mode::Commands => {
+                    if let Some(commands) = self.commands.as_mut() {
+                        commands.select_previous();
+                    }
+                }
+                Mode::Line => {
+                    if let Some(line) = self.line.as_mut() {
+                        line.select_previous();
+                    }
+                }
+            }
+        }
+    }
+
+    /// The files of the project that can be picked.
+    ///
+    /// The list is the same project the explorer and the search see: the build
+    /// directories are left out, and so are the files that `.gitignore` (or git
+    /// itself) says are not part of the project. A picker that offered the logs of
+    /// the last check or the contents of `target` would hide the files a person is
+    /// looking for under things that are not source.
+    fn list_files(
+        worktree: &Worktree,
+        roots: &[PathBuf],
+        git_ignored: &[Option<HashSet<String>>],
+    ) -> Vec<PathBuf> {
+        let mut ignored = tree::ignored_directories();
+        // The directory is not part of the project, and it is big: walking it
+        // would spend the walk on the history of the project instead of on the
+        // project.
+        ignored.push(".git".to_owned());
+        let mut files = Vec::new();
+        for (root, ignored_by_git) in roots.iter().zip(git_ignored) {
+            collect(
+                worktree,
+                root,
+                root,
+                &IgnoreRules::new(),
+                &ignored,
+                ignored_by_git.as_ref(),
+                &mut files,
+            );
+        }
+        files.sort_by_cached_key(|path| (path.to_string_lossy().to_lowercase(), path.clone()));
+        files.dedup();
+        files
+    }
+
+    fn collect(
+        worktree: &Worktree,
+        root: &Path,
+        folder: &Path,
+        rules: &IgnoreRules,
+        ignored: &[String],
+        git_ignored: Option<&HashSet<String>>,
+        out: &mut Vec<PathBuf>,
+    ) {
+        if out.len() >= MAX_FILES { return; }
+        let mut rules = rules.clone();
+        rules.read(folder);
+        let Ok(entries) = worktree.entries(folder) else { return; };
+        for entry in entries.iter() {
+            let path = &entry.path;
+            let relative = path
+                .strip_prefix(root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if entry.kind.is_dir() {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                let ignored_directory = format!("{relative}/");
+                if tree::is_ignored_directory(name, ignored)
+                    || rules.is_ignored(path, true)
+                    || git_ignored.is_some_and(|set| set.contains(&ignored_directory))
+                {
+                    continue;
+                }
+                collect(worktree, root, path, &rules, ignored, git_ignored, out);
+            } else if entry.kind.is_file() {
+                if git_ignored.is_some_and(|set| set.contains(&relative))
+                    || rules.is_ignored(path, false)
+                {
+                    continue;
+                }
+                out.push(path.clone());
+            }
+            if out.len() >= MAX_FILES { break; }
+        }
+    }
+
+    /// The place of the picker on the screen.
+    ///
+    /// The picker is the same width as the panel of the commands and sits at the
+    /// top of the text, centered over the window. It is not put against the left
+    /// edge: there it would read as a submenu of the menu of the bar that happened
+    /// to be open.
+    fn panel_rect(viewport: Rect, body: Rect, rows: usize) -> Rect {
+        let width = WIDTH
+            .min((viewport.size.width - 40.0).max(200.0))
+            .min(viewport.size.width);
+        let height = HEADER_HEIGHT + rows.clamp(1, VISIBLE_ROWS) as f32 * ROW_HEIGHT + BOTTOM_PADDING;
+        Rect::new(
+            viewport.origin.x + (viewport.size.width - width) / 2.0,
+            body.origin.y + TOP_GAP,
+            width,
+            height,
+        )
+    }
+
+    /// The place of the picker on the screen, for the checks and for the drawing.
+    pub(crate) fn panel_bounds(viewport: Rect, body: Rect, panel: &QuickOpen) -> Rect {
+        panel_rect(viewport, body, panel.len())
+    }
+
+    /// The first row of the list that is drawn.
+    fn first_row(panel: &QuickOpen) -> usize {
+        match panel.mode() {
+            Mode::Files | Mode::Symbols => panel.selected().saturating_sub(VISIBLE_ROWS - 1),
+            Mode::Commands => panel
+                .commands
+                .as_ref()
+                .map_or(0, |commands| commands.selected().saturating_sub(VISIBLE_ROWS - 1)),
+            Mode::Line => panel
+                .line
+                .as_ref()
+                .map_or(0, |line| line.selected().saturating_sub(VISIBLE_ROWS - 1)),
+        }
+    }
+
+    /// The row of the list under that point, as a place in the whole list.
+    pub fn row_at(viewport: Rect, body: Rect, panel: &QuickOpen, point: Point) -> Option<usize> {
+        let rect = panel_bounds(viewport, body, panel);
+        let first = first_row(panel);
+        let shown = panel.len().saturating_sub(first).min(VISIBLE_ROWS);
+        if !rect.contains(point) || shown == 0 {
+            return None;
+        }
+        let y = point.y - (rect.origin.y + HEADER_HEIGHT);
+        if y < 0.0 {
+            return None;
+        }
+        let row = (y / ROW_HEIGHT) as usize;
+        (row < shown).then_some(first + row)
+    }
+
+    /// Whether that point is anywhere on the picker, list or not.
+    pub fn contains(viewport: Rect, body: Rect, panel: &QuickOpen, point: Point) -> bool {
+        panel_bounds(viewport, body, panel).contains(point)
+    }
+
+    pub fn draw(scene: &mut FrameScene, viewport: Rect, body: Rect, panel: &QuickOpen, measurer: &mut dyn TextMeasurer, theme: &Palette) {
+        let first = first_row(panel);
+        let empty = panel.is_empty();
+        let rect = panel_bounds(viewport, body, panel);
+        // The box of the picker, and the ground it stands on.
+        scene.push_overlay_quad(rect, theme.window.quick_input_background, viewport);
+        // A line around the box: the box is over the text, and its edge is what
+        // says where it ends.
+        let border = theme.window.widget_border;
+        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0), border, viewport);
+        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0), border, viewport);
+        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height), border, viewport);
+        scene.push_overlay_quad(Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height), border, viewport);
+        draw_query(scene, rect, panel, measurer, theme);
+        match panel.mode() {
+            Mode::Files => draw_the_files(scene, viewport, rect, panel, first, measurer, theme),
+            Mode::Commands => draw_the_commands(scene, viewport, rect, panel, first, measurer, theme),
+            Mode::Line => draw_the_lines(scene, viewport, rect, panel, first, measurer, theme),
+            Mode::Symbols => {
+                let rows: Vec<_> = panel.shown_symbols.iter().skip(first).take(VISIBLE_ROWS)
+                    .map(|&index| {
+                        let symbol = &panel.symbols[index];
+                        (symbol.line, symbol.name.as_str())
+                    })
+                    .collect();
+                crate::goto_line::draw_rows(scene, viewport, rect, rect.origin.y + HEADER_HEIGHT,
+                    &rows, panel.selected().saturating_sub(first), measurer, theme);
+            }
+        }
+        if empty {
+            let hint = match panel.mode() {
+                Mode::Files => "没有匹配的文件",
+                Mode::Commands => "没有匹配的命令",
+                Mode::Line => "写下行的号",
+                Mode::Symbols => "没有可显示的文件符号",
+            };
+            scene.push_overlay_text(hint.to_owned(), Rect::new(rect.origin.x + 12.0, rect.origin.y + HEADER_HEIGHT + 2.0, rect.size.width - 24.0, 20.0), TextStyle { clip: rect, color: theme.window.description_foreground, font_size: 13.0, line_height: 19.0, family: TextFamily::SansSerif });
+        }
+    }
+
+    fn draw_query(
+        scene: &mut FrameScene,
+        rect: Rect,
+        panel: &QuickOpen,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
+        let input = panel.input();
+        let label = panel.label();
+        let query = format!("{label}  {}", input.text());
+        let font_size = 14.0;
+        let metrics = measurer.measure(&query, font_size);
+        let width = rect.size.width - 24.0;
+        if width <= 1.0 {
+            return;
+        }
+        let clip = Rect::new(rect.origin.x + 12.0, rect.origin.y + 9.0, width, 24.0);
+        let layout = mobius_ui::single_line::SingleLineLayout::new(&metrics, label.len() + 2 + input.caret(), width);
+        scene.push_overlay_text(
+            query,
+            Rect::new(clip.origin.x + layout.text_x, clip.origin.y, layout.text_width, clip.size.height),
+            TextStyle {
+                clip,
+                color: theme.window.quick_input_foreground,
+                font_size,
+                line_height: 20.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+        scene.push_overlay_quad(
+            Rect::new(clip.origin.x + layout.caret_x, clip.origin.y + 3.0, 1.0, 16.0),
+            theme.window.quick_input_foreground,
+            clip,
+        );
+    }
+
+    /// Draws the files of the list.
+    fn draw_the_files(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        rect: Rect,
+        panel: &QuickOpen,
+        first: usize,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
+        let shown: Vec<_> = panel.shown().skip(first).take(VISIBLE_ROWS).collect();
+        for (row, path) in shown.into_iter().enumerate() {
+            let y = rect.origin.y + HEADER_HEIGHT + row as f32 * ROW_HEIGHT;
+            // The row that is picked is the one that stands out.
+            if first + row == panel.selected() { scene.push_overlay_quad(Rect::new(rect.origin.x + 1.0, y, rect.size.width - 2.0, ROW_HEIGHT), theme.window.quick_input_list_focus_background, viewport); }
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?");
+            scene.push_overlay_text(name.to_owned(), Rect::new(rect.origin.x + 12.0, y + 2.0, rect.size.width * 0.4, 20.0), TextStyle { clip: rect, color: theme.window.quick_input_foreground, font_size: 13.0, line_height: 19.0, family: TextFamily::SansSerif });
+            // The place of the file is said quietly: it is the detail of the file.
+            let place = panel.place(path); let measured = measurer.measure(&place, 12.0).width;
+            scene.push_overlay_text(place, Rect::new(rect.max_x() - measured - 12.0, y + 3.0, measured, 18.0), TextStyle { clip: rect, color: theme.window.description_foreground, font_size: 12.0, line_height: 17.0, family: TextFamily::SansSerif });
+        }
+    }
+
+    /// Draws the commands of the list.
+    ///
+    /// It is the list the command palette draws: the picker does not know about
+    /// commands, it asks the panel of the commands for them.
+    fn draw_the_commands(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        rect: Rect,
+        panel: &QuickOpen,
+        first: usize,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
+        let Some(commands) = panel.commands.as_ref() else { return; };
+        let rows = commands.rows();
+        let rows = rows.into_iter().skip(first).collect::<Vec<_>>();
+        crate::command_palette::draw_rows(
+            scene,
+            viewport,
+            rect,
+            &rows,
+            commands.selected().saturating_sub(first),
+            rect.origin.y + HEADER_HEIGHT,
+            measurer,
+            theme,
+        );
+    }
+
+    /// Draws the lines of the file that is open.
+    fn draw_the_lines(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        rect: Rect,
+        panel: &QuickOpen,
+        first: usize,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
+        let Some(line) = panel.line.as_ref() else { return; };
+        let rows = line.rows();
+        let rows = rows.into_iter().skip(first).collect::<Vec<_>>();
+        crate::goto_line::draw_rows(
+            scene,
+            viewport,
+            rect,
+            rect.origin.y + HEADER_HEIGHT,
+            &rows,
+            line.selected().saturating_sub(first),
+            measurer,
+            theme,
+        );
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::commands::{CommandRegistry, Context};
+        use crate::i18n::{self, Translator};
+        use crate::when::ContextKeys;
+        use std::fs;
+
+        #[test]
+        fn quick_open_keeps_a_long_query_caret_inside_the_header() {
+            let mut panel = QuickOpen::new(Vec::new());
+            let query = "符号".repeat(20);
+            panel.handle(&Key::Character(query.as_str()), Some(&query), false);
+
+            let rect = Rect::new(20.0, 10.0, 160.0, 90.0);
+            let themes = crate::theme::builtin::registry();
+            let theme = &themes.default_theme().palette;
+            let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
+            let mut scene = FrameScene::default();
+            draw_query(&mut scene, rect, &panel, &mut measurer, theme);
+            let run = &scene.overlay_glyph_runs[0];
+            assert!(run.bounds.origin.x < run.clip.origin.x);
+            assert_eq!(scene.overlay_quads[0].bounds.max_x(), run.clip.max_x());
+
+            panel.handle::<&str>(&Key::Named(NamedKey::Home), None, false);
+            panel.handle::<&str>(&Key::Named(NamedKey::ArrowRight), None, false);
+            let mut scene = FrameScene::default();
+            draw_query(&mut scene, rect, &panel, &mut measurer, theme);
+            let run = &scene.overlay_glyph_runs[0];
+            assert_eq!(run.bounds.origin.x, run.clip.origin.x);
+            let before_caret = panel.label().chars().count() + 2 + 1;
+            assert_eq!(scene.overlay_quads[0].bounds.origin.x, run.clip.origin.x + before_caret as f32 * 8.0);
+        }
+
+        /// The panel of the commands, with the commands the checks need.
+        fn commands() -> CommandPalette {
+            let mut registry = CommandRegistry::new();
+            registry
+                .register(crate::commands::Command::new(
+                    "editor.format",
+                    "格式化文档",
+                    "编辑",
+                ))
+                .expect("the command is added");
+            registry
+                .register(crate::commands::Command::new(
+                    "terminal.open",
+                    "打开终端",
+                    "终端",
+                ))
+                .expect("the command is added");
+            CommandPalette::open(
+                &registry,
+                &Context::default(),
+                &ContextKeys::new(),
+                &Translator::new(i18n::Locale::ZhCn),
+                &[],
+            )
+        }
+
+        #[test]
+        fn typing_filters_files_and_enter_opens_the_pick() {
+            let root = crate::testing::scratch_dir("quick-open-filter");
+            fs::write(root.join("alpha.rs"), "").unwrap();
+            fs::write(root.join("beta.rs"), "").unwrap();
+            let mut panel = QuickOpen::new(vec![root.clone()]);
+
+            panel.handle(&Key::Character("b"), Some("b"), false);
+
+            let shown: Vec<_> = panel.shown().cloned().collect();
+            assert_eq!(shown, vec![root.join("beta.rs")]);
+            match panel.handle::<&str>(&Key::Named(NamedKey::Enter), None, false) {
+                Command::Open(path) => assert_eq!(path, root.join("beta.rs")),
+                _ => panic!("the picked file was not opened"),
+            }
+        }
+
+        #[test]
+        fn an_open_picker_refreshes_and_preserves_the_selected_path() {
+            let root = crate::testing::scratch_dir("quick-open-refresh");
+            let selected = root.join("b.txt");
+            let renamed = root.join("d.txt");
+            fs::write(&selected, "").unwrap();
+            fs::write(root.join("c.txt"), "").unwrap();
+            let mut panel = QuickOpen::new(vec![root.clone()]);
+            panel.handle(&Key::Character("txt"), Some("txt"), false);
+
+            fs::rename(root.join("c.txt"), &renamed).unwrap();
+            fs::write(root.join("a.txt"), "").unwrap();
+            fs::write(root.join("ignored.md"), "").unwrap();
+            refresh_now(&mut panel);
+            assert_eq!(panel.shown().nth(panel.selected()), Some(&selected));
+            assert_eq!(panel.shown().count(), 3);
+            assert_eq!(panel.shown().last(), Some(&renamed));
+
+            fs::remove_file(&selected).unwrap();
+            refresh_now(&mut panel);
+            assert_eq!(panel.shown().nth(panel.selected()), Some(&renamed));
+            assert_eq!(panel.input().text(), "txt");
+        }
+
+        fn refresh_now(panel: &mut QuickOpen) {
+            assert!(!panel.poll_refresh(panel.next_refresh));
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                if panel.poll_refresh(Instant::now()) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the picker did not receive an updated file list");
+        }
+
+        #[test]
+        fn build_products_are_not_listed() {
+            let root = crate::testing::scratch_dir("quick-open-ignored");
+            fs::create_dir_all(root.join("target")).unwrap();
+            fs::write(root.join("target/generated.rs"), "").unwrap();
+            fs::write(root.join("main.rs"), "").unwrap();
+
+            let panel = QuickOpen::new(vec![root.clone()]);
+            let shown: Vec<_> = panel.shown().cloned().collect();
+
+            assert_eq!(shown, vec![root.join("main.rs")]);
+        }
+
+        #[test]
+        fn the_files_the_project_ignores_are_not_listed() {
+            let root = crate::testing::scratch_dir("quick-open-gitignored");
+            fs::write(root.join(".gitignore"), ".dev-logs/\n").unwrap();
+            fs::create_dir_all(root.join(".dev-logs")).unwrap();
+            fs::write(root.join(".dev-logs/check.log"), "").unwrap();
+            fs::write(root.join("main.rs"), "").unwrap();
+
+            let panel = QuickOpen::new(vec![root.clone()]);
+            let shown: Vec<_> = panel.shown().cloned().collect();
+
+            assert!(shown.contains(&root.join("main.rs")), "the source file is listed");
+            assert!(
+                !shown.iter().any(|path| path.components().any(|part| part.as_os_str() == ".dev-logs")),
+                "the files of an ignored folder are not listed: {shown:?}"
+            );
+        }
+
+        #[test]
+        fn a_click_on_a_row_names_the_file_at_that_row() {
+            let root = crate::testing::scratch_dir("quick-open-row");
+            fs::write(root.join("a.txt"), "").unwrap();
+            fs::write(root.join("b.txt"), "").unwrap();
+            let panel = QuickOpen::new(vec![root.clone()]);
+            let body = Rect::new(0.0, 80.0, 800.0, 600.0);
+            let viewport = Rect::new(0.0, 0.0, 1024.0, 768.0);
+            let rect = panel_rect(viewport, body, panel.len());
+
+            // The first row is under the text that is written in.
+            let point = Point { x: rect.origin.x + 20.0, y: rect.origin.y + HEADER_HEIGHT + ROW_HEIGHT / 2.0 };
+            let row = row_at(viewport, body, &panel, point).expect("the first row is there");
+            assert_eq!(panel.path_at(row), Some(root.join("a.txt")));
+
+            // A click above the list is on the box, not on a file.
+            assert_eq!(row_at(viewport, body, &panel, Point { x: point.x, y: rect.origin.y + 4.0 }), None);
+            // A click outside the box is outside the picker.
+            assert!(!contains(viewport, body, &panel, Point { x: 2.0, y: 2.0 }));
+        }
+
+        #[test]
+        fn the_picker_is_centered_over_the_window() {
+            let body = Rect::new(300.0, 80.0, 700.0, 600.0);
+            let viewport = Rect::new(0.0, 0.0, 1600.0, 900.0);
+            let rect = panel_rect(viewport, body, 3);
+
+            assert_eq!(rect.size.width, WIDTH);
+            assert_eq!(rect.origin.x, (1600.0 - WIDTH) / 2.0);
+            assert!(rect.origin.x > body.origin.x + 100.0, "it is not glued to the left edge of the text");
+        }
+
+        #[test]
+        fn the_letters_of_the_word_may_stand_apart() {
+            let root = crate::testing::scratch_dir("quick-open-fuzzy");
+            fs::write(root.join("zeta.rs"), "").unwrap();
+            fs::write(root.join("alpha.rs"), "").unwrap();
+            let mut panel = QuickOpen::new(vec![root.clone()]);
+
+            // `zrs` is in `zeta.rs`, spread over it: the file is found even though
+            // the letters do not stand next to each other.
+            panel.handle(&Key::Character("zrs"), Some("zrs"), false);
+
+            let shown: Vec<_> = panel.shown().cloned().collect();
+            assert_eq!(shown, vec![root.join("zeta.rs")]);
+        }
+
+        #[test]
+        fn the_files_that_were_opened_lately_come_first() {
+            let root = crate::testing::scratch_dir("quick-open-recent");
+            fs::write(root.join("alpha.rs"), "").unwrap();
+            fs::write(root.join("beta.rs"), "").unwrap();
+            let panel = QuickOpen::with_worktree_and_recent(
+                vec![root.clone()],
+                &Worktree::default(),
+                vec![root.join("beta.rs")],
+                None,
+            );
+
+            let shown: Vec<_> = panel.shown().cloned().collect();
+            assert_eq!(
+                shown,
+                vec![root.join("beta.rs"), root.join("alpha.rs")],
+                "the file that was opened lately comes first, the rest keep the order they were found in"
+            );
+        }
+
+        #[test]
+        fn the_greater_than_sign_asks_for_the_commands() {
+            let root = crate::testing::scratch_dir("quick-open-commands");
+            fs::write(root.join("alpha.rs"), "").unwrap();
+            let mut panel = QuickOpen::with_worktree_and_recent(
+                vec![root.clone()],
+                &Worktree::default(),
+                Vec::new(),
+                Some(commands()),
+            );
+
+            panel.handle(&Key::Character(">"), Some(">"), false);
+
+            assert_eq!(panel.mode(), Mode::Commands, "the box asks for the commands");
+            let titles: Vec<String> = panel
+                .commands
+                .as_ref()
+                .expect("the commands are there")
+                .rows()
+                .iter()
+                .map(|row| row.command.title.clone())
+                .collect();
+            assert!(
+                titles.contains(&"格式化文档".to_owned()),
+                "the commands are listed: {titles:?}"
+            );
+        }
+
+        #[test]
+        fn the_text_after_the_prefix_is_what_the_list_is_filtered_by() {
+            let root = crate::testing::scratch_dir("quick-open-commands-filter");
+            fs::write(root.join("alpha.rs"), "").unwrap();
+            let mut panel = QuickOpen::with_worktree_and_recent(
+                vec![root.clone()],
+                &Worktree::default(),
+                Vec::new(),
+                Some(commands()),
+            );
+
+            panel.handle(&Key::Character(">"), Some(">"), false);
+            for letter in ["格", "式"] {
+                panel.handle(&Key::Character(letter), Some(letter), false);
+            }
+
+            let titles: Vec<String> = panel
+                .commands
+                .as_ref()
+                .expect("the commands are there")
+                .rows()
+                .iter()
+                .map(|row| row.command.title.clone())
+                .collect();
+            assert_eq!(titles, vec!["格式化文档".to_owned()], "only the command that matches is listed");
+        }
+
+        #[test]
+        fn deleting_the_prefix_asks_for_the_files_again() {
+            let root = crate::testing::scratch_dir("quick-open-back-to-files");
+            fs::write(root.join("alpha.rs"), "").unwrap();
+            let mut panel = QuickOpen::with_worktree_and_recent(
+                vec![root.clone()],
+                &Worktree::default(),
+                Vec::new(),
+                Some(commands()),
+            );
+
+            panel.handle(&Key::Character(">"), Some(">"), false);
+            assert_eq!(panel.mode(), Mode::Commands);
+
+            panel.handle::<&str>(&Key::Named(NamedKey::Backspace), None, false);
+            assert_eq!(
+                panel.mode(),
+                Mode::Files,
+                "the files are asked for again when the prefix is deleted"
+            );
+        }
+
+        #[test]
+        fn quick_open_filters_symbols_and_returns_to_files() {
+            let mut panel = QuickOpen::new(Vec::new());
+            panel.handle(&Key::Character("@"), Some("@"), false);
+            panel.handle(&Key::Character("beta"), Some("beta"), false);
+            panel.set_symbols(
+                [("Alpha", 2), ("Beta", 9)].into_iter().map(|(name, line)| SymbolEntry {
+                    path: PathBuf::from("module.rs"),
+                    name: name.to_owned(),
+                    kind: mobius_syntax::SymbolKind::Function,
+                    line,
+                    column: 1,
+                    depth: 0,
+                }).collect(),
+            );
+            assert_eq!(panel.mode(), Mode::Symbols);
+            assert!(matches!(panel.command_at(0), Command::GoTo { line: 9, .. }));
+            assert!(matches!(panel.command_at(1), Command::None));
+            assert!(matches!(panel.handle::<&str>(&Key::Named(NamedKey::Enter), None, false),
+                Command::GoTo { line: 9, .. }));
+            for _ in 0..5 {
+                panel.handle::<&str>(&Key::Named(NamedKey::Backspace), None, false);
+            }
+            assert_eq!(panel.mode(), Mode::Files);
+        }
+
+        #[test]
+        fn the_colon_asks_for_a_line_of_the_file_that_is_open() {
+            let root = crate::testing::scratch_dir("quick-open-line");
+            fs::write(root.join("alpha.rs"), "").unwrap();
+            let mut panel = QuickOpen::new(vec![root.clone()]);
+
+            panel.handle(&Key::Character(":"), Some(":"), false);
+            assert_eq!(panel.mode(), Mode::Line, "the box asks for a line");
+            panel.set_the_lines((1..=30).map(|number| format!("the line {number}")).collect());
+
+            for digit in ["1", "2"] {
+                panel.handle(&Key::Character(digit), Some(digit), false);
+            }
+            match panel.handle::<&str>(&Key::Named(NamedKey::Enter), None, false) {
+                Command::GoTo { line, column } => {
+                    assert_eq!(line, 12, "the caret goes to the twelfth line");
+                    assert_eq!(column, None, "no column was named");
+                }
+                _ => panic!("the caret did not go to the line"),
+            }
+        }
+    }
+}
+
+pub(crate) mod goto_line {
+    //! The box that asks for a line of the file that is open.
+    //!
+    //! It is what the `:` in the box of the quick open asks for: the person
+    //! writes the number of a line, the lines that match the number are listed,
+    //! and the caret goes to the one that is picked. VS Code does the same, and
+    //! the list is what makes it worth doing: the person sees the line before
+    //! the caret goes there.
+    //!
+    //! The text of the lines is given by the editor: the box knows nothing about
+    //! the file, only about the numbers.
+
+    use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
+    use mobius_ui::TextMeasurer;
+
+    use crate::rename::RenameBox;
+    use crate::theme::Palette;
+
+    /// The height of one line of the list.
+    const ROW_HEIGHT: f32 = 24.0;
+    /// How many lines are shown at once.
+    const VISIBLE: usize = 10;
+
+    /// The box that asks for a line of the file that is open.
+    pub struct GotoLine {
+        input: RenameBox,
+        /// The text of every line of the file, the first line first.
+        lines: Vec<String>,
+        /// The lines that are shown, as places in `lines`.
+        shown: Vec<usize>,
+        selected: usize,
+    }
+
+    impl GotoLine {
+        /// A box for a file that has these lines.
+        pub fn new(lines: Vec<String>) -> Self {
+            let mut box_ = Self {
+                input: RenameBox::message("跳到行"),
+                lines,
+                shown: Vec::new(),
+                selected: 0,
+            };
+            box_.filter();
+            box_
+        }
+
+        /// The lines that are shown: the number of the line and its text.
+        pub fn rows(&self) -> Vec<(usize, &str)> {
+            self.shown
+                .iter()
+                .filter_map(|index| {
+                    let text = self.lines.get(*index)?;
+                    Some((index + 1, text.as_str()))
+                })
+                .collect()
+        }
+
+        /// How many lines are shown.
+        pub fn len(&self) -> usize {
+            self.shown.len()
+        }
+
+        /// Which of the lines is picked.
+        pub fn selected(&self) -> usize {
+            self.selected
+        }
+
+        /// Puts the text in the box and keeps the lines that match it.
+        pub fn set_the_text(&mut self, text: &str) {
+            self.input.set_text(text);
+            self.filter();
+        }
+
+        /// The place the caret goes to, as it is written in the box.
+        ///
+        /// The text is a line number, and a column after a colon: `12` is the
+        /// twelfth line, `12:5` is the fifth column of it. A number that is not a
+        /// number asks for nothing.
+        pub fn the_place(&self) -> Option<(u32, Option<u32>)> {
+            let text = self.input.text().trim();
+            let (line, column) = match text.split_once(':') {
+                Some((line, column)) => (line, Some(column)),
+                None => (text, None),
+            };
+            let line = line.trim().parse::<u32>().ok()?;
+            if line == 0 {
+                return None;
+            }
+            let column = column
+                .map(|column| column.trim())
+                .unwrap_or("")
+                .parse::<u32>()
+                .ok()
+                .filter(|column| *column > 0);
+            Some((line, column))
+        }
+
+        /// The place at that place in the list.
+        ///
+        /// A line that is picked in the list is the line the caret goes to: the
+        /// column is not named there, and the caret goes to the start of the line.
+        pub fn the_place_at(&self, row: usize) -> Option<(u32, Option<u32>)> {
+            let index = self.shown.get(row)?;
+            Some(((*index + 1) as u32, None))
+        }
+
+        /// Picks the line after this one.
+        pub fn select_next(&mut self) {
+            if self.shown.is_empty() {
+                return;
+            }
+            self.selected = (self.selected + 1) % self.shown.len();
+        }
+
+        /// Picks the line before this one.
+        pub fn select_previous(&mut self) {
+            if self.shown.is_empty() {
+                return;
+            }
+            self.selected = if self.selected == 0 {
+                self.shown.len() - 1
+            } else {
+                self.selected - 1
+            };
+        }
+
+        /// Keeps the lines whose number holds what is written.
+        ///
+        /// Only the number is looked at: the person writes the number of a line,
+        /// not a piece of its text. A number that is not a number asks for
+        /// nothing, and the list is empty.
+        fn filter(&mut self) {
+            let text = self.input.text().trim();
+            let number = text.split(':').next().unwrap_or("").trim();
+            if number.is_empty() || !number.chars().all(|letter| letter.is_ascii_digit()) {
+                self.shown.clear();
+                self.selected = 0;
+                return;
+            }
+            self.shown = (0..self.lines.len())
+                .filter(|index| (index + 1).to_string().starts_with(number))
+                .collect();
+            self.selected = 0;
+        }
+    }
+
+    /// Draws the lines of the list.
+    ///
+    /// The rows stand under the box: the quick open draws them when the box asks
+    /// for a line, and the list starts under the text that is written in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_rows(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        panel: Rect,
+        first_y: f32,
+        rows: &[(usize, &str)],
+        selected: usize,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
+        for (index, (number, text)) in rows.iter().take(VISIBLE).enumerate() {
+            let y = first_y + index as f32 * ROW_HEIGHT;
+            if index == selected {
+                scene.push_overlay_quad(
+                    Rect::new(panel.origin.x + 1.0, y, panel.size.width - 2.0, ROW_HEIGHT),
+                    theme.window.quick_input_list_focus_background,
+                    viewport,
+                );
+            }
+            // The number of the line stands in front of it: the person looks for
+            // a number, not for a line of text.
+            let number_text = number.to_string();
+            let number_width = measurer.measure(&number_text, 13.0).width;
+            scene.push_overlay_text(
+                number_text,
+                Rect::new(panel.origin.x + 12.0, y + 2.0, number_width + 4.0, 20.0),
+                TextStyle {
+                    clip: panel,
+                    color: theme.window.description_foreground,
+                    font_size: 13.0,
+                    line_height: 19.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+            scene.push_overlay_text(
+                (*text).to_owned(),
+                Rect::new(
+                    panel.origin.x + 16.0 + number_width,
+                    y + 2.0,
+                    (panel.size.width - number_width - 28.0).max(1.0),
+                    20.0,
+                ),
+                TextStyle {
+                    clip: panel,
+                    color: theme.window.quick_input_foreground,
+                    font_size: 13.0,
+                    line_height: 19.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+        }
+    }
+
+    /// The text that is written in the box, and the number that is asked for.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn lines() -> Vec<String> {
+            (1..=120)
+                .map(|number| format!("the line {number}"))
+                .collect()
+        }
+
+        #[test]
+        fn the_lines_that_match_the_number_are_listed() {
+            let mut box_ = GotoLine::new(lines());
+
+            box_.set_the_text("12");
+
+            let rows = box_.rows();
+            assert_eq!(rows.len(), 2, "the twelfth line and the hundred twentieth");
+            assert_eq!(rows[0].0, 12);
+            assert_eq!(rows[0].1, "the line 12");
+        }
+
+        #[test]
+        fn a_number_that_is_a_prefix_of_many_lines_lists_them_all() {
+            let mut box_ = GotoLine::new(lines());
+
+            box_.set_the_text("1");
+
+            let rows = box_.rows();
+            // One, the ten that follow it, and the twenty-one that start with a
+            // hundred: the number is a prefix of all of them.
+            assert_eq!(rows.len(), 32, "every line whose number starts with a one");
+            assert_eq!(rows[0].0, 1);
+            assert_eq!(rows[1].0, 10);
+            assert_eq!(rows[10].0, 19);
+            assert_eq!(rows[11].0, 100);
+        }
+
+        #[test]
+        fn the_place_of_the_caret_is_the_line_and_the_column_that_are_written() {
+            let mut box_ = GotoLine::new(lines());
+
+            box_.set_the_text("12");
+            assert_eq!(box_.the_place(), Some((12, None)));
+
+            box_.set_the_text("12:5");
+            assert_eq!(box_.the_place(), Some((12, Some(5))));
+
+            box_.set_the_text("nowhere");
+            assert_eq!(box_.the_place(), None, "a number that is not a number asks for nothing");
+        }
+
+        #[test]
+        fn nothing_is_listed_when_no_number_is_written() {
+            let mut box_ = GotoLine::new(lines());
+
+            assert!(box_.len() == 0, "there is nothing to go to yet");
+
+            box_.set_the_text("3");
+            assert!(box_.len() > 0, "the lines that match are listed");
+        }
+    }
+}

@@ -137,7 +137,7 @@ P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-15 也已补上。**P2-16 ～ P2-23 �
 | P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | ✅ 多选（Ctrl/Shift+单击）、树键盘导航、**展开态持久化**（`session.json` 的 `expanded` 存绝对路径，重开窗口按层展开）、**Git 角标**（M/A/D/R/C/U/! 写进行右侧，目录继承子项里最重要的那个，git 查询放后台线程每 5 秒一次）、**筛选框**（树顶上输入文件名的一部分，只剩这些文件；树上直接打字就进筛选框）、**拖拽的复制与落点高亮**（Windows/Linux 按 Ctrl、macOS 按 Alt 拖是复制不是移动；落点那一行有高亮底色） | `vs/workbench/contrib/files/common/explorerModel.ts` |
 | P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | ✅ 树有键盘时 Ctrl+Z 从系统回收站拿回来（只记本次会话） | `vs/workbench/contrib/files/browser/fileActions.ts` |
 | P2-7 | **工作区设置只有字号生效** | 原来：`crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | ✅ 认 10 个键：`editor.fontSize`/`formatOnSave`/`formatOnType`/`files.trimTrailingWhitespace`/`files.autoSave`/`files.autoSaveDelay`/`workbench.colorTheme`/`editor.tabSize`/`editor.insertSpaces`/`editor.detectIndentation`，全部生效 | `vs/workbench/services/configuration/common/configurationModels.ts` |
-| P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
+| P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings_ui.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
 | P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | ✅ **hunk 级**：改动面板按 Enter 进到「一处一处的改动」，S 只把**挑的那一处**放进暂存区、U 只把它拿出来（文件本身一个字不动）；**三方 diff**：分支页按 D 看出「共同点 / 我们这边 / 他们那边」；**amend**（A 改上一次的提交说明）、**merge**（M）、**rebase**（R）、**stash**（Z 放起来 / X 取回来），合并不了或变基不了时 K 能放弃 | `vs/workbench/contrib/scm/common/scmService.ts` |
 | P2-10 | **提交信息框是空的** | 原来：`lib.rs` 的 `open_source_control_commit_input` 只弹一个空输入框，无生成、无历史复用 | ✅ 提交框能**生成**（`git.generateCommitMessage` 的答案落进框里，可以改完再提交），也能**复用**：↑/↓ 在这个仓库写过的提交说明之间走（像 shell 走命令历史），说明存在会话旁的 `commit-messages.json`，**按仓库分开** | `vs/workbench/contrib/scm/common/scmService.ts`（`SCMInput` 的 `HistoryNavigator2`） |
 | P2-11 | **任务系统只有一个「构建」按钮** | 原来：`crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | ✅ 读 `<工程>/.vscode/tasks.json`（VS Code 的字段：`label`/`type`/`command`/`args`/`options.cwd`/`group`/`dependsOn`/`dependsOrder`/`problemMatcher`/`presentation`）；命令「**运行任务…**」列出它们，**`dependsOn` 的任务先跑**（递归），**`problemMatcher` 把任务输出里的问题读出来**放进「问题」面板（内置 `$rustc`/`$gcc`/`$tsc`/`$eslint-compact`/`$eslint-stylish`/`$go`/`$msCompile`，也能在文件里自己写正则）；`group.isDefault` 的那个是 Ctrl+Shift+B 跑的，没有文件时仍按 manifest 猜 cargo/npm/go | `vs/workbench/contrib/tasks/browser/taskService.ts` |
@@ -164,12 +164,12 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 | # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|
 | I-1 | **调试没有「继续」** | `crates/dap/src/lib.rs:712` 有 `continue_()`，platform 零调用；F8 键是「结束调试」 | ✅ **F5 是开始也是继续**：程序停在断点上时按 F5 就是让它接着跑（`app/debug/mod.rs:1105` `continue_debug`）。**单步搬进命令表**：F8 跳过 / F11 进去 / Shift+F11 出来 / Shift+F5 结束；调试器里写死的那几个键删掉了——命令表才是认它们的地方，改键才改得动 | `vs/workbench/contrib/debug/browser/debugService.ts` |
-| I-2 | **编辑区右键无菜单** | 原来只给标签页与资源管理器开右键菜单 | ✅ 编辑区里按右键浮出菜单（`crates/platform/src/ui/editor_menu.rs`）：剪切 / 复制 / 粘贴 / 全选 / 格式化文档 / 切换行注释 / 转到定义 / 查找所有引用 / 重命名 / 快速修复 / 重构 / 打开方式。菜单只给命令的名字，命令照常用命令表跑；`↑`/`↓` 走，`Enter` 跑，`Esc` 关 | `vs/editor/contrib/contextmenu/browser/contextmenuController.ts` |
+| I-2 | **编辑区右键无菜单** | 原来只给标签页与资源管理器开右键菜单 | ✅ 编辑区里按右键浮出菜单（`crates/platform/src/ui/menu_ui.rs`）：剪切 / 复制 / 粘贴 / 全选 / 格式化文档 / 切换行注释 / 转到定义 / 查找所有引用 / 重命名 / 快速修复 / 重构 / 打开方式。菜单只给命令的名字，命令照常用命令表跑；`↑`/`↓` 走，`Enter` 跑，`Esc` 关 | `vs/editor/contrib/contextmenu/browser/contextmenuController.ts` |
 | I-3 | **Ctrl+Enter / Ctrl+Shift+Enter 插行没有** | `Enter` 只做自动缩进，两个组合键没人认 | ✅ 两个键都通。**语义照 VS Code 的 `lineInsertAfter` / `lineInsertBefore`**（`vscode-main/src/vs/editor/common/cursor/cursorTypeEditOperations.ts:690`）：在**行尾**按回车，文字**不被切开**，新行是空的、只有照抄过来的缩进；上面插行时缩进抄的是**上面那一行**的，最上面一行没有上面可以抄，光标就不动。`editor-core` 里三个方法：`insert_line_below`（`lib.rs:383`）/ `insert_line_above`（`lib.rs:402`）/ `add_cursors_at_the_line_ends`（`lib.rs:718`） | `vs/editor/contrib/linesOperations/browser/linesOperations.ts:683` |
 | I-4 | **键位与 VS Code 撞车** | Ctrl+Shift+L=排序行、Ctrl+Shift+M=Agent 面板、Ctrl+Shift+U=运行命令、Ctrl+Shift+T=终端、**没有 Ctrl+G** | ✅ **VS Code 的键优先**：Ctrl+Shift+L=在每行末尾加光标（排序行让位到命令面板）、Ctrl+Shift+M=问题面板、Ctrl+Shift+U=输出面板、Ctrl+Shift+T=恢复关闭的标签页、终端=**Ctrl+`**、**Ctrl+G=转到行**。本编辑器自己的功能让位：Agent 面板挪到 Ctrl+Shift+Y，运行命令框（VS Code 也没有键）只留在命令面板里 | VS Code 默认键位（`vs/workbench/browser/parts/...` 的 keybindings 贡献点） |
 | I-5 | **鼠标手势缺** | Alt+单击加光标本来就有；没有 Shift+Alt 拖拽列选、Ctrl+滚轮缩放、中键粘贴 | ✅ 三样都补上：**Shift+Alt 拖**是列选（框里的每一行取同样的几列，`app/editing.rs:1835`）、**Ctrl+滚轮**在正文上缩放字号（缩放的是人的字号，状态栏说清楚）、**中键**把剪贴板贴到**指针指着的地方**，不是光标那里（`app/editing.rs:2134`） | `vs/editor/browser/...`（列选与滚轮缩放） |
 | I-6 | **悬停提示不自动弹** | `request_hover` 只有一个调用点（键盘） | ✅ **指针停在文字上不动**，编辑器就去问服务器指针下面是什么（`app/language/mod.rs:1412`），提示画在**指针**那里；键盘问的那个仍画在光标旁。问过的地方不再问第二次 | `vs/editor/contrib/hover/browser/hoverController.ts` |
-| I-7 | **没有「打开最近」** | 最近打开的文件只用来给快速打开排序 | ✅ File 菜单里多一条「**打开最近…**」：一份浮在正文上的名单（`crates/platform/src/ui/list_box.rs`），按打开的先后排，`↑`/`↓` 挑，`Enter` 打开，`Esc` 关 | VS Code 的 File 菜单 → Open Recent |
+| I-7 | **没有「打开最近」** | 最近打开的文件只用来给快速打开排序 | ✅ File 菜单里多一条「**打开最近…**」：一份浮在正文上的名单（`crates/platform/src/ui/picker_ui.rs`），按打开的先后排，`↑`/`↓` 挑，`Enter` 打开，`Esc` 关 | VS Code 的 File 菜单 → Open Recent |
 | I-8 | **没有「以其他编码重新打开」** | 只有全局的 `files.encoding` 设置，改了会影响所有文件 | ✅ File 菜单里多一条「**以其他编码重新打开…**」：列出所有编码，挑一个就按它把**这一个文件**重读一遍（`app/panels.rs:317` → `workspace` 的 `open_with`）；**全局设置不动**——这一次的读法只是这一个文件的 | `vs/workbench/services/textfile/common/encoding.ts` |
 
 > 说明：I-4 让本编辑器自己的两个功能让了位（Agent 面板、运行命令框）。这是
@@ -617,7 +617,7 @@ VS Code 里没有同名的键：`editorUndo` / `editorRedo`（VS Code 叫 `canUn
 - `:` = 跳到当前文件的某一行；
 - 别的字符 = 还是找文件。
 
-**模式不是另存的状态**，就是框里的第一个字（`ui/quick_open.rs` 的 `Mode` 与
+**模式不是另存的状态**，就是框里的第一个字（`ui/command_ui.rs` 的 `Mode` 与
 `mode()`）。所以前缀被删掉，模式自己就变回文件，不用按什么键切换。
 
 **前缀留在框里**。照 VS Code 的做法（`vs/platform/quickinput/browser/quickAccess.ts:121`
@@ -625,7 +625,7 @@ VS Code 里没有同名的键：`editorUndo` / `editorRedo`（VS Code 叫 `canUn
 用户看得见自己要的是什么，删掉 `>` 就回到文件。
 
 **`>` 用的是命令面板同一份列表**，不是另抄一份命令表：`QuickOpen` 里放着一个
-`CommandPalette`（`ui/command_palette.rs`），它按前缀之后的字过滤，回车就跑那条命令。
+`CommandPalette`（`ui/command_ui.rs`），它按前缀之后的字过滤，回车就跑那条命令。
 两处画行的是同一个函数（`command_palette::draw_rows`），所以两边列出来的命令
 长得一样。
 
@@ -1121,7 +1121,7 @@ P2-5 剩下的几样补上了，做法记在这里，后来的人别当成 bug�
   `FileTree::expand` 先把**祖先目录逐层打开**，再打开自己（`crates/workspace/src/tree.rs`）。
   多根工作区里每个根各开各的（`FileForest::expand_paths`）：**被点名的那个根**会开，
   没被点名的保持关闭；根里有路径被点名时，根也跟着开（不然看不见它下面的目录）。
-- **角标**：字母写进行右侧（`Row.detail`，`ui/sidebar.rs` 的 `tree_rows`）。含义照 VS Code：
+- **角标**：字母写进行右侧（`Row.detail`，`ui/workbench_chrome.rs` 的 `tree_rows`）。含义照 VS Code：
   `M` 改过、`A` 新增、`D` 删了、`R` 重命名、`C` 未合并、`U` 未跟踪、`!` 冲突。
   VS Code 把冲突画成实心圆，我们只有字母可用，用叹号免得跟别的字母混。
 - **目录上的字母**：目录自己不一定改过，但里面的文件改了。目录显示的是**它下面最重要的那个**

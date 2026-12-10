@@ -514,7 +514,7 @@ fn take_from_registry(
     // when the one that comes is ready.
     let scratch = tempfile::tempdir_in(folder)
         .map_err(|error| format!("{} 里建不出临时文件夹：{error}", folder.display()))?;
-    let package = crate::download::download_to_a_file(&entry.download_url)?;
+    let package = crate::download::download_to_a_file(&entry.download_url, scratch.path())?;
     let new_folder = scratch.path().join("new");
     let manifest = package::unpack_into(&package, &new_folder).map_err(|reason| {
         format!(

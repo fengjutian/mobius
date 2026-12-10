@@ -40,5 +40,5 @@ GPU 与 AI 的执行顺序、验收数字与红线见 [路线图](../GPU_AI_ROAD
 
 已经做过、但当时没有单独写 ADR 的：
 
-- Agent 补丁与编辑器事务的冲突检测——已在 `platform/src/ui/diff_review.rs` 里实现
+- Agent 补丁与编辑器事务的冲突检测——已在 `platform/src/ui/comparison_ui.rs` 里实现
   （三方合并 + 按 `base_version` 判定），当时被记成「阶段 2」，不需要再补 ADR。

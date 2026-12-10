@@ -1,7 +1,9 @@
 // Implementation files are grouped by responsibility on disk while the
 // module tree stays flat, preserving existing `crate::...` paths and APIs.
 mod accessibility;
-#[path = "ui/activity_bar.rs"] mod activity_bar;
+#[path = "ui/workbench_chrome.rs"]
+mod workbench_chrome;
+use workbench_chrome::activity_bar;
 #[path = "services/agent.rs"] mod agent;
 #[path = "config/auto_save.rs"] mod auto_save;
 #[path = "editor/breadcrumbs.rs"] mod breadcrumbs;
@@ -9,22 +11,32 @@ mod accessibility;
 use language_services::code_lens;
 #[path = "services/clipboard.rs"] mod clipboard;
 #[path = "services/crash_report.rs"] pub mod crash_report;
-#[path = "ui/command.rs"] mod command;
-#[path = "ui/command_palette.rs"] mod command_palette;
-#[path = "ui/bottom_panel.rs"] mod bottom_panel;
+#[path = "ui/command_ui.rs"]
+mod command_ui;
+use command_ui::command;
+use command_ui::command_palette;
+#[path = "ui/bottom_panel_ui.rs"]
+mod bottom_panel_ui;
+use bottom_panel_ui::bottom_panel;
 #[path = "workbench/commands.rs"] mod commands;
 #[path = "editor/completion.rs"] mod completion;
-#[path = "ui/console.rs"] mod console;
+use bottom_panel_ui::console;
 #[path = "services/context.rs"] mod context;
 #[path = "services/debug.rs"] pub mod debug;
-#[path = "ui/developer.rs"] mod developer;
+use bottom_panel_ui::developer;
 pub use logging_services::devlog;
-#[path = "ui/diff_review.rs"] mod diff_review;
+#[path = "ui/comparison_ui.rs"]
+mod comparison_ui;
+use comparison_ui::diff_review;
 #[path = "editor/editor_view.rs"] pub mod editor_view;
-#[path = "ui/extension_box.rs"] mod extension_box;
-#[path = "ui/market_box.rs"] mod market_box;
-#[path = "ui/problem_filter.rs"] mod problem_filter;
-#[path = "ui/explorer_menu.rs"] mod explorer_menu;
+#[path = "ui/extension_ui.rs"]
+mod extension_ui;
+use extension_ui::extension_box;
+use extension_ui::market_box;
+use bottom_panel_ui::problem_filter;
+#[path = "ui/menu_ui.rs"]
+mod menu_ui;
+use menu_ui::explorer_menu;
 #[path = "services/extension_services.rs"]
 mod extension_services;
 pub use extension_services::extension_host;
@@ -42,18 +54,22 @@ use ai_services::ai_endpoints;
 pub mod index_process;
 #[path = "services/gpu_gate.rs"] mod gpu_gate;
 #[path = "services/screenshot.rs"] mod screenshot;
-#[path = "ui/file_icons.rs"] pub mod file_icons;
+#[path = "ui/icon_ui.rs"]
+mod icon_ui;
+pub use icon_ui::file_icons;
 #[path = "editor/find.rs"] pub mod find;
 #[path = "fuzzy.rs"] mod fuzzy;
 #[path = "editor/clicks.rs"] mod clicks;
-#[path = "ui/folder_picker.rs"] mod folder_picker;
-#[path = "ui/goto_line.rs"] mod goto_line;
+#[path = "ui/picker_ui.rs"]
+mod picker_ui;
+use picker_ui::folder_picker;
+use command_ui::goto_line;
 #[path = "editor/folding.rs"] mod folding;
 #[path = "services/git.rs"] mod git;
 #[path = "workbench/groups.rs"] mod groups;
 #[path = "editor/gutter.rs"] mod gutter;
 #[path = "config/hot_exit.rs"] mod hot_exit;
-#[path = "ui/icons.rs"] mod icons;
+use icon_ui::icons;
 #[path = "i18n.rs"] pub mod i18n;
 #[path = "services/inline.rs"] mod inline;
 #[path = "workbench/input.rs"] mod input;
@@ -73,12 +89,12 @@ use language_services::semantic_tokens;
 use language_services::signature_help;
 #[path = "editor/minimap.rs"] mod minimap;
 #[path = "ui/document_preview.rs"] mod document_preview;
-#[path = "ui/menu_bar.rs"] mod menu_bar;
-#[path = "ui/quick_open.rs"] mod quick_open;
-#[path = "ui/task_picker.rs"] mod task_picker;
-#[path = "ui/profile_picker.rs"] mod profile_picker;
-#[path = "ui/picker_layout.rs"] mod picker_layout;
-#[path = "ui/popup_menu_layout.rs"] mod popup_menu_layout;
+use menu_ui::menu_bar;
+use command_ui::quick_open;
+use bottom_panel_ui::task_picker;
+use bottom_panel_ui::profile_picker;
+use picker_ui::picker_layout;
+use menu_ui::popup_menu_layout;
 #[path = "editor/multicursor.rs"] mod multicursor;
 #[path = "editor/pane.rs"] mod pane;
 #[path = "workbench/panes.rs"] mod panes;
@@ -90,12 +106,14 @@ use language_services::signature_help;
 #[path = "workbench/recent.rs"] mod recent;
 #[path = "workbench/commit_messages.rs"] mod commit_messages;
 #[path = "workbench/agent_history.rs"] mod agent_history;
-#[path = "ui/settings.rs"] mod settings;
-#[path = "ui/shortcuts.rs"] mod shortcuts;
+#[path = "ui/settings_ui.rs"]
+mod settings_ui;
+use settings_ui::settings;
+use settings_ui::shortcuts;
 #[path = "editor/smart_edit.rs"] mod smart_edit;
 use terminal_services::shell;
-#[path = "ui/sidebar.rs"] mod sidebar;
-#[path = "ui/status_bar.rs"] mod status_bar;
+use workbench_chrome::sidebar;
+use workbench_chrome::status_bar;
 #[path = "ui/toast.rs"] mod toast;
 #[path = "ui/symbol_panel.rs"] mod symbol_panel;
 use terminal_services::task;
@@ -108,16 +126,16 @@ use terminal_services::terminal;
 use terminal_services::shell_integration;
 #[path = "services/large_file.rs"] mod large_file;
 #[path = "services/workspace_undo.rs"] pub mod workspace_undo;
-#[path = "ui/tab_menu.rs"] mod tab_menu;
-#[path = "ui/editor_menu.rs"] mod editor_menu;
-#[path = "ui/list_box.rs"] mod list_box;
+use menu_ui::tab_menu;
+use menu_ui::editor_menu;
+use picker_ui::list_box;
 mod theme;
 mod fault;
 #[cfg(test)]
 #[path = "support/testing.rs"] mod testing;
 #[path = "config/user_settings.rs"] mod user_settings;
-#[path = "ui/workspace_box.rs"] mod workspace_box;
-#[path = "ui/compare.rs"] mod compare;
+use picker_ui::workspace_box;
+use comparison_ui::compare;
 #[path = "ui/welcome.rs"] mod welcome;
 #[path = "config/workspace_file.rs"] pub mod workspace_file;
 #[path = "config/workspace_settings.rs"] pub mod workspace_settings;

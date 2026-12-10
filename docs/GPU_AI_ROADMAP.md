@@ -547,7 +547,7 @@ CODEWEAVER_FRAME_STATS=<path>
   空值表示把这个机密拿掉；
 - 落点：`editor/crates/workspace/src/secrets.rs`、
   `editor/crates/platform/src/services/secrets.rs`、
-  `editor/crates/platform/src/ui/settings.rs`（`Control::Secret`）。
+  `editor/crates/platform/src/ui/settings_ui.rs`（`Control::Secret`）。
 
 ### Wasm 扩展
 
