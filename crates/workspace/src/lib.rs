@@ -20,6 +20,7 @@
 pub mod cache;
 pub mod dirwatch;
 pub mod encoding;
+pub mod git;
 pub mod ignore;
 pub mod index;
 pub mod search;

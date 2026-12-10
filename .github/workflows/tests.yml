@@ -5,9 +5,8 @@
 # pass. The window-level checks are not here: they take the desktop over and
 # run in `window-regression`, one group at a time.
 #
-# The run happens on Windows because the editor is built for it: the window,
-# the clipboard, the trash and the encryption of the secrets are `cfg(windows)`
-# code, and a run on another system would not compile them at all.
+# The full workspace runs on Windows to cover the native clipboard, trash,
+# and secrets code. Linux and macOS also run the portable editor core.
 #
 # `--locked` is deliberate: a change that needs a different lock file has to
 # write it down in the change itself, not let the runner resolve one of its
@@ -63,3 +62,21 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+
+  portable-core:
+    name: Portable core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test portable crates
+        run: >-
+          cargo test --locked
+          -p mobius-text -p mobius-editor-core -p mobius-editor-ui
+          -p mobius-diff -p mobius-context -p mobius-rpc-framing

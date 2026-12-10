@@ -44,9 +44,13 @@ $report = Join-Path $logs 'git-unit-check.json'
 
 # The checks are built, but not run: cargo runs them where they are built,
 # and that is the place where git cannot be started.
-Write-Host 'building the checks of the platform'
-cargo test --no-run --manifest-path $manifest -p mobius-platform
-if ($LASTEXITCODE -ne 0) { throw 'the checks of the platform did not build' }
+Write-Host 'building the Git checks of workspace and platform'
+cargo test --no-run --manifest-path $manifest -p mobius-workspace -p mobius-platform --lib
+if ($LASTEXITCODE -ne 0) { throw 'the Git checks did not build' }
+
+$workspaceBinary = Get-ChildItem -Path $deps -Filter 'mobius_workspace-*.exe' |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $workspaceBinary) { throw 'the workspace test binary is not there' }
 
 $binary = Get-ChildItem -Path $deps -Filter 'mobius_platform-*.exe' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -64,8 +68,14 @@ $log = Join-Path $logs 'git-unit-check.log'
 
 # Only the checks of git are run: the filter is a part of the name of the
 # test, and every check of git has `git` in its name.
+$workspaceCopy = Join-Path $run 'mobius-workspace-git-checks.exe'
+Copy-Item $workspaceBinary.FullName $workspaceCopy -Force
+$workspaceOutput = & $workspaceCopy 'git::tests' '--nocapture' '--test-threads' '1' 2>&1
+$workspaceCode = $LASTEXITCODE
 $output = & $copy 'git' '--nocapture' '--test-threads' '1' 2>&1
 $code = $LASTEXITCODE
+if ($workspaceCode -ne 0) { $code = $workspaceCode }
+$output = @($workspaceOutput) + @($output)
 $output | ForEach-Object { Write-Host $_ }
 [System.IO.File]::WriteAllText($log, ($output | Out-String), (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "saved $log"

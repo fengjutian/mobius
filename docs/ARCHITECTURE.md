@@ -62,6 +62,10 @@ trait，由 `platform` 用 `Renderer::measure_text` 实现并注入。换行只�
 
 ## 文本模型
 
+Windows 是当前桌面发布和窗口回归的目标。常规 CI 在 Windows 上测试整个工作区，
+并在 Linux 和 macOS 上测试文本模型、编辑事务、正文布局、diff、上下文组装和 RPC 分帧。
+窗口行为和真实 GPU 性能由各自的验收环境验证。
+
 `text` crate 是文本的真相源，详见 [ADR-0001](adr/0001-rope-and-anchor.md)。
 
 - `Buffer` 内部是 `ropey::Rope`，对外以字节偏移为坐标系；
