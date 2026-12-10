@@ -669,7 +669,19 @@ impl SearchPanel {
         self.start_search_with(None, false)
     }
 
+    pub(crate) fn has_no_roots(&self) -> bool {
+        self.roots.is_empty()
+    }
+
+    pub(crate) fn set_initial_roots(&mut self, roots: Vec<PathBuf>) {
+        debug_assert!(self.has_no_roots());
+        self.roots = roots;
+    }
+
     fn start_search_with(&mut self, modified: Option<Vec<PathBuf>>, automatic: bool) -> bool {
+        if self.has_no_roots() {
+            return false;
+        }
         let needle = self.box_.text().trim().to_owned();
         if needle.is_empty() {
             self.status = "要找的文字不能是空的".to_owned();

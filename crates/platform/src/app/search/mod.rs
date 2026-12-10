@@ -273,6 +273,15 @@ impl NativeApplication {
             return false;
         };
 
+        if matches!(key, Key::Named(NamedKey::Enter)) && panel.has_no_roots() {
+            let roots = self.the_roots_to_search();
+            if roots.is_empty() {
+                self.status = Some(self.settings_state.translator.t("panel.sidebar.open_search").to_owned());
+                self.search_state.search = Some(panel);
+                return true;
+            }
+            panel.set_initial_roots(roots);
+        }
         match panel.handle_key(
             key,
             text,
@@ -328,10 +337,7 @@ impl NativeApplication {
     pub(crate) fn open_search_panel(&mut self, replacing: bool) {
         let roots = self.the_roots_to_search();
         self.layout_state.sidebar.show(Section::Builtin(Activity::Search));
-        if roots.is_empty() {
-            self.status = Some("打开文件夹后即可搜索或替换".to_owned());
-            return;
-        }
+        let needs_folder = roots.is_empty();
         let needle = self.search_state.search_needle.clone();
         // A workspace that names more than one folder is searched in all of
         // them, and the person is told so.
@@ -341,6 +347,7 @@ impl NativeApplication {
             String::new()
         };
         self.take_the_keyboard_from_the_terminal();
+        self.agent_state.agent_input_focused = false;
         let mut panel = if replacing {
             SearchPanel::with_replace(roots, &needle)
         } else {
@@ -364,7 +371,9 @@ impl NativeApplication {
         ));
         self.search_state.search = Some(panel);
         self.start_the_semantic_index();
-        self.status = Some(if replacing {
+        self.status = Some(if needs_folder {
+            self.settings_state.translator.t("panel.sidebar.open_search").to_owned()
+        } else if replacing {
             format!("{where_}写要找的文字，回车开始找；Tab 换到替换那一栏")
         } else {
             format!("{where_}写要找的文字，回车开始找")

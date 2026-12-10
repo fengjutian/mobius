@@ -579,19 +579,18 @@ pub(crate) mod menu_bar {
         let menu_right = items(bar, measurer).last().map_or(bar.origin.x, |(_, rect)| rect.max_x());
         if let Some(left) = layout_controls(bar, menu_right) {
             let color = theme.window.title_bar_foreground;
-            let y = bar.origin.y + (bar.size.height - 14.0) / 2.0;
+            let y = (bar.origin.y + (bar.size.height - 12.0) / 2.0).round();
             for index in 0..LAYOUT_ACTIONS.len() {
-                let x = left + index as f32 * LAYOUT_WIDTH + 6.0;
+                let x = (left + index as f32 * LAYOUT_WIDTH + (LAYOUT_WIDTH - 14.0) / 2.0).round();
+                frame(scene, bar, Rect::new(x, y, 14.0, 12.0), color);
                 if index == 0 {
-                    frame(scene, bar, Rect::new(x, y, 5.0, 14.0), color);
-                    frame(scene, bar, Rect::new(x + 7.0, y, 7.0, 6.0), color);
-                    frame(scene, bar, Rect::new(x + 7.0, y + 8.0, 7.0, 6.0), color);
+                    scene.push_quad(Rect::new(x + 5.0, y + 1.0, 1.0, 10.0), color, bar);
+                    scene.push_quad(Rect::new(x + 6.0, y + 5.0, 7.0, 1.0), color, bar);
                 } else {
-                    frame(scene, bar, Rect::new(x, y, 14.0, 14.0), color);
                     let panel = match index {
-                        1 => Rect::new(x + 1.0, y + 1.0, 4.0, 12.0),
-                        2 => Rect::new(x + 1.0, y + 9.0, 12.0, 4.0),
-                        _ => Rect::new(x + 9.0, y + 1.0, 4.0, 12.0),
+                        1 => Rect::new(x + 4.0, y + 1.0, 1.0, 10.0),
+                        2 => Rect::new(x + 1.0, y + 7.0, 12.0, 1.0),
+                        _ => Rect::new(x + 9.0, y + 1.0, 1.0, 10.0),
                     };
                     scene.push_quad(panel, color, bar);
                 }
@@ -608,13 +607,18 @@ pub(crate) mod menu_bar {
             );
         }
         let controls_left = bar.max_x() - CAPTION_BUTTONS;
-        for (index, glyph) in ["—", "□", "×"].into_iter().enumerate() {
-            scene.push_text(
-                glyph.to_owned(),
-                Rect::new(controls_left + index as f32 * CAPTION_BUTTON_WIDTH, bar.origin.y, CAPTION_BUTTON_WIDTH, bar.size.height),
-                TextStyle { clip: viewport, color: theme.window.title_bar_active_foreground, font_size: 15.0, line_height: bar.size.height, family: TextFamily::SansSerif },
-            );
-        }
+        let color = theme.window.title_bar_active_foreground;
+        let x = (controls_left + (CAPTION_BUTTON_WIDTH - 12.0) / 2.0).round();
+        let y = (bar.origin.y + (bar.size.height - 12.0) / 2.0).round();
+        scene.push_quad(Rect::new(x + 1.0, y + 6.0, 10.0, 1.0), color, bar);
+        frame(scene, bar, Rect::new(x + CAPTION_BUTTON_WIDTH + 1.0, y + 1.0, 10.0, 10.0), color);
+        crate::icons::draw(
+            scene,
+            bar,
+            Rect::new(x + 2.0 * CAPTION_BUTTON_WIDTH, y, 12.0, 12.0),
+            crate::icons::Icon::Close,
+            color,
+        );
     }
 
     /// Draws a frame of one pixel around a place.

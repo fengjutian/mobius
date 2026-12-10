@@ -188,6 +188,8 @@ fn clicking_an_activity_picks_the_section_of_the_side_bar() {
     app.press_activity_bar(point, &layout);
     assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Search));
     assert!(app.layout_state.sidebar.is_open(), "the side bar is shown");
+    assert!(app.handle_search_key(&Key::Character("n"), Some("n")));
+    assert_eq!(app.search_state.search.as_ref().unwrap().needle(), "n");
 }
 
 
