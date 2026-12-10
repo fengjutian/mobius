@@ -13,6 +13,7 @@
 //!   over by the bridge — without it those lines are dropped silently.
 
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Arc;
 
 use mobius_platform::devlog::DevLog;
@@ -20,6 +21,23 @@ use mobius_platform::logging;
 
 #[test]
 fn everything_that_is_said_lands_in_the_log_of_the_run() {
+    const CHILD: &str = "MOBIUS_LOGGING_TEST_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = Command::new(std::env::current_exe().expect("the test executable has a path"))
+            .args(["--exact", "everything_that_is_said_lands_in_the_log_of_the_run"])
+            .env(CHILD, "1")
+            .env("RUST_LOG", "info")
+            .output()
+            .expect("the logging test child starts");
+        assert!(
+            output.status.success(),
+            "logging test child failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        return;
+    }
+
     let folder = folder("logging-both");
     let path = folder.join("editor.log");
     let log = Arc::new(DevLog::open(path.clone()));
