@@ -267,9 +267,9 @@ impl NativeApplication {
         };
         let Some(other) = wanted else {
             self.status = Some(if forwards {
-                "没有下一个标签页了".to_owned()
+                self.settings_state.translator.t("tabs.no_next").to_owned()
             } else {
-                "没有上一个标签页了".to_owned()
+                self.settings_state.translator.t("tabs.no_previous").to_owned()
             });
             return;
         };
@@ -373,7 +373,7 @@ impl NativeApplication {
         };
         let count = self.groups.len();
         if count < 2 {
-            self.status = Some("窗口只有一栏，标签页没有地方可去".to_owned());
+            self.status = Some(self.settings_state.translator.t("tabs.single_group").to_owned());
             return;
         }
         let destination = if to_the_right {
@@ -681,7 +681,7 @@ impl NativeApplication {
                 self.tabs_state.closed_tabs.push(path);
             }
         } else {
-            self.status = Some("没有可恢复的标签页".to_owned());
+            self.status = Some(self.settings_state.translator.t("tabs.no_restore").to_owned());
         }
     }
 
@@ -694,7 +694,7 @@ impl NativeApplication {
                 return;
             }
         }
-        self.status = Some("所有文件已保存".to_owned());
+        self.status = Some(self.settings_state.translator.t("status.all_saved").to_owned());
     }
 
     pub(crate) fn close_tabs_in_bulk(&mut self, saved_only: bool) {
@@ -750,7 +750,7 @@ impl NativeApplication {
     /// The files are saved the way a file is saved by hand: a file that
     /// changed on disk behind the editor's back is not overwritten, and the
     /// person is asked about it instead.
-    pub(crate) fn save_the_dirty_ones(&mut self, why: &str) -> bool {
+    pub(crate) fn save_the_dirty_ones(&mut self, reason_key: &str) -> bool {
         self.sync_dirty_flags();
         let dirty: Vec<_> = self.tabs_state.tabs
             .tabs()
@@ -777,7 +777,11 @@ impl NativeApplication {
             saved += 1;
         }
         if saved > 0 {
-            self.status = Some(format!("自动保存（{why}）：{saved} 个文件"));
+            let translator = &self.settings_state.translator;
+            self.status = Some(translator.t_with("status.autosaved", &[
+                ("reason", translator.t(reason_key)),
+                ("count", &saved.to_string()),
+            ]));
         }
         saved > 0
     }
@@ -1017,7 +1021,7 @@ impl NativeApplication {
         }).collect();
         self.sync_dirty_flags();
         if let Some(dirty) = candidates.iter().find(|id| self.tabs_state.tabs.tab(**id).is_some_and(|tab| tab.dirty)) {
-            self.status = Some("有未保存的标签页，请先确认是否保存".to_owned());
+            self.status = Some(self.settings_state.translator.t("tabs.unsaved").to_owned());
             if let Some(index) = self.tabs_state.tabs.index_of(*dirty) { self.request_close(index); }
             return;
         }
@@ -1186,7 +1190,7 @@ impl NativeApplication {
     pub(crate) fn toggle_the_block_comment(&mut self) {
         let pane = &self.panes[front_tab(&self.groups)];
         let Some(path) = pane.document.as_ref().map(|document| document.path()) else {
-            self.status = Some("这个标签还没有文件".to_owned());
+            self.status = Some(self.settings_state.translator.t("status.dirty_tab").to_owned());
             return;
         };
         let Some(language) = self.the_language_id_of(path) else {

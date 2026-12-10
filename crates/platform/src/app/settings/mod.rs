@@ -51,7 +51,7 @@ impl NativeApplication {
             return;
         };
         if self.panes[index].document.is_none() {
-            self.status = Some("这个标签还没有文件".to_owned());
+            self.status = Some(self.settings_state.translator.t("status.dirty_tab").to_owned());
             return;
         }
         // The spaces at the end of the lines are taken away before the file is
@@ -60,7 +60,7 @@ impl NativeApplication {
         if self.settings_state.trim_trailing_whitespace
             && let Err(error) = self.panes[index].editor.trim_trailing_whitespace()
         {
-            self.status = Some(format!("保存失败：{error}"));
+            self.status = Some(self.settings_state.translator.t_with("status.save_failed", &[("error", &error.to_string())]));
             return;
         }
         // The end of the file is put in the shape the person asked for, the
@@ -70,13 +70,13 @@ impl NativeApplication {
         if self.settings_state.trim_final_newlines
             && let Err(error) = self.panes[index].editor.trim_final_newlines()
         {
-            self.status = Some(format!("保存失败：{error}"));
+            self.status = Some(self.settings_state.translator.t_with("status.save_failed", &[("error", &error.to_string())]));
             return;
         }
         if self.settings_state.insert_final_newline
             && let Err(error) = self.panes[index].editor.insert_final_newline()
         {
-            self.status = Some(format!("保存失败：{error}"));
+            self.status = Some(self.settings_state.translator.t_with("status.save_failed", &[("error", &error.to_string())]));
             return;
         }
         // The formatting comes before the write, when the server will say how
@@ -93,11 +93,11 @@ impl NativeApplication {
                 // this one: the file is saved unformatted, and the person is
                 // told why rather than left to wonder.
                 not_formatted_because =
-                    Some("这个文件在后面的标签里，语言服务器跟着前面的文件：切到它再保存就会排版");
+                    Some("status.format_inactive_tab");
             }
         }
         let Some(mut document) = self.panes[index].document.take() else {
-            self.status = Some("这个标签还没有文件".to_owned());
+            self.status = Some(self.settings_state.translator.t("status.dirty_tab").to_owned());
             return;
         };
         // Which ending the file is written with. A file that mixes two
@@ -118,14 +118,18 @@ impl NativeApplication {
         match self.workspace.save(&mut document, &text) {
             Ok(()) => {
                 self.tell_the_extensions_about_the_save(false, &saving_path, None);
+                let translator = &self.settings_state.translator;
+                let path = document.display_path();
                 self.status = Some(match not_formatted_because {
-                    Some(reason) => format!("已保存 {}（{reason}）", document.display_path()),
-                    None => format!("已保存 {}", document.display_path()),
+                    Some(reason) => translator.t_with("status.saved_with_reason", &[
+                        ("path", &path),
+                        ("reason", translator.t(reason)),
+                    ]),
+                    None => translator.t_with("status.saved", &[("path", &path)]),
                 });
                 if mixed && self.settings_state.eol != Eol::Auto {
-                    self.note(
-                        "这个文件里两种行尾都有，没有被改成一种：文件原本怎么写，现在还怎么写",
-                    );
+                    let message = self.settings_state.translator.t("status.mixed_eol").to_owned();
+                    self.note(&message);
                 }
                 // The file is watched from its new state.
                 self.detector.watch(document.path(), document.fingerprint());
@@ -146,12 +150,12 @@ impl NativeApplication {
                 // setting, and the setting can be changed.
                 self.status = Some(match &error {
                     mobius_workspace::WorkspaceError::CannotBeWritten { encoding, .. } => {
-                        format!(
-                            "保存失败：这个文件是 {} 写的，装不下现在的文字。改设置里的「文件编码」，或者把文件另存成 UTF-8。",
-                            encoding.name()
+                        self.settings_state.translator.t_with(
+                            "status.save_encoding_failed",
+                            &[("encoding", encoding.name())],
                         )
                     }
-                    _ => format!("保存失败：{error}"),
+                    _ => self.settings_state.translator.t_with("status.save_failed", &[("error", &error.to_string())]),
                 });
                 tracing::error!("could not save the document: {error}");
                 // The mistake is written down when the person allows it. The
@@ -187,7 +191,7 @@ impl NativeApplication {
             if !editor_has_the_keyboard
                 && self.settings_state.auto_save_mode == auto_save::Mode::OnFocusChange
             {
-                return self.save_the_dirty_ones("焦点离开编辑器");
+                return self.save_the_dirty_ones("status.editor_focus_lost");
             }
         }
         if self.settings_state.auto_save_mode != auto_save::Mode::AfterDelay {
@@ -234,7 +238,7 @@ impl NativeApplication {
             saved = true;
         }
         if saved {
-            self.status = Some("自动保存（停手一会儿之后）".to_owned());
+            self.status = Some(self.settings_state.translator.t("status.autosave_idle").to_owned());
         }
         saved
     }

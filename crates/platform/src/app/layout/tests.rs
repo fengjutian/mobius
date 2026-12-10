@@ -1058,7 +1058,7 @@ fn the_next_tab_key_stops_at_the_end_of_the_column() {
     // VS Code does not go round to the beginning: there is no next tab.
     assert_eq!(front_tab(&app.groups), 0, "the tab stays where it is");
     let said = app.status.clone().expect("the editor says something");
-    assert!(said.contains("没有下一个标签页"), "got {said}");
+    assert_eq!(said, app.settings_state.translator.t("tabs.no_next"));
 }
 
 

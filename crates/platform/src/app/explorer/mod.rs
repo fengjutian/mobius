@@ -664,23 +664,23 @@ impl NativeApplication {
     /// Re-reads the expanded folders shown by the Explorer.
     pub(crate) fn refresh_explorer(&mut self) {
         let Some(tree) = self.explorer_state.tree.as_mut() else {
-            self.status = Some("没有可刷新的工程，请先打开文件夹".to_owned());
+            self.status = Some(self.settings_state.translator.t("explorer.nothing_to_refresh").to_owned());
             return;
         };
         match tree.refresh() {
-            Ok(()) => self.status = Some("资源管理器已刷新".to_owned()),
-            Err(error) => self.status = Some(format!("资源管理器刷新失败：{error}")),
+            Ok(()) => self.status = Some(self.settings_state.translator.t("explorer.refreshed").to_owned()),
+            Err(error) => self.status = Some(self.settings_state.translator.t_with("explorer.refresh_failed", &[("error", &error.to_string())])),
         }
     }
 
     /// Collapses every folder shown by the Explorer.
     pub(crate) fn collapse_explorer(&mut self) {
         let Some(tree) = self.explorer_state.tree.as_mut() else {
-            self.status = Some("没有可折叠的工程，请先打开文件夹".to_owned());
+            self.status = Some(self.settings_state.translator.t("explorer.nothing_to_collapse").to_owned());
             return;
         };
         tree.collapse_all();
-        self.status = Some("资源管理器已全部折叠".to_owned());
+        self.status = Some(self.settings_state.translator.t("explorer.collapsed").to_owned());
     }
 
     /// The path the Explorer is standing on, when it has to pick one.
@@ -1077,21 +1077,22 @@ impl NativeApplication {
             return;
         }
         self.layout_state.sidebar.show(Section::Builtin(Activity::Files));
-        self.status = Some(format!("已定位 {}", path.display()));
+        self.status = Some(self.settings_state.translator.t_with("explorer.reveal", &[("path", &path.display().to_string())]));
     }
 
     pub(crate) fn remember_explorer_clipboard(&mut self, cut: bool) {
         if let Some(path) = self.explorer_primary().map(Path::to_path_buf) {
-            self.status = Some(format!("已{} {}，请选择目标文件夹后粘贴", if cut { "剪切" } else { "复制" }, path.display()));
+            let key = if cut { "explorer.cut" } else { "explorer.copy" };
+            self.status = Some(self.settings_state.translator.t_with(key, &[("path", &path.display().to_string())]));
             self.explorer_state.explorer_clipboard = Some((path, cut));
         } else {
-            self.status = Some("请先选择文件或文件夹".to_owned());
+            self.status = Some(self.settings_state.translator.t("explorer.select_item").to_owned());
         }
     }
 
     pub(crate) fn paste_explorer_clipboard(&mut self) {
         let Some((source, cut)) = self.explorer_state.explorer_clipboard.clone() else {
-            self.status = Some("请先复制或剪切文件".to_owned());
+            self.status = Some(self.settings_state.translator.t("explorer.clipboard_empty").to_owned());
             return;
         };
         let Some(folder) = self.explorer_target_directory() else { return; };
@@ -1102,7 +1103,7 @@ impl NativeApplication {
 
     pub(crate) fn copy_explorer_path(&mut self) {
         let Some(path) = self.explorer_primary() else {
-            self.status = Some("请先选择文件或文件夹".to_owned());
+            self.status = Some(self.settings_state.translator.t("explorer.select_item").to_owned());
             return;
         };
         let text = path.to_string_lossy().into_owned();
@@ -1123,7 +1124,7 @@ impl NativeApplication {
     /// project is copied as it is.
     pub(crate) fn copy_the_relative_path(&mut self) {
         let Some(path) = self.explorer_primary().map(Path::to_path_buf) else {
-            self.status = Some("请先选择文件或文件夹".to_owned());
+            self.status = Some(self.settings_state.translator.t("explorer.select_item").to_owned());
             return;
         };
         let root = self.explorer_state.tree
@@ -1151,7 +1152,7 @@ impl NativeApplication {
     /// Shows the picked path in the file manager of the machine.
     pub(crate) fn reveal_the_picked_path_in_the_file_manager(&mut self) {
         let Some(path) = self.explorer_primary().map(Path::to_path_buf) else {
-            self.status = Some("请先选择文件或文件夹".to_owned());
+            self.status = Some(self.settings_state.translator.t("explorer.select_item").to_owned());
             return;
         };
         self.status = Some(match reveal_in_the_file_manager(&path) {
@@ -1167,7 +1168,7 @@ impl NativeApplication {
     /// for the place of the file has kept nothing, and that is said.
     pub(crate) fn put_the_deleted_back(&mut self) {
         let Some(entry) = self.explorer_state.explorer_deleted.pop() else {
-            self.status = Some("没有可还原的删除".to_owned());
+            self.status = Some(self.settings_state.translator.t("explorer.no_deletion").to_owned());
             return;
         };
         // The trash is asked for the file whether or not the machine said it
@@ -1179,7 +1180,7 @@ impl NativeApplication {
                     let _ = tree.refresh();
                 }
                 self.explorer_pick(&entry.path);
-                self.status = Some(format!("{} 放回去了", entry.path.display()));
+                self.status = Some(self.settings_state.translator.t_with("explorer.restore", &[("path", &entry.path.display().to_string())]));
             }
             Err(error) => {
                 let said = if entry.in_the_trash {
@@ -1247,12 +1248,13 @@ impl NativeApplication {
             Ok(target) => {
                 if let Some(tree) = self.explorer_state.tree.as_mut() { let _ = tree.refresh(); }
                 self.explorer_pick(&target);
-                self.status = Some(format!("已{}到 {}", if moving { "移动" } else { "复制" }, target.display()));
+                let key = if moving { "explorer.moved" } else { "explorer.copied" };
+                self.status = Some(self.settings_state.translator.t_with(key, &[("path", &target.display().to_string())]));
                 self.save_session();
                 true
             }
             Err(error) => {
-                self.status = Some(format!("文件操作失败：{error}"));
+                self.status = Some(self.settings_state.translator.t_with("explorer.operation_failed", &[("error", &error.to_string())]));
                 false
             }
         }
@@ -1344,27 +1346,22 @@ impl NativeApplication {
             }
             ExplorerEdit::Delete(_) => {}
         }
-        let prompt = match &edit {
-            ExplorerEdit::NewFile(_) => "新文件名称",
-            ExplorerEdit::NewFolder(_) => "新文件夹名称",
-            ExplorerEdit::Rename(_) => "新名称",
+        let translator = &self.settings_state.translator;
+        let (prompt_key, status) = match &edit {
+            ExplorerEdit::NewFile(_) => ("explorer.file_name", translator.t("explorer.new_file_hint").to_owned()),
+            ExplorerEdit::NewFolder(_) => ("explorer.folder_name", translator.t("explorer.new_folder_hint").to_owned()),
+            ExplorerEdit::Rename(_) => ("explorer.new_name", translator.t("explorer.rename_hint").to_owned()),
             ExplorerEdit::Delete(path) => {
-                self.status = Some(format!("确认删除 {}：按 Enter，Esc 取消", path.display()));
-                "按 Enter 确认删除"
+                ("explorer.delete_prompt", translator.t_with("explorer.confirm_delete", &[("path", &path.display().to_string())]))
             }
         };
-        let mut box_ = RenameBox::message(prompt);
+        let mut box_ = RenameBox::message(translator.t(prompt_key));
         if let ExplorerEdit::Rename(path) = &edit
             && let Some(name) = path.file_name().and_then(|name| name.to_str())
         {
             box_.set_text(name);
         }
-        self.status = Some(match &edit {
-            ExplorerEdit::NewFile(_) => "输入新文件名：Enter 创建，Esc 取消".to_owned(),
-            ExplorerEdit::NewFolder(_) => "输入新文件夹名：Enter 创建，Esc 取消".to_owned(),
-            ExplorerEdit::Rename(_) => "输入新名称：Enter 确认，Esc 取消".to_owned(),
-            ExplorerEdit::Delete(_) => self.status.clone().unwrap_or_default(),
-        });
+        self.status = Some(status);
         self.explorer_state.explorer_edit = Some((edit, box_));
     }
 
@@ -1439,32 +1436,34 @@ impl NativeApplication {
                                 path: path.clone(),
                                 in_the_trash: true,
                             });
-                            said.push(format!("{} 进了回收站", path.display()));
+                            said.push(self.settings_state.translator.t_with("explorer.trashed", &[("path", &path.display().to_string())]));
                         }
                         Ok(trash::Outcome::Gone) => {
                             self.explorer_state.explorer_deleted.push(DeletedEntry {
                                 path: path.clone(),
                                 in_the_trash: false,
                             });
-                            said.push(format!(
-                                "{} 删掉了：这个位置没有回收站，文件找不回来了",
-                                path.display()
+                            said.push(self.settings_state.translator.t_with(
+                                "explorer.permanently_deleted", &[("path", &path.display().to_string())],
                             ));
                         }
-                        Err(error) => failed.push(format!("{}：{error}", path.display())),
+                        Err(error) => failed.push(self.settings_state.translator.t_with(
+                            "explorer.delete_failed", &[("path", &path.display().to_string()), ("error", &error.to_string())],
+                        )),
                     }
                 }
-                said.extend(failed.iter().map(|failure| format!("删除失败：{failure}")));
-                let text = said.join("；");
+                let all_deleted = failed.is_empty();
+                said.extend(failed);
+                let text = said.join("\n");
                 self.status = Some(text.clone());
                 // The file that went into the trash can come back: the message
                 // says so, and the button on it is the way back.
                 if !text.is_empty() {
-                    if failed.is_empty() {
+                    if all_deleted {
                         self.toasts.say_with_buttons(
                             &text,
                             toast::Severity::Info,
-                            vec![toast::ToastButton::new("撤销", "explorer.undoDelete")],
+                            vec![toast::ToastButton::new(self.settings_state.translator.t("command.editor.undo"), "explorer.undoDelete")],
                         );
                     } else {
                         self.announce(&text, toast::Severity::Warning);
@@ -1503,10 +1502,14 @@ impl NativeApplication {
     pub(crate) fn handle_explorer_edit_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
         let Some((edit, mut box_)) = self.explorer_state.explorer_edit.take() else { return false; };
         match key {
-            Key::Named(NamedKey::Escape) => self.status = Some("已取消资源管理器操作".to_owned()),
+            Key::Named(NamedKey::Escape) => self.status = Some(self.settings_state.translator.t("explorer.canceled").to_owned()),
             Key::Named(NamedKey::Enter) => match self.finish_explorer_edit(edit.clone(), box_.text()) {
                 Ok(path) => {
-                    self.status = Some(path.map(|path| format!("已创建或重命名为 {}", path.display())).unwrap_or_else(|| "已删除".to_owned()));
+                    if let Some(path) = path {
+                        self.status = Some(self.settings_state.translator.t_with(
+                            "explorer.created_or_renamed", &[("path", &path.display().to_string())],
+                        ));
+                    }
                 }
                 Err(error) => { self.status = Some(error); self.explorer_state.explorer_edit = Some((edit, box_)); }
             },

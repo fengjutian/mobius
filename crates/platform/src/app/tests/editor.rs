@@ -24,6 +24,7 @@ fn saving_writes_the_buffer_back_to_the_file() {
     fs::write(&path, "original\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
+    app.settings_state.translator = crate::i18n::Translator::new(crate::i18n::Locale::EnUs);
     app.editor_mut().insert("edited ").unwrap();
     assert!(
         app.status_line().contains('●'),
@@ -37,7 +38,8 @@ fn saving_writes_the_buffer_back_to_the_file() {
         !app.status_line().contains('●'),
         "a saved file must not show as changed"
     );
-    assert!(app.status_line().contains("已保存"));
+    let expected = format!("Saved {}", mobius_workspace::display_path(&path));
+    assert!(app.status_line().contains(&expected));
 }
 
 
@@ -47,6 +49,7 @@ fn saving_refuses_to_overwrite_a_file_that_changed_on_disk() {
     fs::write(&path, "original\n").unwrap();
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
+    app.settings_state.translator = crate::i18n::Translator::new(crate::i18n::Locale::EnUs);
     app.editor_mut().insert("mine ").unwrap();
 
     // Something else writes the file after the editor opened it.
@@ -60,7 +63,7 @@ fn saving_refuses_to_overwrite_a_file_that_changed_on_disk() {
         "somebody else wrote this\n",
         "the outside change must survive"
     );
-    assert!(app.status_line().contains("保存失败"));
+    assert!(app.status_line().contains("Save failed:"));
 }
 
 

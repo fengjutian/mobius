@@ -243,7 +243,7 @@ impl NativeApplication {
             // not on the screen is written to disk, when that is how
             // the person asked for it to be written.
             if self.settings_state.auto_save_mode == auto_save::Mode::OnWindowChange {
-                self.save_the_dirty_ones("窗口失去焦点");
+                self.save_the_dirty_ones("status.window_focus_lost");
             }
         }
         window.request_redraw();

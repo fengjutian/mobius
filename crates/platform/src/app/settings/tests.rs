@@ -418,7 +418,7 @@ fn a_file_behind_the_one_in_front_says_why_it_is_not_formatted() {
     assert_eq!(fs::read_to_string(&behind).unwrap(), "behind\n");
     let said = app.status.clone().expect("the editor says something");
     assert!(
-        said.contains("后面的标签"),
+        said.contains(app.settings_state.translator.t("status.format_inactive_tab")),
         "the editor says why the file is not formatted, got {said}"
     );
 }
