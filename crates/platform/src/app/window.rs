@@ -298,6 +298,8 @@ impl NativeApplication {
         // state the application already has; the others start empty.
         let index = self.windows.len();
         self.windows.push(WindowEntry {
+            #[cfg(windows)]
+            accessibility: Some(self.new_accessibility_adapter(event_loop, &window)),
             id: window.id(),
             handle: Some(window.clone()),
             renderer: Some(renderer),

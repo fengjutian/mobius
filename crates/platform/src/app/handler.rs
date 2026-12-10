@@ -230,6 +230,11 @@ impl ApplicationHandler for NativeApplication {
             return;
         };
 
+        #[cfg(windows)]
+        if let Some(adapter) = self.windows[index].accessibility.as_mut() {
+            adapter.process_event(&window, &event);
+        }
+
         match event {
             WindowEvent::CloseRequested => {
                 self.on_the_window_is_closed(&window, index, event_loop);
@@ -266,6 +271,11 @@ impl ApplicationHandler for NativeApplication {
             }
             WindowEvent::RedrawRequested => {
                 self.on_the_redraw(&window, event_loop);
+                #[cfg(windows)]
+                if let Some(mut adapter) = self.windows[index].accessibility.take() {
+                    adapter.update_if_active(|| self.the_accessibility_tree().uia_update(window.scale_factor()));
+                    self.windows[index].accessibility = Some(adapter);
+                }
             }
             _ => {}
         }

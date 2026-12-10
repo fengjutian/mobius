@@ -646,6 +646,8 @@ impl Default for WindowState {
 
 /// One window of the application.
 struct WindowEntry {
+    #[cfg(windows)]
+    accessibility: Option<accesskit_winit::Adapter>,
     /// The id of the window: the events of the system say which window they
     /// belong to.
     id: WindowId,

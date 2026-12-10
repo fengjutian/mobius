@@ -919,12 +919,16 @@ fn two_windows_keep_their_own_documents() {
     app.front_window = Some(0);
     // A second window is made. It starts empty.
     app.windows.push(WindowEntry {
+        #[cfg(windows)]
+        accessibility: None,
         id: WindowId::dummy(),
         handle: None,
         renderer: None,
         state: WindowState::default(),
     });
     app.windows.push(WindowEntry {
+        #[cfg(windows)]
+        accessibility: None,
         id: WindowId::dummy(),
         handle: None,
         renderer: None,

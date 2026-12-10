@@ -84,6 +84,58 @@ pub struct Node {
 }
 
 impl Node {
+    #[cfg(windows)]
+    pub(crate) fn uia_update(&self, scale: f64) -> accesskit::TreeUpdate {
+        let root = accesskit::NodeId(1);
+        let mut update = accesskit::TreeUpdate {
+            nodes: Vec::new(),
+            tree: Some(accesskit::Tree::new(root)),
+            focus: root,
+        };
+        self.append_uia_node(root, scale, &mut update);
+        update
+    }
+
+    #[cfg(windows)]
+    fn append_uia_node(&self, id: accesskit::NodeId, scale: f64, update: &mut accesskit::TreeUpdate) {
+        use accesskit::Role as Uia;
+        let role = match self.role {
+            Role::Window => Uia::Window,
+            Role::MenuBar => Uia::MenuBar,
+            Role::ToolBar => Uia::Toolbar,
+            Role::Pane | Role::Group => Uia::Group,
+            Role::Tree => Uia::Tree,
+            Role::List => Uia::List,
+            Role::TextEditor => Uia::MultilineTextInput,
+            Role::Text => Uia::Label,
+            Role::StatusBar => Uia::Status,
+        };
+        let mut node = accesskit::Node::new(role);
+        node.set_label(self.name.clone());
+        if let Some(value) = &self.value {
+            node.set_value(value.clone());
+        }
+        if self.role == Role::TextEditor {
+            node.set_read_only();
+        }
+        node.set_bounds(accesskit::Rect::new(
+            f64::from(self.rect.origin.x) * scale,
+            f64::from(self.rect.origin.y) * scale,
+            f64::from(self.rect.max_x()) * scale,
+            f64::from(self.rect.max_y()) * scale,
+        ));
+        if self.focused {
+            update.focus = id;
+        }
+        let children: Vec<_> = self.children.iter().enumerate().map(|(index, child)| {
+            let child_id = accesskit::NodeId((id.0 << 12) | (index as u64 + 1));
+            child.append_uia_node(child_id, scale, update);
+            child_id
+        }).collect();
+        node.set_children(children);
+        update.nodes.push((id, node));
+    }
+
     /// A part with nothing inside it.
     pub fn new(role: Role, name: impl Into<String>, rect: Rect) -> Self {
         Node {

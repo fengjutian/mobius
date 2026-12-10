@@ -120,6 +120,8 @@ public class Win32 {
 '@
 Add-Type -TypeDefinition $sig
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
 
 $previousDpiContext = [Win32]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $scriptIsAware = $previousDpiContext -ne [IntPtr]::Zero
@@ -425,6 +427,20 @@ try {
         $layout = Get-WindowLayout $layoutFile
         $places = Get-Places $layout
         Write-Host "editor window: $handle, scale $($script:Factor)"
+
+        # Read the real Windows provider rather than the layout JSON.
+        $automationWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $editCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Edit)
+        $automationEditor = $null
+        for ($attempt = 0; $attempt -lt 20; $attempt++) {
+            $automationEditor = $automationWindow.FindFirst(
+                [System.Windows.Automation.TreeScope]::Descendants, $editCondition)
+            if ($null -ne $automationEditor) { break }
+            Start-Sleep -Milliseconds 200
+        }
+        Check 'Windows UI Automation exposes the editor' ($null -ne $automationEditor) 'queried the native window provider'
 
         # The strip of the tabs starts where the side bar ends, and the side
         # bar is as wide as the editor says it is.

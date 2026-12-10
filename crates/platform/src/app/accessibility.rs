@@ -14,6 +14,18 @@
 use super::*;
 
 impl NativeApplication {
+    #[cfg(windows)]
+    pub(crate) fn new_accessibility_adapter(
+        &self,
+        event_loop: &ActiveEventLoop,
+        window: &Arc<Window>,
+    ) -> accesskit_winit::Adapter {
+        accesskit_winit::Adapter::with_direct_handlers(
+            event_loop, window, AccessibilityActivation(window.clone()),
+            AccessibilityReadOnly, AccessibilityReadOnly,
+        )
+    }
+
     /// The window as a tree of parts.
     pub fn the_accessibility_tree(&self) -> accessibility::Node {
         let scale_factor = self
@@ -147,4 +159,28 @@ impl NativeApplication {
             text.lines().count()
         ));
     }
+}
+
+#[cfg(windows)]
+struct AccessibilityActivation(Arc<Window>);
+
+#[cfg(windows)]
+impl accesskit::ActivationHandler for AccessibilityActivation {
+    fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        self.0.request_redraw();
+        None
+    }
+}
+
+#[cfg(windows)]
+struct AccessibilityReadOnly;
+
+#[cfg(windows)]
+impl accesskit::ActionHandler for AccessibilityReadOnly {
+    fn do_action(&mut self, _request: accesskit::ActionRequest) {}
+}
+
+#[cfg(windows)]
+impl accesskit::DeactivationHandler for AccessibilityReadOnly {
+    fn deactivate_accessibility(&mut self) {}
 }
