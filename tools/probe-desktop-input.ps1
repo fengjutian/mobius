@@ -37,7 +37,7 @@ using System.Runtime.InteropServices;
 public class Desk {
   public delegate IntPtr WndProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
 
-  [StructLayout(LayoutKind.Sequential)]
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   public struct WNDCLASS {
     public uint style;
     public IntPtr lpfnWndProc;
@@ -57,7 +57,8 @@ public class Desk {
   [StructLayout(LayoutKind.Sequential)]
   public struct POINT { public int X, Y; }
 
-  [DllImport("user32.dll", SetLastError = true)] public static extern ushort RegisterClass(ref WNDCLASS c);
+  [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  public static extern ushort RegisterClass(ref WNDCLASS c);
   [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
   public static extern IntPtr CreateWindowEx(uint ex, string cls, string title, uint style,
     int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
@@ -71,8 +72,34 @@ public class Desk {
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern IntPtr DefWindowProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  public static extern IntPtr DefWindowProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("kernel32.dll")] public static extern IntPtr GetModuleHandle(IntPtr name);
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MSG {
+    public IntPtr hwnd;
+    public uint message;
+    public UIntPtr wParam;
+    public IntPtr lParam;
+    public uint time;
+    public POINT pt;
+    public uint lPrivate;
+  }
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  private static extern bool PeekMessage(out MSG msg, IntPtr hwnd, uint min, uint max, uint remove);
+  [DllImport("user32.dll")] private static extern bool TranslateMessage(ref MSG msg);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  private static extern IntPtr DispatchMessage(ref MSG msg);
+
+  public static void PumpMessages() {
+    MSG msg;
+    while (PeekMessage(out msg, IntPtr.Zero, 0, 0, 1)) {
+      TranslateMessage(ref msg);
+      DispatchMessage(ref msg);
+    }
+  }
 
   // The window procedure has to stay alive: a delegate that is collected
   // while the window is still there takes the window down with it.
@@ -105,7 +132,10 @@ $class.lpfnWndProc = [System.Runtime.InteropServices.Marshal]::GetFunctionPointe
 $class.hInstance = $instance
 $class.hbrBackground = [IntPtr](16 + 1)   # COLOR_BTNFACE + 1
 $class.lpszClassName = 'CodeWeaverDeskProbe'
-[Desk]::RegisterClass([ref]$class) | Out-Null
+if ([Desk]::RegisterClass([ref]$class) -eq 0) {
+    $code = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    throw "the probe window class could not be registered (Win32 error $code)"
+}
 
 $window = [Desk]::CreateWindowEx(
     0,
@@ -115,7 +145,8 @@ $window = [Desk]::CreateWindowEx(
     100, 100, 400, 300,
     [IntPtr]::Zero, [IntPtr]::Zero, $instance, [IntPtr]::Zero)
 if ($window -eq [IntPtr]::Zero) {
-    throw 'the probe window could not be made'
+    $code = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    throw "the probe window could not be made (Win32 error $code)"
 }
 [Desk]::ShowWindow($window, $SW_SHOW) | Out-Null
 Start-Sleep -Milliseconds 800
@@ -143,6 +174,7 @@ Start-Sleep -Milliseconds 400
 Start-Sleep -Milliseconds 120
 [Desk]::mouse_event($MOUSEEVENTF_LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
 Start-Sleep -Milliseconds 800
+[Desk]::PumpMessages()
 $mouse = [Desk]::Clicked
 Write-Output "the mouse reaches the window: $mouse"
 
@@ -150,6 +182,7 @@ Write-Output "the mouse reaches the window: $mouse"
 Start-Sleep -Milliseconds 120
 [Desk]::keybd_event([byte][char]'A', 0, $KEYEVENTF_KEYUP, [UIntPtr]::Zero)
 Start-Sleep -Milliseconds 800
+[Desk]::PumpMessages()
 $keyboard = [Desk]::Typed
 Write-Output "the keyboard reaches the window: $keyboard"
 

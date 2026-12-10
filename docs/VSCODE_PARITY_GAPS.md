@@ -188,7 +188,7 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 | # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|
 | K-1 | **F8 键位与 VS Code 相反** | 上一批把「单步跳过」放在 F8。VS Code 的单步跳过是 **F10**；**F8 是「跳到下一个问题」** | ✅ 「单步跳过」改到 **F10**，F8 让给 K-2。调试的单步键现在与 VS Code 一致：F5 开始也是继续、F10 跳过、F11 进去、Shift+F11 出来、Shift+F5 结束 | `vs/workbench/contrib/debug/browser/debugCommands.ts:504` |
-| K-2 | **没有「跳到下一个/上一个问题」** | 命令表里没有这一对命令；问题面板能看见问题，却没法从一个跳到下一个 | ✅ **F8 / Shift+F8** 在当前文件的问题之间走：光标落在问题的那一段上（那一段被选中），状态栏说跳到了第几行。诊断的行/列用 `services/lsp.rs` 的 `offset_of` 换算成字节偏移。**不回绕**：走到头就没有了，编辑器把实情说出来，不假装跳了 | `vs/editor/contrib/gotoError/browser/gotoError.ts:249` |
+| K-2 | **没有「跳到下一个/上一个问题」** | 命令表里没有这一对命令；问题面板能看见问题，却没法从一个跳到下一个 | ✅ **F8 / Shift+F8** 在当前文件的问题之间走：光标落在问题的那一段上（那一段被选中），状态栏说跳到了第几行。诊断的行/列用 `services/language_services.rs` 的 `offset_of` 换算成字节偏移。**不回绕**：走到头就没有了，编辑器把实情说出来，不假装跳了 | `vs/editor/contrib/gotoError/browser/gotoError.ts:249` |
 | K-3 | **快速修复没有键** | `editor.quickFix` 是一条**无键**命令，只在命令面板和右键菜单里 | ✅ **Ctrl+.**（VS Code 的 `editor.action.quickFix` 用的就是这个键） | `vs/editor/contrib/codeAction/browser/codeActionCommands.ts:80` |
 | K-4 | **重构与快速修复混在一起** | `editor.quickFix` 与 `editor.codeAction` 问的是同一样东西：三种类（quickfix / refactor / source）一次全问，列出来的单子里得自己找 | ✅ 拆开：**Ctrl+.** 只问 `quickfix`（把这一行修好），**Ctrl+Shift+R** 只问 `refactor`（把周围的代码改掉）；Alt+Enter 仍旧是三类全列出来 | `codeActionCommands.ts:142` |
 | K-5 | **不能删掉一个词** | 命令表里没有这一对命令；写错半个词只能按方向键一个字一个字地退 | ✅ **Ctrl+Backspace** 删掉光标左边那个词（连着它后面的空白），**Ctrl+Delete** 删掉右边那个。空白怎么处理照 VS Code 的启发式（`cursorWordOperations.ts:413`）：光标左边紧挨着**两个以上**空白时只删空白，词留在原地；只有一个空白时它不够吃，空白跟词一起走 | `vs/editor/contrib/wordOperations/browser/wordOperations.ts:423` |
@@ -1076,7 +1076,7 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
   快速打开的 `>`/`:` 前缀**也已经补上了**，见上面「快速打开的前缀」。
 - **扩展的贡献点**：`crates/extensions/src/manifest.rs` 现在读 commands / views / menus /
   themes / languages / snippets / grammars **和** keybindings / configuration / debuggers /
-  taskDefinitions；编辑器那一侧在 `crates/platform/src/services/extension_host.rs`
+  taskDefinitions；编辑器那一侧在 `crates/platform/src/services/extension_services.rs`
   （`keybindings_of` / `settings_of` / `debuggers_of` / `task_definitions_of`）。
   见上面「扩展：键位、设置、调试器与任务类型」。
 - **角上的消息与通知中心**：**已经补上了**（`crates/platform/src/ui/toast.rs`

@@ -2,7 +2,7 @@
 
 - 状态：已接受
 - 日期：2026-12-05
-- 适用范围：`editor/crates/platform`（`services/logging.rs`、`services/devlog.rs`）、`editor/crates/app`
+- 适用范围：`editor/crates/platform`（`services/logging_services.rs`、`services/logging_services.rs`）、`editor/crates/app`
 
 ## 背景
 

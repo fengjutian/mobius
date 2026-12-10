@@ -24,11 +24,11 @@
 | `crates/extensions/src/store.rs` | 记住哪些扩展是关着的、哪些扩展是从哪个市场来的 |
 | `crates/extension-host/src/protocol.rs` | 编辑器和 host 之间说的话（JSON-RPC） |
 | `crates/extension-host/src/session.rs` | 一个 host 一个扩展：那次对话 |
-| `crates/platform/src/services/extension_host.rs` | 哪些命令属于哪个扩展、哪些能做 |
-| `crates/platform/src/services/extension_contrib.rs` | 扩展加进来的东西：主题、语言、片段、语法 |
-| `crates/platform/src/services/extension_process.rs` | 扩展起的进程，编辑器攥着句柄 |
-| `crates/platform/src/services/extension_icons.rs` | 扩展带来的图标：PNG 和 SVG |
-| `crates/platform/src/services/extension_net.rs` | 网络的回答回到那个 host 那里 |
+| `crates/platform/src/services/extension_services.rs` | 哪些命令属于哪个扩展、哪些能做 |
+| `crates/platform/src/services/extension_services.rs` | 扩展加进来的东西：主题、语言、片段、语法 |
+| `crates/platform/src/services/extension_services.rs` | 扩展起的进程，编辑器攥着句柄 |
+| `crates/platform/src/services/extension_services.rs` | 扩展带来的图标：PNG 和 SVG |
+| `crates/platform/src/services/extension_services.rs` | 网络的回答回到那个 host 那里 |
 | `schemas/extension.schema.json` | 清单的 JSON Schema（draft 2020-12） |
 | `crates/extensions/tests/freeze.rs` | 把这份契约钉住的检查 |
 | `crates/extensions/tests/registry.rs` | 市场的检查 |
