@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn english_sidebar_localizes_titles_actions_and_empty_rows() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.settings_state.translator = crate::i18n::Translator::new(crate::i18n::Locale::EnUs);
+    let panel = Rect::new(48.0, 28.0, 320.0, 500.0);
+    for (activity, title, action, row) in [
+        (Activity::Search, "Search", "Replace", "Open Folder to Search"),
+        (Activity::Debug, "Debug", "Start", "Start Debugging…"),
+        (Activity::Extensions, "Extensions", "Marketplace", "Browse Extension Marketplace…"),
+    ] {
+        app.layout_state.sidebar.section = Section::Builtin(activity);
+        assert_eq!(app.sidebar_title(), title);
+        assert_eq!(app.the_actions_of_the_title_bar()[0].title, action);
+        assert_eq!(app.sidebar_rows(panel)[0].title, row);
+    }
+}
+
+#[test]
 fn workbench_focus_follows_the_keyboard_between_editor_and_explorer() {
     let mut app = app_with_search("workbench-focus");
     app.search_state.search = None;

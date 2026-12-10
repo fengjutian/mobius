@@ -461,6 +461,7 @@ fn an_extension_that_is_switched_off_is_not_told_to_the_host_any_more() {
 fn an_empty_extensions_section_says_where_to_put_one() {
     let directory = scratch_dir("extensions-empty-section");
     let mut app = NativeApplication::new(None).expect("the application starts");
+    app.settings_state.translator = crate::i18n::Translator::new(crate::i18n::Locale::ZhCn);
     app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
     app.load_extensions_from(Vec::new());
     app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
@@ -1418,6 +1419,7 @@ fn the_rows_of_a_view_are_thrown_away_when_the_host_is_started_again() {
 #[test]
 fn the_extensions_section_says_that_an_extension_brings_a_view() {
     let mut app = an_editor_with_a_view("extension-view-listed", true);
+    app.settings_state.translator = crate::i18n::Translator::new(crate::i18n::Locale::ZhCn);
     app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
 
     let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));

@@ -1474,7 +1474,7 @@ fn the_extensions_section_lists_what_is_installed() {
     app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
     let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].title, "浏览扩展市场…");
+    assert_eq!(rows[0].title, app.settings_state.translator.t("command.extension.market"));
     assert_eq!(rows[1].title, "One");
     assert!(rows[1].detail.contains("1.0.0"), "got {}", rows[1].detail);
     assert!(rows[1].detail.contains("开着"), "got {}", rows[1].detail);
