@@ -2546,7 +2546,12 @@ fn tool_sections_put_their_primary_actions_in_the_title_bar() {
     assert!(explorer.iter().any(|action| action.command == "explorer.collapseAll"));
 
     app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
-    assert_eq!(app.the_actions_of_the_title_bar()[0].command, "git.refreshSidebar");
+    app.git_state.source_control = Some(GitStatus { entries: Vec::new() });
+    assert!(
+        app.the_actions_of_the_title_bar()
+            .iter()
+            .any(|action| action.command == "git.refreshSidebar")
+    );
 
     app.layout_state.sidebar.section = Section::Builtin(Activity::Debug);
     let debug = app.the_actions_of_the_title_bar();

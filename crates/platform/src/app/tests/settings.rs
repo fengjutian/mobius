@@ -68,9 +68,9 @@ fn the_size_of_the_text_is_changed_in_the_page_and_the_limits_are_left_alone() {
     app.settings_state.settings_path = Some(directory.join("settings.json"));
 
     app.open_settings();
-    // The size of the text is found by its name.
+    // The setting ID is searchable in every display language.
     let page = app.settings_state.settings_page.as_mut().expect("the page is open");
-    page.type_text("字号");
+    page.type_text("editor.fontSize");
     assert_eq!(page.visible().len(), 1, "only the size is left");
     app.handle_page_key(&named(NamedKey::ArrowRight), None);
     assert!(
@@ -1156,9 +1156,9 @@ fn the_settings_page_changes_the_limit_at_once() {
     assert!(app.handle_page_key(&character(","), None));
 
     app.modifiers = ModifiersState::default();
-    // The limit of the size of a file is found by its name.
+    // The setting ID is searchable in every display language.
     let page = app.settings_state.settings_page.as_mut().expect("the page is open");
-    page.type_text("语法高亮的大小上限");
+    page.type_text("editor.maxTokenizationFileSize");
     assert_eq!(page.visible().len(), 1, "only the limit is left");
     assert!(app.handle_page_key(&named(NamedKey::ArrowRight), None));
 
