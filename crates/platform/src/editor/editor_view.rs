@@ -309,6 +309,9 @@ impl EditorView {
         height: f32,
         measurer: &mut dyn TextMeasurer,
     ) {
+        let line_height = self.zoom.line_height();
+        let lines = ((height / line_height).floor() as usize).max(1);
+        self.view.first_line = self.view.first_line.min(buffer.line_count().saturating_sub(lines));
         let built = Built {
             hints_revision: self.hints_revision,
             lenses_revision: self.lenses_revision,
@@ -328,8 +331,6 @@ impl EditorView {
         {
             self.caret_positions.clear();
         }
-        let line_height = self.zoom.line_height();
-        let lines = ((height / line_height).floor() as usize).max(1);
         let hints = if self.hints_version == Some(buffer.version()) { self.inline_hints.as_slice() } else { &[] };
         // The lenses of the server take rows of their own, above the lines
         // they belong to.
@@ -409,8 +410,9 @@ impl EditorView {
     }
 
     /// Scrolls the body by a number of logical lines.
-    pub fn scroll(&mut self, lines: isize, total_lines: usize) {
-        self.view.scroll_lines(lines, total_lines);
+    pub fn scroll(&mut self, lines: isize, total_lines: usize, visible_lines: usize) {
+        let last = total_lines.saturating_sub(visible_lines.max(1));
+        self.view.first_line = self.view.first_line.saturating_add_signed(lines).min(last);
     }
 
     /// Moves the caret one visual line up or down.

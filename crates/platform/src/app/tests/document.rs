@@ -32,9 +32,10 @@ fn an_application_without_a_file_starts_on_an_empty_document() {
 #[test]
 fn the_body_never_scrolls_past_the_end_of_the_document() {
     let mut app = app_with_body("one\ntwo\n");
-    app.scroll_body_by_wheel(-100.0);
-    // The document has three lines, the last one empty.
-    assert_eq!(app.view().view.first_line, 2);
+    app.scroll_body_by_wheel(-100.0, 2);
+    assert_eq!(app.view().view.first_line, 1);
+    app.scroll_body_by_wheel(-100.0, 10);
+    assert_eq!(app.view().view.first_line, 0);
 }
 
 

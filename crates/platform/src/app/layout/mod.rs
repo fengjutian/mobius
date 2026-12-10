@@ -167,7 +167,11 @@ impl NativeApplication {
         let Some(drag) = self.layout_state.minimap_drag else {
             return;
         };
-        let Some(strip) = layout.columns.get(drag.column).and_then(|place| place.minimap) else {
+        let Some(place) = layout.columns.get(drag.column) else {
+            self.layout_state.minimap_drag = None;
+            return;
+        };
+        let Some(strip) = place.minimap else {
             self.layout_state.minimap_drag = None;
             return;
         };
@@ -176,9 +180,10 @@ impl NativeApplication {
             return;
         }
         let pane = &mut self.panes[drag.tab];
+        let visible = ((place.body.size.height / pane.view.zoom().line_height()).floor() as usize).max(1);
         let map = pane.view.minimap(pane.editor.buffer());
         let delta = ((y - drag.start_y) / map.geometry(strip).line_height).round() as isize;
-        let last = map.len().saturating_sub(1);
+        let last = map.len().saturating_sub(visible);
         pane.view.view.first_line = drag.first_line.saturating_add_signed(delta).min(last);
     }
 

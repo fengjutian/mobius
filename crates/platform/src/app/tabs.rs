@@ -1039,12 +1039,6 @@ impl NativeApplication {
         true
     }
 
-    /// Scrolls the body by a number of lines.
-    pub(crate) fn scroll_body(&mut self, lines: isize) {
-        let total_lines = self.panes[front_tab(&self.groups)].editor.buffer().line_count();
-        self.panes[front_tab(&self.groups)].view.scroll(lines, total_lines);
-    }
-
     /// The name of a language, for the status bar.
     ///
     /// It is the name of a language of the editor, or the name an extension

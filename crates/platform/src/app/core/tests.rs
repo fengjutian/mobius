@@ -7,11 +7,11 @@ fn the_wheel_turned_towards_the_user_scrolls_down() {
     // The wheel reports a negative delta when it is turned towards the
     // user.
     let lines = app.vertical_wheel_lines(MouseScrollDelta::LineDelta(0.0, -1.0), 1.0);
-    app.scroll_body_by_wheel(lines);
+    app.scroll_body_by_wheel(lines, 2);
     assert_eq!(app.view().view.first_line, 3);
-    app.scroll_body_by_wheel(0.5);
+    app.scroll_body_by_wheel(0.5, 2);
     assert_eq!(app.view().view.first_line, 3);
-    app.scroll_body_by_wheel(1.5);
+    app.scroll_body_by_wheel(1.5, 2);
     assert_eq!(app.view().view.first_line, 1);
 }
 

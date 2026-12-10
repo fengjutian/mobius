@@ -524,7 +524,8 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         }
         let lines = self.vertical_wheel_lines(delta, window.scale_factor());
         if lines != 0.0 {
-            self.scroll_body_by_wheel(lines);
+            let visible_lines = self.visible_lines(window.scale_factor());
+            self.scroll_body_by_wheel(lines, visible_lines);
             window.request_redraw();
         }
     }

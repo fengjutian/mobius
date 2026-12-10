@@ -356,7 +356,7 @@ impl NativeApplication {
         let Some(line) = map.line_at(point.y, minimap) else {
             return;
         };
-        let first = line.saturating_sub(visible / 2).min(total.saturating_sub(1));
+        let first = line.saturating_sub(visible / 2).min(total.saturating_sub(visible));
         pane.view.view.first_line = first;
     }
 
@@ -1129,7 +1129,8 @@ impl NativeApplication {
             }
         }
         let total_lines = self.panes[front_tab(&self.groups)].editor.buffer().line_count();
-        self.panes[front_tab(&self.groups)].view.scroll(delta, total_lines);
+        let visible_lines = self.visible_lines(scale_factor);
+        self.panes[front_tab(&self.groups)].view.scroll(delta, total_lines, visible_lines);
         self.rebuild_layout(scale_factor);
         let pane = &mut self.panes[front_tab(&self.groups)];
         pane.view.move_vertical(&mut pane.editor, delta);
@@ -1139,12 +1140,13 @@ impl NativeApplication {
     ///
     /// A positive delta means the wheel was turned away from the user, which
     /// shows the text above.
-    pub(crate) fn scroll_body_by_wheel(&mut self, delta: f32) {
+    pub(crate) fn scroll_body_by_wheel(&mut self, delta: f32, visible_lines: usize) {
         let accumulated = self.wheel_remainder + delta;
         let lines = accumulated.trunc();
         self.wheel_remainder = accumulated - lines;
         if lines != 0.0 {
-            self.scroll_body(-(lines as isize));
+            let pane = &mut self.panes[front_tab(&self.groups)];
+            pane.view.scroll(-(lines as isize), pane.editor.buffer().line_count(), visible_lines);
         }
     }
 
