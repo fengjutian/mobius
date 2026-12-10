@@ -981,7 +981,7 @@ pub(crate) mod sidebar {
     /// A button that does not fit is **left out**: a button that is drawn half is
     /// a button that cannot be pressed.
     pub fn title_buttons(
-        _panel: Rect,
+        panel: Rect,
         title: &str,
         actions: &[TitleAction],
         measurer: &mut dyn TextMeasurer,
@@ -1541,7 +1541,7 @@ pub(crate) mod sidebar {
     #[allow(clippy::too_many_arguments)]
     fn draw_row_title(
         scene: &mut FrameScene,
-        panel: Rect,
+        _panel: Rect,
         row: &Row,
         name_x: f32,
         field: Rect,
@@ -1934,6 +1934,39 @@ pub(crate) mod sidebar {
             let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
 
             assert_eq!(rows[1].detail, "");
+        }
+
+        #[test]
+        fn a_narrow_row_keeps_its_title_out_of_its_detail() {
+            let narrow = Rect::new(48.0, 0.0, 96.0, ROW_HEIGHT);
+            let rows = list_rows(narrow, vec![Row::text("language server diagnostics", "many problems found")]);
+            let mut scene = FrameScene::default();
+            let mut measurer = MonospaceMeasurer::new(8.0);
+
+            draw_rows(
+                &mut scene,
+                Rect::new(0.0, 0.0, 800.0, 600.0),
+                narrow,
+                &rows,
+                None,
+                false,
+                None,
+                &mut measurer,
+                &theme(),
+            );
+
+            let title = scene.glyph_runs.iter()
+                .find(|run| run.text == "language server diagnostics")
+                .map(|run| run.bounds);
+            let detail = scene.glyph_runs.iter()
+                .find(|run| run.text == "many problems found")
+                .expect("the detail is drawn").bounds;
+            assert!(
+                title.is_none_or(|title| title.max_x() <= detail.origin.x),
+                "the title is clipped before the detail begins"
+            );
+            assert!(detail.origin.x >= narrow.origin.x + PADDING);
+            assert!(detail.max_x() <= narrow.max_x() - PADDING);
         }
 
         #[test]

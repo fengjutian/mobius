@@ -22,6 +22,7 @@ impl NativeApplication {
     /// that is on screen. The sections of the editor have none: an extension
     /// does not put buttons on them yet.
     pub(crate) fn the_actions_of_the_title_bar(&self) -> Vec<sidebar::TitleAction> {
+        let translator = &self.settings_state.translator;
         match &self.layout_state.sidebar.section {
             Section::Builtin(Activity::Files) if self.explorer_state.tree.is_none() => Vec::new(),
             Section::Builtin(Activity::Files) => vec![
@@ -39,7 +40,7 @@ impl NativeApplication {
                 sidebar::TitleAction { title: "删除".to_owned(), command: "explorer.delete".to_owned() },
             ],
             Section::Builtin(Activity::Search) => vec![sidebar::TitleAction {
-                title: "替换".to_owned(),
+                title: translator.t("panel.sidebar.replace").to_owned(),
                 command: "search.replaceInFiles".to_owned(),
             }],
             Section::Builtin(Activity::SourceControl) if self.git_state.source_control.is_none() => Vec::new(),
@@ -63,33 +64,33 @@ impl NativeApplication {
             ],
             Section::Builtin(Activity::Debug) => vec![
                 sidebar::TitleAction {
-                    title: "开始".to_owned(),
+                    title: translator.t("panel.sidebar.start").to_owned(),
                     command: "debug.start".to_owned(),
                 },
                 sidebar::TitleAction {
-                    title: "停止".to_owned(),
+                    title: translator.t("panel.sidebar.stop").to_owned(),
                     command: "debug.stop".to_owned(),
                 },
                 sidebar::TitleAction {
-                    title: "控制台".to_owned(),
+                    title: translator.t("panel.sidebar.console").to_owned(),
                     command: "debug.console".to_owned(),
                 },
                 sidebar::TitleAction {
-                    title: "重新开始".to_owned(),
+                    title: translator.t("panel.sidebar.restart").to_owned(),
                     command: "debug.restart".to_owned(),
                 },
             ],
             Section::Builtin(Activity::Extensions) => vec![
                 sidebar::TitleAction {
-                    title: "市场".to_owned(),
+                    title: translator.t("panel.sidebar.market").to_owned(),
                     command: "extension.market".to_owned(),
                 },
                 sidebar::TitleAction {
-                    title: "安装".to_owned(),
+                    title: translator.t("panel.sidebar.install").to_owned(),
                     command: "extension.install".to_owned(),
                 },
                 sidebar::TitleAction {
-                    title: "重载".to_owned(),
+                    title: translator.t("panel.sidebar.reload").to_owned(),
                     command: "extension.reload".to_owned(),
                 },
             ],
@@ -406,6 +407,7 @@ panel,
     /// The files that were found are groups: a group is a file, and the rows
     /// under it are the places in it.
     pub(crate) fn rows_of_the_search(&self, panel: Rect) -> Vec<SideBarRow> {
+        let translator = &self.settings_state.translator;
         // The boxes of the search stand at the top of the side bar:
         // the places that were found are the rows under them.
         let panel = match self.search_state.search.as_ref() {
@@ -435,13 +437,13 @@ panel,
         }
         if self.search_state.search.is_none() && self.search_state.search_hits.is_empty() {
             if self.the_roots_to_search().is_empty() {
-                let mut row = sidebar::Row::text("打开文件夹以搜索", "");
+                let mut row = sidebar::Row::text(translator.t("panel.sidebar.open_search"), "");
                 row.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
                 return sidebar::list_rows(panel, vec![row]);
             }
             return sidebar::list_rows(panel, vec![sidebar::Row {
-                title: "搜索整个工程…".to_owned(),
-                detail: "点击输入搜索内容".to_owned(),
+                title: translator.t("panel.sidebar.search_project").to_owned(),
+                detail: translator.t("panel.sidebar.search_hint").to_owned(),
                 depth: 0,
                 directory: false,
                 expanded: false,
@@ -568,7 +570,7 @@ panel,
             title: self.debug_state.debug
                 .as_ref()
                 .map(|debug| debug.state.text())
-                .unwrap_or("开始调试…")
+                .unwrap_or_else(|| self.settings_state.translator.t("panel.sidebar.debug_empty"))
                 .to_owned(),
             detail: "F5".to_owned(),
             depth: 0,
@@ -739,14 +741,16 @@ panel,
     pub(crate) fn rows_of_the_extensions(&self, panel: Rect) -> Vec<SideBarRow> {
         // The market is how an extension is found, so it is the first
         // row: it is there even when nothing is installed yet.
-        let mut market = sidebar::Row::text("浏览扩展市场…", "");
+        let translator = &self.settings_state.translator;
+        let mut market = sidebar::Row::text(translator.t("command.extension.market"), "");
         market.action = SideBarAction::RunCommand("extension.market".to_owned());
         if self.extensions_state.extensions.is_empty() {
             let detail = match self.extensions_state.extension_errors.first() {
                 Some(error) => error.clone(),
-                None => format!("把扩展放进 {}", self.extension_folder_hint()),
+                None => translator.t("panel.sidebar.extension_folder")
+                    .replace("{path}", &self.extension_folder_hint()),
             };
-            let mut install = sidebar::Row::text("安装扩展…", "");
+            let mut install = sidebar::Row::text(translator.t("command.extension.install"), "");
             install.action = SideBarAction::RunCommand("extension.install".to_owned());
             return sidebar::list_rows(
                 panel,

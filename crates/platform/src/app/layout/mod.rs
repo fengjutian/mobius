@@ -575,8 +575,19 @@ impl NativeApplication {
     pub(crate) fn sidebar_title(&self) -> String {
         match (self.session_state.open_workspace.as_ref(), &self.layout_state.sidebar.section) {
             (Some(workspace), Section::Builtin(Activity::Files)) => workspace.name.clone(),
-            (_, Section::Builtin(Activity::Files)) => self.settings_state.translator.t("panel.activity.files").to_owned(),
-            _ => self.layout_state.sidebar.section.label().to_owned(),
+            (_, Section::Builtin(activity)) => {
+                let key = match activity {
+                    Activity::Files => "panel.activity.files",
+                    Activity::Search => "panel.activity.search",
+                    Activity::SourceControl => "panel.activity.source_control",
+                    Activity::Debug => "panel.activity.debug",
+                    Activity::Extensions => "panel.activity.extensions",
+                    Activity::Problems => "panel.activity.problems",
+                    Activity::Agent => "panel.activity.agent",
+                };
+                self.settings_state.translator.t(key).to_owned()
+            }
+            (_, section) => section.label().to_owned(),
         }
     }
 
