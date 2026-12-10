@@ -179,7 +179,7 @@ Ollama 的同一个服务，权重在本机时叫 `qwen2.5-coder:7b`，在它的
 时间），所以工程改了不用手动删这个文件。判断「这份缓存还有没有用」看两样：
 根目录一样、后端的向量维度一样。工程换了或者换模型了，整份重建。
 
-落点：`editor/crates/platform/src/app/language.rs` 的 `the_path_of_the_semantic_index()` /
+落点：`editor/crates/platform/src/app/language/mod.rs` 的 `the_path_of_the_semantic_index()` /
 `the_semantic_index_of()` / `start_the_semantic_index()` /
 `the_roots_of_the_project()`，
 `editor/crates/platform/src/ui/search.rs` 的 `SharedSemanticIndex`

@@ -163,12 +163,12 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 
 | # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|
-| I-1 | **调试没有「继续」** | `crates/dap/src/lib.rs:712` 有 `continue_()`，platform 零调用；F8 键是「结束调试」 | ✅ **F5 是开始也是继续**：程序停在断点上时按 F5 就是让它接着跑（`app/debug.rs:1105` `continue_debug`）。**单步搬进命令表**：F8 跳过 / F11 进去 / Shift+F11 出来 / Shift+F5 结束；调试器里写死的那几个键删掉了——命令表才是认它们的地方，改键才改得动 | `vs/workbench/contrib/debug/browser/debugService.ts` |
+| I-1 | **调试没有「继续」** | `crates/dap/src/lib.rs:712` 有 `continue_()`，platform 零调用；F8 键是「结束调试」 | ✅ **F5 是开始也是继续**：程序停在断点上时按 F5 就是让它接着跑（`app/debug/mod.rs:1105` `continue_debug`）。**单步搬进命令表**：F8 跳过 / F11 进去 / Shift+F11 出来 / Shift+F5 结束；调试器里写死的那几个键删掉了——命令表才是认它们的地方，改键才改得动 | `vs/workbench/contrib/debug/browser/debugService.ts` |
 | I-2 | **编辑区右键无菜单** | 原来只给标签页与资源管理器开右键菜单 | ✅ 编辑区里按右键浮出菜单（`crates/platform/src/ui/editor_menu.rs`）：剪切 / 复制 / 粘贴 / 全选 / 格式化文档 / 切换行注释 / 转到定义 / 查找所有引用 / 重命名 / 快速修复 / 重构 / 打开方式。菜单只给命令的名字，命令照常用命令表跑；`↑`/`↓` 走，`Enter` 跑，`Esc` 关 | `vs/editor/contrib/contextmenu/browser/contextmenuController.ts` |
 | I-3 | **Ctrl+Enter / Ctrl+Shift+Enter 插行没有** | `Enter` 只做自动缩进，两个组合键没人认 | ✅ 两个键都通。**语义照 VS Code 的 `lineInsertAfter` / `lineInsertBefore`**（`vscode-main/src/vs/editor/common/cursor/cursorTypeEditOperations.ts:690`）：在**行尾**按回车，文字**不被切开**，新行是空的、只有照抄过来的缩进；上面插行时缩进抄的是**上面那一行**的，最上面一行没有上面可以抄，光标就不动。`editor-core` 里三个方法：`insert_line_below`（`lib.rs:383`）/ `insert_line_above`（`lib.rs:402`）/ `add_cursors_at_the_line_ends`（`lib.rs:718`） | `vs/editor/contrib/linesOperations/browser/linesOperations.ts:683` |
 | I-4 | **键位与 VS Code 撞车** | Ctrl+Shift+L=排序行、Ctrl+Shift+M=Agent 面板、Ctrl+Shift+U=运行命令、Ctrl+Shift+T=终端、**没有 Ctrl+G** | ✅ **VS Code 的键优先**：Ctrl+Shift+L=在每行末尾加光标（排序行让位到命令面板）、Ctrl+Shift+M=问题面板、Ctrl+Shift+U=输出面板、Ctrl+Shift+T=恢复关闭的标签页、终端=**Ctrl+`**、**Ctrl+G=转到行**。本编辑器自己的功能让位：Agent 面板挪到 Ctrl+Shift+Y，运行命令框（VS Code 也没有键）只留在命令面板里 | VS Code 默认键位（`vs/workbench/browser/parts/...` 的 keybindings 贡献点） |
 | I-5 | **鼠标手势缺** | Alt+单击加光标本来就有；没有 Shift+Alt 拖拽列选、Ctrl+滚轮缩放、中键粘贴 | ✅ 三样都补上：**Shift+Alt 拖**是列选（框里的每一行取同样的几列，`app/editing.rs:1835`）、**Ctrl+滚轮**在正文上缩放字号（缩放的是人的字号，状态栏说清楚）、**中键**把剪贴板贴到**指针指着的地方**，不是光标那里（`app/editing.rs:2134`） | `vs/editor/browser/...`（列选与滚轮缩放） |
-| I-6 | **悬停提示不自动弹** | `request_hover` 只有一个调用点（键盘） | ✅ **指针停在文字上不动**，编辑器就去问服务器指针下面是什么（`app/language.rs:1412`），提示画在**指针**那里；键盘问的那个仍画在光标旁。问过的地方不再问第二次 | `vs/editor/contrib/hover/browser/hoverController.ts` |
+| I-6 | **悬停提示不自动弹** | `request_hover` 只有一个调用点（键盘） | ✅ **指针停在文字上不动**，编辑器就去问服务器指针下面是什么（`app/language/mod.rs:1412`），提示画在**指针**那里；键盘问的那个仍画在光标旁。问过的地方不再问第二次 | `vs/editor/contrib/hover/browser/hoverController.ts` |
 | I-7 | **没有「打开最近」** | 最近打开的文件只用来给快速打开排序 | ✅ File 菜单里多一条「**打开最近…**」：一份浮在正文上的名单（`crates/platform/src/ui/list_box.rs`），按打开的先后排，`↑`/`↓` 挑，`Enter` 打开，`Esc` 关 | VS Code 的 File 菜单 → Open Recent |
 | I-8 | **没有「以其他编码重新打开」** | 只有全局的 `files.encoding` 设置，改了会影响所有文件 | ✅ File 菜单里多一条「**以其他编码重新打开…**」：列出所有编码，挑一个就按它把**这一个文件**重读一遍（`app/panels.rs:317` → `workspace` 的 `open_with`）；**全局设置不动**——这一次的读法只是这一个文件的 | `vs/workbench/services/textfile/common/encoding.ts` |
 
@@ -273,7 +273,7 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 | O-4 | **没有「把键盘交给某一栏」** | 窗口分成几栏以后，键盘回不去 | ✅ 新命令 **Ctrl+1** 把键盘交给**第一栏**（`workbench.action.focusFirstEditorGroup`；VS Code 这版的 Ctrl+2～Ctrl+9 没有键） | `vs/workbench/browser/parts/editor/editorActions.ts:299` |
 
 > 顺带修的四处（不做就会自相矛盾）：
-> ① **符号面板自己的快捷键也改了**。面板在 [app/search.rs](../crates/platform/src/app/search.rs)
+> ① **符号面板自己的快捷键也改了**。面板在 [app/search/mod.rs](../crates/platform/src/app/search/mod.rs)
 > 的 `handle_symbol_panel_key` 里自己认 Ctrl+Shift+O；不改的话，Ctrl+Shift+O 会先
 > 被面板拿走，「文档大纲」就永远轮不到。改成 Ctrl+T 之后，面板和命令表说的是
 > 同一件事。面板只吃**光秃秃的** Ctrl+T：Shift 或 Alt 按着都不算，否则

@@ -125,29 +125,29 @@ mod app_tabs;
 mod app_dev;
 #[path = "app/panels.rs"]
 mod app_panels;
-#[path = "app/layout.rs"]
+#[path = "app/layout/mod.rs"]
 mod app_layout;
-#[path = "app/session.rs"]
+#[path = "app/session/mod.rs"]
 mod app_session;
-#[path = "app/settings.rs"]
+#[path = "app/settings/mod.rs"]
 mod app_settings;
-#[path = "app/extensions.rs"]
+#[path = "app/extensions/mod.rs"]
 mod app_extensions;
 #[path = "app/extension_languages.rs"]
 mod app_extension_languages;
-#[path = "app/tasks.rs"]
+#[path = "app/tasks/mod.rs"]
 mod app_tasks;
-#[path = "app/language.rs"]
+#[path = "app/language/mod.rs"]
 mod app_language;
-#[path = "app/search.rs"]
+#[path = "app/search/mod.rs"]
 mod app_search;
-#[path = "app/debug.rs"]
+#[path = "app/debug/mod.rs"]
 mod app_debug;
-#[path = "app/git.rs"]
+#[path = "app/git/mod.rs"]
 mod app_git;
-#[path = "app/explorer.rs"]
+#[path = "app/explorer/mod.rs"]
 mod app_explorer;
-#[path = "app/agent.rs"]
+#[path = "app/agent/mod.rs"]
 mod app_agent;
 #[path = "app/editing.rs"]
 mod app_editing;
@@ -157,7 +157,7 @@ mod app_window;
 mod app_commands;
 #[path = "app/chrome.rs"]
 mod app_chrome;
-#[path = "app/core.rs"]
+#[path = "app/core/mod.rs"]
 mod app_core;
 #[path = "app/modal.rs"]
 mod app_modal;

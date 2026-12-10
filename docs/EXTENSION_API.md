@@ -482,7 +482,7 @@
 所以「这个扩展准不准起进程」是有答案的。
 
 代码：`compat::check_permissions`、`compat::permission_of_method`，
-运行期的门在 `platform/src/app/extensions.rs` 的 `the_answer_of_the_host`。
+运行期的门在 `platform/src/app/extensions/mod.rs` 的 `the_answer_of_the_host`。
 
 ### Wasm 扩展
 

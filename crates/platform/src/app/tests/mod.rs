@@ -1117,17 +1117,17 @@ fn the_cache_of_the_symbols(
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "agent.rs"]
+#[path = "../agent/tests.rs"]
 mod agent_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "core.rs"]
+#[path = "../core/tests.rs"]
 mod core_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "debug.rs"]
+#[path = "../debug/tests.rs"]
 mod debug_tests;
 
 // A name of its own: git, layout and the others are modules of the
@@ -1142,17 +1142,17 @@ mod editor_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "explorer.rs"]
+#[path = "../explorer/tests.rs"]
 mod explorer_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "extensions.rs"]
+#[path = "../extensions/tests.rs"]
 mod extensions_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "git.rs"]
+#[path = "../git/tests.rs"]
 mod git_tests;
 
 // A name of its own: git, layout and the others are modules of the
@@ -1162,30 +1162,30 @@ mod keys_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "language.rs"]
+#[path = "../language/tests.rs"]
 mod language_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "layout.rs"]
+#[path = "../layout/tests.rs"]
 mod layout_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "search.rs"]
+#[path = "../search/tests.rs"]
 mod search_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "session.rs"]
+#[path = "../session/tests.rs"]
 mod session_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "settings.rs"]
+#[path = "../settings/tests.rs"]
 mod settings_tests;
 
 // A name of its own: git, layout and the others are modules of the
 // crate already, and a module of this one must not hide them.
-#[path = "tasks.rs"]
+#[path = "../tasks/tests.rs"]
 mod tasks_tests;
