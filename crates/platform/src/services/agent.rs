@@ -269,14 +269,13 @@ fn is_a_leap_year(year: u64) -> bool {
     year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
 }
 
-/// A short description of the session state, for the panel header.
-pub fn session_summary(session: Option<&AgentSession>) -> String {
+/// Translation key for the session state shown in the panel header.
+pub(crate) fn session_status_key(session: Option<&AgentSession>) -> &'static str {
     match session {
-        Some(session) if session.is_running() => "正在回答",
-        Some(_) => "已连接",
-        None => "未连接",
+        Some(session) if session.is_running() => "panel.agent.running",
+        Some(_) => "panel.agent.connected",
+        None => "panel.agent.disconnected",
     }
-    .to_owned()
 }
 
 #[cfg(test)]

@@ -923,6 +923,7 @@ fn push_the_agent_of_the_window(
             chrome.agent_scroll_limit(),
             chrome.conflicts.as_ref(),
             theme,
+            chrome.translator,
         );
     }
 }
@@ -3139,6 +3140,7 @@ pub(crate) fn push_agent_panel(
     scroll_limit: &std::cell::Cell<f32>,
     conflict: Option<&ConflictView>,
     theme: &theme::Palette,
+    translator: &i18n::Translator,
 ) {
     let viewport = Rect::new(0.0, 0.0, size.width, size.height);
     let panel = layout.agent_panel;
@@ -3151,12 +3153,12 @@ pub(crate) fn push_agent_panel(
         (panel.size.height - header_height - composer_height - 24.0).max(1.0),
     );
 
-    push_the_header_of_the_agent(scene, viewport, panel, header_height, agent, theme);
+    push_the_header_of_the_agent(scene, viewport, panel, header_height, agent, theme, translator);
     push_the_conversation_of_the_agent(
         scene, renderer, content, agent, agent_error, agent_history_text, conflict,
-        scroll, scroll_limit, theme,
+        scroll, scroll_limit, theme, translator,
     );
-    push_the_composer_of_the_agent(scene, renderer, panel, input, input_focused, preedit, theme);
+    push_the_composer_of_the_agent(scene, renderer, panel, input, input_focused, preedit, theme, translator);
 }
 
 /// Draws the head of the panel of the agent.
@@ -3167,6 +3169,7 @@ fn push_the_header_of_the_agent(
     header_height: f32,
     agent: Option<&AgentSession>,
     theme: &theme::Palette,
+    translator: &i18n::Translator,
 ) {
     scene.push_quad(panel, theme.window.side_bar_background, viewport);
     scene.push_quad(
@@ -3176,12 +3179,13 @@ fn push_the_header_of_the_agent(
     );
 
     let header = Rect::new(panel.origin.x, panel.origin.y, panel.size.width, header_height);
+    let status_width = 96.0;
     scene.push_text(
-        "AI 对话".to_owned(),
+        translator.t("panel.agent.title").to_owned(),
         Rect::new(
             panel.origin.x + 16.0,
             header.origin.y + 6.0,
-            (panel.size.width - 112.0).max(1.0),
+            (panel.size.width - status_width - 40.0).max(1.0),
             18.0,
         ),
         TextStyle {
@@ -3192,8 +3196,7 @@ fn push_the_header_of_the_agent(
             family: TextFamily::SansSerif,
         },
     );
-    let status = agent::session_summary(agent);
-    let status_width = 64.0;
+    let status = translator.t(agent::session_status_key(agent)).to_owned();
     let status_box = Rect::new(panel.max_x() - status_width - 14.0, header.origin.y + 6.0, status_width, 18.0);
     scene.push_quad(
         Rect::new(status_box.origin.x, status_box.origin.y + 6.0, 5.0, 5.0),
@@ -3232,17 +3235,18 @@ fn push_the_conversation_of_the_agent(
     scroll: &std::cell::Cell<Option<f32>>,
     scroll_limit: &std::cell::Cell<f32>,
     theme: &theme::Palette,
+    translator: &i18n::Translator,
 ) {
     let (body, conversation_started) = match agent {
         Some(session) => {
             let panel = session.panel();
             let mut body = String::new();
 
-            push_the_context_of_the_agent(&mut body, panel);
-            push_the_proposals_of_the_agent(&mut body, panel);
-            push_the_history_of_the_agent(&mut body, panel, conflict);
-            push_the_trace_of_the_agent(&mut body, panel);
-            push_the_facts_of_the_agent(&mut body, session, panel);
+            push_the_context_of_the_agent(&mut body, panel, translator);
+            push_the_proposals_of_the_agent(&mut body, panel, translator);
+            push_the_history_of_the_agent(&mut body, panel, conflict, translator);
+            push_the_trace_of_the_agent(&mut body, panel, translator);
+            push_the_facts_of_the_agent(&mut body, session, panel, translator);
             if body.is_empty() {
                 (String::new(), false)
             } else {
@@ -3285,7 +3289,7 @@ fn push_the_conversation_of_the_agent(
         let x = content.origin.x + (content.size.width - width) / 2.0;
         let y = content.origin.y + ((content.size.height - 76.0) / 2.0).max(0.0);
         scene.push_text(
-            "开始新对话".to_owned(),
+            translator.t("panel.agent.empty_title").to_owned(),
             Rect::new(x, y, width, 28.0),
             TextStyle {
                 clip: content,
@@ -3296,7 +3300,7 @@ fn push_the_conversation_of_the_agent(
             },
         );
         scene.push_text(
-            "描述你想解决的问题，或指定要查看的文件。".to_owned(),
+            translator.t("panel.agent.empty_description").to_owned(),
             Rect::new(x, y + 34.0, width, 42.0),
             TextStyle {
                 clip: content,
@@ -3311,12 +3315,12 @@ fn push_the_conversation_of_the_agent(
 
 /// Writes the context of the agent and the previews of its changes into
 /// the text of the conversation.
-fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel) {
+fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel, translator: &i18n::Translator) {
     // The context the user may pick from. It comes first: what the
     // agent gets to see is the user's decision, and it is made
     // before the turn starts.
     if !panel.context.is_empty() {
-        body.push_str(&format!("上下文 · {}\n", panel.context_summary()));
+        body.push_str(&translator.t_with("panel.agent.context", &[("summary", &panel.context_summary())]));
         for item in panel.context.iter() {
             let mut line = format!(
                 "\n{} {}（{}）",
@@ -3325,28 +3329,33 @@ fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel) {
                 item.piece.reason
             );
             if item.piece.span.lines() > 0 {
-                line.push_str(&format!(
-                    " · 第 {}–{} 行",
-                    item.piece.span.start + 1,
-                    item.piece.span.end
-                ));
+                line.push_str(&translator.t_with("panel.agent.line_range", &[
+                    ("start", &(item.piece.span.start + 1).to_string()),
+                    ("end", &item.piece.span.end.to_string()),
+                ]));
             }
             if item.piece.local_only {
-                line.push_str(" · 仅本机");
+                line.push_str(translator.t("panel.agent.local_only"));
             }
             if item.piece.truncated {
-                line.push_str(" · 已截断");
+                line.push_str(translator.t("panel.agent.truncated"));
             }
-            line.push_str(&format!(" · 约 {} token", item.piece.tokens()));
+            line.push_str(&translator.t_with("panel.agent.token_estimate", &[
+                ("count", &item.piece.tokens().to_string()),
+            ]));
             body.push_str(&line);
         }
         body.push('\n');
     }
 
     for ((_, path), changes) in &panel.diff_previews {
-        body.push_str(&format!("\n变更预览 {path}\n"));
+        body.push_str(&translator.t_with("panel.agent.diff_preview", &[("path", &path.to_string())]));
         for change in changes.iter().take(12) {
-            body.push_str(&format!("\n第 {} 行 {}", change.line, change.summary()));
+            body.push_str(&translator.t_with("panel.agent.change_line", &[
+                ("mark", ""),
+                ("line", &change.line.to_string()),
+                ("summary", &change.summary()),
+            ]));
             for (mark, lines) in [('-', &change.removed), ('+', &change.added)] {
                 for line in lines.iter().take(4) {
                     let text: String = line.trim_end_matches(['\r', '\n']).chars().take(180).collect();
@@ -3360,35 +3369,32 @@ fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel) {
 
 /// Writes the changes that wait for the decision of the user into the text
 /// of the conversation.
-fn push_the_proposals_of_the_agent(body: &mut String, panel: &AgentPanel) {
+fn push_the_proposals_of_the_agent(body: &mut String, panel: &AgentPanel, translator: &i18n::Translator) {
     // A change the agent proposes, block by block.
     //
     // The keys that decide about it are said here: a change that is
     // approved but never written is not approved at all, and nobody
     // can approve what they cannot see the key of.
     if !panel.pending_diffs.is_empty() {
-        body.push_str(
-            "\nCtrl+Alt+1 选块 / Ctrl+Alt+A 批准 / Ctrl+Alt+N 拒绝 / Ctrl+Alt+Enter 写入\n",
-        );
+        body.push_str(translator.t("panel.agent.proposal_hint"));
     }
     for proposal in &panel.pending_diffs {
-        body.push_str(&format!(
-            "\n变更 {path} · 批准 {approved} / 拒绝 {rejected}\n",
-            path = proposal.path,
-            approved = proposal.approved_count(),
-            rejected = proposal.rejected_count(),
-        ));
+        body.push_str(&translator.t_with("panel.agent.proposal", &[
+            ("path", &proposal.path.to_string()),
+            ("approved", &proposal.approved_count().to_string()),
+            ("rejected", &proposal.rejected_count().to_string()),
+        ]));
         for (index, hunk) in proposal.hunks.iter().enumerate() {
             let mark = match hunk.decision {
                 HunkDecision::Approved => "+",
                 HunkDecision::Rejected => "-",
                 HunkDecision::Pending => " ",
             };
-            body.push_str(&format!(
-                "\n{mark} 第 {line} 行 {summary}",
-                line = hunk.line,
-                summary = hunk.summary(),
-            ));
+            body.push_str(&translator.t_with("panel.agent.change_line", &[
+                ("mark", mark),
+                ("line", &hunk.line.to_string()),
+                ("summary", &hunk.summary()),
+            ]));
             for (mark, lines) in [('-', &hunk.removed), ('+', &hunk.added)] {
                 for line in lines.iter().take(4) {
                     let text: String = line.trim_end_matches(['\r', '\n']).chars().take(180).collect();
@@ -3406,12 +3412,14 @@ fn push_the_history_of_the_agent(
     body: &mut String,
     panel: &AgentPanel,
     conflict: Option<&ConflictView>,
+    translator: &i18n::Translator,
 ) {
+    let you = translator.t("panel.agent.you");
     for turn in &panel.history {
-        body.push_str(&format!("\n你：{}\nAI：{}\n", turn.prompt, turn.response));
+        body.push_str(&format!("\n{you}: {}\nAI: {}\n", turn.prompt, turn.response));
     }
     if !panel.current_prompt.is_empty() {
-        body.push_str(&format!("\n你：{}\nAI：", panel.current_prompt));
+        body.push_str(&format!("\n{you}: {}\nAI:", panel.current_prompt));
     }
 
     if !panel.transcript.is_empty() {
@@ -3429,19 +3437,15 @@ fn push_the_history_of_the_agent(
         ));
     }
     if let Some(pending) = panel.pending_permission() {
-        body.push_str(&format!(
-            "\n需要授权：{}（Ctrl+Alt+A 允许 / Ctrl+Alt+N 拒绝）",
-            pending.title
-        ));
+        body.push_str(&translator.t_with("panel.agent.permission", &[("title", &pending.title)]));
     }
     if let Some(conflict) = conflict {
-        body.push_str(&format!(
-            "\n冲突 {} 处 · 第 {} 处待选（Ctrl+Alt+K 保留我的 / Ctrl+Alt+J 用 Agent 的）",
-            conflict.total,
-            conflict.selected + 1
-        ));
+        body.push_str(&translator.t_with("panel.agent.conflict", &[
+            ("total", &conflict.total.to_string()),
+            ("selected", &(conflict.selected + 1).to_string()),
+        ]));
         for item in &conflict.items {
-            body.push_str(&format!("\n  我的：{}", item.ours));
+            body.push_str(&translator.t_with("panel.agent.ours", &[("text", &item.ours)]));
             body.push_str(&format!("\n  Agent：{}", item.theirs));
         }
     }
@@ -3449,9 +3453,9 @@ fn push_the_history_of_the_agent(
 
 /// Writes the trail of the turn and the audit of it into the text of the
 /// conversation.
-fn push_the_trace_of_the_agent(body: &mut String, panel: &AgentPanel) {
+fn push_the_trace_of_the_agent(body: &mut String, panel: &AgentPanel, translator: &i18n::Translator) {
     if !panel.trace.is_empty() {
-        body.push_str("\n轨迹\n");
+        body.push_str(translator.t("panel.agent.trace"));
         for entry in &panel.trace {
             // The time of the thing says when it happened in the turn:
             // a person reading the trail wants to know whether the
@@ -3472,7 +3476,7 @@ fn push_the_trace_of_the_agent(body: &mut String, panel: &AgentPanel) {
     // checked. It is the list a person reads back afterwards.
     let audit = panel.audit();
     if !audit.is_empty() {
-        body.push_str("\n审计\n");
+        body.push_str(translator.t("panel.agent.audit"));
         for entry in audit {
             body.push_str(&format!("\n[{}] {}", entry.kind.label(), entry.detail));
         }
@@ -3485,6 +3489,7 @@ fn push_the_facts_of_the_agent(
     body: &mut String,
     session: &AgentSession,
     panel: &AgentPanel,
+    translator: &i18n::Translator,
 ) {
     // How long the turn has been running, and how many tokens it used.
     //
@@ -3496,13 +3501,16 @@ fn push_the_facts_of_the_agent(
     // one that was started when the question was sent.
     if session.is_running() {
         let elapsed = session.elapsed();
-        facts.push(format!("用时 {:.1}s", elapsed.as_secs_f64()));
+        facts.push(translator.t_with("panel.agent.elapsed", &[
+            ("seconds", &format!("{:.1}", elapsed.as_secs_f64())),
+        ]));
     }
     facts.push(format!("tokens {}", panel.usage_summary()));
     body.push_str(&format!("\n{}", facts.join(" · ")));
 }
 
 /// Draws the box the question of the agent is written in.
+#[allow(clippy::too_many_arguments)]
 fn push_the_composer_of_the_agent(
     scene: &mut FrameScene,
     renderer: &mut Renderer,
@@ -3511,6 +3519,7 @@ fn push_the_composer_of_the_agent(
     input_focused: bool,
     preedit: &str,
     theme: &theme::Palette,
+    translator: &i18n::Translator,
 ) {
     let (input_box, send_box) = agent_composer_bounds(panel);
     scene.push_quad(input_box, theme.window.input_background, panel);
@@ -3525,7 +3534,7 @@ fn push_the_composer_of_the_agent(
     let (question, caret) = the_question_of_the_composer(input, preedit);
     let empty = question.is_empty();
     let shown = if empty {
-        "询问代码、解释错误或要求修改…".to_owned()
+        translator.t("panel.agent.input_placeholder").to_owned()
     } else {
         question.clone()
     };
@@ -3564,7 +3573,7 @@ fn push_the_composer_of_the_agent(
         input_box,
     );
     scene.push_text(
-        "Enter 发送".to_owned(),
+        translator.t("panel.agent.send_hint").to_owned(),
         Rect::new(input_box.origin.x + 12.0, input_box.max_y() - 28.0, input_box.size.width - 82.0, 18.0),
         TextStyle {
             clip: input_box,
@@ -3575,7 +3584,7 @@ fn push_the_composer_of_the_agent(
         },
     );
     scene.push_text(
-        "发送  ↑".to_owned(),
+        translator.t("panel.agent.send").to_owned(),
         Rect::new(send_box.origin.x + 7.0, send_box.origin.y + 2.0, send_box.size.width - 10.0, 17.0),
         TextStyle {
             clip: send_box,
