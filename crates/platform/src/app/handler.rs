@@ -261,7 +261,7 @@ impl ApplicationHandler for NativeApplication {
                 self.on_the_window_is_covered(&window, occluded);
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                self.on_the_mouse(&window, state, button);
+                self.on_the_mouse(&window, index, event_loop, state, button);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 self.on_the_wheel(&window, delta);

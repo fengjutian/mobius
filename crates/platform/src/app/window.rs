@@ -278,7 +278,12 @@ impl NativeApplication {
         #[cfg(windows)]
         let attributes = {
             use winit::platform::windows::WindowAttributesExtWindows;
-            attributes.with_taskbar_icon(taskbar_icon)
+            attributes
+                .with_taskbar_icon(taskbar_icon)
+                // The application menu below is also the title bar, as it is
+                // in VS Code. Keeping the native frame would add a second row.
+                .with_decorations(false)
+                .with_undecorated_shadow(true)
         };
         let window = Arc::new(
             event_loop

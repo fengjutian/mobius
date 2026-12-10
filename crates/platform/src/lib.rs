@@ -343,7 +343,7 @@ use winit::{
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key, ModifiersState, NamedKey, NativeKey},
-    window::{CursorIcon, Fullscreen, ImePurpose, Window, WindowAttributes, WindowId},
+    window::{CursorIcon, Fullscreen, ImePurpose, ResizeDirection, Window, WindowAttributes, WindowId},
 };
 
 use agent::AgentSession;

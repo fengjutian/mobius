@@ -241,9 +241,10 @@ impl NativeApplication {
         }
         if let Some(edge) = self.layout_state.resizing_panel && let Some(cursor) = self.cursor {
             let size = self.window_size(scale_factor);
+            let layout_now = self.window_layout(size);
             match edge {
                 PanelEdge::Split(index, axis) => {
-                    if let Some((area, _)) = self.window_layout(size).split_bounds.get(index) {
+                    if let Some((area, _)) = layout_now.split_bounds.get(index) {
                         let ratio = mobius_ui::split_pane::SplitAxis::from(axis).drag_fraction(
                             [area.origin.x, area.origin.y, area.size.width, area.size.height],
                             [cursor.x, cursor.y],
@@ -253,10 +254,28 @@ impl NativeApplication {
                         self.layout_state.split_ratios[index] = Some(ratio);
                     }
                 }
-                PanelEdge::Agent => self.layout_state.agent_width = Some((size.width - cursor.x).max(140.0)),
-                PanelEdge::Sidebar => self.layout_state.sidebar_width = (cursor.x - layout::ACTIVITY_BAR_WIDTH).max(96.0),
+                PanelEdge::Agent => {
+                    let maximum = (size.width * 0.45).max(140.0);
+                    self.layout_state.agent_width = Some((size.width - cursor.x).clamp(140.0, maximum));
+                }
+                PanelEdge::Sidebar => {
+                    // Keep enough room for the editor. WindowLayout applies the
+                    // same upper bound while drawing; applying it to the saved
+                    // width as well makes the divider stop under the pointer
+                    // instead of appearing to accept an endless drag.
+                    let maximum = (size.width
+                        - layout_now.agent_panel.size.width
+                        - layout::ACTIVITY_BAR_WIDTH
+                        - 140.0)
+                        .max(96.0);
+                    self.layout_state.sidebar_width =
+                        (cursor.x - layout::ACTIVITY_BAR_WIDTH).clamp(96.0, maximum);
+                }
                 PanelEdge::Bottom => {
-                    self.layout_state.bottom_height = Some((size.height - layout::STATUS_BAR_HEIGHT - cursor.y).max(100.0));
+                    let maximum = (size.height - layout::STATUS_BAR_HEIGHT - 80.0).max(100.0);
+                    self.layout_state.bottom_height = Some(
+                        (size.height - layout::STATUS_BAR_HEIGHT - cursor.y).clamp(100.0, maximum),
+                    );
                 }
             }
             self.rebuild_layout(scale_factor);

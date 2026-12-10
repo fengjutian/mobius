@@ -981,7 +981,7 @@ pub(crate) mod sidebar {
     /// A button that does not fit is **left out**: a button that is drawn half is
     /// a button that cannot be pressed.
     pub fn title_buttons(
-        panel: Rect,
+        _panel: Rect,
         title: &str,
         actions: &[TitleAction],
         measurer: &mut dyn TextMeasurer,
@@ -1330,7 +1330,7 @@ pub(crate) mod sidebar {
             } else if let Some(path) = path {
                 draw_file_icon(scene, panel, row, icon_x, path, theme);
             }
-            draw_row_title(scene, panel, row, name_x, field, editing, focus, theme);
+            draw_row_title(scene, panel, row, name_x, field, editing, focus, measurer, theme);
             draw_editing_caret(scene, row, editing, name_x, field, name_caret, measurer, theme);
             draw_row_detail(scene, viewport, panel, row, measurer, theme);
         }
@@ -1547,18 +1547,31 @@ pub(crate) mod sidebar {
         field: Rect,
         editing: bool,
         focus: bool,
+        measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
+        // The detail is right-aligned on the same row. Reserve its room here
+        // so a narrow side bar elides the title instead of painting both texts
+        // on top of each other.
+        let detail_width = if row.detail.is_empty() {
+            0.0
+        } else {
+            measurer
+                .measure(&row.detail, 12.0)
+                .width
+                .min((row.rect.size.width - 2.0 * PADDING).max(0.0))
+                + PADDING
+        };
+        let title_width = (row.rect.max_x() - name_x - PADDING - detail_width).max(0.0);
+        if title_width <= 0.0 {
+            return;
+        }
+        let bounds = Rect::new(name_x, row.rect.origin.y + 3.0, title_width, 18.0);
         scene.push_text(
             row.title.clone(),
-            Rect::new(
-                name_x,
-                row.rect.origin.y + 3.0,
-                (row.rect.max_x() - name_x - PADDING).max(1.0),
-                18.0,
-            ),
+            bounds,
             TextStyle {
-                clip: if editing { field } else { panel },
+                clip: if editing { field } else { bounds },
                 // The name of a directory and the name of a file are told
                 // apart by their color.
                 color: if editing {
@@ -1609,24 +1622,31 @@ pub(crate) mod sidebar {
     /// Draws the text that stands on the right of the row.
     fn draw_row_detail(
         scene: &mut FrameScene,
-        viewport: Rect,
+        _viewport: Rect,
         panel: Rect,
         row: &Row,
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
         if !row.detail.is_empty() {
-            let width = measurer.measure(&row.detail, 12.0).width;
+            let width = measurer
+                .measure(&row.detail, 12.0)
+                .width
+                .min((panel.size.width - 2.0 * PADDING).max(0.0));
+            if width <= 0.0 {
+                return;
+            }
+            let bounds = Rect::new(
+                (panel.max_x() - PADDING - width).max(panel.origin.x + PADDING),
+                row.rect.origin.y + 4.0,
+                width,
+                16.0,
+            );
             scene.push_text(
                 row.detail.clone(),
-                Rect::new(
-                    panel.max_x() - PADDING - width,
-                    row.rect.origin.y + 4.0,
-                    width + 2.0,
-                    16.0,
-                ),
+                bounds,
                 TextStyle {
-                    clip: viewport,
+                    clip: bounds,
                     // The color of the text on the right of a row.
                     color: theme.window.side_bar_detail_foreground,
                     font_size: 12.0,

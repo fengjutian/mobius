@@ -27,6 +27,18 @@ pub(crate) mod menu_bar {
     const MENU_WIDTH: f32 = 260.0;
     /// The padding around the things of a menu.
     const PADDING: f32 = 6.0;
+    const CAPTION_BUTTON_WIDTH: f32 = 46.0;
+    const CAPTION_BUTTONS: f32 = CAPTION_BUTTON_WIDTH * 3.0;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TitleBarHit {
+        Menu(usize),
+        CommandCenter,
+        Drag,
+        Minimize,
+        Maximize,
+        Close,
+    }
 
     /// One thing a menu offers.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,6 +259,31 @@ pub(crate) mod menu_bar {
         items(bar, measurer)
             .into_iter()
             .position(|(_, rect)| rect.contains(point) && point.x < rect.max_x())
+    }
+
+    fn command_center(bar: Rect, measurer: &mut dyn TextMeasurer) -> Rect {
+        let menu_right = items(bar, measurer).last()
+            .map(|(_, rect)| rect.max_x()).unwrap_or(bar.origin.x);
+        let controls_left = bar.max_x() - CAPTION_BUTTONS;
+        let width = 360.0_f32.min((controls_left - menu_right - 32.0).max(0.0));
+        let x = ((bar.origin.x + bar.size.width - width) / 2.0)
+            .clamp(menu_right + 16.0, (controls_left - width - 16.0).max(menu_right + 16.0));
+        Rect::new(x, bar.origin.y + 4.0, width, (bar.size.height - 8.0).max(0.0))
+    }
+
+    pub fn title_bar_hit(bar: Rect, point: Point, measurer: &mut dyn TextMeasurer) -> Option<TitleBarHit> {
+        if !bar.contains(point) { return None; }
+        if let Some(index) = index_at(bar, point, measurer) { return Some(TitleBarHit::Menu(index)); }
+        let controls_left = bar.max_x() - CAPTION_BUTTONS;
+        if point.x >= controls_left {
+            return Some(match (((point.x - controls_left) / CAPTION_BUTTON_WIDTH) as usize).min(2) {
+                0 => TitleBarHit::Minimize,
+                1 => TitleBarHit::Maximize,
+                _ => TitleBarHit::Close,
+            });
+        }
+        if command_center(bar, measurer).contains(point) { return Some(TitleBarHit::CommandCenter); }
+        Some(TitleBarHit::Drag)
     }
 
     /// One thing of the menu, as it is shown.
@@ -504,6 +541,24 @@ pub(crate) mod menu_bar {
                 },
             );
         }
+        let center = command_center(bar, measurer);
+        if center.size.width >= 120.0 {
+            scene.push_quad(center, theme.window.menu_background, viewport);
+            frame(scene, viewport, center, theme.window.menu_border);
+            scene.push_text(
+                "Search files by name (Ctrl+P)".to_owned(),
+                Rect::new(center.origin.x + 12.0, center.origin.y + 1.0, center.size.width - 24.0, center.size.height - 2.0),
+                TextStyle { clip: viewport, color: theme.window.title_bar_foreground, font_size: 12.0, line_height: center.size.height - 2.0, family: TextFamily::SansSerif },
+            );
+        }
+        let controls_left = bar.max_x() - CAPTION_BUTTONS;
+        for (index, glyph) in ["—", "□", "×"].into_iter().enumerate() {
+            scene.push_text(
+                glyph.to_owned(),
+                Rect::new(controls_left + index as f32 * CAPTION_BUTTON_WIDTH, bar.origin.y, CAPTION_BUTTON_WIDTH, bar.size.height),
+                TextStyle { clip: viewport, color: theme.window.title_bar_active_foreground, font_size: 15.0, line_height: bar.size.height, family: TextFamily::SansSerif },
+            );
+        }
     }
 
     /// Draws a frame of one pixel around a place.
@@ -681,6 +736,16 @@ pub(crate) mod menu_bar {
             );
             assert_eq!(index_at(bar(), Point { x: 20.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), Some(0));
             assert_eq!(index_at(bar(), Point { x: 790.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), None);
+        }
+
+        #[test]
+        fn the_caption_buttons_and_command_center_can_be_hit() {
+            let mut measurer = MonospaceMeasurer::new(8.0);
+            assert_eq!(title_bar_hit(bar(), Point { x: 790.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Close));
+            assert_eq!(title_bar_hit(bar(), Point { x: 710.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Maximize));
+            assert_eq!(title_bar_hit(bar(), Point { x: 670.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Minimize));
+            let center = command_center(bar(), &mut measurer);
+            assert_eq!(title_bar_hit(bar(), Point { x: center.origin.x + 4.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::CommandCenter));
         }
 
         #[test]

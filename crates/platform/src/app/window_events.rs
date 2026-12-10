@@ -162,6 +162,16 @@ impl NativeApplication {
         };
         self.cursor = Some(point);
         let size = self.window_size(scale_factor);
+        #[cfg(windows)]
+        if !window.is_maximized() && let Some(direction) = Self::window_resize_direction(point, size) {
+            window.set_cursor(match direction {
+                ResizeDirection::East | ResizeDirection::West => CursorIcon::EwResize,
+                ResizeDirection::North | ResizeDirection::South => CursorIcon::NsResize,
+                ResizeDirection::NorthEast | ResizeDirection::SouthWest => CursorIcon::NeswResize,
+                ResizeDirection::NorthWest | ResizeDirection::SouthEast => CursorIcon::NwseResize,
+            });
+            return;
+        }
         if let Some(area) = self.document_preview_area(size)
             && let Some(preview) = &mut self.language_state.document_preview
         {
@@ -252,7 +262,7 @@ impl NativeApplication {
     }
 
     /// A button of the mouse was pressed or let go.
-    pub(crate) fn on_the_mouse(&mut self, window: &Window, state: ElementState, button: MouseButton) {
+    pub(crate) fn on_the_mouse(&mut self, window: &Window, window_index: usize, event_loop: &ActiveEventLoop, state: ElementState, button: MouseButton) {
         if state == ElementState::Pressed {
             self.cancel_pending_git_overlay();
         }
@@ -289,7 +299,30 @@ impl NativeApplication {
         if button == MouseButton::Left {
             let scale_factor = window.scale_factor();
             match state {
-                ElementState::Pressed => self.press_body(scale_factor),
+                ElementState::Pressed => {
+                    let size = self.window_size(scale_factor);
+                    #[cfg(windows)]
+                    if !window.is_maximized()
+                        && let Some(direction) = self.cursor.and_then(|point| Self::window_resize_direction(point, size))
+                    {
+                        let _ = window.drag_resize_window(direction);
+                        return;
+                    }
+                    let layout = self.window_layout(size);
+                    let hit = self.cursor.and_then(|cursor| {
+                        let renderer = self.renderer.as_mut()?;
+                        Some(menu_bar::title_bar_hit(layout.menu_bar, cursor, &mut RendererMeasurer::new(renderer, TextFamily::SansSerif)))
+                    }).flatten();
+                    match hit {
+                        Some(menu_bar::TitleBarHit::Menu(index)) => self.open_app_menu(index),
+                        Some(menu_bar::TitleBarHit::CommandCenter) => self.open_quick_open(),
+                        Some(menu_bar::TitleBarHit::Drag) => { let _ = window.drag_window(); }
+                        Some(menu_bar::TitleBarHit::Minimize) => window.set_minimized(true),
+                        Some(menu_bar::TitleBarHit::Maximize) => window.set_maximized(!window.is_maximized()),
+                        Some(menu_bar::TitleBarHit::Close) => self.on_the_window_is_closed(window, window_index, event_loop),
+                        None => self.press_body(scale_factor),
+                    }
+                }
                 ElementState::Released => {
                     if let Some(edge) = self.layout_state.resizing_panel.take() {
                         if matches!(edge, PanelEdge::Bottom) { self.save_bottom_panel(); }
@@ -329,6 +362,26 @@ impl NativeApplication {
             window.request_redraw();
         }
     }
+
+#[cfg(windows)]
+fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> {
+    const EDGE: f32 = 5.0;
+    let left = point.x < EDGE;
+    let right = point.x >= size.width - EDGE;
+    let top = point.y < EDGE;
+    let bottom = point.y >= size.height - EDGE;
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(ResizeDirection::NorthWest),
+        (_, true, true, _) => Some(ResizeDirection::NorthEast),
+        (true, _, _, true) => Some(ResizeDirection::SouthWest),
+        (_, true, _, true) => Some(ResizeDirection::SouthEast),
+        (true, _, _, _) => Some(ResizeDirection::West),
+        (_, true, _, _) => Some(ResizeDirection::East),
+        (_, _, true, _) => Some(ResizeDirection::North),
+        (_, _, _, true) => Some(ResizeDirection::South),
+        _ => None,
+    }
+}
 
     /// The wheel of the mouse turned.
     pub(crate) fn on_the_wheel(&mut self, window: &Window, delta: MouseScrollDelta) {
