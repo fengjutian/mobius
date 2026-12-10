@@ -236,7 +236,8 @@ mod tests {
 
     #[test]
     fn test_canonicalize_restores_on_disk_spelling() {
-        let temp = tempfile::tempdir().unwrap();
+        let executable = std::env::current_exe().unwrap();
+        let temp = tempfile::tempdir_in(executable.parent().unwrap()).unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         let dir = root.join("CamelCase");
         std::fs::create_dir(&dir).unwrap();

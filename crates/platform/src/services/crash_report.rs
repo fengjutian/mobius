@@ -282,8 +282,7 @@ mod tests {
 
     #[test]
     fn the_report_of_a_fall_is_written_into_the_folder_of_the_user() {
-        let folder = std::env::temp_dir().join("codeweaver-crash-report-check");
-        let _ = fs::remove_dir_all(&folder);
+        let folder = crate::testing::scratch_dir("crash-report-check");
         let report = Report {
             message: "坏了".to_owned(),
             location: None,

@@ -156,13 +156,7 @@ mod tests {
     use std::fs;
 
     fn a_directory(name: &str) -> PathBuf {
-        let directory = std::env::temp_dir().join(format!(
-            "codeweaver-secret-store-{}-{name}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
-        directory
+        crate::testing::scratch_dir(&format!("secret-store-{name}"))
     }
 
     #[test]

@@ -654,10 +654,7 @@ mod tests {
 
     #[test]
     fn a_store_is_written_down_and_read_back() {
-        let directory =
-            std::env::temp_dir().join(format!("codeweaver-secrets-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
+        let directory = crate::testing::scratch_dir("secrets-roundtrip");
         let path = directory.join(THE_FILE);
 
         let secrets = a_store();
@@ -673,10 +670,7 @@ mod tests {
 
     #[test]
     fn the_value_is_not_written_down_in_the_clear() {
-        let directory =
-            std::env::temp_dir().join(format!("codeweaver-secrets-clear-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
+        let directory = crate::testing::scratch_dir("secrets-clear");
         let path = directory.join(THE_FILE);
 
         let secrets = a_store();
@@ -695,10 +689,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_there_is_an_empty_store_and_not_a_mistake() {
-        let directory =
-            std::env::temp_dir().join(format!("codeweaver-secrets-missing-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
+        let directory = crate::testing::scratch_dir("secrets-missing");
 
         let read = Secrets::load_from(&directory.join(THE_FILE)).unwrap();
 
@@ -708,10 +699,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_a_file_of_secrets_is_said_to_be_one() {
-        let directory =
-            std::env::temp_dir().join(format!("codeweaver-secrets-other-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
+        let directory = crate::testing::scratch_dir("secrets-other");
         let path = directory.join(THE_FILE);
         fs::write(&path, b"{\"hello\": \"world\"}\n").unwrap();
 

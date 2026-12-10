@@ -2463,8 +2463,7 @@ pub(crate) mod extension_contrib {
 
         #[test]
         fn the_language_server_of_an_extension_is_read() {
-            let folder = std::env::temp_dir().join("codeweaver-language-server-of-an-extension");
-            std::fs::create_dir_all(&folder).expect("the folder is there");
+            let folder = crate::testing::scratch_dir("language-server-of-an-extension");
             let installed = installed(
                 &folder,
                 &a_manifest(
@@ -2536,8 +2535,7 @@ pub(crate) mod extension_contrib {
 
         #[test]
         fn the_snippets_of_an_extension_become_items_of_a_list() {
-            let folder = std::env::temp_dir().join("codeweaver-snippets-of-an-extension");
-            std::fs::create_dir_all(&folder).expect("the folder is there");
+            let folder = crate::testing::scratch_dir("snippets-of-an-extension");
             let file = folder.join("rust.json");
             std::fs::write(
                 &file,
@@ -2568,8 +2566,7 @@ pub(crate) mod extension_contrib {
 
         #[test]
         fn the_queries_of_an_extension_are_added_to_the_language() {
-            let folder = std::env::temp_dir().join("codeweaver-queries-of-an-extension");
-            std::fs::create_dir_all(&folder).expect("the folder is there");
+            let folder = crate::testing::scratch_dir("queries-of-an-extension");
             let file = folder.join("extra.scm");
             std::fs::write(&file, "(identifier) @function").expect("the file is written");
             let installed = installed(
@@ -2747,8 +2744,7 @@ pub(crate) mod extension_icons {
         use super::*;
 
         fn a_scratch(name: &str) -> std::path::PathBuf {
-            let folder = std::env::temp_dir().join("codeweaver-extension-icons");
-            std::fs::create_dir_all(&folder).expect("the folder is there");
+            let folder = crate::testing::scratch_dir(&format!("extension-icons-{name}"));
             folder.join(name)
         }
 

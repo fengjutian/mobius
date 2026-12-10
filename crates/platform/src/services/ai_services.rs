@@ -630,7 +630,8 @@ pub(crate) mod ai_endpoints {
             let text = serde_json::to_string(&serde_json::Value::Object(map))
                 .expect("the settings are written");
             let count = COUNT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("codeweaver-ai-endpoints-{count}.json"));
+            let path = crate::testing::scratch_dir(&format!("ai-endpoints-{count}"))
+                .join("settings.json");
             std::fs::write(&path, text).expect("the file of the settings is written");
             let settings = UserSettings::read(Some(path.clone()));
             std::fs::remove_file(&path).ok();
