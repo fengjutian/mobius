@@ -27,7 +27,9 @@ const hermes = await startMockHermes({
     { event: "run.started", data: {}, id: "1" },
     ...(process.env.CODEWEAVER_E2E_PATCH === "1" ? [
       { event: "tool.started", data: { tool: "request_diff", toolCallId: "edit-1", patch:
-        "--- a/agent-preview.txt\n+++ b/agent-preview.txt\n@@ -1 +1 @@\n-before\n+after\n"
+        ["agent-preview.txt", "agent-preview-second.txt"].map(path =>
+          `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-before\n+after\n`
+        ).join("")
       } },
       { event: "tool.completed", data: { tool: "request_diff", toolCallId: "edit-1" } }
     ] : []),

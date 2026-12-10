@@ -60,8 +60,14 @@ impl NativeApplication {
 
     /// The input method says something: the text is composed, committed or let go.
     pub(crate) fn on_the_ime(&mut self, window: &Window, ime: Ime) {
+        if self.handle_ime(ime) {
+            window.request_redraw();
+        }
+    }
+
+    pub(crate) fn handle_ime(&mut self, ime: Ime) -> bool {
         if self.language_state.document_preview.is_some() {
-            return;
+            return false;
         }
         match ime {
             Ime::Enabled => self.input.enable_ime(true),
@@ -131,7 +137,7 @@ impl NativeApplication {
                 self.input.finish_commit();
             }
         }
-        window.request_redraw();
+        true
     }
 
     /// The keys that are held down have changed.

@@ -1,5 +1,22 @@
 use super::*;
 
+#[test]
+fn chinese_ime_preedit_is_transient_and_commit_is_one_undo_step() {
+    use winit::event::Ime;
+
+    let mut app = app_with_body("prefix\n");
+    let before = app.editor().text();
+    app.handle_ime(Ime::Enabled);
+    app.handle_ime(Ime::Preedit("中文".into(), Some((0, 6))));
+    assert_eq!(app.input.preedit(), "中文");
+    assert_eq!(app.editor().text(), before);
+
+    app.handle_ime(Ime::Commit("中文".into()));
+    assert!(app.input.preedit().is_empty());
+    assert!(app.editor().text().contains("中文"));
+    app.editor_mut().undo().unwrap();
+    assert_eq!(app.editor().text(), before);
+}
 
 #[test]
 fn saving_writes_the_buffer_back_to_the_file() {

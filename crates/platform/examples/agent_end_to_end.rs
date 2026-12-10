@@ -46,7 +46,9 @@ fn main() {
     let scratch = root.join(".dev-logs").join(format!("agent-preview-{}", std::process::id()));
     fs::create_dir_all(&scratch).expect("the scratch directory is writable");
     let file = scratch.join("agent-preview.txt");
+    let second = scratch.join("agent-preview-second.txt");
     fs::write(&file, "before\n").expect("the fixture can be written");
+    fs::write(&second, "before\n").expect("the second fixture can be written");
     let session = client.new_session(&scratch).expect("the session opens");
     println!("session: {}", session.session_id);
 
@@ -84,6 +86,8 @@ fn main() {
     let proposal = panel.diff_for("agent-preview.txt").expect("the snapshot reached review");
     assert!(proposal.from_snapshot);
     assert_eq!(proposal.base_text.as_deref(), Some("before\n"));
+    assert!(panel.diff_for("agent-preview-second.txt").is_some_and(|proposal| proposal.from_snapshot));
     assert_eq!(fs::read_to_string(file).unwrap(), "before\n");
+    assert_eq!(fs::read_to_string(second).unwrap(), "before\n");
     println!("\nOK: the real endpoint delivered an ACP snapshot without writing the file");
 }
