@@ -336,7 +336,7 @@ fn the_status_bar_says_where_the_caret_is() {
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
 
     let status = app.status_bar_text();
-    assert!(status.right.contains("行 1，列 1"), "got {}", status.right);
+    assert!(status.right.contains("Ln 1, Col 1"), "got {}", status.right);
     assert!(
         status.right.contains("Rust"),
         "the language is on the bar: got {}",
@@ -356,7 +356,7 @@ fn the_status_bar_says_where_the_caret_is() {
     // The caret moves down: the status bar says so.
     app.panes[0].editor.set_carets(&[TextOffset(4)]);
     let status = app.status_bar_text();
-    assert!(status.right.contains("行 2，列 1"), "got {}", status.right);
+    assert!(status.right.contains("Ln 2, Col 1"), "got {}", status.right);
 }
 
 

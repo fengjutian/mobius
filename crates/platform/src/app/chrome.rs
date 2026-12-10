@@ -214,6 +214,7 @@ impl NativeApplication {
     pub(crate) fn status_bar_text(&self) -> StatusBar {
         let pane = &self.panes[front_tab(&self.groups)];
         let (line, column) = self.caret_position();
+        let translator = &self.settings_state.translator;
 
         // The left says where the program is and what is wrong with the file:
         // the same things VS Code puts there. The path of the file is not
@@ -249,15 +250,23 @@ impl NativeApplication {
         // The middle says the last thing the editor did. The state of the
         // buffer (version, input method, undo) is what the developer panel is
         // for: a person reading a status bar is not reading a debug screen.
-        let middle = self.status.clone().unwrap_or_default();
+        let middle = self.status.clone().unwrap_or_else(|| {
+            if pane.document.is_none() {
+                translator.t("status.no_file").to_owned()
+            } else {
+                String::new()
+            }
+        });
 
         // The right says where the caret is, what the file is, how it is
         // written and how big the text is — in that order, the way VS Code
         // reads.
-        let mut right = format!(
-            "行 {line}，列 {column}  {}",
-            self.language_of_the_open_file()
-        );
+        let mut right = translator.t_with("status.cursor_position", &[
+            ("line", &line.to_string()),
+            ("column", &column.to_string()),
+        ]);
+        right.push_str("  ");
+        right.push_str(&self.language_of_the_open_file());
         // The encoding of the file is said out loud: a file that is not
         // UTF-8 is a file whose text is not what the bytes spell out, and
         // the person has to know which rule the editor read it with — and

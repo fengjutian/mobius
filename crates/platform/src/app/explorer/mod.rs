@@ -1112,8 +1112,8 @@ impl NativeApplication {
         #[cfg(not(windows))]
         let result: Result<(), String> = Err("当前平台没有剪贴板后端".to_owned());
         self.status = Some(match result {
-            Ok(()) => format!("已复制路径：{text}"),
-            Err(error) => format!("无法复制路径：{error}"),
+            Ok(()) => self.settings_state.translator.t_with("explorer.copy_path", &[("text", &text)]),
+            Err(error) => self.settings_state.translator.t_with("explorer.copy_path_failed", &[("error", &error)]),
         });
     }
 
@@ -1144,8 +1144,8 @@ impl NativeApplication {
         #[cfg(not(windows))]
         let result: Result<(), String> = Err("当前平台没有剪贴板后端".to_owned());
         self.status = Some(match result {
-            Ok(()) => format!("已复制相对路径：{text}"),
-            Err(error) => format!("无法复制路径：{error}"),
+            Ok(()) => self.settings_state.translator.t_with("explorer.copy_relative", &[("text", &text)]),
+            Err(error) => self.settings_state.translator.t_with("explorer.copy_path_failed", &[("error", &error)]),
         });
     }
 
@@ -1156,8 +1156,8 @@ impl NativeApplication {
             return;
         };
         self.status = Some(match reveal_in_the_file_manager(&path) {
-            Ok(()) => format!("已在文件管理器中显示 {}", path.display()),
-            Err(error) => format!("打不开文件管理器：{error}"),
+            Ok(()) => self.settings_state.translator.t_with("explorer.show_in_manager", &[("path", &path.display().to_string())]),
+            Err(error) => self.settings_state.translator.t_with("explorer.open_manager_failed", &[("error", &error.to_string())]),
         });
     }
 
@@ -1184,7 +1184,9 @@ impl NativeApplication {
             }
             Err(error) => {
                 let said = if entry.in_the_trash {
-                    format!("没能还原 {}：{error}", entry.path.display())
+                    self.settings_state.translator.t_with("explorer.restore_failed", &[
+                        ("path", &entry.path.display().to_string()), ("error", &error.to_string()),
+                    ])
                 } else {
                     format!(
                         "{} 删除时没有进回收站：{error}",
@@ -1407,20 +1409,20 @@ impl NativeApplication {
                 validate_explorer_name(trimmed)?;
                 let path = parent.join(trimmed);
                 std::fs::OpenOptions::new().write(true).create_new(true).open(&path)
-                    .map_err(|error| format!("新建文件失败：{error}"))?;
+                    .map_err(|error| self.settings_state.translator.t_with("explorer.create_file_failed", &[("error", &error.to_string())]))?;
                 Some(path)
             }
             ExplorerEdit::NewFolder(parent) => {
                 validate_explorer_name(trimmed)?;
                 let path = parent.join(trimmed);
-                std::fs::create_dir(&path).map_err(|error| format!("新建文件夹失败：{error}"))?;
+                std::fs::create_dir(&path).map_err(|error| self.settings_state.translator.t_with("explorer.create_folder_failed", &[("error", &error.to_string())]))?;
                 Some(path)
             }
             ExplorerEdit::Rename(path) => {
                 validate_explorer_name(trimmed)?;
                 let target = path.parent().ok_or("找不到目标所在文件夹")?.join(trimmed);
                 if target.exists() { return Err(format!("{} 已经存在", target.display())); }
-                std::fs::rename(&path, &target).map_err(|error| format!("重命名失败：{error}"))?;
+                std::fs::rename(&path, &target).map_err(|error| self.settings_state.translator.t_with("explorer.rename_failed", &[("error", &error.to_string())]))?;
                 Some(target)
             }
             ExplorerEdit::Delete(_) => {

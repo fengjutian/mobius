@@ -84,7 +84,9 @@ impl NativeApplication {
         let opened = match self.workspace.open(path) {
             Ok(document) => document,
             Err(error) => {
-                self.status = Some(format!("打不开 {}：{error}", path.display()));
+                self.status = Some(self.settings_state.translator.t_with("tabs.open_failed", &[
+                    ("path", &path.display().to_string()), ("error", &error.to_string()),
+                ]));
                 self.tabs_state.tabs.close(tab);
                 return false;
             }
@@ -382,7 +384,9 @@ impl NativeApplication {
             (source + count - 1) % count
         };
         if self.groups.move_tab(tab, destination, None) {
-            self.status = Some(format!("标签页移到了第 {} 栏", destination + 1));
+            self.status = Some(self.settings_state.translator.t_with(
+                "tabs.moved", &[("group", &(destination + 1).to_string())],
+            ));
             self.save_session();
         }
     }
@@ -404,8 +408,8 @@ impl NativeApplication {
         // The file that is opened is drawn at the size the window has.
         self.apply_the_zoom();
         self.status = Some(match axis {
-            Axis::Side => format!("窗口分成了 {} 栏", self.groups.len()),
-            Axis::Stacked => format!("窗口上下分成了两块（{} 栏）", self.groups.len()),
+            Axis::Side => self.settings_state.translator.t_with("tabs.split_side", &[("count", &self.groups.len().to_string())]),
+            Axis::Stacked => self.settings_state.translator.t_with("tabs.split_stacked", &[("count", &self.groups.len().to_string())]),
         });
         self.save_session();
     }
@@ -860,9 +864,9 @@ impl NativeApplication {
         let mut tabs = tabs_of_a_column(&self.tabs_state.tabs, &self.groups, column);
         for (tab, _) in &mut tabs {
             if self.tabs_state.pinned_tabs.contains(&tab.id) {
-                tab.title.insert_str(0, "固定 · ");
+                tab.title.insert_str(0, self.settings_state.translator.t("tabs.pinned_prefix"));
             } else if self.tabs_state.preview_tabs.contains(&tab.id) {
-                tab.title.insert_str(0, "预览 · ");
+                tab.title.insert_str(0, self.settings_state.translator.t("tabs.preview_prefix"));
             }
         }
         tabs
@@ -1048,13 +1052,14 @@ impl NativeApplication {
     /// It is the name of a language of the editor, or the name an extension
     /// gave the language it brought.
     pub(crate) fn language_of_the_open_file(&self) -> String {
+        let plain_text = || self.settings_state.translator.t("status.plain_text").to_owned();
         let pane = &self.panes[front_tab(&self.groups)];
         let Some(path) = pane.document.as_ref().map(|document| document.path()) else {
-            return language_label(None).to_owned();
+            return plain_text();
         };
         match self.the_language_id_of(path) {
             Some(language) => self.the_label_of_the_language(&language),
-            None => language_label(None).to_owned(),
+            None => plain_text(),
         }
     }
 
