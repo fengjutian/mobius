@@ -43,7 +43,7 @@ $logs = Join-Path $root '.dev-logs'
 # decides, or its colours are the ones of another theme. The folder is
 # the one of this check, so that one check does not leave its settings
 # behind for the next one.
-$appData = Join-Path $logs ([System.IO.Path]::GetFileNameWithoutExtension($PSCommandPath))
+$appData = Join-Path $logs ('workbench-settings-' + [guid]::NewGuid().ToString('N'))
 $env:APPDATA = $appData
 New-Item -ItemType Directory -Force -Path (Join-Path $appData 'CodeWeaver') | Out-Null
 
@@ -51,7 +51,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $appData 'CodeWeaver') | Ou
 # colours of this theme, and the screen shows them as they are.
 [System.IO.File]::WriteAllText(
     (Join-Path $appData 'CodeWeaver\settings.json'),
-    '{ "workbench.colorTheme": "CodeWeaver Dark" }',
+    '{ "workbench.colorTheme": "CodeWeaver Dark", "files.hotExit": "off" }',
     [Text.UTF8Encoding]::new($false))
 $fixture = Join-Path $PSScriptRoot 'fixtures\workbench'
 $work = Join-Path $logs 'workbench'
@@ -90,8 +90,7 @@ public class Win32 {
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
-  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-  [DllImport("user32.dll")] public static extern IntPtr GetThreadDpiAwarenessContext();
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
 
   public delegate bool EnumProc(IntPtr h, IntPtr extra);
   public struct RECT { public int Left, Top, Right, Bottom; }
@@ -122,9 +121,8 @@ public class Win32 {
 Add-Type -TypeDefinition $sig
 Add-Type -AssemblyName System.Drawing
 
-[Win32]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
-$awareness = [Win32]::GetThreadDpiAwarenessContext()
-$scriptIsAware = ($awareness -eq [IntPtr](-4)) -or ($awareness -eq [IntPtr](-3))
+$previousDpiContext = [Win32]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$scriptIsAware = $previousDpiContext -ne [IntPtr]::Zero
 Write-Output "the script is scale aware: $scriptIsAware"
 
 $TOPMOST = [IntPtr](-1)
@@ -179,7 +177,7 @@ Copy-Item -Path (Join-Path $fixture '*.txt') -Destination $work -Force
 
 # The file the editor writes its layout into. The layout of this run is the
 # one that counts, so the file of the run before is thrown away.
-$layoutFile = New-LayoutFile (Join-Path $work 'layout.json')
+$layoutFile = New-LayoutFile (Join-Path $appData 'layout.json')
 $env:CODEWEAVER_LAYOUT_FILE = $layoutFile
 
 $script:Factor = 1.0
@@ -205,10 +203,11 @@ function To-Screen([double]$logical) {
 function Send-Key([IntPtr]$handle, [int]$virtualKey, [int]$scanCode) {
     $repeat = [int64]1
     $scanned = [int64]$scanCode -shl 16
-    $flags = [int64]0xC0000000
-    $down = $repeat -bor $scanned -bor $flags
+    # Delete and Down belong to the extended navigation cluster.
+    $down = $repeat -bor $scanned -bor 0x01000000
+    $up = $down -bor [int64]0xC0000000
     [Win32]::PostMessage($handle, $WM_KEYDOWN, [IntPtr]$virtualKey, [IntPtr]$down) | Out-Null
-    [Win32]::PostMessage($handle, $WM_KEYUP, [IntPtr]$virtualKey, [IntPtr]$down) | Out-Null
+    [Win32]::PostMessage($handle, $WM_KEYUP, [IntPtr]$virtualKey, [IntPtr]$up) | Out-Null
 }
 
 function Save-Window([IntPtr]$handle, [string]$path) {
@@ -421,10 +420,10 @@ try {
 
     $editor = Start-Editor @($first)
     $handle = $editor.Handle
-    # The places of the parts of the window, as the editor says them.
-    $layout = Get-WindowLayout $layoutFile
-    $places = Get-Places $layout
     try {
+        # The places of the parts of the window, as the editor says them.
+        $layout = Get-WindowLayout $layoutFile
+        $places = Get-Places $layout
         Write-Host "editor window: $handle, scale $($script:Factor)"
 
         # The strip of the tabs starts where the side bar ends, and the side
@@ -506,6 +505,7 @@ try {
         Write-Host "the bar of the tab in front starts at: $barAfter"
 
         # 3. Typing makes the tab dirty, and the dirty mark is drawn.
+        Click-At $tabShot ($places.TextLeft + 6) ($places.TextTop + $places.LineHeight / 2)
         [Win32]::SetCursorPos(10, 10) | Out-Null
         Start-Sleep -Milliseconds 300
         # The arrow key first: the caret moves, and the picture changes. It
@@ -568,6 +568,9 @@ finally {
     $moved = New-Object Win32+POINT
     [Win32]::GetCursorPos([ref]$moved) | Out-Null
     [Win32]::SetCursorPos($cursor.X, $cursor.Y) | Out-Null
+    if ($scriptIsAware) {
+        [Win32]::SetThreadDpiAwarenessContext($previousDpiContext) | Out-Null
+    }
 }
 
 $failed = @($script:checks | Where-Object { -not $_.ok })

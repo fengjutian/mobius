@@ -22,6 +22,10 @@ impl NativeApplication {
             .map(|window| window.scale_factor())
             .unwrap_or(1.0);
         let layout = self.window_layout(self.window_size(scale_factor));
+        self.accessibility_tree_for_layout(&layout)
+    }
+
+    pub(crate) fn accessibility_tree_for_layout(&self, layout: &WindowLayout) -> accessibility::Node {
         let mut parts = Vec::new();
 
         parts.push(accessibility::Node::new(

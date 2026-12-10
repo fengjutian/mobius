@@ -9,7 +9,7 @@
 #
 # 1. Ctrl+\ opens a second column: its strip of tabs is on the screen, to the
 #    right of the first column.
-# 2. The second column has its own text: it has its own line numbers.
+# 2. The second column opens an empty editor with its gutter hidden.
 # 3. The right of the status bar says which column has the keyboard.
 # 4. A click in a column gives the keyboard to that column.
 # 5. Closing the last tab of a column takes the column away.
@@ -85,8 +85,7 @@ public class Win32 {
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
-  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-  [DllImport("user32.dll")] public static extern IntPtr GetThreadDpiAwarenessContext();
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
@@ -123,9 +122,7 @@ public class Win32 {
 Add-Type -TypeDefinition $sig
 Add-Type -AssemblyName System.Drawing
 
-[Win32]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
-$awareness = [Win32]::GetThreadDpiAwarenessContext()
-$scriptIsAware = ($awareness -eq [IntPtr](-4)) -or ($awareness -eq [IntPtr](-3))
+$scriptIsAware = [Win32]::SetThreadDpiAwarenessContext([IntPtr](-4)) -ne [IntPtr]::Zero
 Write-Output "the script is scale aware: $scriptIsAware"
 
 $TOPMOST = [IntPtr](-1)
@@ -473,10 +470,8 @@ try {
         $two = Save-Window $handle $shotTwo
         Write-Host "saved $shotTwo"
 
-        # The strip of tabs of the second column, and the numbers of its
-        # lines. Before the split, that place was the tab strip of the first
-        # column and the text of the first column, and there was nothing
-        # written there.
+        # The new editor is untitled and empty, so only the original
+        # editor should have a line-number gutter.
         #
         # The strip of a column is never empty: every column has a line at the
         # bottom of its strip, so the ink that is counted there is the ink of
@@ -485,15 +480,12 @@ try {
         # brings a tab of its own.
         $tabsBefore = Count-Ink-In $one $second.tabBar.x $places.TabBarTop $TAB_STRIP_WIDTH $places.TabBarHeight
         $tabsAfter = Count-Ink-In $two $second.tabBar.x $places.TabBarTop $TAB_STRIP_WIDTH $places.TabBarHeight
-        $numbersBefore = Count-Ink-In $one $second.gutter.x ($second.gutter.y + 2) 56 50
-        $numbersAfter = Count-Ink-In $two $second.gutter.x ($second.gutter.y + 2) 56 50
         # The right of the status bar. The text that is added there is longer
         # than the text that was there, and it is right aligned: it grows to
         # the left, and there may be fewer pixels of ink than before. What
         # tells the two apart is that the picture is not the same.
         $statusSaid = Count-Difference-In $one $two $statusRight $places.StatusBarTop $STATUS_RIGHT_WIDTH $places.StatusBarHeight
         Write-Host "the strip of the second column: $tabsBefore pixels before the split, $tabsAfter after"
-        Write-Host "the numbers of the second column: $numbersBefore pixels before the split, $numbersAfter after"
         Write-Host "pixels of the right of the status bar that changed: $statusSaid"
         Write-Host "the right of the status bar: $statusSaid pixels changed by the split"
 
@@ -501,9 +493,9 @@ try {
             ($tabsAfter -gt ($tabsBefore + 20)) `
             "$tabsBefore pixels of ink in the strip of the second column before the split, $tabsAfter after"
 
-        Check 'the second column has its own text and its own numbers' `
-            ($numbersAfter -gt 3 -and $numbersBefore -lt 3) `
-            "$numbersBefore pixels of ink in the numbers of the second column before the split, $numbersAfter after"
+        Check 'the second column opens empty with its gutter hidden' `
+            ($columns[0].gutter.width -gt 0 -and $second.gutter.width -eq 0 -and $second.body.width -gt 0) `
+            "gutter widths are $($columns[0].gutter.width) and $($second.gutter.width)"
 
         Check 'the right of the status bar names the column that has the keyboard' `
             ($statusSaid -gt 0) `
@@ -519,22 +511,17 @@ try {
         Send-Chord @($VK_CONTROL) $VK_W
         Start-Sleep -Seconds 2
 
+        $closedLayout = Get-LayoutWith $layoutFile 1
         $closed = Save-Window $handle $shotClosed
         Write-Host "saved $shotClosed"
         $tabsGone = Count-Ink-In $closed $second.tabBar.x $places.TabBarTop $TAB_STRIP_WIDTH $places.TabBarHeight
-        $numbersGone = Count-Ink-In $closed $second.gutter.x ($second.gutter.y + 2) 56 50
         $statusGone = Count-Difference-In $two $closed $statusRight $places.StatusBarTop $STATUS_RIGHT_WIDTH $places.StatusBarHeight
         Write-Host "the strip of the second column: $tabsGone pixels after it was closed"
         Write-Host "pixels of the right of the status bar that changed: $statusGone"
-        # The column is gone: its numbers are gone.
-        #
-        # The strip of tabs is not evidence of it. The place where the strip
-        # of the second column was is the strip of the first column now, and
-        # the strip of a column is never empty, so the number of pixels there
-        # is the same before and after.
+        $remainingColumns = @($closedLayout.columns).Count
         Check 'the column goes away when its last tab is closed' `
-            ($numbersGone -lt 3) `
-            "$tabsGone pixels of ink in the strip of the second column and $numbersGone in its numbers after it was closed"
+            ($remainingColumns -eq 1) `
+            "$remainingColumns editor column remains in the layout"
 
         Check 'the keyboard is in the column that is left' `
             ($statusGone -gt 0) `

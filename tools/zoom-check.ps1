@@ -72,8 +72,7 @@ public class Win32 {
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
-  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-  [DllImport("user32.dll")] public static extern IntPtr GetThreadDpiAwarenessContext();
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
@@ -110,9 +109,7 @@ public class Win32 {
 Add-Type -TypeDefinition $sig
 Add-Type -AssemblyName System.Drawing
 
-[Win32]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
-$awareness = [Win32]::GetThreadDpiAwarenessContext()
-$scriptIsAware = ($awareness -eq [IntPtr](-4)) -or ($awareness -eq [IntPtr](-3))
+$scriptIsAware = [Win32]::SetThreadDpiAwarenessContext([IntPtr](-4)) -ne [IntPtr]::Zero
 Write-Output "the script is scale aware: $scriptIsAware"
 
 $TOPMOST = [IntPtr](-1)

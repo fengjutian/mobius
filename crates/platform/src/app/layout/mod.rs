@@ -536,7 +536,7 @@ impl NativeApplication {
             // The shape of the window in words: the window checks can read
             // what the editor would tell a screen reader, and a check of the
             // accessibility does not have to know how the tree is made.
-            let tree = self.the_accessibility_tree();
+            let tree = self.accessibility_tree_for_layout(layout);
             object.insert(
                 "accessibility".to_owned(),
                 serde_json::json!({
