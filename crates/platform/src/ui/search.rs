@@ -268,6 +268,8 @@ pub struct SearchPanel {
     status: String,
     /// Whether a search is running.
     running: bool,
+    text_query: Option<(String, SearchOptions)>,
+    refresh_pending: bool,
     /// Where the answer of the thread comes in.
     answers: Option<Receiver<SearchResults>>,
     /// The door between the index and the device.
@@ -336,6 +338,8 @@ impl SearchPanel {
                 "写要找的文字，回车开始找".to_owned()
             },
             running: false,
+            text_query: None,
+            refresh_pending: false,
             answers: None,
         }
     }
@@ -664,7 +668,9 @@ impl SearchPanel {
             self.status = "要找的文字不能是空的".to_owned();
             return false;
         }
+        self.refresh_pending = false;
         if self.semantic {
+            self.text_query = None;
             return self.start_the_search_by_meaning(needle);
         }
         let roots = self.roots.clone();
@@ -673,13 +679,10 @@ impl SearchPanel {
         self.status = format!("正在找 {needle}…");
         // The thread is left to finish on its own: the panel may be gone by
         // then, and the answer is dropped then.
-        let options = SearchOptions {
-            case_sensitive: self.case_sensitive,
-            whole_word: self.whole_word,
-            regex: self.regex,
-            path_filter: if self.show_path { self.path.text().trim().to_owned() } else { String::new() },
-            ..SearchOptions::default()
-        };
+        let options = self.text_search_options();
+        let query = (needle.clone(), options.clone());
+        let refreshing = self.text_query.as_ref() == Some(&query) && self.searched;
+        self.text_query = Some(query);
         std::thread::spawn(move || {
             let results = {
                 let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
@@ -691,16 +694,20 @@ impl SearchPanel {
                     .unwrap_or(true);
                 if stale {
                     *shared = Some(SearchIndex::build_in(&roots));
+                } else if let Some(index) = shared.as_mut() {
+                    // The files that did not change are not read again.
+                    index.refresh();
                 }
                 let index = shared.as_mut().expect("the index is there");
-                // The files that did not change are not read again.
-                index.refresh();
                 index.search(&needle, options)
             };
             let _ = sender.send(results);
         });
         self.answers = Some(answers);
         self.running = true;
+        if refreshing {
+            return true;
+        }
         self.hits.clear();
         // The places of the last search are gone: they are of another text,
         // and a person who filters them would see places that do not match.
@@ -708,6 +715,20 @@ impl SearchPanel {
         self.searched = false;
         self.selected = 0;
         true
+    }
+
+    fn text_search_options(&self) -> SearchOptions {
+        SearchOptions {
+            case_sensitive: self.case_sensitive,
+            whole_word: self.whole_word,
+            regex: self.regex,
+            path_filter: if self.show_path { self.path.text().trim().to_owned() } else { String::new() },
+            ..SearchOptions::default()
+        }
+    }
+
+    pub(crate) fn refresh_after_tree_change(&mut self) {
+        self.refresh_pending = true;
     }
 
     /// Starts a search for the meaning of the sentence.
@@ -787,6 +808,15 @@ impl SearchPanel {
     /// has to draw again.
     pub fn pump(&mut self) -> bool {
         if !self.running {
+            if std::mem::take(&mut self.refresh_pending)
+                && !self.semantic
+                && self.search_error.is_none()
+                && self.text_query.as_ref().is_some_and(|(needle, options)| {
+                    needle == self.box_.text().trim() && *options == self.text_search_options()
+                })
+            {
+                return self.start_search();
+            }
             return false;
         }
         let Some(answers) = self.answers.as_ref() else {
@@ -796,13 +826,18 @@ impl SearchPanel {
             return false;
         };
         self.running = false;
+        let selected = self.selected_hit().cloned();
         self.hits = results.hits;
         self.all_hits = self.hits.clone();
         self.searched = true;
         self.truncated = results.truncated;
         self.search_error = results.error;
         self.filter_the_hits();
-        self.selected = 0;
+        if let Some(selected) = selected {
+            self.selected = self.visible_hits().into_iter()
+                .find(|&index| self.hits[index] == selected)
+                .unwrap_or(0);
+        }
         true
     }
 
@@ -1919,6 +1954,27 @@ mod tests {
             panel.status()
         );
         assert_eq!(panel.place_of(&panel.hits()[0]), "notes.txt:2");
+    }
+
+    #[test]
+    fn refreshing_text_search_keeps_the_selected_hit_and_updates_files() {
+        let root = scratch("search-panel-refresh");
+        fs::write(root.join("b.txt"), "needle").unwrap();
+        fs::write(root.join("c.txt"), "needle").unwrap();
+        let mut panel = SearchPanel::new(vec![root.clone()], "needle");
+        assert!(panel.start_search());
+        wait_for_the_search(&mut panel);
+        panel.select_next();
+        assert_eq!(panel.selected_hit().unwrap().path, root.join("c.txt"));
+
+        fs::remove_file(root.join("b.txt")).unwrap();
+        fs::write(root.join("d.txt"), "needle").unwrap();
+        panel.refresh_after_tree_change();
+        assert!(panel.pump());
+        assert_eq!(panel.selected_hit().unwrap().path, root.join("c.txt"));
+        wait_for_the_search(&mut panel);
+        assert_eq!(panel.selected_hit().unwrap().path, root.join("c.txt"));
+        assert_eq!(panel.hits()[1].path, root.join("d.txt"));
     }
 
     #[test]

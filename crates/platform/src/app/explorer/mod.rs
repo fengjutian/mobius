@@ -988,6 +988,9 @@ impl NativeApplication {
             .take()
             .filter(|path| path.exists());
         self.status = Some(the_words_of(&changes));
+        if let Some(search) = self.search_state.search.as_mut() {
+            search.refresh_after_tree_change();
+        }
         true
     }
 
