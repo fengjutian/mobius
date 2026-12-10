@@ -8,7 +8,11 @@ use mobius_ui::TextMeasurer;
 use crate::icons::{self, Icon};
 
 const MAX_RECENT: usize = 5;
-const ROW_HEIGHT: f32 = 30.0;
+const ROW_HEIGHT: f32 = 34.0;
+const CONTENT_MAX_WIDTH: f32 = 680.0;
+const PAGE_GUTTER: f32 = 48.0;
+const ACTION_GAP: f32 = 12.0;
+const ACTION_HEIGHT: f32 = 54.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -26,13 +30,21 @@ struct Layout {
 }
 
 fn layout(body: Rect) -> Layout {
-    let width = body.size.width.min(920.0);
+    let width = (body.size.width - PAGE_GUTTER * 2.0)
+        .max(240.0)
+        .min(CONTENT_MAX_WIDTH);
     let left = body.origin.x + (body.size.width - width) / 2.0;
-    let top = body.origin.y + (body.size.height * 0.14).clamp(42.0, 110.0);
+    let top = body.origin.y + (body.size.height * 0.16).clamp(48.0, 120.0);
+    let action_width = ((width - ACTION_GAP) / 2.0).max(114.0);
     Layout {
-        new_file: Rect::new(left, top + 92.0, 220.0, ROW_HEIGHT),
-        open_folder: Rect::new(left, top + 126.0, 220.0, ROW_HEIGHT),
-        recent: Rect::new(left, top + 210.0, width.min(620.0), ROW_HEIGHT),
+        new_file: Rect::new(left, top + 104.0, action_width, ACTION_HEIGHT),
+        open_folder: Rect::new(
+            left + action_width + ACTION_GAP,
+            top + 104.0,
+            action_width,
+            ACTION_HEIGHT,
+        ),
+        recent: Rect::new(left, top + 226.0, width, ROW_HEIGHT),
     }
 }
 
@@ -69,20 +81,30 @@ pub fn draw(
 ) {
     scene.push_quad(body, theme.window.editor_background, viewport);
     let layout = layout(body);
-    let top = layout.new_file.origin.y - 92.0;
+    let top = layout.new_file.origin.y - 104.0;
     text(
         scene,
         viewport,
-        Rect::new(layout.new_file.origin.x, top, 700.0, 46.0),
+        Rect::new(
+            layout.new_file.origin.x,
+            top,
+            layout.recent.size.width,
+            48.0,
+        ),
         crate::WINDOW_TITLE,
-        30.0,
-        theme.window.editor_foreground,
+        32.0,
+        theme.window.text_strong,
         measurer,
     );
     text(
         scene,
         viewport,
-        Rect::new(layout.new_file.origin.x, top + 48.0, 700.0, 28.0),
+        Rect::new(
+            layout.new_file.origin.x,
+            top + 58.0,
+            layout.recent.size.width,
+            28.0,
+        ),
         translator.t("welcome.start"),
         18.0,
         theme.window.editor_foreground,
@@ -90,19 +112,39 @@ pub fn draw(
     );
     for (row, icon, label) in [
         (layout.new_file, Icon::NewFile, "welcome.new_file"),
-        (layout.open_folder, Icon::FolderOpened, "panel.explorer.open_folder"),
+        (
+            layout.open_folder,
+            Icon::FolderOpened,
+            "panel.explorer.open_folder",
+        ),
     ] {
+        scene.push_quad(row, theme.window.widget_border, viewport);
+        scene.push_quad(
+            Rect::new(
+                row.origin.x + 1.0,
+                row.origin.y + 1.0,
+                row.size.width - 2.0,
+                row.size.height - 2.0,
+            ),
+            theme.window.widget_background,
+            viewport,
+        );
         icons::draw(
             scene,
             viewport,
-            Rect::new(row.origin.x, row.origin.y + 3.0, 16.0, 16.0),
+            Rect::new(row.origin.x + 16.0, row.origin.y + 18.0, 18.0, 18.0),
             icon,
             theme.window.focus_border,
         );
         link(
             scene,
             viewport,
-            Rect::new(row.origin.x + 24.0, row.origin.y, row.size.width - 24.0, row.size.height),
+            Rect::new(
+                row.origin.x + 46.0,
+                row.origin.y + 13.0,
+                row.size.width - 58.0,
+                28.0,
+            ),
             translator.t(label),
             measurer,
             theme,
@@ -113,20 +155,26 @@ pub fn draw(
         viewport,
         Rect::new(
             layout.recent.origin.x,
-            layout.recent.origin.y - 42.0,
+            layout.recent.origin.y - 46.0,
             500.0,
             28.0,
         ),
         translator.t("panel.explorer.recent"),
-        18.0,
-        theme.window.editor_foreground,
+        17.0,
+        theme.window.text_strong,
         measurer,
     );
     if recent.is_empty() {
+        scene.push_quad(layout.recent, theme.window.list_hover_background, viewport);
         text(
             scene,
             viewport,
-            layout.recent,
+            Rect::new(
+                layout.recent.origin.x + 12.0,
+                layout.recent.origin.y + 2.0,
+                layout.recent.size.width - 24.0,
+                layout.recent.size.height - 2.0,
+            ),
             translator.t("welcome.recent_empty"),
             13.0,
             theme.window.side_bar_detail_foreground,
@@ -140,6 +188,9 @@ pub fn draw(
                 layout.recent.size.width,
                 ROW_HEIGHT,
             );
+            if index % 2 == 0 {
+                scene.push_quad(row, theme.window.list_hover_background, viewport);
+            }
             let name = path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -147,7 +198,12 @@ pub fn draw(
             link(
                 scene,
                 viewport,
-                row,
+                Rect::new(
+                    row.origin.x + 12.0,
+                    row.origin.y + 2.0,
+                    row.size.width - 24.0,
+                    row.size.height - 2.0,
+                ),
                 &format!("{name}    {}", compact_path(path)),
                 measurer,
                 theme,
@@ -229,14 +285,27 @@ mod tests {
         let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
         let themes = crate::theme::builtin::registry();
         draw(
-            &mut scene, body, body, &[], &mut measurer, &themes.default_theme().palette,
+            &mut scene,
+            body,
+            body,
+            &[],
+            &mut measurer,
+            &themes.default_theme().palette,
             &crate::i18n::Translator::new(crate::i18n::Locale::EnUs),
         );
-        let icons: Vec<_> = scene.glyph_runs.iter()
+        let icons: Vec<_> = scene
+            .glyph_runs
+            .iter()
             .filter(|run| run.family == TextFamily::Icon)
             .map(|run| run.text.as_str())
             .collect();
-        assert_eq!(icons, [Icon::NewFile.codepoint().to_string(), Icon::FolderOpened.codepoint().to_string()]);
+        assert_eq!(
+            icons,
+            [
+                Icon::NewFile.codepoint().to_string(),
+                Icon::FolderOpened.codepoint().to_string()
+            ]
+        );
     }
 
     #[test]
