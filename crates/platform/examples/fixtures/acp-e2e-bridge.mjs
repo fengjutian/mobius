@@ -25,6 +25,12 @@ const { startMockHermes } = await import(
 const hermes = await startMockHermes({
   events: [
     { event: "run.started", data: {}, id: "1" },
+    ...(process.env.CODEWEAVER_E2E_PATCH === "1" ? [
+      { event: "tool.started", data: { tool: "request_diff", toolCallId: "edit-1", patch:
+        "--- a/agent-preview.txt\n+++ b/agent-preview.txt\n@@ -1 +1 @@\n-before\n+after\n"
+      } },
+      { event: "tool.completed", data: { tool: "request_diff", toolCallId: "edit-1" } }
+    ] : []),
     { event: "message.delta", data: { text: "hello " }, id: "2" },
     { event: "message.delta", data: { text: "from the agent" }, id: "3" },
     { event: "run.completed", data: { output: "hello from the agent" }, id: "4" }

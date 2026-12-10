@@ -14,7 +14,7 @@ Zed 源码路径以本地 `zed/` checkout `2a1fed50ce` 为基准。下表可作�
 | 工作区索引 | 以工作树快照连接目录扫描、忽略规则和文件变更，让多个入口共享文件视图。[Worktree](../zed/crates/worktree/src/worktree.rs) | 项目树、Quick Open 和内容搜索共用目录缓存，目录在下次读取时按修改时间复查。Quick Open 已能在打开时刷新。内容搜索仍可继续补文件级增量刷新。[目录缓存](../crates/workspace/src/worktree.rs) · [内容搜索](../crates/workspace/src/search.rs) |
 | 文件模糊匹配 | 文件候选按缩写、路径和命中位置排序，并将命中位置交给界面用于高亮。[Fuzzy Nucleo](../zed/crates/fuzzy_nucleo/src/fuzzy_nucleo.rs) | Quick Open 已做路径子串筛选和自动刷新。可以在候选列表之上增加模糊评分和命中高亮。[Quick Open](../crates/platform/src/quick_open.rs) |
 | 语法层与嵌入语言 | 外层语法树定位嵌入范围，内层解析器按语言解析，再把字节偏移映射回文档。[Syntax Map](../zed/crates/language/src/syntax_map.rs) | Markdown 围栏已接入嵌入高亮，按语言和内容缓存解析结果。后续可扩展到 HTML 等嵌入语言，并测量大文档的编辑和滚动成本。[Markdown 高亮](../crates/syntax/src/markdown.rs) · [语法工作线程](../crates/syntax/src/worker.rs) |
-| Agent 差异和审批 | 将工具调用、编辑前快照、流式差异与最终待审变更关联起来。[ACP Thread](../zed/crates/acp_thread/src/acp_thread.rs) · [Buffer Diff](../zed/crates/buffer_diff/src/buffer_diff.rs) · [Streaming Diff](../zed/crates/streaming_diff/src/streaming_diff.rs) | 编辑器支持 ACP 快照预览和逐块审批，应用时复查基线。快照路径已有脚本化 ACP 端到端覆盖。当前 Hermes 后端仍发送统一补丁，真实快照流需要后端接线。[Agent 面板](../crates/agent-ui/src/panel.rs) · [差异审批](../crates/platform/src/diff_review.rs) |
+| Agent 差异和审批 | 将工具调用、编辑前快照、流式差异与最终待审变更关联起来。[ACP Thread](../zed/crates/acp_thread/src/acp_thread.rs) · [Buffer Diff](../zed/crates/buffer_diff/src/buffer_diff.rs) · [Streaming Diff](../zed/crates/streaming_diff/src/streaming_diff.rs) | ACP 端点生成支持范围内的前后快照，编辑器显示预览，在工具完成后逐块审批，应用时复查基线。[Agent 面板](../crates/agent-ui/src/panel.rs) · [差异审批](../crates/platform/src/ui/comparison_ui.rs) |
 | 扩展边界 | 用版本化 WIT 描述扩展与宿主之间的能力接口，从最小调用验证加载和初始化。[扩展 SDK](../zed/crates/extension_api/Cargo.toml) · [扩展宿主](../zed/crates/extension_host/Cargo.toml) | Wasm 宿主走自己的 JSON-RPC 契约，不依赖 Zed 的 WIT SDK。实际运行 Zed 扩展仍需实现宿主能力和兼容性测试。[本地扩展宿主](../crates/extension-host/Cargo.toml) · [扩展契约](EXTENSION_API.md) |
 
 ## 沿用自 Zed 的模块
@@ -29,6 +29,6 @@ Zed 源码路径以本地 `zed/` checkout `2a1fed50ce` 为基准。下表可作�
 ## 后续开发顺序
 
 1. **内容搜索刷新已接入。** 已监听目录的已知文件发生内容变化时，全文索引按路径重读。新增、删除及无法确认索引成员资格的事件走后台全量校验，活跃查询每 10 秒补查未展开目录。无变化的补查跳过全文匹配，结果更新保留查询、筛选和仍存在的选中项。
-2. **真实 Agent 快照闭环。** 让 Hermes 在编辑工具运行期间发送 `oldText` 和 `newText`，完成后用真实会话验证预览刷新、逐块审批和基线冲突处理。
+2. **Agent 快照闭环。** CodeWeaver ACP 端点对精确匹配工作区基线的单文件文本提案发送 `oldText` 和 `newText`，工具完成后进入逐块审批。无法生成快照的提案继续使用原补丁格式。`agent_end_to_end` 覆盖实际端点与编辑器之间的链路，运行时事件由 Hermes mock 提供。真实模型会话是独立验收项。
 3. **设置分层的收尾。** 默认、用户、工程与文件夹四层的合并已经在 `workspace_settings` 落地，后续补上键位与语言作用域，并验证冲突时的提示。
 4. **最小 Wasm 扩展。** 选一个只需要少量宿主能力的扩展，按 [扩展契约](EXTENSION_API.md) 验证 Wasm 加载、初始化、调用和错误回传，然后逐项增加宿主方法。

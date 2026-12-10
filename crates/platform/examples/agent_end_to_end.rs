@@ -8,7 +8,7 @@
 //! cargo run -p mobius-platform --example agent_end_to_end
 //! ```
 
-use std::{path::PathBuf, time::Duration};
+use std::{fs, path::PathBuf, time::Duration};
 
 use mobius_agent_acp::Client;
 use mobius_agent_ui::AgentPanel;
@@ -39,10 +39,15 @@ fn main() {
         "node",
         vec![bridge().to_string_lossy().to_string()],
     )
-    .with_env("CODEWEAVER_REPO_ROOT", root.to_string_lossy().to_string());
+    .with_env("CODEWEAVER_REPO_ROOT", root.to_string_lossy().to_string())
+    .with_env("CODEWEAVER_E2E_PATCH", "1");
 
     let client = Client::start(&config).expect("the agent endpoint starts");
-    let session = client.new_session(&root).expect("the session opens");
+    let scratch = root.join(".dev-logs").join(format!("agent-preview-{}", std::process::id()));
+    fs::create_dir_all(&scratch).expect("the scratch directory is writable");
+    let file = scratch.join("agent-preview.txt");
+    fs::write(&file, "before\n").expect("the fixture can be written");
+    let session = client.new_session(&scratch).expect("the session opens");
     println!("session: {}", session.session_id);
 
     let mut panel = AgentPanel::new();
@@ -76,5 +81,9 @@ fn main() {
         eprintln!("FAIL: the agent produced no output");
         std::process::exit(1);
     }
-    println!("\nOK: the editor's agent path reached the real endpoint");
+    let proposal = panel.diff_for("agent-preview.txt").expect("the snapshot reached review");
+    assert!(proposal.from_snapshot);
+    assert_eq!(proposal.base_text.as_deref(), Some("before\n"));
+    assert_eq!(fs::read_to_string(file).unwrap(), "before\n");
+    println!("\nOK: the real endpoint delivered an ACP snapshot without writing the file");
 }
