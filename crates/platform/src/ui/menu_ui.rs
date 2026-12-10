@@ -31,11 +31,20 @@ pub(crate) mod menu_bar {
     const PADDING: f32 = 6.0;
     const CAPTION_BUTTON_WIDTH: f32 = 46.0;
     const CAPTION_BUTTONS: f32 = CAPTION_BUTTON_WIDTH * 3.0;
+    const LAYOUT_WIDTH: f32 = 26.0;
+    const LAYOUT_ACTIONS: [TitleBarHit; 4] = [
+        TitleBarHit::Layout,
+        TitleBarHit::LayoutCommand("view.toggleSidebar"),
+        TitleBarHit::LayoutCommand("view.toggleBottomPanel"),
+        TitleBarHit::LayoutCommand("view.agentPanel"),
+    ];
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum TitleBarHit {
         Menu(usize),
         CommandCenter,
+        Layout,
+        LayoutCommand(&'static str),
         Drag,
         Minimize,
         Maximize,
@@ -263,10 +272,15 @@ pub(crate) mod menu_bar {
             .position(|(_, rect)| rect.contains(point) && point.x < rect.max_x())
     }
 
+    fn layout_controls(bar: Rect, menu_right: f32) -> Option<f32> {
+        let left = bar.max_x() - CAPTION_BUTTONS - LAYOUT_WIDTH * LAYOUT_ACTIONS.len() as f32;
+        (left >= menu_right).then_some(left)
+    }
+
     fn command_center(bar: Rect, measurer: &mut dyn TextMeasurer) -> Rect {
         let menu_right = items(bar, measurer).last()
             .map(|(_, rect)| rect.max_x()).unwrap_or(bar.origin.x);
-        let controls_left = bar.max_x() - CAPTION_BUTTONS;
+        let controls_left = layout_controls(bar, menu_right).unwrap_or(bar.max_x() - CAPTION_BUTTONS);
         let width = 360.0_f32.min((controls_left - menu_right - 32.0).max(0.0));
         let x = ((bar.origin.x + bar.size.width - width) / 2.0)
             .clamp(menu_right + 16.0, (controls_left - width - 16.0).max(menu_right + 16.0));
@@ -284,7 +298,16 @@ pub(crate) mod menu_bar {
                 _ => TitleBarHit::Close,
             });
         }
-        if command_center(bar, measurer).contains(point) { return Some(TitleBarHit::CommandCenter); }
+        let menu_right = items(bar, measurer).last().map_or(bar.origin.x, |(_, rect)| rect.max_x());
+        if let Some(left) = layout_controls(bar, menu_right)
+            && point.x >= left
+        {
+            return LAYOUT_ACTIONS.get(((point.x - left) / LAYOUT_WIDTH) as usize).copied();
+        }
+        let center = command_center(bar, measurer);
+        if center.size.width >= 120.0 && center.contains(point) {
+            return Some(TitleBarHit::CommandCenter);
+        }
         Some(TitleBarHit::Drag)
     }
 
@@ -553,6 +576,27 @@ pub(crate) mod menu_bar {
                 },
             );
         }
+        let menu_right = items(bar, measurer).last().map_or(bar.origin.x, |(_, rect)| rect.max_x());
+        if let Some(left) = layout_controls(bar, menu_right) {
+            let color = theme.window.title_bar_foreground;
+            let y = bar.origin.y + (bar.size.height - 14.0) / 2.0;
+            for index in 0..LAYOUT_ACTIONS.len() {
+                let x = left + index as f32 * LAYOUT_WIDTH + 6.0;
+                if index == 0 {
+                    frame(scene, bar, Rect::new(x, y, 5.0, 14.0), color);
+                    frame(scene, bar, Rect::new(x + 7.0, y, 7.0, 6.0), color);
+                    frame(scene, bar, Rect::new(x + 7.0, y + 8.0, 7.0, 6.0), color);
+                } else {
+                    frame(scene, bar, Rect::new(x, y, 14.0, 14.0), color);
+                    let panel = match index {
+                        1 => Rect::new(x + 1.0, y + 1.0, 4.0, 12.0),
+                        2 => Rect::new(x + 1.0, y + 9.0, 12.0, 4.0),
+                        _ => Rect::new(x + 9.0, y + 1.0, 4.0, 12.0),
+                    };
+                    scene.push_quad(panel, color, bar);
+                }
+            }
+        }
         let center = command_center(bar, measurer);
         if center.size.width >= 120.0 {
             scene.push_quad(center, theme.window.menu_background, viewport);
@@ -754,6 +798,11 @@ pub(crate) mod menu_bar {
         #[test]
         fn the_caption_buttons_and_command_center_can_be_hit() {
             let mut measurer = MonospaceMeasurer::new(8.0);
+            let layout_left = bar().max_x() - CAPTION_BUTTONS - LAYOUT_WIDTH * 4.0;
+            for (index, action) in LAYOUT_ACTIONS.into_iter().enumerate() {
+                let point = Point { x: layout_left + (index as f32 + 0.5) * LAYOUT_WIDTH, y: 15.0 };
+                assert_eq!(title_bar_hit(bar(), point, &mut measurer), Some(action));
+            }
             assert_eq!(title_bar_hit(bar(), Point { x: 790.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Close));
             assert_eq!(title_bar_hit(bar(), Point { x: 710.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Maximize));
             assert_eq!(title_bar_hit(bar(), Point { x: 670.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Minimize));

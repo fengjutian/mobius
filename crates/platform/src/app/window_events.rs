@@ -316,6 +316,14 @@ impl NativeApplication {
                     match hit {
                         Some(menu_bar::TitleBarHit::Menu(index)) => self.open_app_menu(index),
                         Some(menu_bar::TitleBarHit::CommandCenter) => self.open_quick_open(),
+                        Some(menu_bar::TitleBarHit::Layout) => {
+                            if let Some(index) = menu_bar::MENUS.iter().position(|menu| menu.title == "View") {
+                                self.open_app_menu(index);
+                            }
+                        }
+                        Some(menu_bar::TitleBarHit::LayoutCommand(command)) => {
+                            self.run_named_command(command);
+                        }
                         Some(menu_bar::TitleBarHit::Drag) => { let _ = window.drag_window(); }
                         Some(menu_bar::TitleBarHit::Minimize) => window.set_minimized(true),
                         Some(menu_bar::TitleBarHit::Maximize) => window.set_maximized(!window.is_maximized()),

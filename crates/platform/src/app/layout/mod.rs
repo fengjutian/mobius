@@ -19,7 +19,7 @@ impl NativeApplication {
             self.layout_state.sidebar_width = value["sidebarWidth"]
                 .as_f64()
                 .unwrap_or(layout::SIDEBAR_WIDTH as f64)
-                .clamp(96.0, 2000.0) as f32;
+                .clamp(layout::SIDEBAR_MIN_WIDTH as f64, layout::SIDEBAR_MAX_WIDTH as f64) as f32;
             self.layout_state.agent_width = value["agentWidth"].as_f64().map(|width| width.clamp(140.0, 2000.0) as f32);
             self.layout_state.split_ratios = value["splits"].as_array().into_iter().flatten().take(32)
                 .map(|ratio| ratio.as_f64().map(|ratio| ratio.clamp(0.15, 0.85) as f32)).collect();
@@ -259,17 +259,13 @@ impl NativeApplication {
                     self.layout_state.agent_width = Some((size.width - cursor.x).clamp(140.0, maximum));
                 }
                 PanelEdge::Sidebar => {
-                    // Keep enough room for the editor. WindowLayout applies the
-                    // same upper bound while drawing; applying it to the saved
-                    // width as well makes the divider stop under the pointer
-                    // instead of appearing to accept an endless drag.
-                    let maximum = (size.width
-                        - layout_now.agent_panel.size.width
-                        - layout::ACTIVITY_BAR_WIDTH
-                        - 140.0)
-                        .max(96.0);
-                    self.layout_state.sidebar_width =
-                        (cursor.x - layout::ACTIVITY_BAR_WIDTH).clamp(96.0, maximum);
+                    let activity_width = layout_now.activity_bar.size.width;
+                    self.layout_state.sidebar_width = layout::sidebar_width_for_window(
+                        cursor.x - layout_now.sidebar.origin.x,
+                        size.width,
+                        activity_width,
+                        layout_now.agent_panel.size.width,
+                    ).max(layout::SIDEBAR_MIN_WIDTH);
                 }
                 PanelEdge::Bottom => {
                     let maximum = (size.height - layout::STATUS_BAR_HEIGHT - 80.0).max(100.0);

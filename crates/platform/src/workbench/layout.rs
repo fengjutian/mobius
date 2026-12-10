@@ -43,6 +43,20 @@ pub const ACTIVITY_BAR_WIDTH: f32 = 48.0;
 pub const MENU_BAR_HEIGHT: f32 = 30.0;
 /// The width of the side bar.
 pub const SIDEBAR_WIDTH: f32 = 248.0;
+pub const SIDEBAR_MIN_WIDTH: f32 = 180.0;
+pub const SIDEBAR_MAX_WIDTH: f32 = 480.0;
+
+pub fn sidebar_width_for_window(requested: f32, window: f32, activity: f32, agent: f32) -> f32 {
+    let available = (window - activity - agent - 140.0).max(0.0);
+    requested.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH).min(available)
+}
+
+#[test]
+fn sidebar_width_respects_fixed_limits_and_available_space() {
+    assert_eq!(sidebar_width_for_window(0.0, 1920.0, 48.0, 0.0), SIDEBAR_MIN_WIDTH);
+    assert_eq!(sidebar_width_for_window(2000.0, 1920.0, 48.0, 0.0), SIDEBAR_MAX_WIDTH);
+    assert_eq!(sidebar_width_for_window(480.0, 500.0, 48.0, 200.0), 112.0);
+}
 /// The height of the strip the tabs are drawn in.
 pub const TAB_BAR_HEIGHT: f32 = 34.0;
 /// The height of the status bar at the bottom of the window.
@@ -354,7 +368,7 @@ impl WindowLayout {
         let activity_width = if zen { 0.0 } else { ACTIVITY_BAR_WIDTH };
         let activity_bar = Rect::new(0.0, content_top, activity_width, above);
         let sidebar_width = if sidebar_open {
-            sidebar_width.min((size.width - agent_width - ACTIVITY_BAR_WIDTH - 140.0).max(0.0))
+            sidebar_width_for_window(sidebar_width, size.width, activity_width, agent_width)
         } else {
             0.0
         };
