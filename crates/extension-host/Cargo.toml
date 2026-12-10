@@ -24,6 +24,7 @@ wasmtime-wasi = { version = "49.0.7", default-features = false, features = ["p1"
 tokio = { version = "1.54", default-features = false, features = ["io-util", "sync"] }
 
 [dev-dependencies]
+tempfile = "3"
 # The checks do not need a compiled `.wasm` file of their own: they write a
 # tiny module in WAT and let `wat` turn it into bytes.
 wat = "1"

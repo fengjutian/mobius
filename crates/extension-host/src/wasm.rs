@@ -1377,16 +1377,21 @@ mod tests {
     ///
     /// The folder of the extension is the one the module is given: the file
     /// above it is the one it must not reach.
-    fn an_extension(name: &str) -> (PathBuf, PathBuf) {
-        let root =
-            std::env::temp_dir().join(format!("codeweaver-wasm-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let folder = root.join("one");
+    fn an_extension(name: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        // The build directory is writable on Windows runners that cannot
+        // create files in the user's temporary directory.
+        let executable = std::env::current_exe().expect("the test executable has a path");
+        let build_dir = executable.parent().expect("the test executable has a directory");
+        let root = tempfile::Builder::new()
+            .prefix(&format!("mobius-wasm-{name}-"))
+            .tempdir_in(build_dir)
+            .expect("the temporary test directory is created");
+        let folder = root.path().join("one");
         std::fs::create_dir_all(&folder).expect("the folder of the extension is made");
         std::fs::write(folder.join("inside.txt"), "inside").expect("the file is written");
-        let secret = root.join("secret.txt");
+        let secret = root.path().join("secret.txt");
         std::fs::write(&secret, "secret").expect("the secret is written");
-        (folder, secret)
+        (root, folder, secret)
     }
 
     /// The whole name of a file, the way WASI wants it.
@@ -1464,7 +1469,7 @@ mod tests {
     #[test]
     fn the_module_says_hello_and_answers_a_command() {
         let _environment = the_environment();
-        let (folder, secret) = an_extension("hello");
+        let (_root, folder, secret) = an_extension("hello");
         the_module(&folder, &secret);
         let spec = the_spec(&folder);
         let mut session = WasmSession::start(&spec, "0.10.0").expect("the module starts");
@@ -1498,7 +1503,7 @@ mod tests {
     #[test]
     fn the_module_cannot_leave_its_folder() {
         let _environment = the_environment();
-        let (folder, secret) = an_extension("sandbox");
+        let (_root, folder, secret) = an_extension("sandbox");
         the_module(&folder, &secret);
         let spec = the_spec(&folder);
         let mut session = WasmSession::start(&spec, "0.10.0").expect("the module starts");
@@ -1526,7 +1531,7 @@ mod tests {
     #[test]
     fn an_extension_that_is_loaded_is_stopped_before_the_module_is_stopped() {
         let _environment = the_environment();
-        let (folder, secret) = an_extension("stop");
+        let (_root, folder, secret) = an_extension("stop");
         the_module(&folder, &secret);
         let spec = the_spec(&folder);
         let mut session = WasmSession::start(&spec, "0.10.0").expect("the module starts");
@@ -1550,7 +1555,7 @@ mod tests {
 
     #[test]
     fn a_module_that_is_not_wasm_says_why() {
-        let (folder, _) = an_extension("broken");
+        let (_root, folder, _) = an_extension("broken");
         std::fs::write(folder.join("one.wasm"), "this is not a module")
             .expect("the file is written");
         let spec = the_spec(&folder);
@@ -1560,7 +1565,7 @@ mod tests {
 
     #[test]
     fn a_module_that_is_not_a_wasi_program_says_why() {
-        let (folder, _) = an_extension("no-start");
+        let (_root, folder, _) = an_extension("no-start");
         let bytes = wat::parse_str("(module (memory (export \"memory\") 1))")
             .expect("the module is written");
         std::fs::write(folder.join("one.wasm"), bytes).expect("the file is written");
@@ -1571,7 +1576,7 @@ mod tests {
 
     #[test]
     fn a_module_that_is_not_there_says_why() {
-        let (folder, _) = an_extension("missing");
+        let (_root, folder, _) = an_extension("missing");
         let spec = the_spec(&folder);
         let said = the_reason(WasmSession::start(&spec, "0.10.0"));
         assert!(said.contains("读不出来"), "got {said}");
@@ -1579,7 +1584,7 @@ mod tests {
 
     #[test]
     fn a_module_that_is_outside_of_its_folder_says_why() {
-        let (folder, _) = an_extension("outside");
+        let (_root, folder, _) = an_extension("outside");
         let spec = ExtensionSpec {
             id: "one".to_owned(),
             folder: folder.display().to_string(),
@@ -1594,7 +1599,7 @@ mod tests {
     #[test]
     fn a_module_that_spends_the_cpu_it_was_given_is_stopped_with_a_reason() {
         let _environment = the_environment();
-        let (folder, _) = an_extension("cpu");
+        let (_root, folder, _) = an_extension("cpu");
         a_module(&folder, BUSY);
         let spec = the_spec(&folder);
         // The budget of the CPU is made small, so that the module runs out
@@ -1627,7 +1632,7 @@ mod tests {
     #[test]
     fn a_module_that_asks_for_more_memory_than_it_may_have_is_refused_and_lives_on() {
         let _environment = the_environment();
-        let (folder, _) = an_extension("memory");
+        let (_root, folder, _) = an_extension("memory");
         a_module(&folder, GREEDY);
         let spec = the_spec(&folder);
         let mut session = WasmSession::start_with_limits(

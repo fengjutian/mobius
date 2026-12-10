@@ -510,10 +510,10 @@ mod tests {
                     continue;
                 }
                 walk(&path, found);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                if let Ok(text) = std::fs::read_to_string(&path) {
-                    collect(&text, found);
-                }
+            } else if path.extension().is_some_and(|extension| extension == "rs")
+                && let Ok(text) = std::fs::read_to_string(&path)
+            {
+                collect(&text, found);
             }
         }
     }

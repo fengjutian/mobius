@@ -23,23 +23,6 @@ use crate::i18n::{Locale, Translator};
 use crate::icons::{self, Icon};
 use crate::rename::RenameBox;
 
-/// The kinds of settings the editor has, in the order they are shown.
-///
-/// A kind that has no settings is not shown: an empty branch of the tree is
-/// a branch the person clicks and finds nothing in.
-#[cfg(test)]
-const CATEGORY_TITLES: &[(&str, &str)] = &[
-    ("general", "常规"),
-    ("text", "文本编辑器"),
-    ("search", "搜索"),
-    ("files", "文件"),
-    ("debug", "调试"),
-    ("telemetry", "遥测"),
-    ("ai", "AI"),
-    ("secrets", "机密"),
-    (EXTENSIONS, "扩展"),
-];
-
 /// The kind of settings that the extensions bring.
 pub const EXTENSIONS: &str = "extensions";
 
@@ -338,16 +321,6 @@ impl Setting {
     /// Whether the setting has a value that is not the one it has by default.
     pub fn is_changed(&self) -> bool {
         self.control.value() != self.default
-    }
-
-    /// The kind of setting it is, by name.
-    #[cfg(test)]
-    pub fn category_title(&self) -> &'static str {
-        CATEGORY_TITLES
-            .iter()
-            .find(|(id, _)| *id == self.category)
-            .map(|(_, title)| *title)
-            .unwrap_or("其他")
     }
 }
 
@@ -2118,6 +2091,7 @@ fn draw_list(
 }
 
 /// Draws the control of a setting.
+#[allow(clippy::too_many_arguments)]
 fn draw_control(
     scene: &mut FrameScene,
     viewport: Rect,
@@ -2251,6 +2225,7 @@ fn draw_choice(
 }
 
 /// Draws the control that is a text that is written in a box.
+#[allow(clippy::too_many_arguments)]
 fn draw_text(
     scene: &mut FrameScene,
     viewport: Rect,
