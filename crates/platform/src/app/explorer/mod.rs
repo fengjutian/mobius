@@ -973,6 +973,12 @@ impl NativeApplication {
         if changes.is_empty() {
             return false;
         }
+        if let Some(search) = self.search_state.search.as_mut() {
+            search.refresh_after_tree_change(&changes);
+        }
+        if changes.iter().all(|change| matches!(change, mobius_workspace::dirwatch::TreeChange::Modified(_))) {
+            return false;
+        }
         // The tree is read again with the names that are there now: the rows
         // of a folder that was read are read again, and a row whose file is
         // gone goes with it.
@@ -988,9 +994,6 @@ impl NativeApplication {
             .take()
             .filter(|path| path.exists());
         self.status = Some(the_words_of(&changes));
-        if let Some(search) = self.search_state.search.as_mut() {
-            search.refresh_after_tree_change();
-        }
         true
     }
 
@@ -1555,6 +1558,7 @@ fn the_words_of(changes: &[mobius_workspace::dirwatch::TreeChange]) -> String {
         match change {
             TreeChange::Appeared(path) => appeared.push(path),
             TreeChange::Vanished(path) => vanished.push(path),
+            TreeChange::Modified(_) => {}
         }
     }
     let name_of = |path: &std::path::Path| {

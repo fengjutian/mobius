@@ -537,6 +537,33 @@ impl SearchIndex {
         changes
     }
 
+    /// Reloads known files after explicit content-change notifications.
+    /// Returns false when a full refresh is needed to re-evaluate membership.
+    pub fn refresh_modified(&mut self, paths: &[PathBuf]) -> bool {
+        for path in paths {
+            // Ignore files can change membership throughout a subtree.
+            if path.file_name().is_some_and(|name| {
+                name == ".gitignore" || name == ".ignore" || name == ".git"
+            }) {
+                return false;
+            }
+            let Ok(index) = self.files.binary_search_by(|file| file.path.cmp(path)) else {
+                return false;
+            };
+            let Ok(metadata) = fs::symlink_metadata(path) else {
+                return false;
+            };
+            if !metadata.is_file() || metadata.len() > MAX_FILE_SIZE {
+                return false;
+            }
+            let file = &mut self.files[index];
+            file.content = read_the_text(path);
+            file.modified = metadata.modified().ok();
+            file.len = metadata.len();
+        }
+        true
+    }
+
     /// Looks for `needle` in the files of the index.
     ///
     /// The disk is not touched: the text the index holds is looked at, and
@@ -1367,6 +1394,25 @@ mod tests {
             .expect("the scratch file can be opened");
         file.set_modified(modified)
             .expect("the time of the scratch file can be set");
+    }
+
+    #[test]
+    fn search_refresh_modified_reads_only_the_notified_file() {
+        let root = scratch("search-refresh-modified");
+        let first = root.join("first.txt");
+        let second = root.join("second.txt");
+        write_file(&first, "old");
+        write_file(&second, "other");
+        let mut index = SearchIndex::build(&root);
+        let _ = reads::take();
+
+        write_file(&first, "new");
+        write_file(&second, "new");
+        assert!(index.refresh_modified(&[first.clone()]));
+        assert_eq!(reads::take(), 1);
+        let results = index.search("new", SearchOptions::default());
+        assert_eq!(results.hits.len(), 1);
+        assert_eq!(results.hits[0].path, first);
     }
 
     #[test]

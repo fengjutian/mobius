@@ -269,9 +269,10 @@ pub struct SearchPanel {
     /// Whether a search is running.
     running: bool,
     text_query: Option<(String, SearchOptions)>,
-    refresh_pending: bool,
+    refresh_pending: Vec<mobius_workspace::dirwatch::TreeChange>,
+    next_reconcile: Option<std::time::Instant>,
     /// Where the answer of the thread comes in.
-    answers: Option<Receiver<SearchResults>>,
+    answers: Option<Receiver<Option<SearchResults>>>,
     /// The door between the index and the device.
     ///
     /// The index of the project is background work: it asks the scheduler of
@@ -339,7 +340,8 @@ impl SearchPanel {
             },
             running: false,
             text_query: None,
-            refresh_pending: false,
+            refresh_pending: Vec::new(),
+            next_reconcile: None,
             answers: None,
         }
     }
@@ -663,26 +665,36 @@ impl SearchPanel {
     /// Returns whether the search was started: an empty text is not searched
     /// for.
     pub fn start_search(&mut self) -> bool {
+        self.refresh_pending.clear();
+        self.start_search_with(None, false)
+    }
+
+    fn start_search_with(&mut self, modified: Option<Vec<PathBuf>>, automatic: bool) -> bool {
         let needle = self.box_.text().trim().to_owned();
         if needle.is_empty() {
             self.status = "要找的文字不能是空的".to_owned();
             return false;
         }
-        self.refresh_pending = false;
         if self.semantic {
             self.text_query = None;
+            self.next_reconcile = None;
             return self.start_the_search_by_meaning(needle);
         }
         let roots = self.roots.clone();
         let shared = Arc::clone(&self.index);
         let (sender, answers) = channel();
-        self.status = format!("正在找 {needle}…");
         // The thread is left to finish on its own: the panel may be gone by
         // then, and the answer is dropped then.
         let options = self.text_search_options();
         let query = (needle.clone(), options.clone());
         let refreshing = self.text_query.as_ref() == Some(&query) && self.searched;
+        if !automatic {
+            self.status = format!("正在找 {needle}…");
+        }
         self.text_query = Some(query);
+        if modified.is_none() {
+            self.next_reconcile = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
+        }
         std::thread::spawn(move || {
             let results = {
                 let mut shared = shared.lock().unwrap_or_else(|error| error.into_inner());
@@ -692,14 +704,18 @@ impl SearchPanel {
                     .as_ref()
                     .map(|index| index.roots() != roots.as_slice())
                     .unwrap_or(true);
+                let mut changed = true;
                 if stale {
                     *shared = Some(SearchIndex::build_in(&roots));
                 } else if let Some(index) = shared.as_mut() {
                     // The files that did not change are not read again.
-                    index.refresh();
+                    if !modified.as_deref().is_some_and(|paths| index.refresh_modified(paths)) {
+                        let changes = index.refresh();
+                        changed = changes.read > 0 || changes.removed > 0;
+                    }
                 }
                 let index = shared.as_mut().expect("the index is there");
-                index.search(&needle, options)
+                (!automatic || changed).then(|| index.search(&needle, options))
             };
             let _ = sender.send(results);
         });
@@ -727,8 +743,10 @@ impl SearchPanel {
         }
     }
 
-    pub(crate) fn refresh_after_tree_change(&mut self) {
-        self.refresh_pending = true;
+    pub(crate) fn refresh_after_tree_change(&mut self, changes: &[mobius_workspace::dirwatch::TreeChange]) {
+        if self.text_query.is_some() {
+            self.refresh_pending.extend_from_slice(changes);
+        }
     }
 
     /// Starts a search for the meaning of the sentence.
@@ -791,7 +809,7 @@ impl SearchPanel {
                 }
                 results
             };
-            let _ = sender.send(results);
+            let _ = sender.send(Some(results));
         });
         self.answers = Some(answers);
         self.running = true;
@@ -808,14 +826,25 @@ impl SearchPanel {
     /// has to draw again.
     pub fn pump(&mut self) -> bool {
         if !self.running {
-            if std::mem::take(&mut self.refresh_pending)
+            let changes = std::mem::take(&mut self.refresh_pending);
+            let reconcile = self.next_reconcile.is_some_and(|at| std::time::Instant::now() >= at);
+            if (reconcile || !changes.is_empty())
                 && !self.semantic
                 && self.search_error.is_none()
                 && self.text_query.as_ref().is_some_and(|(needle, options)| {
                     needle == self.box_.text().trim() && *options == self.text_search_options()
                 })
             {
-                return self.start_search();
+                use mobius_workspace::dirwatch::TreeChange;
+                let modified = if reconcile {
+                    None
+                } else {
+                    changes.into_iter().map(|change| match change {
+                        TreeChange::Modified(path) => Some(path),
+                        _ => None,
+                    }).collect()
+                };
+                return self.start_search_with(modified, true);
             }
             return false;
         }
@@ -826,6 +855,10 @@ impl SearchPanel {
             return false;
         };
         self.running = false;
+        self.answers = None;
+        let Some(results) = results else {
+            return true;
+        };
         let selected = self.selected_hit().cloned();
         self.hits = results.hits;
         self.all_hits = self.hits.clone();
@@ -1969,12 +2002,31 @@ mod tests {
 
         fs::remove_file(root.join("b.txt")).unwrap();
         fs::write(root.join("d.txt"), "needle").unwrap();
-        panel.refresh_after_tree_change();
+        panel.refresh_after_tree_change(&[mobius_workspace::dirwatch::TreeChange::Appeared(root.join("d.txt"))]);
         assert!(panel.pump());
         assert_eq!(panel.selected_hit().unwrap().path, root.join("c.txt"));
         wait_for_the_search(&mut panel);
         assert_eq!(panel.selected_hit().unwrap().path, root.join("c.txt"));
         assert_eq!(panel.hits()[1].path, root.join("d.txt"));
+    }
+
+    #[test]
+    fn reconciliation_finds_changes_in_a_directory_the_tree_has_not_read() {
+        let root = scratch("search-panel-reconcile");
+        let nested = root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        let file = nested.join("notes.txt");
+        fs::write(&file, "other").unwrap();
+        let mut panel = SearchPanel::new(vec![root], "needle");
+        assert!(panel.start_search());
+        wait_for_the_search(&mut panel);
+        assert!(panel.hits().is_empty());
+
+        fs::write(&file, "a needle").unwrap();
+        panel.next_reconcile = Some(std::time::Instant::now());
+        assert!(panel.pump());
+        wait_for_the_search(&mut panel);
+        assert_eq!(panel.selected_hit().unwrap().path, file);
     }
 
     #[test]

@@ -14,11 +14,12 @@
 //! The watcher is polled, not pushed: the platform layer calls
 //! [`DirectoryWatcher::look`] when it has time, the way it polls the files
 //! that are open. The names are read from the disk, and the caller is told
-//! which paths appeared and which ones went away.
+//! which paths appeared, went away, or changed file metadata.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::tree::{FileForest, NodeKind};
 
@@ -29,13 +30,17 @@ pub enum TreeChange {
     Appeared(PathBuf),
     /// A name that was there the last time, and is not there now.
     Vanished(PathBuf),
+    /// An existing file whose size or modification time changed.
+    Modified(PathBuf),
 }
+
+type DirectoryEntries = BTreeMap<PathBuf, Option<(u64, SystemTime)>>;
 
 /// The names of the directories the tree has read.
 #[derive(Debug, Default)]
 pub struct DirectoryWatcher {
     /// The names of every directory, by the directory.
-    seen: BTreeMap<PathBuf, BTreeSet<String>>,
+    seen: BTreeMap<PathBuf, DirectoryEntries>,
     /// Whether the names were looked at once. The first look only learns the
     /// names: a tree that has just been opened has not changed.
     looked: bool,
@@ -77,11 +82,19 @@ impl DirectoryWatcher {
                 // to compare it with.
                 continue;
             };
-            for name in names.difference(before) {
-                changes.push(TreeChange::Appeared(directory.join(name)));
+            for (name, stamp) in &names {
+                match before.get(name) {
+                    None => changes.push(TreeChange::Appeared(directory.join(name))),
+                    Some(previous) if stamp.is_some() && previous.is_some() && stamp != previous => {
+                        changes.push(TreeChange::Modified(directory.join(name)));
+                    }
+                    _ => {}
+                }
             }
-            for name in before.difference(&names) {
-                changes.push(TreeChange::Vanished(directory.join(name)));
+            for name in before.keys() {
+                if !names.contains_key(name) {
+                    changes.push(TreeChange::Vanished(directory.join(name)));
+                }
             }
         }
         self.seen = seen;
@@ -117,12 +130,21 @@ fn the_directories_of(tree: &FileForest) -> Vec<PathBuf> {
 /// nothing, so they are read all the same: the tree's ignore rules are the
 /// tree's business, and a name that appears in a directory is a name that
 /// changed the directory.
-fn the_names_in(directory: &Path) -> Option<BTreeSet<String>> {
+fn the_names_in(directory: &Path) -> Option<DirectoryEntries> {
     let entries = fs::read_dir(directory).ok()?;
     Some(
         entries
             .filter_map(Result::ok)
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .map(|entry| {
+                let stamp = entry.metadata().ok().and_then(|metadata| {
+                    if metadata.is_file() {
+                        Some((metadata.len(), metadata.modified().ok()?))
+                    } else {
+                        None
+                    }
+                });
+                (PathBuf::from(entry.file_name()), stamp)
+            })
             .collect(),
     )
 }
@@ -165,6 +187,20 @@ mod tests {
         let changes = watcher.look(&tree);
 
         assert_eq!(changes, vec![TreeChange::Appeared(root.join("new.txt"))]);
+    }
+
+    #[test]
+    fn a_file_whose_content_changed_is_reported_once() {
+        let root = scratch("dirwatch-modified");
+        let file = root.join("one.txt");
+        fs::write(&file, "one").unwrap();
+        let tree = FileForest::single(root);
+        let mut watcher = DirectoryWatcher::new();
+        assert!(watcher.look(&tree).is_empty());
+
+        fs::write(&file, "one two").unwrap();
+        assert_eq!(watcher.look(&tree), vec![TreeChange::Modified(file)]);
+        assert!(watcher.look(&tree).is_empty());
     }
 
     #[test]
