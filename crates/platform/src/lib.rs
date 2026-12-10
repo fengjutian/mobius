@@ -658,6 +658,7 @@ struct WindowEntry {
     handle: Option<Arc<Window>>,
     /// The renderer of the window: every window has a surface of its own.
     renderer: Option<Renderer>,
+    title_bar_logo: Option<mobius_render::ImageId>,
     /// The state of the window, while it is not in front.
     state: WindowState,
 }

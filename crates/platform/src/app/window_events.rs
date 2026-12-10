@@ -1106,6 +1106,15 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             return None;
         }
         renderer.resize(size);
+        let title_bar_logo = self.front_window.and_then(|index| {
+            let entry = self.windows.get_mut(index)?;
+            if entry.title_bar_logo.is_none_or(|id| !renderer.textures_mut().contains(id)) {
+                entry.title_bar_logo = renderer
+                    .insert_image(64, 64, include_bytes!("../../../../assets/logo.rgba"))
+                    .ok();
+            }
+            entry.title_bar_logo
+        });
         let (prompt_text, conflict) = the_prompt_and_the_conflicts(&self.panels_state);
         // The title of the side bar is worked out before the scene is
         // built: the scene borrows the panes of the window.
@@ -1116,6 +1125,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             &columns,
             &self.input,
             Chrome {
+                title_bar_logo,
                 document_preview: self.language_state.document_preview.as_mut(),
                 theme: &self.theme.palette,
                 replace_review: self.search_state.replace_review.as_ref(),

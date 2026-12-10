@@ -9,6 +9,7 @@ use mobius_agent_ui::AgentPanel;
 
 /// The parts of the frame that are not the text body.
 pub(crate) struct Chrome<'a> {
+    pub(crate) title_bar_logo: Option<mobius_render::ImageId>,
     pub(crate) document_preview: Option<&'a mut document_preview::Preview>,
     /// The colors of the window, from the theme that is in force.
     pub(crate) theme: &'a theme::Palette,
@@ -939,6 +940,7 @@ fn push_the_bars_of_the_window(
         scene,
         viewport,
         layout.menu_bar,
+        chrome.title_bar_logo,
         chrome.app_menu.map(|menu| menu.index()),
         ui_measurer,
         theme,

@@ -15,7 +15,9 @@ pub(crate) mod menu_bar {
     use crate::i18n::{self, Translator};
     use crate::theme::Palette;
 
-    const LEFT: f32 = 8.0;
+    const LOGO_LEFT: f32 = 4.0;
+    const LOGO_SIZE: f32 = 24.0;
+    const LEFT: f32 = LOGO_LEFT + LOGO_SIZE + 2.0;
     const TITLE_PADDING: f32 = 8.0;
     const TITLE_FONT: f32 = 13.0;
     const TITLE_LINE_HEIGHT: f32 = 20.0;
@@ -500,11 +502,21 @@ pub(crate) mod menu_bar {
         scene: &mut FrameScene,
         viewport: Rect,
         bar: Rect,
+        logo: Option<mobius_render::ImageId>,
         open: Option<usize>,
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
         scene.push_quad(bar, theme.window.title_bar_background, viewport);
+        if let Some(logo) = logo {
+            let bounds = Rect::new(
+                bar.origin.x + LOGO_LEFT,
+                bar.origin.y + (bar.size.height - LOGO_SIZE) / 2.0,
+                LOGO_SIZE,
+                LOGO_SIZE,
+            );
+            scene.push_image(bounds, bar, logo);
+        }
         scene.push_quad(
             Rect::new(bar.origin.x, bar.max_y() - 1.0, bar.size.width, 1.0),
             theme.window.title_bar_border,
@@ -734,7 +746,8 @@ pub(crate) mod menu_bar {
                 index_at(bar(), boundary, &mut MonospaceMeasurer::new(8.0)),
                 Some(1)
             );
-            assert_eq!(index_at(bar(), Point { x: 20.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), Some(0));
+            assert_eq!(index_at(bar(), Point { x: LOGO_LEFT + LOGO_SIZE / 2.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), None);
+            assert_eq!(index_at(bar(), Point { x: laid_out[0].1.origin.x + 1.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), Some(0));
             assert_eq!(index_at(bar(), Point { x: 790.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), None);
         }
 

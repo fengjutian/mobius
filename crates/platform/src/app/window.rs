@@ -193,6 +193,9 @@ impl NativeApplication {
                 self.gpu_gate = gpu_gate::GpuGate::of(renderer.scheduler());
                 self.inline.set_gate(self.gpu_gate.clone());
                 self.renderer = Some(renderer);
+                if let Some(entry) = self.front_window.and_then(|index| self.windows.get_mut(index)) {
+                    entry.title_bar_logo = None;
+                }
                 self.status = Some(if reason.is_empty() {
                     "显卡设备丢了，已经重新建好".to_owned()
                 } else {
@@ -308,6 +311,7 @@ impl NativeApplication {
             id: window.id(),
             handle: Some(window.clone()),
             renderer: Some(renderer),
+            title_bar_logo: None,
             state: WindowState::default(),
         });
         if self.front_window.is_none() {

@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
-  <title id="title">Möbius Editor</title>
-  <rect width="128" height="128" rx="28" fill="#182520"/>
-  <g transform="rotate(-15 64 64)" fill="none" stroke-width="11" stroke-linecap="round">
-    <path stroke="#60AF96" d="M32 64c0-9 6-16 15-16 8 0 13 8 17 16s9 16 17 16c9 0 15-7 15-16"/>
-    <path stroke="#182520" stroke-width="19" stroke-linecap="butt" d="M53 78c4-4 8-8 11-14s7-10 11-14"/>
-    <path stroke="#B6F0D9" d="M32 64c0 9 6 16 15 16 8 0 13-8 17-16s9-16 17-16c9 0 15 7 15 16"/>
-  </g>
-</svg>

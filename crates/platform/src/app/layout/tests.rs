@@ -941,6 +941,7 @@ fn two_windows_keep_their_own_documents() {
         id: WindowId::dummy(),
         handle: None,
         renderer: None,
+        title_bar_logo: None,
         state: WindowState::default(),
     });
     app.windows.push(WindowEntry {
@@ -949,6 +950,7 @@ fn two_windows_keep_their_own_documents() {
         id: WindowId::dummy(),
         handle: None,
         renderer: None,
+        title_bar_logo: None,
         state: WindowState::default(),
     });
 
