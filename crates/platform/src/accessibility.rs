@@ -5,11 +5,9 @@
 //! is on it. This module gives the window a **shape that can be read**: a tree
 //! of parts, each with a role, a name, a value and the place it is drawn.
 //!
-//! The tree is the seam a screen reader would be plugged into. The editor does
-//! not talk to one yet — a screen reader needs a platform bridge (UIA on
-//! Windows, AT-SPI elsewhere), and the bridge is not in this build. What is
-//! here is everything the bridge would need, and a **view the person can open**
-//! (`workbench.showAccessibilityView`) that says the same thing in text.
+//! On Windows the tree is exposed through a read-only UI Automation provider.
+//! The accessible view (`workbench.showAccessibilityView`) also presents it as
+//! text on every platform.
 //!
 //! The tree is worked out when it is asked for: the window changes with every
 //! keystroke, and a tree that is kept would be a tree that says what the window
