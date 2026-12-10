@@ -222,7 +222,7 @@ impl NativeApplication {
         // window title, and a path that long pushes everything else out.
         let mut left = String::new();
         if let Some(name) = self.git_state.current_branch.as_deref() {
-            left.push_str(&format!("分支 {name}"));
+            left.push_str(&translator.t_with("status.git_branch", &[("name", name)]));
         }
         if pane.errors > 0 || pane.warnings > 0 {
             if !left.is_empty() {
@@ -234,17 +234,16 @@ impl NativeApplication {
             if !left.is_empty() {
                 left.push_str("  ");
             }
-            left.push_str(&format!(
-                "工作区 {} · {} 个文件夹",
-                workspace.name,
-                workspace.roots.len()
-            ));
+            left.push_str(&translator.t_with("status.workspace", &[
+                ("name", &workspace.name),
+                ("count", &workspace.roots.len().to_string()),
+            ]));
         }
         if pane.degraded {
             if !left.is_empty() {
                 left.push_str("  ");
             }
-            left.push_str("降级（文件太大，不高亮）");
+            left.push_str(translator.t("status.large_file"));
         }
 
         // The middle says the last thing the editor did. The state of the
@@ -278,11 +277,16 @@ impl NativeApplication {
             .unwrap_or("UTF-8");
         right.push_str(&format!("  {encoding}"));
         if self.settings_state.settings_in_force.source != workspace_settings::Source::User {
-            right.push_str(&format!(
-                "  {}（{}定的）",
-                self.settings_state.zoom.label(),
-                self.settings_state.settings_in_force.source.title()
-            ));
+            let scope = match self.settings_state.settings_in_force.source {
+                workspace_settings::Source::User => "settings.scope.user",
+                workspace_settings::Source::Folder => "settings.scope.folder",
+                workspace_settings::Source::Workspace => "settings.scope.workspace",
+            };
+            right.push_str("  ");
+            right.push_str(&translator.t_with("status.scoped_zoom", &[
+                ("zoom", &self.settings_state.zoom.label()),
+                ("scope", translator.t(scope)),
+            ]));
         } else {
             right.push_str(&format!("  {}", self.settings_state.zoom.label()));
         }

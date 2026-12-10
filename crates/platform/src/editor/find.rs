@@ -16,7 +16,7 @@
 use std::ops::Range;
 
 use mobius_editor_core::Editor;
-use mobius_text::{FindOptions, TextOffset};
+use mobius_text::{FindError, FindOptions, TextOffset};
 
 /// Which field the user is typing into.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -208,12 +208,12 @@ impl FindBar {
                 self.matches = matches;
                 self.error = None;
             }
-            Err(error) => {
+            Err(FindError::InvalidRegex(detail)) => {
                 // A pattern that does not compile finds nothing, and says why:
                 // a search that finds nothing because the pattern is broken
                 // looks the same as a search that found nothing.
                 self.matches.clear();
-                self.error = Some(error.to_string());
+                self.error = Some(detail);
             }
         }
         let caret = editor.caret().0;
@@ -297,30 +297,30 @@ impl FindBar {
     ///
     /// The rule that is in force is said as well: a search that finds less
     /// than the person expects is because of a rule they did not see.
-    pub fn status(&self) -> String {
+    pub fn status(&self, translator: &crate::i18n::Translator) -> String {
         if self.query.is_empty() {
             return String::new();
         }
         if let Some(error) = self.error.as_deref() {
-            return error.to_owned();
+            return translator.t_with("find.invalid_regex", &[("error", error)]);
         }
         let mut rules = Vec::new();
         if self.case_sensitive {
-            rules.push("区分大小写");
+            rules.push(translator.t("find.rule.case_sensitive"));
         }
         if self.whole_word {
-            rules.push("全字");
+            rules.push(translator.t("find.rule.whole_word"));
         }
         if self.regex {
-            rules.push("正则");
+            rules.push(translator.t("find.rule.regex"));
         }
         let rule = if rules.is_empty() {
             String::new()
         } else {
-            format!("（{}）", rules.join(" · "))
+            format!(" ({})", rules.join(" · "))
         };
         if self.matches.is_empty() {
-            return format!("无结果{rule}");
+            return format!("{}{rule}", translator.t("find.no_results"));
         }
         format!("{}/{}{}", self.current + 1, self.matches.len(), rule)
     }
@@ -329,6 +329,7 @@ impl FindBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Locale, Translator};
 
     /// An editor with the given text and the caret at the given offset.
     fn editor_with(text: &str, caret: usize) -> Editor {
@@ -449,11 +450,13 @@ mod tests {
         let mut editor = editor_with("one two one", 0);
         let mut find = FindBar::new();
         find.open(&mut editor, false);
-        assert_eq!(find.status(), "");
+        let english = Translator::new(Locale::EnUs);
+        assert_eq!(find.status(&english), "");
         find.type_text(&editor, "one");
-        assert_eq!(find.status(), "1/2");
+        assert_eq!(find.status(&english), "1/2");
         find.type_text(&editor, "zzz");
-        assert_eq!(find.status(), "无结果");
+        assert_eq!(find.status(&english), "No results");
+        assert_eq!(find.status(&Translator::new(Locale::ZhCn)), "没有找到");
     }
 
     #[test]
@@ -464,11 +467,8 @@ mod tests {
         find.type_text(&editor, "one");
         find.toggle_case_sensitive(&editor);
 
-        assert!(
-            find.status().contains("区分大小写"),
-            "the status says: {}",
-            find.status()
-        );
+        let status = find.status(&Translator::new(Locale::EnUs));
+        assert!(status.contains("Match Case"), "the status says: {status}");
     }
 
     #[test]
@@ -505,12 +505,9 @@ mod tests {
 
         assert_eq!(find.match_count(), 0);
         let error = find.error().expect("the error is said out loud");
-        assert!(error.contains("正则"), "the error says: {error}");
-        assert!(
-            find.status().contains("正则"),
-            "the status says: {}",
-            find.status()
-        );
+        let status = find.status(&Translator::new(Locale::EnUs));
+        assert!(status.starts_with("Invalid regular expression: "), "got {status}");
+        assert!(status.contains(error), "the status preserves the parser detail");
     }
 
     #[test]
@@ -522,7 +519,7 @@ mod tests {
         find.toggle_whole_word(&editor);
         find.toggle_case_sensitive(&editor);
 
-        let status = find.status();
+        let status = find.status(&Translator::new(Locale::ZhCn));
         assert!(status.contains("全字"), "the status says: {status}");
         assert!(status.contains("区分大小写"), "the status says: {status}");
     }

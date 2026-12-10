@@ -1201,21 +1201,22 @@ impl NativeApplication {
 
     pub(crate) fn transfer_explorer_entry(&mut self, source: &Path, folder: &Path, moving: bool) -> bool {
         let result = (|| -> Result<PathBuf, String> {
-            let tree = self.explorer_state.tree.as_ref().ok_or("没有打开项目")?;
+            let translator = &self.settings_state.translator;
+            let tree = self.explorer_state.tree.as_ref().ok_or_else(|| translator.t("explorer.no_project").to_owned())?;
             let roots = tree.roots();
             let source_real = source.canonicalize().map_err(|error| error.to_string())?;
             let folder_real = folder.canonicalize().map_err(|error| error.to_string())?;
             if !roots.iter().filter_map(|root| root.canonicalize().ok())
                 .any(|root| source_real.starts_with(&root) && folder_real.starts_with(root))
             {
-                return Err("源文件和目标必须位于同一个项目根目录内".to_owned());
+                return Err(translator.t("explorer.same_root_required").to_owned());
             }
             if roots.contains(&source) || folder_real.starts_with(&source_real) {
-                return Err("不能移动项目根目录或将文件夹放进自身".to_owned());
+                return Err(translator.t("explorer.invalid_destination").to_owned());
             }
-            let target = folder.join(source.file_name().ok_or("找不到源文件名")?);
+            let target = folder.join(source.file_name().ok_or_else(|| translator.t("explorer.missing_source_name").to_owned())?);
             if target.symlink_metadata().is_ok() {
-                return Err(format!("目标已存在：{}", target.display()));
+                return Err(translator.t_with("explorer.target_exists", &[("path", &target.display().to_string())]));
             }
             if moving {
                 let affected: Vec<_> = self.panes.iter().filter_map(|pane| {
@@ -1225,7 +1226,7 @@ impl NativeApplication {
                     Some((pane.tab, path, pane.is_dirty()))
                 }).collect();
                 if affected.iter().any(|(_, _, dirty)| *dirty) {
-                    return Err("目标包含未保存文件，请先保存再移动".to_owned());
+                    return Err(translator.t("explorer.unsaved_move").to_owned());
                 }
                 std::fs::rename(source, &target).map_err(|error| error.to_string())?;
                 let relocated_pins: Vec<_> = self.pinned_paths.iter().filter_map(|path| {

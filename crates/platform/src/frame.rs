@@ -1109,7 +1109,7 @@ fn push_the_boxes_of_the_window(
         push_prompt(scene, viewport, size, prompt, theme);
     }
 
-    push_find_bar(scene, size, body, chrome.find, ui_measurer, theme);
+    push_find_bar(scene, size, body, chrome.find, ui_measurer, theme, chrome.translator);
 
     // The box that asks for the new name floats over the body. The box that
     // asks for a command, the box that asks for the condition of a
@@ -1752,6 +1752,7 @@ pub(crate) fn push_find_bar(
     find: Option<&FindBar>,
     measurer: &mut dyn TextMeasurer,
     theme: &theme::Palette,
+    translator: &i18n::Translator,
 ) {
     let Some(find) = find else {
         return;
@@ -1768,7 +1769,7 @@ pub(crate) fn push_find_bar(
         viewport,
     );
 
-    let field_width = (bar.size.width - 148.0).max(1.0);
+    let field_width = (bar.size.width - 232.0).max(1.0);
     let query_field = Rect::new(bar.origin.x + 12.0, bar.origin.y + 10.0, field_width, 24.0);
     push_find_field(
         scene,
@@ -1776,7 +1777,7 @@ pub(crate) fn push_find_bar(
         query_field,
         find.query(),
         find.field() == FindField::Query,
-        "查找",
+        translator.t("find.title"),
         measurer,
         theme,
     );
@@ -1789,7 +1790,7 @@ pub(crate) fn push_find_bar(
             replacement_field,
             find.replacement(),
             find.field() == FindField::Replacement,
-            "替换为",
+            translator.t("find.replace"),
             measurer,
             theme,
         );
@@ -1816,14 +1817,14 @@ pub(crate) fn push_find_bar(
     let status = Rect::new(
         bar.origin.x + 12.0 + field_width + 8.0,
         bar.origin.y + 12.0,
-        (width - field_width - 148.0).max(1.0),
+        (width - field_width - 140.0).max(1.0),
         20.0,
     );
     scene.push_overlay_text(
-        find.status(),
+        find.status(translator),
         status,
         TextStyle {
-            clip: viewport,
+            clip: status,
             color: theme.window.text_quiet,
             font_size: 13.0,
             line_height: 18.0,
@@ -1837,7 +1838,7 @@ pub(crate) fn push_find_bar(
         18.0,
     );
     scene.push_overlay_text(
-        "Enter 下一个 · Shift+Enter 上一个 · Tab 切换 · Alt+Enter 全选匹配 · Alt+C 大小写 · Alt+W 全字 · Alt+R 正则",
+        translator.t("find.editor_shortcuts"),
         hints,
         TextStyle {
             clip: viewport,

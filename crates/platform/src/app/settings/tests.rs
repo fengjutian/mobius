@@ -654,7 +654,7 @@ fn the_settings_of_a_workspace_are_in_force() {
     // The state line says it too: the size on the screen is not the size
     // of the user.
     let status = app.status_bar_text();
-    assert!(status.right.contains("工作区定的"), "got {}", status.right);
+    assert!(status.right.contains("Workspace setting"), "got {}", status.right);
 }
 
 
@@ -766,7 +766,7 @@ fn the_settings_of_a_folder_are_in_force() {
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("文件夹定的"), "got {said}");
     let status = app.status_bar_text();
-    assert!(status.right.contains("文件夹定的"), "got {}", status.right);
+    assert!(status.right.contains("Folder setting"), "got {}", status.right);
 }
 
 

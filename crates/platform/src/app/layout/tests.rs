@@ -1320,7 +1320,7 @@ fn the_status_bar_says_which_workspace_is_open() {
 
     let status = app.status_bar_text();
     assert!(
-        status.left.contains("工作区 project"),
+        status.left.contains("Workspace project"),
         "got {}",
         status.left
     );
@@ -1335,7 +1335,7 @@ fn the_status_bar_says_how_many_folders_the_workspace_has() {
 
     let status = app.status_bar_text();
     assert!(
-        status.left.contains("2 个文件夹"),
+        status.left.contains("2 folders"),
         "got {}",
         status.left
     );
