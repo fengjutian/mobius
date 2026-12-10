@@ -11,9 +11,15 @@ pub struct ListViewport {
 impl ListViewport {
     pub fn new(rows: usize, height: f32, row_height: f32) -> Self {
         assert!(row_height.is_finite() && row_height > 0.0);
+        Self::with_capacity(rows, (height / row_height).floor() as usize)
+    }
+
+    /// Create a viewport when the number of rows that fit is already known.
+    /// A capacity of zero is treated as one row.
+    pub fn with_capacity(rows: usize, capacity: usize) -> Self {
         Self {
             rows,
-            capacity: ((height / row_height).floor() as usize).max(1),
+            capacity: capacity.max(1),
         }
     }
 

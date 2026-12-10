@@ -10,6 +10,7 @@
 //! does, and it takes the keys while it is open.
 
 use mobius_render::{FrameScene, Rect, Size, TextFamily, TextStyle};
+use mobius_ui::list::ListViewport;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::theme::Palette;
@@ -106,19 +107,18 @@ impl DeveloperPanel {
         self.scroll
     }
 
+    fn visible_range(&self, total: usize, capacity: usize) -> std::ops::Range<usize> {
+        ListViewport::with_capacity(total, capacity).visible(self.scroll())
+    }
+
     /// Moves the panel up or down.
     ///
     /// The panel does not wrap around: the text below the last line is
     /// nowhere, and a panel that jumps back to the top is a panel the person
     /// loses track of.
     pub fn scroll_by(&mut self, delta: isize, total: usize, visible: usize) {
-        if total <= visible {
-            self.scroll = 0;
-            return;
-        }
-        let last = total - visible;
-        let next = self.scroll as isize + delta;
-        self.scroll = next.clamp(0, last as isize) as usize;
+        let next = self.scroll.saturating_add_signed(delta);
+        self.scroll = ListViewport::with_capacity(total, visible).visible(next).start;
     }
 
     /// Gives a key to the panel.
@@ -219,8 +219,8 @@ pub fn draw(
     );
 
     // The lines that are on screen.
-    let start = panel.scroll().min(lines.len());
-    for (index, line) in lines.iter().skip(start).take(visible).enumerate() {
+    let rows = panel.visible_range(lines.len(), visible);
+    for (index, line) in lines[rows].iter().enumerate() {
         let y = box_rect.origin.y + HEADER + index as f32 * ROW_HEIGHT;
         let color = match line.kind {
             LineKind::Section => theme.window.text_muted,
@@ -314,6 +314,13 @@ mod tests {
         let mut panel = panel();
         panel.scroll_by(5, 10, 20);
         assert_eq!(panel.scroll(), 0);
+    }
+
+    #[test]
+    fn a_shrinking_list_still_draws_its_last_full_page() {
+        let mut panel = panel();
+        panel.scroll_by(100, 40, 20);
+        assert_eq!(panel.visible_range(25, 20), 5..25);
     }
 
     #[test]

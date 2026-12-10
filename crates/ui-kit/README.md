@@ -36,6 +36,10 @@ rows to draw, `scroll` for wheel or keyboard movement, and `reveal` to bring a
 selected row into view. Pass a finite, positive row height. The visible range
 uses zero-based, half-open indices.
 
+Use `ListViewport::with_capacity` when the application already knows how many
+rows fit. This also lets painting and keyboard pagination share the same
+capacity.
+
 ```rust
 use mobius_ui::list::ListViewport;
 
