@@ -1527,11 +1527,16 @@ pub(crate) fn push_tab_bar(
     for item in items {
         let rect = item.rect;
         let background = if item.active {
-            theme.window.tab_inactive_background
+            theme.window.tab_active_background
         } else {
             theme.window.tab_bar_background
         };
         scene.push_quad(rect, background, viewport);
+        scene.push_quad(
+            Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height),
+            theme.window.tab_bar_border,
+            viewport,
+        );
         if item.active {
             scene.push_quad(
                 Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 2.0),
