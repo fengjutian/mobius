@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use mobius_text::Buffer;
+use mobius_text::{Buffer, TextOffset};
 
 use crate::measure::{LineMetrics, TextMeasurer};
 
@@ -226,7 +226,6 @@ impl TextLayout {
                 continue;
             }
 
-            let text = buffer.line_text(logical_line);
             let line_range = buffer.line_range(logical_line);
 
             // The rows that belong above this line are drawn first: the line
@@ -250,9 +249,22 @@ impl TextLayout {
                 break;
             }
 
-            let mut metrics = measurer.measure(&text, font_size);
+            let remaining = max_lines - layout.lines.len();
+            let mut budget = 16 * 1024;
+            let (text, mut metrics) = loop {
+                let end = line_range.start.0.saturating_add(budget).min(line_range.end.0);
+                let text = buffer.slice(line_range.start..TextOffset(end));
+                let metrics = measurer.measure(&text, font_size);
+                if end == line_range.end.0
+                    || wrap(&text, &metrics, width, remaining)
+                        .last().is_some_and(|(segment, _)| segment.end < text.len())
+                {
+                    break (text, metrics);
+                }
+                budget = budget.saturating_mul(2);
+            };
             let start = hints.partition_point(|hint| hint.offset < line_range.start.0);
-            let end = hints.partition_point(|hint| hint.offset <= line_range.end.0);
+            let end = hints.partition_point(|hint| hint.offset <= line_range.start.0 + text.len());
             let mut positioned = Vec::new();
             let mut added_width = 0.0;
             let mut shifts = if start == end { Vec::new() } else { vec![0.0; text.len() + 1] };
@@ -279,7 +291,6 @@ impl TextLayout {
             }
             metrics.width += added_width;
 
-            let remaining = max_lines - layout.lines.len();
             for (segment, bounds) in wrap(&text, &metrics, width, remaining) {
                 let start = line_range.start.0 + segment.start;
                 let end = line_range.start.0 + segment.end;

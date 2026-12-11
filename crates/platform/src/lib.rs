@@ -1690,13 +1690,14 @@ pub struct NativeApplication {
     // Shared across windows, which can write to the same destination.
     last_saved_session: Option<(PathBuf, session::Session)>,
     last_saved_workbench_layout: Option<(PathBuf, serde_json::Value)>,
+    last_saved_recent: Option<(PathBuf, recent::Recent)>,
     explorer_loader: Option<app_session::ExplorerLoader>,
     explorer_open: Option<(
         winit::window::WindowId,
         TabId,
         PathBuf,
         bool,
-        Receiver<LoadedText>,
+        Receiver<(LoadedText, Option<String>)>,
     )>,
     /// Whether a window was asked for that is not made yet.
     ///

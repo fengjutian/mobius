@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, mpsc};
 struct ExplorerLoad {
     workspace: mobius_workspace::Workspace,
     path: PathBuf,
-    result: mpsc::Sender<LoadedText>,
+    result: mpsc::Sender<(LoadedText, Option<String>)>,
 }
 
 pub(crate) struct ExplorerLoader {
@@ -26,20 +26,31 @@ impl ExplorerLoader {
                 let request = worker_pending.lock().expect("explorer load slot").take();
                 let Some(request) = request else { continue };
                 let started = std::time::Instant::now();
-                let opened = request.workspace.open(&request.path);
+                let superseded = || worker_pending.lock().expect("explorer load slot").is_some();
+                let opened = request.workspace.open_cancellable(&request.path, superseded);
                 tracing::debug!(
                     target: "mobius_perf",
                     read_us = started.elapsed().as_micros() as u64,
                     "background document read"
                 );
-                if worker_pending.lock().expect("explorer load slot").is_some() {
+                if superseded() {
                     continue;
                 }
-                let opened = opened.map(|document| {
-                    let editor = Editor::new(document.saved_text());
-                    (document, Some(editor))
-                });
-                let _ = request.result.send(opened);
+                let (opened, branch) = match opened {
+                    Ok(Some(document)) => {
+                        let editor = Editor::new(document.saved_text());
+                        if superseded() {
+                            continue;
+                        }
+                        let branch = git::repository_root(&request.path)
+                            .and_then(|root| git::current_branch(&root).ok())
+                            .filter(|name| !name.is_empty());
+                        (Ok((document, Some(editor))), branch)
+                    }
+                    Ok(None) => continue,
+                    Err(error) => (Err(error), None),
+                };
+                let _ = request.result.send((opened, branch));
             }
         })?;
         Ok(Self { pending, wake })
@@ -147,8 +158,8 @@ impl NativeApplication {
             return false;
         }
         match receive.try_recv() {
-            Ok(opened) => {
-                self.open_loaded_text(&path, preview, || opened);
+            Ok((opened, branch)) => {
+                self.open_loaded_text(&path, preview, Some(branch), || opened);
                 true
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -247,9 +258,18 @@ impl NativeApplication {
         else {
             return;
         };
-        let result = recent::write(&path, &self.session_state.recent);
-        if let Err(error) = result {
-            self.note(&error);
+        let recent = &self.session_state.recent;
+        if self.last_saved_recent.as_ref().is_some_and(|(saved_path, saved)| {
+            saved_path == &path && saved == recent && path.is_file()
+        }) {
+            return;
+        }
+        match recent::write(&path, recent) {
+            Ok(()) => self.last_saved_recent = Some((path, recent.clone())),
+            Err(error) => {
+                self.last_saved_recent = None;
+                self.note(&error);
+            }
         }
     }
 

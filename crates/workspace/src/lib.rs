@@ -413,6 +413,39 @@ impl Workspace {
     /// rest of the editor only ever sees one kind of line break.
     pub fn open(&self, path: &Path) -> Result<Document, WorkspaceError> {
         let bytes = read_bytes(path)?;
+        self.open_bytes(path, bytes)
+    }
+
+    /// Opens a document with cancellation checks between chunks of disk I/O.
+    /// Returns no document when a newer request supersedes this one.
+    pub fn open_cancellable(
+        &self,
+        path: &Path,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<Document>, WorkspaceError> {
+        let result = (|| {
+            let mut file = fs::File::open(path)?;
+            let mut bytes = Vec::new();
+            let mut chunk = vec![0; 256 * 1024];
+            loop {
+                if cancelled() {
+                    return Ok(None);
+                }
+                match file.read(&mut chunk) {
+                    Ok(0) => return Ok(Some(bytes)),
+                    Ok(count) => bytes.extend_from_slice(&chunk[..count]),
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+        })().map_err(|source| WorkspaceError::Read { path: path.to_path_buf(), source })?;
+        match result {
+            Some(bytes) if !cancelled() => self.open_bytes(path, bytes).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    fn open_bytes(&self, path: &Path, bytes: Vec<u8>) -> Result<Document, WorkspaceError> {
         // What the file says is believed first; then the encoding the person
         // named, and only then the guess of the detector. The file is written
         // back with the encoding it was read in, so a file that changes its

@@ -51,13 +51,14 @@ impl NativeApplication {
     /// text, and not to open the workspace again.
     pub(crate) fn open_the_text_of_the_file(&mut self, path: &Path, preview: bool) -> bool {
         let workspace = self.workspace.clone();
-        self.open_loaded_text(path, preview, || workspace.open(path).map(|document| (document, None)))
+        self.open_loaded_text(path, preview, None, || workspace.open(path).map(|document| (document, None)))
     }
 
     pub(crate) fn open_loaded_text(
         &mut self,
         path: &Path,
         preview: bool,
+        background_branch: Option<Option<String>>,
         load: impl FnOnce() -> LoadedText,
     ) -> bool {
         let started = std::time::Instant::now();
@@ -175,7 +176,9 @@ impl NativeApplication {
         self.activate_tab_without_saving(index);
         // The branch of the repository the file belongs to is read again:
         // the file may be in another repository than the one before it.
-        if let Some(root) = git::repository_root(path) {
+        if let Some(branch) = background_branch {
+            self.git_state.current_branch = branch;
+        } else if let Some(root) = git::repository_root(path) {
             self.remember_the_branch(&root);
         } else {
             self.git_state.current_branch = None;
