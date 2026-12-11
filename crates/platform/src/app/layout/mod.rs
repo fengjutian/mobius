@@ -144,7 +144,11 @@ impl NativeApplication {
             return;
         };
         if section == Section::Builtin(Activity::Agent) {
-            self.focus_agent_input();
+            self.layout_state.activity_focus = false;
+            if !self.agent_state.agent_panel_open {
+                self.take_the_keyboard_from_the_terminal();
+            }
+            self.toggle_agent_panel();
             return;
         }
         self.layout_state.sidebar.pick(section.clone());
