@@ -116,6 +116,12 @@ impl ColumnLayout {
         self.gutter.size.width = 0.0;
     }
 
+    pub fn hide_minimap(&mut self) {
+        if let Some(strip) = self.minimap.take() {
+            self.body.size.width += strip.size.width + minimap::GAP;
+        }
+    }
+
     /// The column in one place.
     ///
     /// The strip of tabs starts at the top of the column; the text of the

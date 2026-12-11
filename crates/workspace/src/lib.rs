@@ -162,9 +162,9 @@ impl LineEnding {
     }
 
     /// The text as the editor sees it: `\n` between the lines.
-    fn to_the_editor(self, text: &str) -> String {
+    fn to_the_editor(self, text: String) -> String {
         match self {
-            LineEnding::Lf => text.to_owned(),
+            LineEnding::Lf => text,
             LineEnding::Crlf => text.replace("\r\n", "\n"),
         }
     }
@@ -418,7 +418,7 @@ impl Workspace {
         // back with the encoding it was read in, so a file that changes its
         // encoding does not change for no reason.
         let encoding = Encoding::detect_or(&bytes, self.encoding);
-        self.the_document_of(path, &bytes, encoding)
+        self.the_document_of(path, bytes, encoding)
     }
 
     /// Reads a file with an encoding that is named for this file alone.
@@ -430,7 +430,7 @@ impl Workspace {
     /// this is a file that does know.
     pub fn open_with(&self, path: &Path, encoding: Encoding) -> Result<Document, WorkspaceError> {
         let bytes = read_bytes(path)?;
-        self.the_document_of(path, &bytes, encoding)
+        self.the_document_of(path, bytes, encoding)
     }
 
     /// The document of a file whose bytes have been read.
@@ -440,15 +440,21 @@ impl Workspace {
     fn the_document_of(
         &self,
         path: &Path,
-        bytes: &[u8],
+        bytes: Vec<u8>,
         encoding: Encoding,
     ) -> Result<Document, WorkspaceError> {
-        let text = encoding.decode(bytes);
+        // Valid UTF-8 can reuse the file's byte allocation.
+        let text = if encoding == Encoding::Utf8 {
+            String::from_utf8(bytes)
+                .unwrap_or_else(|error| encoding.decode(error.as_bytes()))
+        } else {
+            encoding.decode(&bytes)
+        };
         let (line_ending, mixed_endings) = LineEnding::of_with_mixed(&text);
         let fingerprint = Fingerprint::of(path)?;
         Ok(Document {
             path: path.to_path_buf(),
-            saved_text: line_ending.to_the_editor(&text),
+            saved_text: line_ending.to_the_editor(text),
             fingerprint,
             line_ending,
             mixed_endings,

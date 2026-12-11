@@ -515,6 +515,15 @@ impl NativeApplication {
             if pane.is_none_or(|pane| pane.editor.buffer().is_empty()) {
                 column.hide_gutter();
             }
+            let policy = &self.settings_state.large_file_policy;
+            if policy.disable_heavy_features
+                && pane.is_some_and(|pane| {
+                    let buffer = pane.editor.buffer();
+                    policy.classify_file(buffer.len().0 as u64, buffer.line_count()).is_large()
+                })
+            {
+                column.hide_minimap();
+            }
         }
         self.write_the_layout_out(&layout);
         layout
