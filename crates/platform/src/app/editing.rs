@@ -763,6 +763,18 @@ impl NativeApplication {
     /// document are inside the window: a click on one of them belongs to it.
     fn press_in_the_content(&mut self, cursor: Point, layout: &WindowLayout, scale_factor: f64) {
         if layout.agent_panel.contains(cursor) {
+            if let Some(permission) = self.agent_state.agent.as_ref()
+                .and_then(|session| session.panel().pending_permission())
+                && let Some((card, allow, deny)) = agent_permission_bounds(layout.agent_panel)
+                && card.contains(cursor)
+            {
+                if deny.contains(cursor) {
+                    self.answer_agent_permission(false);
+                } else if allow.contains(cursor) && permission.option_for("allow_once").is_some() {
+                    self.answer_agent_permission(true);
+                }
+                return;
+            }
             let running = self.agent_state.agent.as_ref().is_some_and(AgentSession::is_running);
             if let Some((action, _)) = agent_header_actions(layout.agent_panel, running)
                 .find(|(_, bounds)| bounds.contains(cursor))

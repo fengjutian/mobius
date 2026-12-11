@@ -3129,6 +3129,17 @@ pub(crate) fn agent_composer_bounds(panel: Rect) -> (Rect, Rect) {
     (input, send)
 }
 
+pub(crate) fn agent_permission_bounds(panel: Rect) -> Option<(Rect, Rect, Rect)> {
+    let (composer, _) = agent_composer_bounds(panel);
+    let card = Rect::new(composer.origin.x, composer.origin.y - 94.0, composer.size.width, 86.0);
+    if card.origin.y < panel.origin.y + sidebar::TITLE_HEIGHT || card.size.width < 190.0 {
+        return None;
+    }
+    let deny = Rect::new(card.max_x() - 88.0, card.max_y() - 30.0, 78.0, 22.0);
+    let allow = Rect::new(deny.origin.x - 100.0, deny.origin.y, 94.0, 22.0);
+    Some((card, allow, deny))
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum AgentHeaderAction {
     Close,
@@ -3173,11 +3184,14 @@ pub(crate) fn push_agent_panel(
     let panel = layout.agent_panel;
     let header_height = sidebar::TITLE_HEIGHT;
     let composer_height = 104.0;
+    let permission = agent.and_then(|session| session.panel().pending_permission());
+    let permission_card = permission.zip(agent_permission_bounds(panel));
+    let permission_height = if permission_card.is_some() { 94.0 } else { 0.0 };
     let content = Rect::new(
         panel.origin.x + 16.0,
         panel.origin.y + header_height + 16.0,
         (panel.size.width - 32.0).max(1.0),
-        (panel.size.height - header_height - composer_height - 24.0).max(1.0),
+        (panel.size.height - header_height - composer_height - permission_height - 24.0).max(1.0),
     );
 
     push_the_header_of_the_agent(scene, viewport, panel, header_height, agent, theme, translator);
@@ -3186,6 +3200,33 @@ pub(crate) fn push_agent_panel(
         scroll, scroll_limit, theme, translator,
     );
     push_the_composer_of_the_agent(scene, renderer, panel, input, input_focused, preedit, theme, translator);
+    if let Some((permission, (card, allow, deny))) = permission_card {
+        scene.push_rounded_quad(card, theme.window.widget_background, panel, 5.0);
+        let label = translator.t("panel.agent.permission_title");
+        for (text, y, height, color) in [
+            (label, 6.0, 16.0, theme.window.text_strong),
+            (permission.title.as_str(), 24.0, 30.0, theme.window.text_soft),
+        ] {
+            scene.push_text(text, Rect::new(card.origin.x + 10.0, card.origin.y + y, card.size.width - 20.0, height), TextStyle {
+                clip: card, color, font_size: 12.0, line_height: 15.0, family: TextFamily::SansSerif,
+            });
+        }
+        let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        for (key, bounds) in [
+            ("panel.agent.allow_once", allow),
+            ("panel.agent.deny", deny),
+        ] {
+            if bounds == allow && permission.option_for("allow_once").is_none() {
+                continue;
+            }
+            let text = translator.t(key);
+            let width = measurer.measure(text, 11.0).width.ceil().min(bounds.size.width);
+            scene.push_rounded_quad(bounds, theme.window.button_background, card, 4.0);
+            scene.push_text(text, Rect::new(bounds.origin.x + (bounds.size.width - width) / 2.0, bounds.origin.y + 3.0, width, 16.0), TextStyle {
+                clip: bounds, color: theme.window.button_foreground, font_size: 11.0, line_height: 16.0, family: TextFamily::SansSerif,
+            });
+        }
+    }
 }
 
 /// Draws the head of the panel of the agent.

@@ -432,18 +432,11 @@ impl NativeApplication {
                 .and_then(|session| session.panel().pending_permission())
                 .is_some();
             if waiting_for_permission {
-                let option = match letter {
-                    'a' => Some("allow"),
-                    'n' => Some("reject"),
-                    _ => None,
+                return match letter {
+                    'a' => self.answer_agent_permission(true),
+                    'n' => self.answer_agent_permission(false),
+                    _ => false,
                 };
-                if let (Some(option), Some(session)) = (option, self.agent_state.agent.as_mut()) {
-                    if let Err(error) = session.answer_permission(option) {
-                        tracing::warn!("could not answer the permission request: {error}");
-                    }
-                    return true;
-                }
-                return false;
             }
         }
 
@@ -491,6 +484,17 @@ impl NativeApplication {
             }
             _ => false,
         }
+    }
+
+    pub(crate) fn answer_agent_permission(&mut self, allow: bool) -> bool {
+        let Some(session) = self.agent_state.agent.as_mut() else { return false };
+        if session.panel().pending_permission().is_none() {
+            return false;
+        }
+        if let Err(error) = session.answer_permission(allow) {
+            self.status = Some(error);
+        }
+        true
     }
 
     pub(crate) fn cancel_agent_turn(&mut self) {

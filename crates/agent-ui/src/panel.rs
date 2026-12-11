@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use mobius_agent_acp::{
-    PermissionOutcome, SessionEvent, StopReason, ToolCallContent, ToolStatus, Usage,
+    PermissionOption, PermissionOutcome, SessionEvent, StopReason, ToolCallContent, ToolStatus, Usage,
 };
 use mobius_context::{ContextSnapshot, Piece, PieceKind};
 
@@ -41,7 +41,13 @@ pub struct PendingPermission {
     pub request_id: i64,
     pub tool_call_id: String,
     pub title: String,
-    pub options: Vec<String>,
+    pub options: Vec<PermissionOption>,
+}
+
+impl PendingPermission {
+    pub fn option_for(&self, kind: &str) -> Option<&str> {
+        self.options.iter().find(|option| option.kind == kind).map(|option| option.option_id.as_str())
+    }
 }
 
 /// One piece of context the user can send with the prompt.
@@ -461,11 +467,7 @@ impl AgentPanel {
                     request_id,
                     tool_call_id: request.tool_call_id,
                     title: request.title,
-                    options: request
-                        .options
-                        .iter()
-                        .map(|option| option.option_id.clone())
-                        .collect(),
+                    options: request.options,
                 };
                 // A request that arrives while another one is on screen waits
                 // its turn instead of replacing it: the first one still has

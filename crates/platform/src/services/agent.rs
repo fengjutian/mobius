@@ -172,12 +172,19 @@ impl AgentSession {
     }
 
     /// Answers the pending permission request.
-    pub fn answer_permission(&mut self, option_id: &str) -> Result<(), String> {
-        let Some(pending) = self.panel.pending_permission().cloned() else {
+    pub fn answer_permission(&mut self, allow: bool) -> Result<(), String> {
+        let Some(pending) = self.panel.pending_permission() else {
             return Err("no permission request is waiting".to_owned());
         };
+        let outcome = if allow {
+            PermissionOutcome::selected(pending.option_for("allow_once")
+                .ok_or("The agent did not offer a one-time approval")?)
+        } else {
+            pending.option_for("reject_once")
+                .map_or_else(PermissionOutcome::cancelled, PermissionOutcome::selected)
+        };
         self.client
-            .respond_to_permission(pending.request_id, PermissionOutcome::selected(option_id))
+            .respond_to_permission(pending.request_id, outcome)
             .map_err(|error| error.to_string())?;
         // The agent may have asked for another tool call while this one was
         // waiting: the next request takes its turn now.
