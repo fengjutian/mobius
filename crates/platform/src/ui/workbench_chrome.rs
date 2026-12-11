@@ -1368,17 +1368,7 @@ pub(crate) mod sidebar {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        let rect = row.rect;
-        scene.push_quad(
-            Rect::new(rect.origin.x + 3.0, rect.origin.y, (rect.size.width - 6.0).max(0.0), rect.size.height),
-            theme.window.button_background,
-            panel,
-        );
-        scene.push_quad(
-            Rect::new(rect.origin.x, rect.origin.y + 3.0, rect.size.width, (rect.size.height - 6.0).max(0.0)),
-            theme.window.button_background,
-            panel,
-        );
+        scene.push_rounded_quad(row.rect, theme.window.button_background, panel, 5.0);
         let width = measurer.measure(&row.title, 12.0).width.ceil().min(row.rect.size.width);
         scene.push_text(
             &row.title,

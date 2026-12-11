@@ -121,6 +121,7 @@ pub struct Quad {
     pub bounds: Rect,
     pub color: Color,
     pub clip: Rect,
+    pub radius: f32,
 }
 
 /// The name a texture is known by in a [`FrameScene`].
@@ -213,11 +214,17 @@ impl Default for FrameScene {
 
 impl FrameScene {
     pub fn push_quad(&mut self, bounds: Rect, color: Color, clip: Rect) {
+        self.push_rounded_quad(bounds, color, clip, 0.0);
+    }
+
+    /// Draws a rectangle with a corner radius in logical pixels.
+    pub fn push_rounded_quad(&mut self, bounds: Rect, color: Color, clip: Rect, radius: f32) {
         if bounds.intersection(clip).is_some() {
             self.quads.push(Quad {
                 bounds,
                 color,
                 clip,
+                radius: radius.max(0.0).min(bounds.size.width.min(bounds.size.height) * 0.5),
             });
         }
     }
@@ -251,6 +258,7 @@ impl FrameScene {
                 bounds,
                 color,
                 clip,
+                radius: 0.0,
             });
         }
     }

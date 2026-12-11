@@ -81,7 +81,8 @@ struct QuadInstance {
     color: [f32; 4],
     clip: [f32; 4],
     viewport: [f32; 2],
-    _padding: [f32; 2],
+    radius: f32,
+    _padding: f32,
 }
 
 struct TextState {
@@ -1317,6 +1318,7 @@ fn ground_quad(
             bounds,
             color: clear,
             clip: bounds,
+            radius: 0.0,
         },
         scale,
         viewport,
@@ -1361,7 +1363,8 @@ fn quad_instance(
             clip.max_y() * scale,
         ],
         viewport: viewport_size,
-        _padding: [0.0; 2],
+        radius: quad.radius * scale,
+        _padding: 0.0,
     })
 }
 
@@ -1430,7 +1433,7 @@ fn create_rect_pipeline(
                 array_stride: std::mem::size_of::<QuadInstance>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &wgpu::vertex_attr_array![
-                    0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x2
+                    0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x2, 4 => Float32
                 ],
             }],
         },
@@ -1512,6 +1515,7 @@ mod tests {
             bounds: Rect::new(0.0, 0.0, 10.0, 10.0),
             color: Color::rgb(0.5, 0.25, 1.0),
             clip: Rect::new(0.0, 0.0, 10.0, 10.0),
+            radius: 0.0,
         };
         let instance = quad_instance(&quad, 1.0, PhysicalSize::new(10, 10), true)
             .expect("the rectangle is on the screen");
@@ -1529,6 +1533,7 @@ mod tests {
             bounds: Rect::new(0.0, 0.0, 10.0, 10.0),
             color: Color::rgb(0.5, 0.25, 1.0),
             clip: Rect::new(0.0, 0.0, 10.0, 10.0),
+            radius: 0.0,
         };
         let instance = quad_instance(&quad, 1.0, PhysicalSize::new(10, 10), false)
             .expect("the rectangle is on the screen");
