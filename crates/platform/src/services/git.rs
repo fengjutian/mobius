@@ -56,6 +56,7 @@ pub enum GitView {
 /// What the box of git is asking for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GitAsking {
+    RemoteUrl,
     CloneUrl,
     CloneDestination { url: String },
     /// The name of the branch to make.

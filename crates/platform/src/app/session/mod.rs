@@ -381,6 +381,7 @@ impl NativeApplication {
                 return false;
             }
         };
+        self.close_remote_repository();
         self.explorer_state.tree = Some(FileForest::single(path.clone()));
         // The project the window is working on is the folder that was opened:
         // the work that is not saved is kept under that project's own name.

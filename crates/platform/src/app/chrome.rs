@@ -343,6 +343,9 @@ impl NativeApplication {
     /// The tree is empty until a folder is opened: then it says how to open
     /// one, and what was opened before.
     pub(crate) fn rows_of_the_files(&self, panel: Rect) -> Vec<SideBarRow> {
+        if let Some(rows) = self.remote_rows(panel) {
+            return rows;
+        }
         // The box that filters the files stands at the top of the
         // tree, and the rows of the tree are under it.
         let panel = if self.explorer_state.explorer_filter.is_some() {
@@ -389,12 +392,15 @@ panel,
                 let mut clone = sidebar::Row::text(self.settings_state.translator.t("command.git.clone"), "");
                 clone.action = SideBarAction::RunCommand("git.clone".to_owned());
                 let translator = &self.settings_state.translator;
+                let mut remote = sidebar::Row::text(translator.t("command.git.openRemote"), "");
+                remote.action = SideBarAction::RunCommand("git.openRemote".to_owned());
                 let mut rows = vec![
                     (sidebar::Row::text(translator.t("panel.explorer.no_folder"), ""), 24.0, 12.0),
                     (sidebar::Row::text(translator.t("panel.explorer.open_prompt"), ""), 38.0, 4.0),
                     (open, 28.0, 12.0),
                     (sidebar::Row::text(translator.t("panel.explorer.clone_prompt"), ""), 38.0, 4.0),
                     (clone, 28.0, 12.0),
+                    (remote, 28.0, 12.0),
                 ];
                 if !self.session_state.recent_projects.is_empty() {
                     rows.push((sidebar::Row::text(translator.t("panel.explorer.recent"), ""), 24.0, 4.0));

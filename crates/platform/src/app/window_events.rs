@@ -471,18 +471,24 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         }
         if self.layout_state.sidebar.section == Section::Builtin(Activity::Files)
             && let Some(point) = self.cursor
-            && let Some(tree) = &self.explorer_state.tree
+            && let Some(count) = self.remote_row_count().or_else(|| {
+                self.explorer_state.tree.as_ref().map(|tree| tree.nodes().len())
+            })
         {
             let area = self.window_layout(self.window_size(window.scale_factor())).sidebar_content();
             if area.size.width > 0.0 && area.contains(point) {
-                let list = mobius_ui::list::ListViewport::new(
-                    tree.nodes().len(), area.size.height, sidebar::ROW_HEIGHT,
-                );
+                let remote = self.remote_row_count().is_some();
+                let (height, scroll) = if remote {
+                    ((area.size.height - 2.0 * sidebar::ROW_HEIGHT).max(0.0), &mut self.git_state.remote.scroll)
+                } else {
+                    (area.size.height, &mut self.explorer_state.explorer_scroll)
+                };
+                let list = mobius_ui::list::ListViewport::new(count, height, sidebar::ROW_HEIGHT);
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, lines) => (lines * 3.0).round() as isize,
                     MouseScrollDelta::PixelDelta(pixels) => (pixels.y / f64::from(sidebar::ROW_HEIGHT)).round() as isize,
                 };
-                self.explorer_state.explorer_scroll = list.scroll(self.explorer_state.explorer_scroll, -lines);
+                *scroll = list.scroll(*scroll, -lines);
                 window.request_redraw();
                 return;
             }

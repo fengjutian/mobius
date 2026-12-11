@@ -436,6 +436,20 @@ impl NativeApplication {
     /// Runs the commands of the text: the document itself and the search
     /// in the files.
     fn run_a_command_of_the_text(&mut self, id: &str) -> bool {
+        let pane = &self.panes[front_tab(&self.groups)];
+        if pane.read_only && pane.document.is_none()
+            && matches!(id,
+                "editor.format" | "editor.cut" | "editor.paste" | "editor.undo" | "editor.redo"
+                | "editor.indent" | "editor.outdent" | "editor.toggleComment" | "editor.toggleBlockComment"
+                | "editor.moveLineUp" | "editor.moveLineDown" | "editor.copyLineUp" | "editor.copyLineDown"
+                | "editor.joinLines" | "editor.sortLines" | "editor.deleteLines"
+                | "editor.insertLineAbove" | "editor.insertLineBelow"
+                | "editor.rename" | "editor.quickFix" | "editor.refactor" | "editor.codeAction"
+            )
+        {
+            self.status = Some(self.settings_state.translator.t("git.remote.read_only").to_owned());
+            return true;
+        }
         match id {
             "editor.format" => self.request_format(),
             "editor.copy" => self.copy_the_selection(),
@@ -565,6 +579,8 @@ impl NativeApplication {
             "git.showBranches" => self.open_the_git_panel(GitView::Branches),
             "git.fetch" => self.fetch_from_the_command(),
             "git.clone" => self.ask_repository_clone(),
+            "git.openRemote" => self.ask_remote_repository(),
+            "git.closeRemote" => self.close_remote_repository(),
             "git.pull" => self.update_from_the_command(),
             "git.push" => self.ask_to_push_from_the_command(),
             _ => return false,

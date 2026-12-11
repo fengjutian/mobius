@@ -997,6 +997,8 @@ fn the_commands_of_the_repository() -> Vec<Command> {
         command("git.showBranches", "显示分支与远端", "源代码管理", "ctrl+alt+b", When::HasRepository),
         command("git.fetch", "从远端取回", "源代码管理", "ctrl+alt+f", When::HasRepository),
         command("git.clone", "克隆仓库", "源代码管理", "ctrl+alt+shift+l", When::Always),
+        plain_command("git.openRemote", "打开远程仓库", "源代码管理", When::Always),
+        plain_command("git.closeRemote", "关闭远程仓库", "源代码管理", When::Always),
         command("git.pull", "从远端更新", "源代码管理", "ctrl+alt+u", When::HasRepository),
         command("git.push", "推到远端", "源代码管理", "ctrl+alt+p", When::HasRepository),
         command("debug.toggleBreakpoint", "切换断点", "调试", "f9", When::HasFile),
@@ -1396,6 +1398,9 @@ mod tests {
             // Taking a folder out of the workspace has no key either: the
             // key it had is the one VS Code gives to the refactoring.
             "workspace.removeFolder",
+            // The Explorer and command palette expose the remote repository actions.
+            "git.openRemote",
+            "git.closeRemote",
             // The zoom is reset from the panel of the commands: VS Code does
             // it with the number pad, and this editor cannot say that key.
             "view.zoomReset",

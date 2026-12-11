@@ -66,6 +66,7 @@ use picker_ui::folder_picker;
 use command_ui::goto_line;
 #[path = "editor/folding.rs"] mod folding;
 #[path = "services/git.rs"] mod git;
+#[path = "services/remote_repository.rs"] mod remote_repository;
 #[path = "workbench/groups.rs"] mod groups;
 #[path = "editor/gutter.rs"] mod gutter;
 #[path = "config/hot_exit.rs"] mod hot_exit;
@@ -831,6 +832,7 @@ pub struct GitState {
     /// The box that asks git something, when it is asking.
     git_box: Option<GitBox>,
     git_clone_result: Option<Receiver<std::result::Result<PathBuf, String>>>,
+    remote: remote_repository::RemoteRepository,
     /// The branch the repository of the open file is on.
     ///
     /// Git is not asked every frame: the branch is read when the file

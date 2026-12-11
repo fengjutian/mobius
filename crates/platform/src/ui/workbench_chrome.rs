@@ -853,6 +853,7 @@ pub(crate) mod sidebar {
         /// The file is opened.
         OpenFile(PathBuf),
         OpenFolder(PathBuf),
+        OpenRemoteEntry(String),
         ToggleSearchGroup(PathBuf),
         /// The file is opened at a line.
         OpenFileAt { path: PathBuf, line: usize },
@@ -1140,6 +1141,7 @@ pub(crate) mod sidebar {
             | Action::ToggleDirectory(_)
             | Action::ToggleExtension(_)
             | Action::RunCommand(_)
+            | Action::OpenRemoteEntry(_)
             | Action::NoCommand => None,
         }
     }
@@ -1296,7 +1298,7 @@ pub(crate) mod sidebar {
         theme: &Palette,
     ) {
         for row in rows {
-            if matches!(&row.action, Action::RunCommand(id) if matches!(id.as_str(), "workspace.openFolder" | "git.clone")) {
+            if matches!(&row.action, Action::RunCommand(id) if matches!(id.as_str(), "workspace.openFolder" | "git.clone" | "git.openRemote" | "git.closeRemote")) {
                 draw_command_row(scene, panel, row, measurer, theme);
                 continue;
             }
@@ -1325,7 +1327,7 @@ pub(crate) mod sidebar {
             let path = file_path(&row.action);
             let editing = matches!(&row.action, Action::Editing(_));
             let tree_entry =
-                matches!(&row.action, Action::ToggleDirectory(_) | Action::OpenFile(_) | Action::Editing(_));
+                matches!(&row.action, Action::ToggleDirectory(_) | Action::OpenFile(_) | Action::Editing(_) | Action::OpenRemoteEntry(_));
             let icon_x = indent + if tree_entry { DISCLOSURE_WIDTH } else { 0.0 };
             let name_x = if row.directory || path.is_some() {
                 icon_x + MARK_WIDTH

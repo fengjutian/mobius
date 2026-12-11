@@ -608,6 +608,10 @@ impl NativeApplication {
         let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
         };
+        if self.panes[index].read_only && self.panes[index].document.is_none() {
+            self.status = Some(self.settings_state.translator.t("git.remote.read_only").to_owned());
+            return;
+        }
         let path = self.panes[index]
             .document
             .as_ref()

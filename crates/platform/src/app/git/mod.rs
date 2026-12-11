@@ -1418,6 +1418,9 @@ impl NativeApplication {
                         }
                         keep = true;
                     }
+                    GitAsking::RemoteUrl => {
+                        keep = !self.open_remote_repository(asking.input.text());
+                    }
                     GitAsking::CloneDestination { url } => {
                         let path = Path::new(asking.input.text().trim());
                         if !path.is_absolute() || path.file_name().is_none() {
@@ -1438,7 +1441,7 @@ impl NativeApplication {
             #[cfg(windows)]
             Key::Character(character) if self.modifiers.control_key()
                 && character.as_ref().eq_ignore_ascii_case("v")
-                && matches!(asking.asking, GitAsking::CloneUrl | GitAsking::CloneDestination { .. }) =>
+                && matches!(asking.asking, GitAsking::RemoteUrl | GitAsking::CloneUrl | GitAsking::CloneDestination { .. }) =>
             {
                 match read_windows_clipboard() {
                     Ok(text) => asking.input.type_text(text.trim()),

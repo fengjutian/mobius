@@ -164,6 +164,7 @@ impl NativeApplication {
 
     /// Opens the find bar and searches for what the editor has selected.
     pub(crate) fn open_find(&mut self, replacing: bool) {
+        let replacing = replacing && !self.the_front_file_is_read_only();
         let mut find = self.find.take().unwrap_or_default();
         find.open(&mut self.panes[front_tab(&self.groups)].editor, replacing);
         self.find = Some(find);

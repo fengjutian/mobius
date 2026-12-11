@@ -158,7 +158,7 @@ impl NativeApplication {
         // of VS Code does: the arrows walk the rows from then on.
         let mut opens_the_row = true;
         if matches!(self.layout_state.sidebar.section, Section::Builtin(Activity::Files)) {
-            self.explorer_state.explorer_focus = true;
+            self.explorer_state.explorer_focus = self.remote_row_count().is_none();
             match &row.action {
                 SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) => {
                     let path = path.clone();
@@ -186,6 +186,7 @@ impl NativeApplication {
                 SideBarAction::OpenFolder(path) => {
                     self.open_project_folder(path);
                 }
+                SideBarAction::OpenRemoteEntry(path) => self.open_remote_entry(path),
                 SideBarAction::ToggleSearchGroup(path) => {
                     if !self.search_state.collapsed_search_files.remove(path) {
                         self.search_state.collapsed_search_files.insert(path.clone());

@@ -2326,6 +2326,7 @@ dependencies = [
  "accesskit",
  "accesskit_winit",
  "anyhow",
+ "base64",
  "image",
  "log",
  "mobius-agent-acp",
