@@ -571,8 +571,17 @@ pub(crate) fn build_scene(
     let install_box = chrome.extension_box.map(|_| extension_install_rect(body));
 
     push_the_chrome_of_the_columns(
-        &mut scene, renderer, viewport, &layout, panes, columns, active_column,
-        chrome.title_bar_logo, chrome.document_preview.is_some(), chrome.translator, theme,
+        &mut scene,
+        renderer,
+        viewport,
+        &layout,
+        panes,
+        columns,
+        active_column,
+        chrome.title_bar_logo,
+        chrome.document_preview.is_some(),
+        chrome.translator,
+        theme,
     );
 
     // The text of the columns. Each of them has its own text, its own line

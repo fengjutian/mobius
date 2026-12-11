@@ -627,7 +627,10 @@ mod tests {
         assert_eq!(switch.size.width, TOGGLE_WIDTH);
         assert_eq!(switch.max_x(), row.max_x() - TOGGLE_MARGIN);
         assert!(switch.origin.x > row.origin.x);
-        assert_eq!(switch.origin.y + switch.size.height / 2.0, row.origin.y + row.size.height / 2.0);
+        assert_eq!(
+            switch.origin.y + switch.size.height / 2.0,
+            row.origin.y + row.size.height / 2.0
+        );
         assert!(switch.max_x() - switch.origin.x <= TOGGLE_ROOM);
 
         // A row that is too narrow for the switch still holds it inside of
@@ -648,14 +651,30 @@ mod tests {
         let mut scene = FrameScene::default();
         let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
         let switch = toggle_rect(Rect::new(280.0, 34.0, 700.0, 24.0));
-        draw_toggle(&mut scene, viewport, switch, "预览", false, &mut MonospaceMeasurer::new(8.0), &theme);
+        draw_toggle(
+            &mut scene,
+            viewport,
+            switch,
+            "预览",
+            false,
+            &mut MonospaceMeasurer::new(8.0),
+            &theme,
+        );
         // The frame of the switch, the ground of it, and the word.
         assert_eq!(scene.quads.len(), 2);
         assert_eq!(scene.glyph_runs.len(), 1);
         let border = scene.quads[0].color;
         assert_ne!(border, scene.quads[1].color, "the frame is not the ground");
         let mut on = FrameScene::default();
-        draw_toggle(&mut on, viewport, switch, "源码", true, &mut MonospaceMeasurer::new(8.0), &theme);
+        draw_toggle(
+            &mut on,
+            viewport,
+            switch,
+            "源码",
+            true,
+            &mut MonospaceMeasurer::new(8.0),
+            &theme,
+        );
         assert_eq!(on.quads[0].color, theme.window.focus_border);
     }
 
