@@ -204,7 +204,7 @@ use mobius_text::{Bias, BufferVersion, TextOffset};
 use mobius_ui::TextMeasurer;
 use mobius_workspace::{
     ChangeDetector, Document, Eol, Encoding, ExternalChange, FileForest, SearchHit, SymbolEntry,
-    Workspace,
+    Workspace, files,
     index::SymbolIndex,
 };
 use mobius_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};

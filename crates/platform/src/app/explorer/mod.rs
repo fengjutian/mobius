@@ -1229,8 +1229,7 @@ impl NativeApplication {
                 if affected.iter().any(|(_, _, dirty)| *dirty) {
                     return Err(translator.t("explorer.unsaved_move").to_owned());
                 }
-                std::fs::rename(source, &target).map_err(|error| error.to_string())?;
-                let relocated_pins: Vec<_> = self.pinned_paths.iter().filter_map(|path| {
+                std::fs::rename(source, &target).map_err(|error| error.to_string())?;                let relocated_pins: Vec<_> = self.pinned_paths.iter().filter_map(|path| {
                     let relative = path.strip_prefix(source).ok()?;
                     let relocated = if relative.as_os_str().is_empty() { target.clone() } else { target.join(relative) };
                     Some((path.clone(), relocated))
