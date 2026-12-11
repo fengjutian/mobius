@@ -50,6 +50,7 @@ impl NativeApplication {
     /// workspace: the person who asks for the text of it wants to see the
     /// text, and not to open the workspace again.
     pub(crate) fn open_the_text_of_the_file(&mut self, path: &Path, preview: bool) -> bool {
+        let started = std::time::Instant::now();
         let before = self.tabs_state.tabs.len();
         let tab = self.tabs_state.tabs.open(path.to_path_buf(), shell::title_of(path));
         if self.pinned_paths.contains(path) {
@@ -78,9 +79,11 @@ impl NativeApplication {
             // The file was already open.
             self.activate_tab(index);
             self.remember_the_file(path);
+            tracing::debug!(target: "mobius_perf", elapsed_us = started.elapsed().as_micros() as u64, "existing tab activated");
             return true;
         }
 
+        let read_started = std::time::Instant::now();
         let opened = match self.workspace.open(path) {
             Ok(document) => document,
             Err(error) => {
@@ -91,6 +94,8 @@ impl NativeApplication {
                 return false;
             }
         };
+        let read_us = read_started.elapsed().as_micros() as u64;
+        let pane_started = std::time::Instant::now();
         let language = self.the_language_id_of(opened.path());
         // A file that is not written in UTF-8 says so: the person has to know
         // that the text they see is not the text the bytes spell out. A file
@@ -152,6 +157,8 @@ impl NativeApplication {
         // The breakpoints of the file follow its text again: the anchors of
         // the closed file died with its buffer.
         self.track_the_breakpoints_of_the_pane(self.panes.len() - 1);
+        let pane_us = pane_started.elapsed().as_micros() as u64;
+        let activation_started = std::time::Instant::now();
         self.show_tree_of(path);
         self.activate_tab(index);
         // The branch of the repository the file belongs to is read again:
@@ -173,8 +180,20 @@ impl NativeApplication {
         }
         // The file is one of the files that were opened lately: the quick
         // open puts it first the next time it is opened with nothing written.
+        let activation_us = activation_started.elapsed().as_micros() as u64;
+        let persistence_started = std::time::Instant::now();
         self.remember_the_file(path);
         self.save_session();
+        tracing::debug!(
+            target: "mobius_perf",
+            read_us,
+            pane_us,
+            activation_us,
+            persistence_us = persistence_started.elapsed().as_micros() as u64,
+            total_us = started.elapsed().as_micros() as u64,
+            preview,
+            "document opened"
+        );
         true
     }
 

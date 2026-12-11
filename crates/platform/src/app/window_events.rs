@@ -1045,7 +1045,10 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
 
     /// The window is to be drawn again.
     pub(crate) fn on_the_redraw(&mut self, window: &Window, event_loop: &ActiveEventLoop) {
+        let frame_started = Instant::now();
         self.pump_the_frame(window);
+        let pump_us = frame_started.elapsed().as_micros() as u64;
+        let scene_started = Instant::now();
         // The scene is built from the state of the editor: the state is
         // read there, before the renderer is borrowed.
         let Some((scene, scale_factor)) = self.the_scene_of_the_window(window) else {
@@ -1055,6 +1058,8 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
+        let scene_us = scene_started.elapsed().as_micros() as u64;
+        let render_started = Instant::now();
         match renderer.render(&scene, scale_factor) {
             Ok(()) => {}
             Err(RendererError::Surface(wgpu::SurfaceError::OutOfMemory)) => {
@@ -1064,6 +1069,17 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             Err(error) => {
                 tracing::error!("frame rendering failed: {error}");
             }
+        }
+        let total = frame_started.elapsed();
+        if total >= std::time::Duration::from_millis(16) {
+            tracing::debug!(
+                target: "mobius_perf",
+                pump_us,
+                scene_us,
+                render_us = render_started.elapsed().as_micros() as u64,
+                total_us = total.as_micros() as u64,
+                "slow redraw"
+            );
         }
         // The picture of the window, when it was asked for: the frame
         // that is on the screen is drawn into a texture of its own,
