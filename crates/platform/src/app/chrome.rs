@@ -539,7 +539,7 @@ impl NativeApplication {
             if self.the_roots_to_search().is_empty() {
                 let mut row = sidebar::Row::text(translator.t("panel.sidebar.open_search"), "");
                 row.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
-                return sidebar::list_rows(panel, vec![row]);
+                return sidebar::list_rows(search::sidebar_input_column(panel), vec![row]);
             }
         }
         if self.search_state.search.is_none() && self.search_state.search_hits.is_empty() {

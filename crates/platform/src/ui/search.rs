@@ -1190,10 +1190,16 @@ pub fn draw_background(scene: &mut FrameScene, viewport: Rect, theme: &Palette) 
 /// boxes of the path and of the kinds of file are there when they are shown.
 const SIDEBAR_FIELD_HEIGHT: f32 = 28.0;
 const SIDEBAR_FIELD_INSET: f32 = 8.0;
-const SIDEBAR_CONTROL_HEIGHT: f32 = 24.0;
+const SIDEBAR_CONTROL_HEIGHT: f32 = 22.0;
 const SIDEBAR_DISCLOSURE_WIDTH: f32 = 18.0;
 const SIDEBAR_INLINE_CONTROL_WIDTH: f32 = 22.0;
-const SIDEBAR_AUXILIARY_CONTROLS: [&str; 3] = ["语义", "路径", "类型"];
+const SIDEBAR_AUXILIARY_CONTROLS: [&str; 3] =
+    ["search.sidebar.semantic", "search.sidebar.path", "search.sidebar.type"];
+
+pub fn sidebar_input_column(area: Rect) -> Rect {
+    let x = area.origin.x + SIDEBAR_FIELD_INSET + SIDEBAR_DISCLOSURE_WIDTH;
+    Rect::new(x, area.origin.y, (area.max_x() - SIDEBAR_FIELD_INSET - x).max(0.0), area.size.height)
+}
 
 pub fn sidebar_boxes_height(panel: &SearchPanel) -> f32 {
     2.0 * SIDEBAR_FIELD_INSET
@@ -1270,22 +1276,20 @@ fn sidebar_auxiliary_controls(panel: &SearchPanel, area: Rect) -> [Rect; 3] {
     let fields_height = SIDEBAR_FIELD_HEIGHT * panel.sidebar_field_count() as f32
         + BOX_GAP * panel.sidebar_field_count().saturating_sub(1) as f32;
     let y = area.origin.y + SIDEBAR_FIELD_INSET + fields_height + BOX_GAP;
-    let x = area.origin.x + SIDEBAR_FIELD_INSET + SIDEBAR_DISCLOSURE_WIDTH;
-    let available = (area.max_x() - SIDEBAR_FIELD_INSET - x).max(1.0);
-    let width = available / 3.0;
+    let column = sidebar_input_column(area);
+    let width = (column.size.width / 3.0).min(68.0);
     std::array::from_fn(|index| {
         Rect::new(
-            x + index as f32 * width,
+            column.origin.x + index as f32 * width,
             y,
-            width - 2.0,
+            (width - 4.0).max(0.0),
             SIDEBAR_CONTROL_HEIGHT,
         )
     })
 }
 
 fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &RenameBox, Rect)> {
-    let x = area.origin.x + SIDEBAR_FIELD_INSET + SIDEBAR_DISCLOSURE_WIDTH;
-    let width = (area.max_x() - SIDEBAR_FIELD_INSET - x).max(1.0);
+    let column = sidebar_input_column(area);
     // The boxes that are there: the one the text is looked for in is always
     // there, the others are there when they are shown.
     let boxes = {
@@ -1308,7 +1312,7 @@ fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &RenameB
             let y = area.origin.y
                 + SIDEBAR_FIELD_INSET
                 + index as f32 * (SIDEBAR_FIELD_HEIGHT + BOX_GAP);
-            (focus, text, Rect::new(x, y, width, SIDEBAR_FIELD_HEIGHT))
+            (focus, text, Rect::new(column.origin.x, y, column.size.width, SIDEBAR_FIELD_HEIGHT))
         })
         .collect()
 }
@@ -1316,10 +1320,10 @@ fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &RenameB
 /// The words that stand in for a box that has nothing written in it.
 fn placeholder_of(focus: SearchFocus) -> &'static str {
     match focus {
-        SearchFocus::Input => "搜索项目",
-        SearchFocus::Replace => "替换为",
-        SearchFocus::Path => "路径包含",
-        SearchFocus::Type => "类型（rs,md）",
+        SearchFocus::Input => "search.sidebar.query",
+        SearchFocus::Replace => "search.sidebar.replace",
+        SearchFocus::Path => "find.path_includes",
+        SearchFocus::Type => "search.sidebar.type_hint",
         SearchFocus::Results => "",
     }
 }
@@ -1330,6 +1334,7 @@ fn placeholder_of(focus: SearchFocus) -> &'static str {
 /// that is picked: the places that were found are rows of the side bar. The
 /// boxes are still drawn, at the top of it: a person who wants to replace
 /// something has to see the box the replacement is written in.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_sidebar_boxes(
     scene: &mut FrameScene,
     viewport: Rect,
@@ -1338,6 +1343,7 @@ pub fn draw_sidebar_boxes(
     caret_visible: bool,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
+    translator: &crate::i18n::Translator,
 ) {
     let Some(clip) = area.intersection(viewport) else {
         return;
@@ -1386,7 +1392,7 @@ pub fn draw_sidebar_boxes(
         let Some(field_clip) = field.intersection(clip) else {
             continue;
         };
-        let placeholder = placeholder_of(focus);
+        let placeholder = translator.t(placeholder_of(focus));
         let metrics = measurer.measure(text, 13.0);
         let layout = mobius_ui::single_line::SingleLineLayout::new(
             &metrics,
@@ -1458,25 +1464,29 @@ pub fn draw_sidebar_boxes(
         let Some(button_clip) = bounds.intersection(clip) else {
             continue;
         };
-        if active {
-            scene.push_quad(
-                bounds,
-                theme.window.list_active_selection_background,
-                button_clip,
-            );
-        }
+        scene.push_rounded_quad(
+            bounds,
+            if active {
+                theme.window.list_active_selection_background
+            } else {
+                theme.window.input_background
+            },
+            button_clip,
+            4.0,
+        );
+        let label = translator.t(label);
         let width = measurer.measure(label, 12.0).width;
         scene.push_text(
             label,
             Rect::new(
                 bounds.origin.x + ((bounds.size.width - width) / 2.0).max(0.0),
-                bounds.origin.y + 3.0,
+                bounds.origin.y + 2.0,
                 width + 2.0,
                 18.0,
             ),
             TextStyle {
                 clip: button_clip,
-                color: theme.window.input_foreground,
+                color: if active { theme.window.list_foreground } else { theme.window.side_bar_detail_foreground },
                 font_size: 12.0,
                 line_height: 18.0,
                 family: TextFamily::SansSerif,
@@ -2043,7 +2053,7 @@ mod tests {
         let theme = crate::theme::builtin::registry().default_theme().palette;
         let area = Rect::new(48.0, 58.0, 220.0, 600.0);
         let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
-        draw_sidebar_boxes(&mut scene, viewport, &panel, area, true, &mut measurer, &theme);
+        draw_sidebar_boxes(&mut scene, viewport, &panel, area, true, &mut measurer, &theme, &crate::i18n::Translator::new(crate::i18n::Locale::ZhCn));
 
         // The ground of the box of the text is at the top of the side bar.
         assert!(
@@ -2614,7 +2624,7 @@ mod tests {
         let theme = crate::theme::builtin::registry().default_theme().palette;
         let area = Rect::new(48.0, 58.0, 220.0, 600.0);
         let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
-        draw_sidebar_boxes(&mut scene, viewport, &panel, area, true, &mut measurer, &theme);
+        draw_sidebar_boxes(&mut scene, viewport, &panel, area, true, &mut measurer, &theme, &crate::i18n::Translator::new(crate::i18n::Locale::ZhCn));
 
         assert!(
             scene.glyph_runs.iter().any(|run| run.text.contains("rs")),

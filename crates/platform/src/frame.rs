@@ -1045,6 +1045,7 @@ fn push_the_side_bar(
                 chrome.search_caret_visible,
                 ui_measurer,
                 theme,
+                chrome.translator,
             );
         }
     }
