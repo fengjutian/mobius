@@ -388,24 +388,35 @@ panel,
                 open.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
                 let mut clone = sidebar::Row::text(self.settings_state.translator.t("command.git.clone"), "");
                 clone.action = SideBarAction::RunCommand("git.clone".to_owned());
+                let translator = &self.settings_state.translator;
                 let mut rows = vec![
-                    sidebar::Row::text(self.settings_state.translator.t("panel.explorer.no_folder"), ""),
-                    sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_prompt"), ""),
-                    open,
-                    clone,
+                    (sidebar::Row::text(translator.t("panel.explorer.no_folder"), ""), 24.0, 12.0),
+                    (sidebar::Row::text(translator.t("panel.explorer.open_prompt"), ""), 38.0, 4.0),
+                    (open, 28.0, 12.0),
+                    (sidebar::Row::text(translator.t("panel.explorer.clone_prompt"), ""), 38.0, 4.0),
+                    (clone, 28.0, 12.0),
                 ];
                 if !self.session_state.recent_projects.is_empty() {
-                    rows.push(sidebar::Row::text(self.settings_state.translator.t("panel.explorer.recent"), ""));
+                    rows.push((sidebar::Row::text(translator.t("panel.explorer.recent"), ""), 24.0, 4.0));
                 }
                 for path in &self.session_state.recent_projects {
                     let mut row = sidebar::Row::text(path.display().to_string(), "");
                     row.action = SideBarAction::OpenFolder(path.clone());
-                    rows.push(row);
+                    rows.push((row, sidebar::ROW_HEIGHT, 0.0));
                 }
-                let inset = 12.0;
-                let content = Rect::new(panel.origin.x + inset, panel.origin.y + 8.0,
-                    (panel.size.width - 2.0 * inset).max(0.0), (panel.size.height - 8.0).max(0.0));
-                sidebar::list_rows(content, rows)
+                let inset = 14.0;
+                let width = (panel.size.width - 2.0 * inset).max(0.0);
+                let mut y = panel.origin.y + 6.0;
+                rows.into_iter()
+                    .map_while(|(mut row, height, gap)| {
+                        if y + height > panel.max_y() {
+                            return None;
+                        }
+                        row.rect = Rect::new(panel.origin.x + inset, y, width, height);
+                        y += height + gap;
+                        Some(row)
+                    })
+                    .collect()
             }
         }
     }

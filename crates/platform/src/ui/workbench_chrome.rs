@@ -1300,6 +1300,24 @@ pub(crate) mod sidebar {
                 draw_command_row(scene, panel, row, measurer, theme);
                 continue;
             }
+            if row.action == Action::None && row.rect.size.height > ROW_HEIGHT {
+                scene.push_text(
+                    &row.title,
+                    row.rect,
+                    TextStyle {
+                        clip: row.rect,
+                        color: if row.rect.size.height >= 38.0 {
+                            theme.window.side_bar_detail_foreground
+                        } else {
+                            theme.window.text_strong
+                        },
+                        font_size: 13.0,
+                        line_height: 18.0,
+                        family: TextFamily::SansSerif,
+                    },
+                );
+                continue;
+            }
             draw_selection_ground(scene, panel, row, focus, theme);
             draw_drop_ground(scene, panel, row, drop_target, theme);
             let indent = mobius_ui::tree::indent_x(row.rect.origin.x + PADDING, row.depth, INDENT);
@@ -1348,13 +1366,23 @@ pub(crate) mod sidebar {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        scene.push_quad(row.rect, theme.window.button_background, panel);
+        let rect = row.rect;
+        scene.push_quad(
+            Rect::new(rect.origin.x + 3.0, rect.origin.y, (rect.size.width - 6.0).max(0.0), rect.size.height),
+            theme.window.button_background,
+            panel,
+        );
+        scene.push_quad(
+            Rect::new(rect.origin.x, rect.origin.y + 3.0, rect.size.width, (rect.size.height - 6.0).max(0.0)),
+            theme.window.button_background,
+            panel,
+        );
         let width = measurer.measure(&row.title, 12.0).width.ceil().min(row.rect.size.width);
         scene.push_text(
             &row.title,
             Rect::new(
                 row.rect.origin.x + (row.rect.size.width - width) / 2.0,
-                row.rect.origin.y + 3.0,
+                row.rect.origin.y + (row.rect.size.height - 16.0) / 2.0,
                 width,
                 16.0,
             ),

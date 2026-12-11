@@ -243,6 +243,14 @@ pub(crate) mod shell {
     /// The room the mark of a page takes in the tab.
     pub const ICON_ROOM: f32 = 18.0;
 
+    pub fn page_icon_room(kind: TabKind) -> f32 {
+        if matches!(kind, TabKind::Settings | TabKind::Welcome) {
+            ICON_ROOM
+        } else {
+            0.0
+        }
+    }
+
     /// One tab of the strip, and where it is drawn.
     #[derive(Clone, Debug)]
     pub struct TabItem {
@@ -297,7 +305,7 @@ pub(crate) mod shell {
                     + CLOSE_ROOM
                     + measurer.measure(&tab.title, 13.0).width
                     + if *dirty { DIRTY_SPACE } else { 0.0 }
-                    + if tab.kind == TabKind::Settings { ICON_ROOM } else { 0.0 };
+                    + page_icon_room(tab.kind);
                 if x + width > strip.origin.x + strip.size.width {
                     break;
                 }

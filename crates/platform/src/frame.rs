@@ -246,11 +246,12 @@ pub(crate) fn push_the_chrome_of_a_column(
     tabs: &[(Tab, bool)],
     active: usize,
     crumbs: &[breadcrumbs::Crumb],
+    logo: Option<mobius_render::ImageId>,
     ui_measurer: &mut RendererMeasurer,
     theme: &theme::Palette,
 ) {
     let strip = shell::TabStrip::layout(tabs, active, layout.tab_bar, ui_measurer);
-    push_tab_bar(scene, viewport, layout.tab_bar, &strip.items, theme);
+    push_tab_bar(scene, viewport, layout.tab_bar, &strip.items, logo, theme);
 
     // The path of the file that is on screen is above the text: it says where
     // the person is, and every piece of it is a place that can be clicked.
@@ -539,7 +540,7 @@ pub(crate) fn build_scene(
         .map(|find| find_bar_rect(body, find.replacing()));
     let install_box = chrome.extension_box.map(|_| extension_install_rect(body));
 
-    push_the_chrome_of_the_columns(&mut scene, renderer, viewport, &layout, panes, columns, theme);
+    push_the_chrome_of_the_columns(&mut scene, renderer, viewport, &layout, panes, columns, chrome.title_bar_logo, theme);
 
     // The text of the columns. Each of them has its own text, its own line
     // numbers and its own map of the document: a window with two columns
@@ -685,6 +686,7 @@ fn push_the_chrome_of_the_columns(
     layout: &WindowLayout,
     panes: &[EditorPane],
     columns: &[ColumnData],
+    logo: Option<mobius_render::ImageId>,
     theme: &theme::Palette,
 ) {
     // The chrome of the columns: the strips of tabs and the rows that say where
@@ -710,6 +712,7 @@ fn push_the_chrome_of_the_columns(
                 &column.tabs,
                 column.active,
                 &pane.crumbs,
+                logo,
                 &mut ui_measurer,
                 theme,
             );
@@ -1399,6 +1402,7 @@ fn push_the_menu_of_the_window(
 ) {
     if let Some(area) = chrome.focus_bounds
         && area.size.width > 0.0 && area.size.height > 0.0
+        && !layout.columns.iter().any(|column| column.tab_bar == area)
     {
         scene.push_quad(
             Rect::new(area.origin.x, area.origin.y, area.size.width, 2.0),
@@ -1515,33 +1519,45 @@ pub(crate) fn push_tab_bar(
     viewport: Rect,
     strip: Rect,
     items: &[shell::TabItem],
+    logo: Option<mobius_render::ImageId>,
     theme: &theme::Palette,
 ) {
     scene.push_quad(strip, theme.window.tab_bar_background, viewport);
     scene.push_quad(
         Rect::new(strip.origin.x, strip.origin.y + strip.size.height - 1.0, strip.size.width, 1.0),
-        theme.window.tab_active_background,
+        theme.window.tab_bar_border,
         viewport,
     );
 
     for item in items {
         let rect = item.rect;
-        let background = if item.active {
-            theme.window.tab_active_background
-        } else {
-            theme.window.tab_bar_background
-        };
-        scene.push_quad(rect, background, viewport);
-        scene.push_quad(
-            Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height),
-            theme.window.tab_bar_border,
-            viewport,
-        );
         if item.active {
+            // Build the rounded top corners in pixel rows. The bottom edge
+            // meets the editor surface and covers the strip divider.
+            for (row, inset) in [5.0, 3.0, 2.0, 1.0, 1.0].into_iter().enumerate() {
+                let y = rect.origin.y + row as f32;
+                scene.push_quad(
+                    Rect::new(rect.origin.x + inset, y, rect.size.width - 2.0 * inset, 1.0),
+                    theme.window.tab_bar_border,
+                    strip,
+                );
+                if row > 0 {
+                    scene.push_quad(
+                        Rect::new(rect.origin.x + inset + 1.0, y, rect.size.width - 2.0 * (inset + 1.0), 1.0),
+                        theme.window.tab_active_background,
+                        strip,
+                    );
+                }
+            }
             scene.push_quad(
-                Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 2.0),
-                theme.window.focus_border,
-                viewport,
+                Rect::new(rect.origin.x, rect.origin.y + 5.0, rect.size.width, rect.size.height - 5.0),
+                theme.window.tab_bar_border,
+                strip,
+            );
+            scene.push_quad(
+                Rect::new(rect.origin.x + 1.0, rect.origin.y + 5.0, rect.size.width - 2.0, rect.size.height - 5.0),
+                theme.window.tab_active_background,
+                strip,
             );
         }
         // A page of the editor is marked with what it is: the settings have
@@ -1551,7 +1567,14 @@ pub(crate) fn push_tab_bar(
         } else {
             None
         };
-        let mark_room = if mark.is_some() { shell::ICON_ROOM } else { 0.0 };
+        let mark_room = shell::page_icon_room(item.kind);
+        if item.kind == TabKind::Welcome && let Some(logo) = logo {
+            scene.push_image(
+                Rect::new(rect.origin.x + shell::TAB_PADDING, rect.origin.y + (rect.size.height - 16.0) / 2.0, 16.0, 16.0),
+                strip,
+                logo,
+            );
+        }
         let text = Rect::new(
             rect.origin.x + shell::TAB_PADDING + mark_room,
             rect.origin.y + 7.0,
