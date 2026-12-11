@@ -249,6 +249,9 @@ pub(crate) fn push_the_chrome_of_a_column(
     active: usize,
     crumbs: &[breadcrumbs::Crumb],
     logo: Option<mobius_render::ImageId>,
+    // The switch between the source and the preview, when the column has
+    // one: the word it says, and whether the preview is what is on screen.
+    toggle: Option<(&str, bool)>,
     ui_measurer: &mut RendererMeasurer,
     theme: &theme::Palette,
 ) {
@@ -257,8 +260,31 @@ pub(crate) fn push_the_chrome_of_a_column(
 
     // The path of the file that is on screen is above the text: it says where
     // the person is, and every piece of it is a place that can be clicked.
-    let pieces = breadcrumbs::strip(layout.breadcrumbs, crumbs, ui_measurer);
-    breadcrumbs::draw(scene, viewport, layout.breadcrumbs, &pieces, theme);
+    // The switch takes the room it needs from the right end of the row, so
+    // that a long path is shortened instead of running under it.
+    let row = layout.breadcrumbs;
+    let path_row = match toggle {
+        Some(_) => Rect::new(
+            row.origin.x,
+            row.origin.y,
+            (row.size.width - document_preview::TOGGLE_ROOM).max(1.0),
+            row.size.height,
+        ),
+        None => row,
+    };
+    let pieces = breadcrumbs::strip(path_row, crumbs, ui_measurer);
+    breadcrumbs::draw(scene, viewport, row, &pieces, theme);
+    if let Some((label, on)) = toggle {
+        document_preview::draw_toggle(
+            scene,
+            viewport,
+            document_preview::toggle_rect(row),
+            label,
+            on,
+            ui_measurer,
+            theme,
+        );
+    }
 }
 
 /// The marks of git for a file that git knows nothing about.
@@ -544,7 +570,10 @@ pub(crate) fn build_scene(
         .map(|find| find_bar_rect(body, find.replacing()));
     let install_box = chrome.extension_box.map(|_| extension_install_rect(body));
 
-    push_the_chrome_of_the_columns(&mut scene, renderer, viewport, &layout, panes, columns, chrome.title_bar_logo, theme);
+    push_the_chrome_of_the_columns(
+        &mut scene, renderer, viewport, &layout, panes, columns, active_column,
+        chrome.title_bar_logo, chrome.document_preview.is_some(), chrome.translator, theme,
+    );
 
     // The text of the columns. Each of them has its own text, its own line
     // numbers and its own map of the document: a window with two columns
@@ -683,6 +712,7 @@ fn push_covering_panels(
 
 /// Draws the strip of tabs and the row that says where the file is, for
 /// every column of the window.
+#[allow(clippy::too_many_arguments)]
 fn push_the_chrome_of_the_columns(
     scene: &mut FrameScene,
     renderer: &mut Renderer,
@@ -690,7 +720,10 @@ fn push_the_chrome_of_the_columns(
     layout: &WindowLayout,
     panes: &[EditorPane],
     columns: &[ColumnData],
+    active_column: usize,
     logo: Option<mobius_render::ImageId>,
+    preview_open: bool,
+    translator: &i18n::Translator,
     theme: &theme::Palette,
 ) {
     // The chrome of the columns: the strips of tabs and the rows that say where
@@ -709,6 +742,24 @@ fn push_the_chrome_of_the_columns(
             let Some(pane) = panes.get(tab) else {
                 continue;
             };
+            // The switch between the source and the preview is the one of the
+            // column that has the keyboard: a preview is of the file that is
+            // on screen, and the other columns have no preview of their own.
+            let toggle = if index == active_column {
+                if preview_open {
+                    Some((translator.t("document.source"), true))
+                } else if pane
+                    .document
+                    .as_ref()
+                    .is_some_and(|document| document_preview::supports(document.path()))
+                {
+                    Some((translator.t("document.preview"), false))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             push_the_chrome_of_a_column(
                 scene,
                 viewport,
@@ -717,6 +768,7 @@ fn push_the_chrome_of_the_columns(
                 column.active,
                 &pane.crumbs,
                 logo,
+                toggle,
                 &mut ui_measurer,
                 theme,
             );

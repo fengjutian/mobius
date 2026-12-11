@@ -62,6 +62,9 @@ impl NativeApplication {
         load: impl FnOnce() -> LoadedText,
     ) -> bool {
         let started = std::time::Instant::now();
+        // A preview is of the file it was made from: opening a file shows
+        // the text of that file, not the page of another one.
+        self.language_state.document_preview = None;
         let before = self.tabs_state.tabs.len();
         let tab = self.tabs_state.tabs.open(path.to_path_buf(), shell::title_of(path));
         if self.pinned_paths.contains(path) {
@@ -236,6 +239,10 @@ impl NativeApplication {
         }
         // The tab belongs to a column: it comes to the front there, and that
         // column becomes the one that has the keyboard.
+        // A preview is of one file — the file it was made from. Moving to
+        // another file gives the text back, so that the preview never shows
+        // what another tab has.
+        self.language_state.document_preview = None;
         self.groups.focus(index);
         self.tabs_state.tabs.activate_index(index);
         // The language server is told about the document that is now on

@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use mobius_render::{FrameScene, Point, Rect, Renderer, Size, TextFamily, TextStyle};
+use mobius_ui::TextMeasurer;
 use mobius_ui::list::ListViewport;
 use mobius_ui::tree::{TreeRows, indent_x};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
@@ -31,8 +32,104 @@ pub struct Preview {
 const ROW_HEIGHT: f32 = 32.0;
 const HEADER: f32 = 56.0;
 
+/// The width of the switch between the source and the preview.
+pub const TOGGLE_WIDTH: f32 = 72.0;
+/// The room between the switch and the right edge of the row above the text.
+const TOGGLE_MARGIN: f32 = 10.0;
+/// How high the switch is drawn.
+const TOGGLE_HEIGHT: f32 = 18.0;
+/// The room the switch takes from the row above the text.
+///
+/// The path of the file is laid out from the left, and it is laid out in the
+/// row with this much taken away: a path that runs under the switch is a path
+/// that says where the person is in letters that are not read.
+pub const TOGGLE_ROOM: f32 = TOGGLE_WIDTH + TOGGLE_MARGIN * 2.0;
+
+/// Whether a file of this kind can be shown as a preview.
+///
+/// The preview is for the files a person reads rather than edits: a block of
+/// JSON, a configuration in YAML, a document in Markdown. A file the preview
+/// cannot show has no switch, because a button that does nothing is worse
+/// than no button.
+pub fn supports(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .map(|extension| extension.to_ascii_lowercase())
+            .as_deref(),
+        Some("json" | "yaml" | "yml" | "md" | "markdown")
+    )
+}
+
+/// Where the switch between the source and the preview sits.
+///
+/// It is at the right end of the row above the text: the path is read from
+/// the left, and this is the one thing on that row that is a button.
+pub fn toggle_rect(row: Rect) -> Rect {
+    let width = TOGGLE_WIDTH.min(row.size.width);
+    let height = TOGGLE_HEIGHT.min(row.size.height);
+    Rect::new(
+        (row.max_x() - TOGGLE_MARGIN - width).max(row.origin.x),
+        row.origin.y + (row.size.height - height) / 2.0,
+        width,
+        height,
+    )
+}
+
+/// Draws the switch: the word that says what a click does, and whether the
+/// preview is the thing that is on screen.
+pub fn draw_toggle(
+    scene: &mut FrameScene,
+    viewport: Rect,
+    rect: Rect,
+    label: &str,
+    on: bool,
+    measurer: &mut dyn TextMeasurer,
+    theme: &Palette,
+) {
+    // The frame of the switch says which view the person is in: the accent is
+    // the one of the editor, and it is on only while the preview is what the
+    // column shows.
+    scene.push_quad(
+        rect,
+        if on {
+            theme.window.focus_border
+        } else {
+            theme.window.widget_border
+        },
+        viewport,
+    );
+    let inner = Rect::new(
+        rect.origin.x + 1.0,
+        rect.origin.y + 1.0,
+        (rect.size.width - 2.0).max(1.0),
+        (rect.size.height - 2.0).max(1.0),
+    );
+    scene.push_quad(inner, theme.window.button_background, viewport);
+    let width = measurer.measure(label, 12.0).width;
+    scene.push_text(
+        label.to_owned(),
+        Rect::new(
+            inner.origin.x + ((inner.size.width - width) / 2.0).max(0.0),
+            inner.origin.y + 1.0,
+            width.max(1.0),
+            14.0,
+        ),
+        TextStyle {
+            clip: inner,
+            color: theme.window.button_foreground,
+            font_size: 12.0,
+            line_height: 14.0,
+            family: TextFamily::SansSerif,
+        },
+    );
+}
+
 impl Preview {
     pub fn open(path: &Path, source: impl FnOnce() -> String) -> Option<Self> {
+        if !supports(path) {
+            return None;
+        }
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
         let mut rows = Vec::new();
         match extension.as_str() {
@@ -510,6 +607,57 @@ fn markdown(source: &str, rows: &mut Vec<Row>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mobius_ui::MonospaceMeasurer;
+
+    #[test]
+    fn the_preview_has_a_kind_of_file_it_shows_and_others_it_does_not() {
+        for path in ["a.md", "b.markdown", "c.json", "d.yaml", "e.YML"] {
+            assert!(supports(Path::new(path)), "{path} can be previewed");
+        }
+        for path in ["a.txt", "b.rs", "c.png", "no_extension"] {
+            assert!(!supports(Path::new(path)), "{path} cannot be previewed");
+        }
+        assert!(Preview::open(Path::new("notes.txt"), || "text".to_owned()).is_none());
+    }
+
+    #[test]
+    fn the_switch_sits_at_the_right_end_of_the_row_and_takes_room_from_the_path() {
+        let row = Rect::new(280.0, 34.0, 700.0, 24.0);
+        let switch = toggle_rect(row);
+        assert_eq!(switch.size.width, TOGGLE_WIDTH);
+        assert_eq!(switch.max_x(), row.max_x() - TOGGLE_MARGIN);
+        assert!(switch.origin.x > row.origin.x);
+        assert_eq!(switch.origin.y + switch.size.height / 2.0, row.origin.y + row.size.height / 2.0);
+        assert!(switch.max_x() - switch.origin.x <= TOGGLE_ROOM);
+
+        // A row that is too narrow for the switch still holds it inside of
+        // itself.
+        let narrow = Rect::new(0.0, 0.0, 20.0, 24.0);
+        let switch = toggle_rect(narrow);
+        assert!(switch.origin.x >= narrow.origin.x);
+        assert!(switch.max_x() <= narrow.max_x() + 0.01);
+    }
+
+    #[test]
+    fn the_switch_is_drawn_with_the_word_it_says_and_the_colour_of_the_view() {
+        let window = crate::theme::Window::from_colors(&std::collections::BTreeMap::new());
+        let theme = Palette {
+            text: crate::theme::Text::from_colors(&std::collections::HashMap::new(), &window),
+            window,
+        };
+        let mut scene = FrameScene::default();
+        let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
+        let switch = toggle_rect(Rect::new(280.0, 34.0, 700.0, 24.0));
+        draw_toggle(&mut scene, viewport, switch, "预览", false, &mut MonospaceMeasurer::new(8.0), &theme);
+        // The frame of the switch, the ground of it, and the word.
+        assert_eq!(scene.quads.len(), 2);
+        assert_eq!(scene.glyph_runs.len(), 1);
+        let border = scene.quads[0].color;
+        assert_ne!(border, scene.quads[1].color, "the frame is not the ground");
+        let mut on = FrameScene::default();
+        draw_toggle(&mut on, viewport, switch, "源码", true, &mut MonospaceMeasurer::new(8.0), &theme);
+        assert_eq!(on.quads[0].color, theme.window.focus_border);
+    }
 
     #[test]
     fn clicking_a_data_branch_hides_and_restores_its_children() {

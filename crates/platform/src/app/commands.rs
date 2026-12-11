@@ -545,18 +545,7 @@ impl NativeApplication {
             "editor.openWith" => self.open_the_file_with_another_program(),
             "editor.expandSelection" => self.grow_the_selection(),
             "editor.shrinkSelection" => self.shrink_the_selection(),
-            "editor.documentPreview" => {
-                if self.language_state.document_preview.take().is_some() {
-                    return true;
-                }
-                let pane = &self.panes[front_tab(&self.groups)];
-                let path = pane.document.as_ref().map(|document| document.path());
-                self.language_state.document_preview = path
-                    .and_then(|path| document_preview::Preview::open(path, || pane.editor.text()));
-                if self.language_state.document_preview.is_none() {
-                    self.note("文档预览支持 JSON、YAML 和 Markdown");
-                }
-            }
+            "editor.documentPreview" => self.toggle_the_document_preview(),
             "editor.explainSelection" => self.ask_about_the_selection(),
             "editor.rename" => self.open_rename_box(),
             "editor.codeAction" => self.request_code_action(),

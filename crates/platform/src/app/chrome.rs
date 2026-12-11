@@ -931,4 +931,25 @@ impl NativeApplication {
             .column(self.groups.active())
             .map(preview_area)
     }
+
+    /// Where the switch between the source and the preview of the document is.
+    ///
+    /// The switch is drawn only when there is something to switch to: a file
+    /// the preview can show, or a preview that is open. A column without one
+    /// has no switch, and its row is the path and nothing else.
+    pub(crate) fn document_toggle_area(&self, size: Size) -> Option<Rect> {
+        let layout = self.window_layout(size);
+        self.document_toggle_area_in(layout.column(self.groups.active())?)
+    }
+
+    /// The same switch, in a column whose place is worked out already.
+    pub(crate) fn document_toggle_area_in(&self, place: &ColumnLayout) -> Option<Rect> {
+        let open = self.language_state.document_preview.is_some();
+        let previewable = self
+            .panes
+            .get(front_tab(&self.groups))
+            .and_then(|pane| pane.document.as_ref())
+            .is_some_and(|document| document_preview::supports(document.path()));
+        (open || previewable).then(|| document_preview::toggle_rect(place.breadcrumbs))
+    }
 }

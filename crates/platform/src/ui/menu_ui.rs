@@ -172,7 +172,7 @@ pub(crate) mod menu_bar {
         Menu {
             title: "View",
             entries: &[
-                Entry::run("文档预览", "editor.documentPreview"),
+                Entry::run("切换源码与预览", "editor.documentPreview"),
                 Entry::run("命令面板…", "workbench.commandPalette"),
                 Entry::run("快速打开文件…", "workbench.quickOpen"),
                 Entry::separator(),

@@ -303,7 +303,17 @@ impl NativeApplication {
                 return;
             }
             if state == ElementState::Pressed {
-                self.language_state.document_preview = None;
+                // The switch between the source and the preview is on the row
+                // above the text, and that row is not covered by the preview.
+                // A click on it switches the view; it is not a click that
+                // leaves the preview behind.
+                let on_the_switch = self
+                    .cursor
+                    .zip(self.document_toggle_area(size))
+                    .is_some_and(|(point, switch)| switch.contains(point));
+                if !on_the_switch {
+                    self.language_state.document_preview = None;
+                }
             }
         }
         if button == MouseButton::Left {

@@ -2435,6 +2435,102 @@ fn the_column_of_a_change_counts_characters() {
 
 
 #[test]
+fn the_switch_on_the_row_of_the_path_turns_the_text_into_the_preview_and_back() {
+    let directory = scratch_dir("document-preview-switch");
+    let path = directory.join("notes.md");
+    fs::write(&path, "# Title\n\n- one\n- two\n").expect("the file is written");
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+    let size = Size::new(1200.0, 800.0);
+    let layout = app.window_layout(size);
+    let place = *layout.column(0).expect("there is a column");
+    let switch = app
+        .document_toggle_area_in(&place)
+        .expect("a document in Markdown has a switch");
+    // The switch is at the right end of the row above the text, where the
+    // path does not reach it.
+    assert!(place.breadcrumbs.contains(switch.origin));
+    assert!(switch.max_x() <= place.breadcrumbs.max_x());
+    assert!(switch.origin.x > place.breadcrumbs.origin.x + place.breadcrumbs.size.width / 2.0);
+
+    let point = Point {
+        x: switch.origin.x + 4.0,
+        y: switch.origin.y + 4.0,
+    };
+    app.press_in_the_body(point, size, 1.0);
+    assert!(
+        app.language_state.document_preview.is_some(),
+        "a click on the switch shows the preview"
+    );
+
+    let layout = app.window_layout(size);
+    let place = *layout.column(0).expect("there is a column");
+    let switch = app
+        .document_toggle_area_in(&place)
+        .expect("the switch stays on screen while the preview is open");
+    app.press_in_the_body(
+        Point {
+            x: switch.origin.x + 4.0,
+            y: switch.origin.y + 4.0,
+        },
+        size,
+        1.0,
+    );
+    assert!(
+        app.language_state.document_preview.is_none(),
+        "a second click gives the text back"
+    );
+}
+
+#[test]
+fn a_file_the_preview_cannot_show_has_no_switch_on_its_row() {
+    let directory = scratch_dir("document-preview-no-switch");
+    let path = directory.join("notes.txt");
+    fs::write(&path, "text\n").expect("the file is written");
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+    let layout = app.window_layout(Size::new(1200.0, 800.0));
+    let place = *layout.column(0).expect("there is a column");
+    assert!(app.document_toggle_area_in(&place).is_none());
+    // And the command says there is nothing to preview instead of showing a
+    // page of nothing.
+    app.run_named_command("editor.documentPreview");
+    assert!(app.language_state.document_preview.is_none());
+}
+
+#[test]
+fn the_command_switches_the_source_and_the_preview() {
+    let directory = scratch_dir("document-preview-command");
+    let path = directory.join("notes.md");
+    fs::write(&path, "# Title\n").expect("the file is written");
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+    assert!(app.run_named_command("editor.documentPreview"));
+    assert!(app.language_state.document_preview.is_some());
+    assert!(app.run_named_command("editor.documentPreview"));
+    assert!(app.language_state.document_preview.is_none());
+}
+
+#[test]
+fn the_preview_belongs_to_the_file_it_was_made_from() {
+    let directory = scratch_dir("document-preview-tab");
+    let first = directory.join("first.md");
+    let second = directory.join("second.md");
+    fs::write(&first, "# One\n").expect("the file is written");
+    fs::write(&second, "# Two\n").expect("the file is written");
+    let mut app = NativeApplication::new(Some(first)).expect("the application starts");
+    assert!(app.run_named_command("editor.documentPreview"));
+    assert!(app.language_state.document_preview.is_some());
+    assert!(app.open_file(&second));
+    assert!(
+        app.language_state.document_preview.is_none(),
+        "another file gives the text back"
+    );
+    app.activate_tab(0);
+    assert!(
+        app.language_state.document_preview.is_none(),
+        "coming back to the file does not bring the preview with it"
+    );
+}
+
+#[test]
 fn a_preview_replaces_only_a_clean_unpinned_preview() {
     let directory = scratch_dir("tab-preview-replacement");
     let first = directory.join("first.txt");

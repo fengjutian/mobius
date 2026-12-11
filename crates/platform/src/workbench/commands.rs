@@ -802,7 +802,7 @@ fn the_commands_of_the_text() -> Vec<Command> {
             "ctrl+u",
             When::Always,
         ),
-        command("editor.documentPreview", "打开文档预览", "视图", "ctrl+shift+v", When::HasFile),
+        command("editor.documentPreview", "切换源码与预览", "视图", "ctrl+shift+v", When::HasFile),
         command("window.exportPicture", "把窗口存成图片", "文件", "ctrl+alt+shift+s", When::Always),
         command("editor.rename", "重命名", "编辑", "f2", When::HasNameAtCaret),
         command("editor.codeAction", "代码操作", "编辑", "alt+enter", When::HasFile),

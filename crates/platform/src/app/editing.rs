@@ -459,6 +459,38 @@ impl NativeApplication {
         self.press_in_the_body(cursor, size, scale_factor);
     }
 
+    /// Switches the document on screen between its source and its preview.
+    ///
+    /// The source is the text that is edited; the preview is the same file the
+    /// way it reads when it is rendered — the headings, the lists, the code
+    /// blocks. The switch in the row above the text, the command and its key
+    /// all come here: a person who switches back gets the text with the caret
+    /// where it was, because the buffer was never touched.
+    pub(crate) fn toggle_the_document_preview(&mut self) {
+        if self.language_state.document_preview.take().is_some() {
+            return;
+        }
+        let pane = &self.panes[front_tab(&self.groups)];
+        let Some(path) = pane
+            .document
+            .as_ref()
+            .map(|document| document.path().to_path_buf())
+        else {
+            self.say_the_file_has_no_preview();
+            return;
+        };
+        self.language_state.document_preview =
+            document_preview::Preview::open(&path, || pane.editor.text());
+        if self.language_state.document_preview.is_none() {
+            self.say_the_file_has_no_preview();
+        }
+    }
+
+    /// Says that a file of this kind has no preview to switch to.
+    fn say_the_file_has_no_preview(&mut self) {
+        self.status = Some(self.settings_state.translator.t("document.unsupported").to_owned());
+    }
+
     /// Handles a press that a picker takes.
     ///
     /// The picker of the tasks, the picker of the terminal profiles and the
@@ -621,7 +653,7 @@ impl NativeApplication {
     /// The floats over the body, the panels around it and the text of the
     /// document all take the click here. Returns true when the body took the
     /// click.
-    fn press_in_the_body(&mut self, cursor: Point, size: Size, scale_factor: f64) {
+    pub(crate) fn press_in_the_body(&mut self, cursor: Point, size: Size, scale_factor: f64) {
         if self.press_in_a_float(cursor, size) {
             return;
         }
@@ -829,9 +861,17 @@ impl NativeApplication {
                 return;
             }
             // The path above the text: a click on a piece of it says where the
-            // person wants to be.
+            // person wants to be. The switch at its right end is not a piece
+            // of the path: a click on it switches the source and the preview.
             if place.breadcrumbs.contains(cursor) {
-                self.press_breadcrumbs(cursor, column, layout);
+                let switch = (column == self.groups.active())
+                    .then(|| self.document_toggle_area_in(place))
+                    .flatten();
+                if switch.is_some_and(|rect| rect.contains(cursor)) {
+                    self.toggle_the_document_preview();
+                } else {
+                    self.press_breadcrumbs(cursor, column, layout);
+                }
                 return;
             }
             // The strip with the line numbers: the arrow of a region is in it,
