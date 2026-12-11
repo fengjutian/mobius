@@ -1687,6 +1687,9 @@ pub struct NativeApplication {
     windows: Vec<WindowEntry>,
     /// The window that is in front, as a place in the table of the windows.
     front_window: Option<usize>,
+    // Shared across windows, which can write to the same destination.
+    last_saved_session: Option<(PathBuf, session::Session)>,
+    last_saved_workbench_layout: Option<(PathBuf, serde_json::Value)>,
     explorer_loader: Option<app_session::ExplorerLoader>,
     explorer_open: Option<(
         winit::window::WindowId,

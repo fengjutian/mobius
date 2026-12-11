@@ -377,6 +377,31 @@ fn opening_a_file_writes_the_session_when_there_is_a_place_for_it() {
 
 
 #[test]
+fn saving_an_unchanged_session_does_not_rewrite_its_files() {
+    let directory = scratch_dir("session-write-cache");
+    let path = directory.join(session::FILE_NAME);
+    let layout = directory.join("workbench-layout.json");
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.set_session_path(path.clone());
+    app.save_session();
+
+    for file in [&path, &layout] {
+        fs::OpenOptions::new().write(true).open(file).unwrap()
+            .set_modified(std::time::UNIX_EPOCH).unwrap();
+    }
+    app.save_session();
+    for file in [&path, &layout] {
+        assert_eq!(fs::metadata(file).unwrap().modified().unwrap(), std::time::UNIX_EPOCH);
+    }
+
+    fs::remove_file(&path).unwrap();
+    fs::remove_file(&layout).unwrap();
+    app.save_session();
+    assert!(path.is_file());
+    assert!(layout.is_file());
+}
+
+#[test]
 fn a_window_with_no_place_for_a_session_writes_nothing() {
     let directory = scratch_dir("session-nowhere");
     let file = directory.join("notes.txt");

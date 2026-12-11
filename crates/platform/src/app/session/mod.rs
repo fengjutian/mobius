@@ -328,17 +328,24 @@ impl NativeApplication {
             return;
         };
         let session = self.session();
-        match session::write(&path, &session) {
-            Ok(()) => self.session_state.session_saving_failed = false,
-            Err(said) => {
-                // The mistake is said once. The shape of the window changes
-                // often, and every save that failed would take the place of
-                // the message that the person is waiting for.
-                if !self.session_state.session_saving_failed {
-                    self.session_state.session_saving_failed = true;
-                    self.status = Some(format!("窗口的样子没有记住：{said}"));
+        let session_is_saved = self.last_saved_session.as_ref().is_some_and(|(saved_path, saved)| {
+            saved_path == &path && saved == &session && path.is_file()
+        });
+        if !session_is_saved {
+            match session::write(&path, &session) {
+                Ok(()) => {
+                    self.last_saved_session = Some((path.clone(), session));
+                    self.session_state.session_saving_failed = false;
                 }
-                self.note(&format!("会话写不进去：{said}"));
+                Err(said) => {
+                    self.last_saved_session = None;
+                    // Report a repeated failure only once in the status bar.
+                    if !self.session_state.session_saving_failed {
+                        self.session_state.session_saving_failed = true;
+                        self.status = Some(format!("窗口的样子没有记住：{said}"));
+                    }
+                    self.note(&format!("会话写不进去：{said}"));
+                }
             }
         }
         let layout = serde_json::json!({
@@ -347,8 +354,18 @@ impl NativeApplication {
             "sidebarOpen": self.layout_state.sidebar.is_open(), "agentOpen": self.agent_state.agent_panel_open,
             "splits": self.layout_state.split_ratios, "pinned": self.pinned_paths,
         });
-        if let Err(error) = std::fs::write(path.with_file_name("workbench-layout.json"), layout.to_string()) {
-            self.note(&format!("无法保存布局：{error}"));
+        let layout_path = path.with_file_name("workbench-layout.json");
+        if self.last_saved_workbench_layout.as_ref().is_some_and(|(saved_path, saved)| {
+            saved_path == &layout_path && saved == &layout && layout_path.is_file()
+        }) {
+            return;
+        }
+        match std::fs::write(&layout_path, layout.to_string()) {
+            Ok(()) => self.last_saved_workbench_layout = Some((layout_path, layout)),
+            Err(error) => {
+                self.last_saved_workbench_layout = None;
+                self.note(&format!("无法保存布局：{error}"));
+            }
         }
     }
 
