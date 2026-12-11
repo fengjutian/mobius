@@ -224,12 +224,6 @@ impl NativeApplication {
         if let Some(name) = self.git_state.current_branch.as_deref() {
             left.push_str(&translator.t_with("status.git_branch", &[("name", name)]));
         }
-        if pane.errors > 0 || pane.warnings > 0 {
-            if !left.is_empty() {
-                left.push_str("  ");
-            }
-            left.push_str(&format!("✕ {}  ⚠ {}", pane.errors, pane.warnings));
-        }
         if let Some(workspace) = self.session_state.open_workspace.as_ref() {
             if !left.is_empty() {
                 left.push_str("  ");
@@ -304,6 +298,7 @@ impl NativeApplication {
         }
         StatusBar {
             left,
+            problems: (pane.errors > 0 || pane.warnings > 0).then_some((pane.errors, pane.warnings)),
             middle,
             right,
             // The bell of the messages stands at the far right of the bar:

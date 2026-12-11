@@ -579,21 +579,11 @@ pub(crate) mod menu_bar {
         let menu_right = items(bar, measurer).last().map_or(bar.origin.x, |(_, rect)| rect.max_x());
         if let Some(left) = layout_controls(bar, menu_right) {
             let color = theme.window.title_bar_foreground;
-            let y = (bar.origin.y + (bar.size.height - 12.0) / 2.0).round();
-            for index in 0..LAYOUT_ACTIONS.len() {
-                let x = (left + index as f32 * LAYOUT_WIDTH + (LAYOUT_WIDTH - 14.0) / 2.0).round();
-                frame(scene, bar, Rect::new(x, y, 14.0, 12.0), color);
-                if index == 0 {
-                    scene.push_quad(Rect::new(x + 5.0, y + 1.0, 1.0, 10.0), color, bar);
-                    scene.push_quad(Rect::new(x + 6.0, y + 5.0, 7.0, 1.0), color, bar);
-                } else {
-                    let panel = match index {
-                        1 => Rect::new(x + 4.0, y + 1.0, 1.0, 10.0),
-                        2 => Rect::new(x + 1.0, y + 7.0, 12.0, 1.0),
-                        _ => Rect::new(x + 9.0, y + 1.0, 1.0, 10.0),
-                    };
-                    scene.push_quad(panel, color, bar);
-                }
+            use crate::icons::{self, Icon};
+            let glyphs = [Icon::Layout, Icon::LayoutSidebarLeft, Icon::LayoutPanel, Icon::LayoutSidebarRight];
+            for (index, icon) in glyphs.into_iter().enumerate() {
+                let button = Rect::new(left + index as f32 * LAYOUT_WIDTH, bar.origin.y, LAYOUT_WIDTH, bar.size.height);
+                icons::draw(scene, bar, icons::centered_rect(button, 16.0), icon, color);
             }
         }
         let center = command_center(bar, measurer);
@@ -610,15 +600,10 @@ pub(crate) mod menu_bar {
         let color = theme.window.title_bar_active_foreground;
         let x = (controls_left + (CAPTION_BUTTON_WIDTH - 12.0) / 2.0).round();
         let y = (bar.origin.y + (bar.size.height - 12.0) / 2.0).round();
-        scene.push_quad(Rect::new(x + 1.0, y + 6.0, 10.0, 1.0), color, bar);
-        frame(scene, bar, Rect::new(x + CAPTION_BUTTON_WIDTH + 1.0, y + 1.0, 10.0, 10.0), color);
-        crate::icons::draw(
-            scene,
-            bar,
-            Rect::new(x + 2.0 * CAPTION_BUTTON_WIDTH, y, 12.0, 12.0),
-            crate::icons::Icon::Close,
-            color,
-        );
+        use crate::icons::{self, Icon};
+        for (index, icon) in [Icon::ChromeMinimize, Icon::ChromeMaximize, Icon::ChromeClose].into_iter().enumerate() {
+            icons::draw(scene, bar, Rect::new(x + index as f32 * CAPTION_BUTTON_WIDTH, y, 12.0, 12.0), icon, color);
+        }
     }
 
     /// Draws a frame of one pixel around a place.

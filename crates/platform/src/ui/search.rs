@@ -1142,7 +1142,14 @@ pub fn draw_background(scene: &mut FrameScene, viewport: Rect, theme: &Palette) 
 const SIDEBAR_FIELD_HEIGHT: f32 = 28.0;
 const SIDEBAR_FIELD_INSET: f32 = 8.0;
 const SIDEBAR_CONTROL_HEIGHT: f32 = 24.0;
-const SIDEBAR_CONTROLS: [&str; 6] = ["Aa", "Ab", ".*", "替换", "路径", "类型"];
+const SIDEBAR_CONTROLS: [Result<crate::icons::Icon, &str>; 6] = [
+    Ok(crate::icons::Icon::CaseSensitive),
+    Ok(crate::icons::Icon::WholeWord),
+    Ok(crate::icons::Icon::Regex),
+    Ok(crate::icons::Icon::Replace),
+    Err("路径"),
+    Err("类型"),
+];
 
 pub fn sidebar_boxes_height(panel: &SearchPanel) -> f32 {
     2.0 * SIDEBAR_FIELD_INSET
@@ -1294,6 +1301,14 @@ pub fn draw_sidebar_boxes(
                 theme.window.input_background, button_clip,
             );
         }
+        let label = match label {
+            Ok(icon) => {
+                crate::icons::draw(scene, button_clip, crate::icons::centered_rect(bounds, 16.0),
+                    icon, theme.window.input_foreground);
+                continue;
+            }
+            Err(label) => label,
+        };
         let width = measurer.measure(label, 12.0).width;
         scene.push_text(label, Rect::new(
             bounds.origin.x + ((bounds.size.width - width) / 2.0).max(0.0),
@@ -1415,9 +1430,8 @@ fn draw_toggle(
     scene: &mut FrameScene,
     viewport: Rect,
     place: Rect,
-    label: &str,
+    icon: crate::icons::Icon,
     on: bool,
-    measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
     scene.push_quad(place, theme.window.list_background, viewport);
@@ -1459,26 +1473,12 @@ fn draw_toggle(
         viewport,
     );
 
-    let width = measurer.measure(label, 13.0).width;
-    scene.push_text(
-        label.to_owned(),
-        Rect::new(
-            place.origin.x + (place.size.width - width) / 2.0,
-            place.origin.y + 11.0,
-            width + 2.0,
-            20.0,
-        ),
-        TextStyle {
-            clip: place,
-            color: if on {
-                theme.window.list_foreground
-            } else {
-                theme.window.text_faint
-            },
-            font_size: 13.0,
-            line_height: 18.0,
-            family: TextFamily::SansSerif,
-        },
+    crate::icons::draw(
+        scene,
+        viewport,
+        crate::icons::centered_rect(place, 16.0),
+        icon,
+        if on { theme.window.list_foreground } else { theme.window.text_faint },
     );
 }
 
@@ -1511,7 +1511,6 @@ fn draw_the_toggles(
     viewport: Rect,
     panel: &SearchPanel,
     width: f32,
-    measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
     let toggles = BOX_LEFT + width + 8.0;
@@ -1519,9 +1518,8 @@ fn draw_the_toggles(
         scene,
         viewport,
         Rect::new(toggles, BOX_TOP, TOGGLE_WIDTH, BOX_HEIGHT),
-        "Aa",
+        crate::icons::Icon::CaseSensitive,
         panel.is_case_sensitive(),
-        measurer,
         theme,
     );
     draw_toggle(
@@ -1533,9 +1531,8 @@ fn draw_the_toggles(
             TOGGLE_WIDTH,
             BOX_HEIGHT,
         ),
-        "Ab",
+        crate::icons::Icon::WholeWord,
         panel.is_whole_word(),
-        measurer,
         theme,
     );
 }
@@ -1749,7 +1746,7 @@ pub fn draw_panel(
     draw_the_text_box(scene, viewport, panel, width, measurer, theme);
 
     // The buttons that turn the rules of the search on and off.
-    draw_the_toggles(scene, viewport, panel, width, measurer, theme);
+    draw_the_toggles(scene, viewport, panel, width, theme);
 
     // The box the replacement is written in, when the panel replaces as well
     // as finds.

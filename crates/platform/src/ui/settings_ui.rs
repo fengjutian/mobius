@@ -2133,21 +2133,12 @@ pub(crate) mod settings {
         stroke(scene, viewport, box_rect, colors.border);
         if *value {
             scene.push_quad(box_rect, colors.accent, viewport);
-            scene.push_text(
-                "✓".to_owned(),
-                Rect::new(
-                    box_rect.origin.x,
-                    box_rect.origin.y - 1.0,
-                    box_rect.size.width,
-                    box_rect.size.height,
-                ),
-                TextStyle {
-                    clip: viewport,
-                    color: Color::rgb(1.0, 1.0, 1.0),
-                    font_size: 13.0,
-                    line_height: 16.0,
-                    family: TextFamily::SansSerif,
-                },
+            crate::icons::draw(
+                scene,
+                viewport,
+                box_rect,
+                crate::icons::Icon::Check,
+                Color::rgb(1.0, 1.0, 1.0),
             );
         }
     }

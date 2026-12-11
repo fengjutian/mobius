@@ -419,10 +419,12 @@ pub(crate) fn push_the_text_of_a_column(
             } else {
                 theme.window.editor_breakpoint_foreground
             };
-            scene.push_quad(
-                Rect::new(layout.gutter.origin.x + 4.0, body.origin.y + y + 6.0, 8.0, 8.0),
-                colour,
+            crate::icons::draw(
+                scene,
                 layout.gutter,
+                Rect::new(layout.gutter.origin.x + 2.0, body.origin.y + y + 4.0, 12.0, 12.0),
+                if mark.conditional { crate::icons::Icon::BreakpointConditional } else { crate::icons::Icon::CircleFilled },
+                colour,
             );
             // How many times the program has stopped at this breakpoint is
             // said next to it: a breakpoint that was hit three times is not
@@ -1589,21 +1591,12 @@ pub(crate) fn push_tab_bar(
             },
         );
         if item.dirty {
-            scene.push_text(
-                "●",
-                Rect::new(
-                    rect.origin.x + rect.size.width - shell::TAB_PADDING - 4.0,
-                    rect.origin.y + 6.0,
-                    16.0,
-                    20.0,
-                ),
-                TextStyle {
-                    clip: viewport,
-                    color: theme.window.focus_border,
-                    font_size: 11.0,
-                    line_height: 16.0,
-                    family: TextFamily::SansSerif,
-                },
+            crate::icons::draw(
+                scene,
+                viewport,
+                Rect::new(rect.max_x() - shell::TAB_PADDING - 4.0, rect.origin.y + 8.0, 12.0, 12.0),
+                crate::icons::Icon::CircleFilled,
+                theme.window.focus_border,
             );
         }
         // The way to close the tab is on the tab: a tab without a visible
@@ -1805,12 +1798,12 @@ pub(crate) fn push_find_bar(
             FindRule::WholeWord => find.whole_word(),
             FindRule::Regex => find.regex(),
         };
-        let label = match rule {
-            FindRule::Case => "Aa",
-            FindRule::WholeWord => "ab",
-            FindRule::Regex => ".*",
+        let icon = match rule {
+            FindRule::Case => crate::icons::Icon::CaseSensitive,
+            FindRule::WholeWord => crate::icons::Icon::WholeWord,
+            FindRule::Regex => crate::icons::Icon::Regex,
         };
-        push_find_rule_button(scene, viewport, place, label, on, measurer, theme);
+        push_find_rule_button(scene, viewport, place, icon, on, theme);
     }
 
     // How many matches were found.
@@ -1859,9 +1852,8 @@ pub(crate) fn push_find_rule_button(
     scene: &mut FrameScene,
     viewport: Rect,
     place: Rect,
-    label: &str,
+    icon: crate::icons::Icon,
     on: bool,
-    measurer: &mut dyn TextMeasurer,
     theme: &theme::Palette,
 ) {
     scene.push_overlay_quad(place, theme.window.list_background, viewport);
@@ -1900,26 +1892,12 @@ pub(crate) fn push_find_rule_button(
         border,
         viewport,
     );
-    let width = measurer.measure(label, 12.0).width;
-    scene.push_overlay_text(
-        label.to_owned(),
-        Rect::new(
-            place.origin.x + (place.size.width - width) / 2.0,
-            place.origin.y + 5.0,
-            width + 2.0,
-            18.0,
-        ),
-        TextStyle {
-            clip: place,
-            color: if on {
-                theme.window.list_foreground
-            } else {
-                theme.window.text_faint
-            },
-            font_size: 12.0,
-            line_height: 16.0,
-            family: TextFamily::SansSerif,
-        },
+    crate::icons::draw_overlay(
+        scene,
+        viewport,
+        crate::icons::centered_rect(place, 16.0),
+        icon,
+        if on { theme.window.list_foreground } else { theme.window.text_faint },
     );
 }
 

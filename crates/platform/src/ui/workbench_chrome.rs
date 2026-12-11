@@ -2069,6 +2069,8 @@ pub(crate) mod status_bar {
     pub struct StatusBar {
         /// The file that is open, and what is wrong with it.
         pub left: String,
+        /// Error and warning counts for the active document.
+        pub problems: Option<(usize, usize)>,
         /// What the editor is doing inside.
         pub middle: String,
         /// Where the caret is, and what the file is.
@@ -2137,6 +2139,26 @@ pub(crate) mod status_bar {
         // that say something are the last thing a person reads.
         let bell = bar.the_bell(rect);
         let mut x = rect.origin.x + PADDING;
+        if let Some((errors, warnings)) = bar.problems {
+            let color = theme.window.status_bar_foreground;
+            for (name, count) in [("error", errors), ("warning", warnings)] {
+                let slot = Rect::new(x, rect.origin.y, 14.0, height);
+                crate::icons::draw_by_name(
+                    scene, viewport, crate::icons::centered_rect(slot, 14.0), name, color,
+                );
+                x += 16.0;
+                let count = count.to_string();
+                let width = measurer.measure(&count, 12.0).width;
+                scene.push_text(count, Rect::new(x, rect.origin.y + 4.0, width + 2.0, height - 4.0), TextStyle {
+                    clip: viewport,
+                    color,
+                    font_size: 12.0,
+                    line_height: height - 6.0,
+                    family: TextFamily::SansSerif,
+                });
+                x += width + 8.0;
+            }
+        }
         if !bar.left.is_empty() {
             let width = measurer.measure(&bar.left, 12.0).width;
             scene.push_text(
@@ -2227,6 +2249,7 @@ pub(crate) mod status_bar {
                 left: "main.rs".to_owned(),
                 middle: "Buffer v0".to_owned(),
                 right: "行 1，列 1".to_owned(),
+                problems: None,
                 bell: None,
             };
             draw(
@@ -2266,6 +2289,7 @@ pub(crate) mod status_bar {
                 left: String::new(),
                 middle: String::new(),
                 right: "行 1，列 1".to_owned(),
+                problems: None,
                 bell: Some(Bell {
                     unread: 2,
                     do_not_disturb: false,
@@ -2297,6 +2321,7 @@ pub(crate) mod status_bar {
         fn a_bell_that_is_clicked_is_the_one_that_is_drawn() {
             let rect = Rect::new(0.0, 776.0, 1280.0, 24.0);
             let bar = StatusBar {
+                problems: None,
                 bell: Some(Bell::default()),
                 ..StatusBar::default()
             };

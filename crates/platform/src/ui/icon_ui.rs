@@ -69,6 +69,19 @@ pub(crate) mod icons {
         CollapseAll,
         Ellipsis,
         Replace,
+        CaseSensitive,
+        WholeWord,
+        Regex,
+        Check,
+        CircleFilled,
+        Layout,
+        LayoutSidebarLeft,
+        LayoutPanel,
+        LayoutSidebarRight,
+        ChromeMinimize,
+        ChromeMaximize,
+        ChromeClose,
+        BreakpointConditional,
         Globe,
         Json,
         Markdown,
@@ -111,6 +124,19 @@ pub(crate) mod icons {
                 Icon::CollapseAll => '\u{eac5}',
                 Icon::Ellipsis => '\u{ea7c}',
                 Icon::Replace => '\u{eb3d}',
+                Icon::CaseSensitive => '\u{eab1}',
+                Icon::WholeWord => '\u{eb7e}',
+                Icon::Regex => '\u{eb38}',
+                Icon::Check => '\u{eab2}',
+                Icon::CircleFilled => '\u{ea71}',
+                Icon::Layout => '\u{ebeb}',
+                Icon::LayoutSidebarLeft => '\u{ebf3}',
+                Icon::LayoutPanel => '\u{ebf2}',
+                Icon::LayoutSidebarRight => '\u{ebf4}',
+                Icon::ChromeMinimize => '\u{eaba}',
+                Icon::ChromeMaximize => '\u{eab9}',
+                Icon::ChromeClose => '\u{eab8}',
+                Icon::BreakpointConditional => '\u{eaa7}',
                 Icon::Globe => '\u{eb01}',
                 Icon::Json => '\u{ea91}',
                 Icon::Markdown => '\u{eb1d}',
@@ -149,6 +175,19 @@ pub(crate) mod icons {
                 Icon::CollapseAll => "collapse-all",
                 Icon::Ellipsis => "ellipsis",
                 Icon::Replace => "replace",
+                Icon::CaseSensitive => "case-sensitive",
+                Icon::WholeWord => "whole-word",
+                Icon::Regex => "regex",
+                Icon::Check => "check",
+                Icon::CircleFilled => "circle-filled",
+                Icon::Layout => "layout",
+                Icon::LayoutSidebarLeft => "layout-sidebar-left",
+                Icon::LayoutPanel => "layout-panel",
+                Icon::LayoutSidebarRight => "layout-sidebar-right",
+                Icon::ChromeMinimize => "chrome-minimize",
+                Icon::ChromeMaximize => "chrome-maximize",
+                Icon::ChromeClose => "chrome-close",
+                Icon::BreakpointConditional => "debug-breakpoint-conditional",
                 Icon::Globe => "globe",
                 Icon::Json => "symbol-structure",
                 Icon::Markdown => "markdown",
@@ -182,6 +221,16 @@ pub(crate) mod icons {
 
     pub fn draw_overlay(scene: &mut FrameScene, viewport: Rect, rect: Rect, icon: Icon, color: Color) {
         push_glyph(scene, viewport, rect, icon.codepoint(), color, true);
+    }
+
+    pub fn centered_rect(rect: Rect, size: f32) -> Rect {
+        let size = size.min(rect.size.width).min(rect.size.height);
+        Rect::new(
+            rect.origin.x + (rect.size.width - size) / 2.0,
+            rect.origin.y + (rect.size.height - size) / 2.0,
+            size,
+            size,
+        )
     }
 
     /// Draws the glyph of that name in the room the caller gives it.
@@ -233,7 +282,7 @@ pub(crate) mod icons {
     mod tests {
         use super::*;
 
-        const ALL: [Icon; 32] = [
+        const ALL: [Icon; 45] = [
             Icon::Files,
             Icon::Search,
             Icon::SearchLarge,
@@ -260,6 +309,19 @@ pub(crate) mod icons {
             Icon::CollapseAll,
             Icon::Ellipsis,
             Icon::Replace,
+            Icon::CaseSensitive,
+            Icon::WholeWord,
+            Icon::Regex,
+            Icon::Check,
+            Icon::CircleFilled,
+            Icon::Layout,
+            Icon::LayoutSidebarLeft,
+            Icon::LayoutPanel,
+            Icon::LayoutSidebarRight,
+            Icon::ChromeMinimize,
+            Icon::ChromeMaximize,
+            Icon::ChromeClose,
+            Icon::BreakpointConditional,
             Icon::Globe,
             Icon::Json,
             Icon::Markdown,
