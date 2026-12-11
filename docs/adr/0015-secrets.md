@@ -9,7 +9,7 @@
 开发计划 §6 把 `Secrets` 列为 Workspace Services 的一项，§5.1 没有把它写进 MVP 的
 必备清单，但编辑器里已经有两处与它有关的东西：
 
-- `platform/src/services/context.rs` 里有一组 `is_secret` 的规则：`.env`、
+- `platform/src/services/ai/context.rs` 里有一组 `is_secret` 的规则：`.env`、
   `credentials*`、`*.pem`、`id_rsa` 这些文件**从来不被送出去**。这是按**文件名**
   排除的。
 - ADR-0014 §5 定了 `local_only` 标记：被 `.gitignore` 排除的文件照给，但整份快照

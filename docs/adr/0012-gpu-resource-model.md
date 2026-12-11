@@ -116,7 +116,7 @@ device → 重新创建管线与图集 → 请求一次全量重绘。
 | 决策 | 落点 |
 |---|---|
 | §1 一个进程一个 `GpuContext` | `crates/render/src/gpu.rs`：`GpuContext` 持有 `Instance`/`Adapter`/`Device`/`Queue`；`Renderer` 只借 |
-| §2 三层队列 | `crates/render/src/schedule.rs`；提交方入口是 `crates/platform/src/services/gpu_gate.rs` 的 `GpuGate`（行内补全走交互层，语义索引走背景层） |
+| §2 三层队列 | `crates/render/src/schedule.rs`；提交方入口是 `crates/platform/src/services/ai/gpu_gate.rs` 的 `GpuGate`（行内补全走交互层，语义索引走背景层） |
 | §3 显存四类配额 | `crates/render/src/budget.rs`：`Use::{Glyphs, Images, Model, Scratch}` + `Quotas` + `Ledger`；4 GB 设备的表就是 §3 那张，设备更大按比例放大 |
 | §4 adapter 显式化 | `AdapterChoice::{HighPerformance, LowPower, Software}` + `CODEWEAVER_ADAPTER`，不再写死 `HighPerformance` |
 | §5 设备丢失可恢复 | 设备丢失回调 → 丢弃整个 renderer → 重建 device/管线/图集 → 请求全量重绘；每 100 ms poll 一次设备（`Renderer::poll_the_device`），没接住的 GPU 错误写进日志而不是带走进程（`make_the_device` 里的 `on_uncaptured_error`） |

@@ -137,8 +137,8 @@ P2-6、P2-7 本来就是 ✅，P2-9 ～ P2-15 也已补上。**P2-16 ～ P2-23 �
 | P2-5 | **文件树无多选、无拖拽移动、无筛选框、无 Git 角标、展开态不持久化** | `lib.rs:6150` 选中态是 `Option<PathBuf>` 单选；`crates/workspace/src/tree.rs:60` `TreeNode` 无 git 字段；`crates/platform/src/workbench/session.rs:95` 会话里没有展开态 | ✅ 多选（Ctrl/Shift+单击）、树键盘导航、**展开态持久化**（`session.json` 的 `expanded` 存绝对路径，重开窗口按层展开）、**Git 角标**（M/A/D/R/C/U/! 写进行右侧，目录继承子项里最重要的那个，git 查询放后台线程每 5 秒一次）、**筛选框**（树顶上输入文件名的一部分，只剩这些文件；树上直接打字就进筛选框）、**拖拽的复制与落点高亮**（Windows/Linux 按 Ctrl、macOS 按 Alt 拖是复制不是移动；落点那一行有高亮底色） | `vs/workbench/contrib/files/common/explorerModel.ts` |
 | P2-6 | **删除没有撤销** | 与 P0-2 同源：删了就删了 | ✅ 树有键盘时 Ctrl+Z 从系统回收站拿回来（只记本次会话） | `vs/workbench/contrib/files/browser/fileActions.ts` |
 | P2-7 | **工作区设置只有字号生效** | 原来：`crates/platform/src/config/workspace_settings.rs` 只认 7 个键，`editor.tabSize` 归入 unknown | ✅ 认 10 个键：`editor.fontSize`/`formatOnSave`/`formatOnType`/`files.trimTrailingWhitespace`/`files.autoSave`/`files.autoSaveDelay`/`workbench.colorTheme`/`editor.tabSize`/`editor.insertSpaces`/`editor.detectIndentation`，全部生效 | `vs/workbench/services/configuration/common/configurationModels.ts` |
-| P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings_ui.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
-| P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | ✅ **hunk 级**：改动面板按 Enter 进到「一处一处的改动」，S 只把**挑的那一处**放进暂存区、U 只把它拿出来（文件本身一个字不动）；**三方 diff**：分支页按 D 看出「共同点 / 我们这边 / 他们那边」；**amend**（A 改上一次的提交说明）、**merge**（M）、**rebase**（R）、**stash**（Z 放起来 / X 取回来），合并不了或变基不了时 K 能放弃 | `vs/workbench/contrib/scm/common/scmService.ts` |
+| P2-8 | **设置没有 Folder 作用域，没有 settings.json 原文入口** | 原来：`crates/platform/src/ui/settings_ui.rs` 的 `Scope` 只有 `User/Workspace`；全仓 `.vscode` 只命中 `crates/platform/src/services/debugging/launch.rs:40` | ✅ 设置页有第三层「文件夹」（`<folder>/.vscode/settings.json`，读写都在）；优先级 Workspace > Folder > User；三个无键命令打开设置原文：打开设置(JSON) / 打开工作区设置(JSON) / 打开文件夹设置(JSON) | `vs/workbench/contrib/preferences/browser/preferences.contribution.ts` |
+| P2-9 | **Git 只有文件级 stage/unstart，没有 hunk 级、没有三方 diff、没有 amend/merge/rebase/stash** | `crates/platform/src/services/source_control/git.rs:466-510` 整文件 stage/unstage；`git.rs:280` 的 diff 只两方 | ✅ **hunk 级**：改动面板按 Enter 进到「一处一处的改动」，S 只把**挑的那一处**放进暂存区、U 只把它拿出来（文件本身一个字不动）；**三方 diff**：分支页按 D 看出「共同点 / 我们这边 / 他们那边」；**amend**（A 改上一次的提交说明）、**merge**（M）、**rebase**（R）、**stash**（Z 放起来 / X 取回来），合并不了或变基不了时 K 能放弃 | `vs/workbench/contrib/scm/common/scmService.ts` |
 | P2-10 | **提交信息框是空的** | 原来：`lib.rs` 的 `open_source_control_commit_input` 只弹一个空输入框，无生成、无历史复用 | ✅ 提交框能**生成**（`git.generateCommitMessage` 的答案落进框里，可以改完再提交），也能**复用**：↑/↓ 在这个仓库写过的提交说明之间走（像 shell 走命令历史），说明存在会话旁的 `commit-messages.json`，**按仓库分开** | `vs/workbench/contrib/scm/common/scmService.ts`（`SCMInput` 的 `HistoryNavigator2`） |
 | P2-11 | **任务系统只有一个「构建」按钮** | 原来：`crates/platform/src/services/task.rs:284` 硬编码 cargo/npm/go 三分支；`tasks.json`/`problemMatcher`/`dependsOn` 全仓零命中 | ✅ 读 `<工程>/.vscode/tasks.json`（VS Code 的字段：`label`/`type`/`command`/`args`/`options.cwd`/`group`/`dependsOn`/`dependsOrder`/`problemMatcher`/`presentation`）；命令「**运行任务…**」列出它们，**`dependsOn` 的任务先跑**（递归），**`problemMatcher` 把任务输出里的问题读出来**放进「问题」面板（内置 `$rustc`/`$gcc`/`$tsc`/`$eslint-compact`/`$eslint-stylish`/`$go`/`$msCompile`，也能在文件里自己写正则）；`group.isDefault` 的那个是 Ctrl+Shift+B 跑的，没有文件时仍按 manifest 猜 cargo/npm/go | `vs/workbench/contrib/tasks/browser/taskService.ts` |
 | P2-12 | **终端单实例、无 profile、无 shell integration** | 原来：`lib.rs` 的 `terminal_task: Option<Terminal>` 单值；`crates/platform/src/services/task.rs:288` 硬编码 `cmd.exe`/`sh` | ✅ **profile**：读 `terminal.integrated.profiles.<平台>` 与 `terminal.integrated.defaultProfile.<平台>`（键名与 VS Code 一样），命令「**选择默认终端…**」把选中的名字写进用户的 `settings.json`；编辑器自己也会**找到机器上的 shell**（Windows 上是 PowerShell / 命令提示符 / Git Bash / WSL）并标成「自动找到的」；**多实例**：终端可以开好几个，面板上方一行标签写着各自是哪一个，点一下就换过去，命令「**新建终端**」再开一个；**shell integration**：按 VS Code 的 `OSC 633` 序列与 shell 对话，认得出**一条命令什么时候结束、退出码是几、当前在哪个目录**（bash 与 PowerShell 注入脚本，脚本被 Windows 的执行策略拒绝时照样能开终端，只是没有集成） | `vs/platform/terminal/common/terminalProfiles.ts` |
@@ -188,7 +188,7 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 | # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
 |---|---|---|---|---|
 | K-1 | **F8 键位与 VS Code 相反** | 上一批把「单步跳过」放在 F8。VS Code 的单步跳过是 **F10**；**F8 是「跳到下一个问题」** | ✅ 「单步跳过」改到 **F10**，F8 让给 K-2。调试的单步键现在与 VS Code 一致：F5 开始也是继续、F10 跳过、F11 进去、Shift+F11 出来、Shift+F5 结束 | `vs/workbench/contrib/debug/browser/debugCommands.ts:504` |
-| K-2 | **没有「跳到下一个/上一个问题」** | 命令表里没有这一对命令；问题面板能看见问题，却没法从一个跳到下一个 | ✅ **F8 / Shift+F8** 在当前文件的问题之间走：光标落在问题的那一段上（那一段被选中），状态栏说跳到了第几行。诊断的行/列用 `services/language_services.rs` 的 `offset_of` 换算成字节偏移。**不回绕**：走到头就没有了，编辑器把实情说出来，不假装跳了 | `vs/editor/contrib/gotoError/browser/gotoError.ts:249` |
+| K-2 | **没有「跳到下一个/上一个问题」** | 命令表里没有这一对命令；问题面板能看见问题，却没法从一个跳到下一个 | ✅ **F8 / Shift+F8** 在当前文件的问题之间走：光标落在问题的那一段上（那一段被选中），状态栏说跳到了第几行。诊断的行/列用 `services/language/language_services.rs` 的 `offset_of` 换算成字节偏移。**不回绕**：走到头就没有了，编辑器把实情说出来，不假装跳了 | `vs/editor/contrib/gotoError/browser/gotoError.ts:249` |
 | K-3 | **快速修复没有键** | `editor.quickFix` 是一条**无键**命令，只在命令面板和右键菜单里 | ✅ **Ctrl+.**（VS Code 的 `editor.action.quickFix` 用的就是这个键） | `vs/editor/contrib/codeAction/browser/codeActionCommands.ts:80` |
 | K-4 | **重构与快速修复混在一起** | `editor.quickFix` 与 `editor.codeAction` 问的是同一样东西：三种类（quickfix / refactor / source）一次全问，列出来的单子里得自己找 | ✅ 拆开：**Ctrl+.** 只问 `quickfix`（把这一行修好），**Ctrl+Shift+R** 只问 `refactor`（把周围的代码改掉）；Alt+Enter 仍旧是三类全列出来 | `codeActionCommands.ts:142` |
 | K-5 | **不能删掉一个词** | 命令表里没有这一对命令；写错半个词只能按方向键一个字一个字地退 | ✅ **Ctrl+Backspace** 删掉光标左边那个词（连着它后面的空白），**Ctrl+Delete** 删掉右边那个。空白怎么处理照 VS Code 的启发式（`cursorWordOperations.ts:413`）：光标左边紧挨着**两个以上**空白时只删空白，词留在原地；只有一个空白时它不够吃，空白跟词一起走 | `vs/editor/contrib/wordOperations/browser/wordOperations.ts:423` |
@@ -1054,7 +1054,7 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
   键盘列选择（`crates/platform/src/editor/multicursor.rs`）、多光标一致插入与重合选区合并
   （`crates/editor-core/src/lib.rs:866`）都在。
 - **撤销的「按资源分组」语义**：VS Code 的 `undoRedoService` 是单一栈按资源分组，
-  我们用「每文档一条栈 + 跨文件组栈」达到了等价行为（`crates/platform/src/services/workspace_undo.rs`）。
+  我们用「每文档一条栈 + 跨文件组栈」达到了等价行为（`crates/platform/src/services/filesystem/workspace_undo.rs`）。
   真正缺的是 cursorUndo 与命令化——**两个都补上了**（`editor.cursorUndo`，
   Ctrl+U，见上面「光标的撤销」）。
 - **折叠**：能折的地方由语法树说了算，折叠状态记锚点，跟着文字走；
@@ -1066,7 +1066,7 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
 - **缩进参考线**：按 `editor.tabSize` 画（`crates/platform/src/editor/editor_view.rs`）。
 - **查找**：侧边栏搜索面板有正则/大小写/全字（`crates/platform/src/ui/search.rs:216-217`）
   与增量索引缓存（`ui/search.rs:693`）；文件内查找条（`editor/find.rs`）也接上了。
-- **Git 内联变更标记**：行号旁的绿/黄/红色带已经有了（`crates/platform/src/services/git.rs:328`），
+- **Git 内联变更标记**：行号旁的绿/黄/红色带已经有了（`crates/platform/src/services/source_control/git.rs:328`），
   只是操作面停在文件级。
 - **热退出**：每 5 秒备份一次、启动时恢复，都有了；缺的是窗口会话隔离与更短的周期。
 - **hover**：走通用请求通道实现了（`lib.rs:9035`），只是没有独立协议类型与能力声明。
@@ -1076,7 +1076,7 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
   快速打开的 `>`/`:` 前缀**也已经补上了**，见上面「快速打开的前缀」。
 - **扩展的贡献点**：`crates/extensions/src/manifest.rs` 现在读 commands / views / menus /
   themes / languages / snippets / grammars **和** keybindings / configuration / debuggers /
-  taskDefinitions；编辑器那一侧在 `crates/platform/src/services/extension_services.rs`
+  taskDefinitions；编辑器那一侧在 `crates/platform/src/services/extensions/extension_services.rs`
   （`keybindings_of` / `settings_of` / `debuggers_of` / `task_definitions_of`）。
   见上面「扩展：键位、设置、调试器与任务类型」。
 - **角上的消息与通知中心**：**已经补上了**（`crates/platform/src/ui/toast.rs`
@@ -1102,7 +1102,7 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
 - **删除**：删的是整个选择，只问一次；删完把每条记进 `explorer_deleted`。
 - **撤销删除（Ctrl+Z，树有键盘时）**：去**系统回收站**里把文件拿回来，不是编辑器自己
   另存一份。Windows 上按 `$Recycle.Bin\<SID>\$I…` 记录里的原始路径配对 `$R…` 文件，
-  再搬回原位（`services/trash.rs` 的 `put_back`）。**只对本次会话记着**，重启后
+  再搬回原位（`services/filesystem/trash.rs` 的 `put_back`）。**只对本次会话记着**，重启后
   不再有这条撤销；回收站里读不到/没有这个文件时如实说，让人自己去回收站还原。
 - **右键菜单**多了三项：复制相对路径（相对项目根）、在文件管理器中显示
   （Windows 用 `explorer /select,`）、在终端中打开（终端从这个路径的目录起，
@@ -1193,7 +1193,7 @@ P2-5 剩下的几样补上了，做法记在这里，后来的人别当成 bug�
   文本改了以后服务器的区间会先留着旧的，等下一次问回来再换——区间是按行说的，行号漂了
   最多让箭头晚一次刷新。
 - **链接**：`Ctrl+单击`先看光标下有没有 `documentLink`。`file:` 的开文件；`http(s)` 的交给
-  系统（`services/opener.rs`，起程序**不等它**、输出接空）；别的协议**一律不运行**——
+  系统（`services/filesystem/opener.rs`，起程序**不等它**、输出接空）；别的协议**一律不运行**——
   地址是从文档里来的，不是从人手里来的。
 - **按层选区**：`Shift+Alt+→/←`（扩展/收缩）先问服务器要光标处的 `selectionRange` 链
   （最多等 120 ms）；有链就按链走，没有就还是语法树那套规则。

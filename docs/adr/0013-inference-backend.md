@@ -109,7 +109,7 @@ trait InferenceBackend {
 之后的实测延迟。
 
 落地的位置：`editor/crates/inference/src/completion.rs` 放接口与 HTTP 后端，
-`editor/crates/platform/src/services/inline.rs` 放交互层（什么时候问、答案什么时候作废、
+`editor/crates/platform/src/services/ai/inline.rs` 放交互层（什么时候问、答案什么时候作废、
 按键怎么用）。
 
 ## 落地：路由表（2026-12-06）
@@ -231,7 +231,7 @@ VS Code 扩展也是「每个 workspace 一条索引管线、一份缓存、一�
 ### 设备状态（§2 的第四行）
 
 `Device { memory_free, on_battery, backend_available }` 是路由表的第四个输入，
-路由器**只读不猜**。机器的状态由 `crates/platform/src/services/device.rs` 去问：
+路由器**只读不猜**。机器的状态由 `crates/platform/src/services/ai/device.rs` 去问：
 
 - **显存余量来自驱动**：Windows 上走 DXGI（`IDXGIAdapter3::QueryVideoMemoryInfo`），
   拿「预算 − 已用」，取所有适配器里最多的那个；别的系统不知道，就答「不知道」；
@@ -249,7 +249,7 @@ VS Code 扩展也是「每个 workspace 一条索引管线、一份缓存、一�
 ### 重负载出进程（§3）
 
 语义索引的构建是编辑器里唯一真正重的工作（整工程批量 embedding，会占住显卡几秒），
-现在**在编辑器自己的程序里做**（`crates/platform/src/services/index_process.rs`）：
+现在**在编辑器自己的程序里做**（`crates/platform/src/services/language/index_process.rs`）：
 
 - 父进程起自己的可执行文件，带一个隐藏词 `--build-semantic-index`，把
   「写到哪里 / 问哪个端点 / 用哪个模型 / 看哪些工程」交给它；
@@ -262,7 +262,7 @@ VS Code 扩展也是「每个 workspace 一条索引管线、一份缓存、一�
 
 ### 遥测接路由维度（§6）
 
-遥测现在记的是**事实，不是内容**（`crates/platform/src/services/telemetry.rs` 的
+遥测现在记的是**事实，不是内容**（`crates/platform/src/services/diagnostics/telemetry.rs` 的
 `Work`）：
 
 | 字段 | 是什么 |

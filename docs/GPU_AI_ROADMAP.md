@@ -221,7 +221,7 @@ CODEWEAVER_FRAME_STATS=<path>
 **2026-12-05（阶段 3 的第三块）**
 
 - **行内补全已落地**：后端在 `editor/crates/inference/src/completion.rs`，交互层在
-  `editor/crates/platform/src/services/inline.rs`；
+  `editor/crates/platform/src/services/ai/inline.rs`；
 - **问法是 FIM（fill-in-the-middle）**：把光标前的代码和光标后的代码一起发给模型，
   模型写中间。这是开源实现里通行的做法——llama.cpp 的 server、vLLM、LM Studio、
   janas-server 都答这个形状（`POST /v1/completions`，前缀放 `prompt`、后缀放 `suffix`；
@@ -289,7 +289,7 @@ CODEWEAVER_FRAME_STATS=<path>
   既能画进窗口，也能画进离屏纹理。第二个使用者选的是**「把窗口存成图片」**
   （`window.exportPicture`，Ctrl+Alt+Shift+S）：离屏渲染 → 读回 → 去掉 256 字节行填充 →
   上下翻转 → PNG，落在 `%APPDATA%/CodeWeaver/shots/`；
-- **AI 提交方接进了三层调度**（`crates/platform/src/services/gpu_gate.rs`）：
+- **AI 提交方接进了三层调度**（`crates/platform/src/services/ai/gpu_gate.rs`）：
   调度器从 `Renderer` 私有变成 `Arc<Mutex<GpuScheduler>>` 共享，后台线程也能问同一台设备；
   行内补全走交互层（`GHOST_TEXT_COST_MS = 0.2`），语义索引走背景层
   （每个文件 1 ms，`build_with_gate` / `refresh_with_gate`）；
@@ -520,9 +520,9 @@ CODEWEAVER_FRAME_STATS=<path>
   耗时、是否作废。**不记 prompt、不记代码、不记文件路径**。三个来源：行内补全、
   问句、语义索引；
 - 落点：`editor/crates/text/src/tokens.rs`、`editor/crates/context/src/lib.rs`、
-  `editor/crates/inference/src/router.rs`、`editor/crates/platform/src/services/device.rs`、
-  `editor/crates/platform/src/services/index_process.rs`、
-  `editor/crates/platform/src/services/telemetry.rs`；
+  `editor/crates/inference/src/router.rs`、`editor/crates/platform/src/services/ai/device.rs`、
+  `editor/crates/platform/src/services/language/index_process.rs`、
+  `editor/crates/platform/src/services/diagnostics/telemetry.rs`；
 - 未完成：**补全的首 token 延迟**、**10 万行索引的 60 s / 2 s** 这两个验收数字
   **仍然没有实测**（本机没有模型服务，只有词法后端）；**增量的语义索引还在进程内的
   后台线程**（只读变了的文件，通常不到一秒，没有出进程的必要）；**遥测的等级
@@ -546,7 +546,7 @@ CODEWEAVER_FRAME_STATS=<path>
 - **设置页有「机密」分类**：每条机密一行，**值永远不显示**（圆点），名字显示；
   空值表示把这个机密拿掉；
 - 落点：`editor/crates/workspace/src/secrets.rs`、
-  `editor/crates/platform/src/services/secrets.rs`、
+  `editor/crates/platform/src/services/filesystem/secrets.rs`、
   `editor/crates/platform/src/ui/settings_ui.rs`（`Control::Secret`）。
 
 ### Wasm 扩展

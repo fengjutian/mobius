@@ -4,13 +4,17 @@ mod accessibility;
 #[path = "ui/workbench_chrome.rs"]
 mod workbench_chrome;
 use workbench_chrome::activity_bar;
-#[path = "services/agent.rs"] mod agent;
+mod services;
+use services::{
+    agent, ai_services, clipboard, context, device, extension_services, git, gpu_gate, inline,
+    language_services, large_file, launch, logging_services, opener, paths, remote_repository,
+    screenshot, secrets, telemetry, terminal_services, trash,
+};
+pub use services::{crash_report, debug, index_process, workspace_undo};
 #[path = "config/auto_save.rs"] mod auto_save;
 #[path = "editor/breadcrumbs.rs"] mod breadcrumbs;
 #[path = "editor/code_action.rs"] mod code_action;
 use language_services::code_lens;
-#[path = "services/clipboard.rs"] mod clipboard;
-#[path = "services/crash_report.rs"] pub mod crash_report;
 #[path = "ui/command_ui.rs"]
 mod command_ui;
 use command_ui::command;
@@ -21,8 +25,6 @@ use bottom_panel_ui::bottom_panel;
 #[path = "workbench/commands.rs"] mod commands;
 #[path = "editor/completion.rs"] mod completion;
 use bottom_panel_ui::console;
-#[path = "services/context.rs"] mod context;
-#[path = "services/debug.rs"] pub mod debug;
 use bottom_panel_ui::developer;
 pub use logging_services::devlog;
 #[path = "ui/comparison_ui.rs"]
@@ -37,23 +39,13 @@ use bottom_panel_ui::problem_filter;
 #[path = "ui/menu_ui.rs"]
 mod menu_ui;
 use menu_ui::explorer_menu;
-#[path = "services/extension_services.rs"]
-mod extension_services;
 pub use extension_services::extension_host;
 use extension_services::extension_contrib;
 use extension_services::extension_icons;
 use extension_services::extension_net;
-#[path = "services/opener.rs"] mod opener;
 use extension_services::extension_process;
-#[path = "services/ai_services.rs"]
-mod ai_services;
 use ai_services::ai_ask;
 use ai_services::ai_endpoints;
-#[path = "services/device.rs"] mod device;
-#[path = "services/index_process.rs"]
-pub mod index_process;
-#[path = "services/gpu_gate.rs"] mod gpu_gate;
-#[path = "services/screenshot.rs"] mod screenshot;
 #[path = "ui/icon_ui.rs"]
 mod icon_ui;
 pub use icon_ui::file_icons;
@@ -65,26 +57,18 @@ mod picker_ui;
 use picker_ui::folder_picker;
 use command_ui::goto_line;
 #[path = "editor/folding.rs"] mod folding;
-#[path = "services/git.rs"] mod git;
-#[path = "services/remote_repository.rs"] mod remote_repository;
 #[path = "workbench/groups.rs"] mod groups;
 #[path = "editor/gutter.rs"] mod gutter;
 #[path = "config/hot_exit.rs"] mod hot_exit;
 use icon_ui::icons;
 #[path = "i18n.rs"] pub mod i18n;
-#[path = "services/inline.rs"] mod inline;
 #[path = "workbench/input.rs"] mod input;
 #[path = "config/keybindings.rs"] mod keybindings;
 #[path = "config/when.rs"] pub mod when;
 #[path = "config/tasks_json.rs"] mod tasks_json;
 #[path = "config/terminal_profiles.rs"] mod terminal_profiles;
-#[path = "services/launch.rs"] mod launch;
 #[path = "workbench/layout.rs"] mod layout;
-#[path = "services/logging_services.rs"]
-mod logging_services;
 pub use logging_services::logging;
-#[path = "services/language_services.rs"]
-mod language_services;
 use language_services::lsp;
 use language_services::semantic_tokens;
 use language_services::signature_help;
@@ -99,8 +83,6 @@ use menu_ui::popup_menu_layout;
 #[path = "editor/multicursor.rs"] mod multicursor;
 #[path = "editor/pane.rs"] mod pane;
 #[path = "workbench/panes.rs"] mod panes;
-#[path = "services/paths.rs"] mod paths;
-#[path = "services/secrets.rs"] mod secrets;
 #[path = "editor/rename.rs"] mod rename;
 #[path = "ui/search.rs"] mod search;
 #[path = "workbench/session.rs"] mod session;
@@ -119,14 +101,8 @@ use workbench_chrome::status_bar;
 #[path = "ui/symbol_panel.rs"] mod symbol_panel;
 use terminal_services::task;
 use terminal_services::problem_matcher;
-#[path = "services/trash.rs"] mod trash;
-#[path = "services/telemetry.rs"] mod telemetry;
-#[path = "services/terminal_services.rs"]
-mod terminal_services;
 use terminal_services::terminal;
 use terminal_services::shell_integration;
-#[path = "services/large_file.rs"] mod large_file;
-#[path = "services/workspace_undo.rs"] pub mod workspace_undo;
 use menu_ui::tab_menu;
 use menu_ui::editor_menu;
 use picker_ui::list_box;

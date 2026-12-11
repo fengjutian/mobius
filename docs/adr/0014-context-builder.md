@@ -102,14 +102,14 @@ prompt 的唯一可靠方式。
 - 快照的字段一旦公开就成为契约，改动需要版本化。
 
 落地位置：快照的类型、预算、前缀指纹和序列化在 `editor/crates/context`（包名
-`mobius-context`），组装器在 `editor/crates/platform/src/services/context.rs`，
+`mobius-context`），组装器在 `editor/crates/platform/src/services/ai/context.rs`，
 接线路径是 `NativeApplication::refresh_agent_context`。
 
 这条"只加一个 piece 类型"的规矩第一次被用上，是在阶段 3 的第四、五块：选区解释、
 变更审查、提交信息、调试归因、终端建议这五个功能，共用了一个新的 piece 类型
 `PieceKind::Material`（`editor/crates/context/src/lib.rs`）和**一个动作**
 （`NativeApplication::ask_the_agent_about`，`editor/crates/platform/src/app/agent/mod.rs`）。
-材料本身由 `editor/crates/platform/src/services/ai_services.rs` 造（`Material` / `Question`），
+材料本身由 `editor/crates/platform/src/services/ai/ai_services.rs` 造（`Material` / `Question`），
 随问题经 `pending_material` 进上下文（`refresh_agent_context` 里追加），发送成功后清空。
 五个功能因此没有各自拼 prompt，也没有各自开一条通道——这正是这份 ADR 要的结果。
 
@@ -151,7 +151,7 @@ prompt 的唯一可靠方式。
 `context` crate 的预算改用它（`Piece::tokens`、`trim`、`cut_to_fit`），截断标记
 「…（截断）」的代价也按它算（5 个 token，有测试盯着这个数）。
 
-### 增量失效（`crates/text/src/lib.rs` + `crates/platform/src/services/context.rs`）
+### 增量失效（`crates/text/src/lib.rs` + `crates/platform/src/services/ai/context.rs`）
 
 `Buffer` 现在**记着改过哪里**（有界的变更日志，128 条）：
 
