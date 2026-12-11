@@ -8,7 +8,7 @@ mod services;
 use services::{
     agent, ai_services, clipboard, context, device, extension_services, git, gpu_gate, inline,
     language_services, large_file, launch, logging_services, opener, paths, remote_repository,
-    screenshot, secrets, telemetry, terminal_services, trash,
+    screenshot, secrets, telemetry, terminal_services,
 };
 pub use services::{crash_report, debug, index_process, workspace_undo};
 #[path = "config/auto_save.rs"] mod auto_save;
@@ -206,6 +206,7 @@ use mobius_workspace::{
     ChangeDetector, Document, Eol, Encoding, ExternalChange, FileForest, SearchHit, SymbolEntry,
     Workspace, files,
     index::SymbolIndex,
+    trash,
 };
 use mobius_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
 use code_action::{ActionPopup, THE_KINDS, THE_QUICK_FIX_KINDS, THE_REFACTOR_KINDS};

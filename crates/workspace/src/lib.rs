@@ -27,6 +27,7 @@ pub mod index;
 pub mod search;
 pub mod secrets;
 pub mod semantic;
+pub mod trash;
 pub mod tree;
 pub mod watch;
 pub mod worktree;

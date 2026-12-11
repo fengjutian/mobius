@@ -7,6 +7,12 @@
 //! A machine that has no trash for the place the file is in — a network
 //! drive, a memory card — has nothing to keep it in. The file is taken off
 //! the disk then, and the person is told that it is gone for good.
+//!
+//! This is here and not in the window for the same reason [`crate::files`]
+//! is: deleting is the last way this editor takes a file off the disk, and a
+//! view that reached the shell itself would be a second place where a file can
+//! go missing. What the window keeps is the bookkeeping of what it deleted,
+//! which is how the deletion is undone.
 
 use std::path::Path;
 
@@ -276,7 +282,7 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn a_file_that_is_deleted_goes_into_the_trash_of_the_machine() {
-        let path = crate::testing::scratch("trash-test.txt");
+        let path = crate::testing::scratch_dir("trash-test").join("trash-test.txt");
         std::fs::write(&path, "hello\n").expect("the file can be written");
         let before = windows::the_number_of_files_in_the_trash(&path);
 
@@ -296,7 +302,7 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn a_file_that_is_in_the_trash_can_be_put_back() {
-        let path = crate::testing::scratch("trash-put-back.txt");
+        let path = crate::testing::scratch_dir("trash-put-back").join("trash-put-back.txt");
         std::fs::write(&path, "hello\n").expect("the file can be written");
         let outcome = into_the_trash(&path);
         assert!(!path.exists());

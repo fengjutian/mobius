@@ -46,7 +46,5 @@ pub(crate) mod secrets;
 pub(crate) mod telemetry;
 #[path = "terminal/terminal_services.rs"]
 pub(crate) mod terminal_services;
-#[path = "filesystem/trash.rs"]
-pub(crate) mod trash;
 #[path = "filesystem/workspace_undo.rs"]
 pub mod workspace_undo;

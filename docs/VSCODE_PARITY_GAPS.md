@@ -1102,7 +1102,7 @@ VS Code 的 `OneSnippet` 把占位符**按编号分组**
 - **删除**：删的是整个选择，只问一次；删完把每条记进 `explorer_deleted`。
 - **撤销删除（Ctrl+Z，树有键盘时）**：去**系统回收站**里把文件拿回来，不是编辑器自己
   另存一份。Windows 上按 `$Recycle.Bin\<SID>\$I…` 记录里的原始路径配对 `$R…` 文件，
-  再搬回原位（`services/filesystem/trash.rs` 的 `put_back`）。**只对本次会话记着**，重启后
+  再搬回原位（[`workspace/trash.rs`](../crates/workspace/src/trash.rs) 的 `put_back`）。**只对本次会话记着**，重启后
   不再有这条撤销；回收站里读不到/没有这个文件时如实说，让人自己去回收站还原。
 - **右键菜单**多了三项：复制相对路径（相对项目根）、在文件管理器中显示
   （Windows 用 `explorer /select,`）、在终端中打开（终端从这个路径的目录起，
