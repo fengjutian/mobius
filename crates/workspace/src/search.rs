@@ -1408,7 +1408,7 @@ mod tests {
 
         write_file(&first, "new");
         write_file(&second, "new");
-        assert!(index.refresh_modified(&[first.clone()]));
+        assert!(index.refresh_modified(std::slice::from_ref(&first)));
         assert_eq!(reads::take(), 1);
         let results = index.search("new", SearchOptions::default());
         assert_eq!(results.hits.len(), 1);

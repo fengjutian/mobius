@@ -31,9 +31,7 @@ struct Layout {
 }
 
 fn layout(body: Rect) -> Layout {
-    let width = (body.size.width - PAGE_GUTTER * 2.0)
-        .max(320.0)
-        .min(CONTENT_MAX_WIDTH);
+    let width = (body.size.width - PAGE_GUTTER * 2.0).clamp(320.0, CONTENT_MAX_WIDTH);
     let left = body.origin.x + (body.size.width - width) / 2.0;
     let top = body.origin.y + (body.size.height * 0.07).clamp(32.0, 72.0);
     let feature = Rect::new(left, top + 58.0, width, 214.0);

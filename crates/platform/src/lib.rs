@@ -1646,6 +1646,21 @@ struct OpenImage { path: PathBuf, width: u32, height: u32, texture: Option<Image
 
 type LoadedText = Result<(mobius_workspace::Document, Option<Editor>), mobius_workspace::WorkspaceError>;
 
+/// A file the explorer is opening in the background.
+///
+/// The click is answered at once and the reading happens on a thread of its
+/// own: the five parts are which window asked, the tab the text goes in, the
+/// path that was clicked, whether it is only a preview, and the text on its
+/// way. The text arrives through the receiver, so the window can keep drawing
+/// while the disk is read.
+type ExplorerOpen = (
+    winit::window::WindowId,
+    TabId,
+    PathBuf,
+    bool,
+    Receiver<(LoadedText, Option<String>)>,
+);
+
 pub struct NativeApplication {
     /// 标签页：标签栏、固定与预览、关闭与拖动，以及标签与窗口的菜单。
     tabs_state: TabsState,
@@ -1692,13 +1707,7 @@ pub struct NativeApplication {
     last_saved_workbench_layout: Option<(PathBuf, serde_json::Value)>,
     last_saved_recent: Option<(PathBuf, recent::Recent)>,
     explorer_loader: Option<app_session::ExplorerLoader>,
-    explorer_open: Option<(
-        winit::window::WindowId,
-        TabId,
-        PathBuf,
-        bool,
-        Receiver<(LoadedText, Option<String>)>,
-    )>,
+    explorer_open: Option<ExplorerOpen>,
     /// Whether a window was asked for that is not made yet.
     ///
     /// A window can only be made while the event loop is at hand, so the
