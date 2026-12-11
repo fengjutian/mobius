@@ -1,5 +1,8 @@
 {
   "panel.sidebar.replace": "Replace",
+  "panel.sidebar.refresh_search": "Refresh Search",
+  "panel.sidebar.clear_search": "Clear Search Results",
+  "panel.sidebar.collapse_search": "Collapse All Results",
   "panel.sidebar.start": "Start",
   "panel.sidebar.stop": "Stop",
   "panel.sidebar.console": "Console",

@@ -5,12 +5,39 @@
 use super::*;
 
 impl NativeApplication {
+    pub(crate) fn refresh_search_results(&mut self) {
+        if let Some(search) = self.search_state.search.as_mut() {
+            search.start_search();
+        } else {
+            self.open_search_panel(false);
+        }
+    }
+
+    pub(crate) fn clear_search_results(&mut self) {
+        if let Some(search) = self.search_state.search.as_mut() {
+            search.clear_results();
+        }
+        self.search_state.search_hits.clear();
+        self.search_state.collapsed_search_files.clear();
+    }
+
+    pub(crate) fn collapse_all_search_results(&mut self) {
+        self.search_state.collapsed_search_files = self
+            .search_state
+            .search_hits
+            .iter()
+            .map(|hit| hit.path.clone())
+            .collect();
+    }
+
     pub(crate) fn receive_navigation_answer(
         &mut self,
         query: mobius_lsp::PlaceQuery,
         answer: Result<Vec<mobius_lsp::protocol::Location>, mobius_lsp::LspError>,
     ) {
-        let Some(request) = self.language_state.navigation_request.take() else { return; };
+        let Some(request) = self.language_state.navigation_request.take() else {
+            return;
+        };
         // The answer carries the question it answers. An answer to another
         // question is about another place, and it is left alone.
         if request.query() != query {
@@ -35,25 +62,36 @@ impl NativeApplication {
         if request != NavigationRequest::References {
             let location = &locations[0];
             if let Some(path) = mobius_lsp::protocol::uri_to_path(&location.uri) {
-                self.jump_to_place(NavigationPlace {
-                    path: path.clone(),
-                    line: location.range.start.line as usize + 1,
-                }, true);
+                self.jump_to_place(
+                    NavigationPlace {
+                        path: path.clone(),
+                        line: location.range.start.line as usize + 1,
+                    },
+                    true,
+                );
                 self.status = Some(format!("{}：{}", request.arrived(), path.display()));
             }
             return;
         }
-        self.search_state.search_hits = locations.into_iter().filter_map(|location| {
-            Some(mobius_workspace::search::SearchHit {
-                path: mobius_lsp::protocol::uri_to_path(&location.uri)?,
-                line: location.range.start.line as usize + 1,
-                text: "引用".to_owned(),
-                end_line: None,
-                score: None,
+        self.search_state.search_hits = locations
+            .into_iter()
+            .filter_map(|location| {
+                Some(mobius_workspace::search::SearchHit {
+                    path: mobius_lsp::protocol::uri_to_path(&location.uri)?,
+                    line: location.range.start.line as usize + 1,
+                    text: "引用".to_owned(),
+                    end_line: None,
+                    score: None,
+                })
             })
-        }).collect();
-        self.layout_state.sidebar.show(Section::Builtin(Activity::Search));
-        self.status = Some(format!("找到 {} 处引用", self.search_state.search_hits.len()));
+            .collect();
+        self.layout_state
+            .sidebar
+            .show(Section::Builtin(Activity::Search));
+        self.status = Some(format!(
+            "找到 {} 处引用",
+            self.search_state.search_hits.len()
+        ));
     }
 
     /// Opens the find bar when the user asks for it.
@@ -85,7 +123,11 @@ impl NativeApplication {
     ///
     /// Returns `true` when the key belonged to the find bar. The bar is taken
     /// out of the application while it is handled, so that it can be closed.
-    pub(crate) fn handle_find_bar_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_find_bar_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut find) = self.find.take() else {
             return false;
         };
@@ -127,7 +169,8 @@ impl NativeApplication {
                     let count = find.replace_all(&mut self.panes[front_tab(&self.groups)].editor);
                     self.status = Some(format!("替换了 {count} 处"));
                 } else if self.modifiers.alt_key() {
-                    let count = find.select_all_matches(&mut self.panes[front_tab(&self.groups)].editor);
+                    let count =
+                        find.select_all_matches(&mut self.panes[front_tab(&self.groups)].editor);
                     self.status = Some(format!("选中了 {count} 处"));
                 } else if self.modifiers.shift_key() {
                     find.previous_match();
@@ -136,8 +179,12 @@ impl NativeApplication {
                 }
             }
             Key::Named(NamedKey::Tab) => find.toggle_field(),
-            Key::Named(NamedKey::Backspace) => find.backspace(&self.panes[front_tab(&self.groups)].editor),
-            Key::Named(NamedKey::Space) => find.type_text(&self.panes[front_tab(&self.groups)].editor, " "),
+            Key::Named(NamedKey::Backspace) => {
+                find.backspace(&self.panes[front_tab(&self.groups)].editor)
+            }
+            Key::Named(NamedKey::Space) => {
+                find.type_text(&self.panes[front_tab(&self.groups)].editor, " ")
+            }
             Key::Character(character) if !self.modifiers.control_key() => {
                 let character = character.as_ref();
                 if character.chars().any(char::is_control) {
@@ -205,7 +252,11 @@ impl NativeApplication {
     /// Ctrl+Shift+P opens it, the way VS Code opens its own. While the panel
     /// is open it takes every key: a command that is typed into the document
     /// is not a command.
-    pub(crate) fn handle_palette_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_palette_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut palette) = self.search_state.palette.take() else {
             // The panel is not open: Ctrl+Shift+P opens it.
             // A panel that takes every key does not open over another one.
@@ -248,8 +299,14 @@ impl NativeApplication {
     /// Ctrl+Shift+F opens the panel. While the panel is open it takes every
     /// key: a word that is typed into the document behind it is not a word
     /// the person is looking for.
-    pub(crate) fn handle_search_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        if self.search_state.replace_review.is_some() { return self.handle_replace_review(key); }
+    pub(crate) fn handle_search_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
+        if self.search_state.replace_review.is_some() {
+            return self.handle_replace_review(key);
+        }
         let Some(mut panel) = self.search_state.search.take() else {
             // The panel is not open: Ctrl+Shift+F opens it, and Ctrl+Shift+H
             // opens it to replace as well as to find.
@@ -277,7 +334,12 @@ impl NativeApplication {
         if matches!(key, Key::Named(NamedKey::Enter)) && panel.has_no_roots() {
             let roots = self.the_roots_to_search();
             if roots.is_empty() {
-                self.status = Some(self.settings_state.translator.t("panel.sidebar.open_search").to_owned());
+                self.status = Some(
+                    self.settings_state
+                        .translator
+                        .t("panel.sidebar.open_search")
+                        .to_owned(),
+                );
                 self.search_state.search = Some(panel);
                 return true;
             }
@@ -300,7 +362,10 @@ impl NativeApplication {
                 self.open_search_hit(&hit, root.as_deref());
                 return true;
             }
-            SearchCommand::ReplaceAll { needle, replacement } => {
+            SearchCommand::ReplaceAll {
+                needle,
+                replacement,
+            } => {
                 if panel.is_semantic() {
                     // There is nothing to replace: a search by meaning finds
                     // blocks that read like what was asked for, and they are
@@ -337,7 +402,9 @@ impl NativeApplication {
     /// place of what is found: it replaces as well as it finds.
     pub(crate) fn open_search_panel(&mut self, replacing: bool) {
         let roots = self.the_roots_to_search();
-        self.layout_state.sidebar.show(Section::Builtin(Activity::Search));
+        self.layout_state
+            .sidebar
+            .show(Section::Builtin(Activity::Search));
         let needs_folder = roots.is_empty();
         let needle = self.search_state.search_needle.clone();
         // A workspace that names more than one folder is searched in all of
@@ -373,7 +440,10 @@ impl NativeApplication {
         self.search_state.search = Some(panel);
         self.start_the_semantic_index();
         self.status = Some(if needs_folder {
-            self.settings_state.translator.t("panel.sidebar.open_search").to_owned()
+            self.settings_state
+                .translator
+                .t("panel.sidebar.open_search")
+                .to_owned()
         } else if replacing {
             format!("{where_}写要找的文字，回车开始找；Tab 换到替换那一栏")
         } else {
@@ -385,7 +455,11 @@ impl NativeApplication {
     ///
     /// Ctrl+T opens the panel. While the panel is open it takes every
     /// key: nothing may happen behind it that the user cannot see.
-    pub(crate) fn handle_symbol_panel_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_symbol_panel_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut panel) = self.search_state.symbol_panel.take() else {
             // The panel is not open: Ctrl+T opens it.
             // A panel that takes every key does not open over another one.
@@ -457,7 +531,9 @@ impl NativeApplication {
         // The server may know the symbols of the project better than the
         // index does: it knows what the code says, not only what it looks
         // like.
-        let from_the_server = self.language_state.server
+        let from_the_server = self
+            .language_state
+            .server
             .as_ref()
             .is_some_and(|server| server.supports_workspace_symbols());
         self.search_state.symbol_panel = Some(if from_the_server {
@@ -476,8 +552,14 @@ impl NativeApplication {
         ));
     }
 
-    pub(crate) fn handle_quick_open_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
-        let Some(mut panel) = self.search_state.quick_open.take() else { return false; };
+    pub(crate) fn handle_quick_open_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
+        let Some(mut panel) = self.search_state.quick_open.take() else {
+            return false;
+        };
         let was = panel.mode();
         let outcome = panel.handle(key, text, self.modifiers.control_key());
         match outcome {
@@ -532,7 +614,9 @@ impl NativeApplication {
     /// so a click that missed a row does not move the caret in the text that
     /// happens to be under the picker.
     pub(crate) fn press_quick_open(&mut self, cursor: Point, size: Size) {
-        let Some(panel) = self.search_state.quick_open.take() else { return; };
+        let Some(panel) = self.search_state.quick_open.take() else {
+            return;
+        };
         let viewport = Rect::new(0.0, 0.0, size.width, size.height);
         let layout = self.window_layout(size);
         let body = layout
@@ -628,14 +712,21 @@ impl NativeApplication {
     ///
     /// Returns how many files were changed, how many places were replaced,
     /// and how many files were left alone.
-    pub(crate) fn begin_replace_review(&mut self, panel: &SearchPanel, needle: &str, replacement: &str) {
+    pub(crate) fn begin_replace_review(
+        &mut self,
+        panel: &SearchPanel,
+        needle: &str,
+        replacement: &str,
+    ) {
         let mut seen = std::collections::HashSet::new();
         let mut files = Vec::new();
         let mut skipped = 0;
         let mut review_bytes = 0;
         let mut review_edits = 0;
         for hit in panel.hits() {
-            if !seen.insert(&hit.path) { continue; }
+            if !seen.insert(&hit.path) {
+                continue;
+            }
             let original = if let Some(index) = self.open_pane_for_search_path(&hit.path) {
                 self.panes[index].editor.text()
             } else if let Ok(document) = self.workspace.open(&hit.path) {
@@ -645,19 +736,35 @@ impl NativeApplication {
                 continue;
             };
             match mobius_workspace::search::replacement_edits(
-                &original, needle, replacement, panel.is_case_sensitive(), panel.is_whole_word(), panel.is_regex(),
+                &original,
+                needle,
+                replacement,
+                panel.is_case_sensitive(),
+                panel.is_whole_word(),
+                panel.is_regex(),
             ) {
                 Ok(mut edits) => {
                     edits.retain(|(range, replacement)| &original[range.clone()] != replacement);
                     if !edits.is_empty() {
-                        let bytes = original.len() + edits.iter().map(|(_, replacement)| replacement.len()).sum::<usize>();
-                        if review_bytes + bytes > 64 * 1024 * 1024 || review_edits + edits.len() > 20_000 {
+                        let bytes = original.len()
+                            + edits
+                                .iter()
+                                .map(|(_, replacement)| replacement.len())
+                                .sum::<usize>();
+                        if review_bytes + bytes > 64 * 1024 * 1024
+                            || review_edits + edits.len() > 20_000
+                        {
                             skipped += 1;
                             continue;
                         }
                         review_bytes += bytes;
                         review_edits += edits.len();
-                        files.push(ReplaceFileReview { path: hit.path.clone(), original, edits, accepted: Vec::new() });
+                        files.push(ReplaceFileReview {
+                            path: hit.path.clone(),
+                            original,
+                            edits,
+                            accepted: Vec::new(),
+                        });
                     }
                 }
                 Err(error) => {
@@ -669,12 +776,19 @@ impl NativeApplication {
         if files.is_empty() {
             self.status = Some(format!("没有可替换的内容，跳过 {skipped} 个文件"));
         } else {
-            self.search_state.replace_review = Some(ReplaceReview { files, file: 0, edit: 0, skipped });
+            self.search_state.replace_review = Some(ReplaceReview {
+                files,
+                file: 0,
+                edit: 0,
+                skipped,
+            });
         }
     }
 
     pub(crate) fn handle_replace_review<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut review) = self.search_state.replace_review.take() else { return false; };
+        let Some(mut review) = self.search_state.replace_review.take() else {
+            return false;
+        };
         if matches!(key, Key::Named(NamedKey::Escape)) {
             self.status = Some("已取消替换，没有写入文件".to_owned());
             return true;
@@ -687,7 +801,9 @@ impl NativeApplication {
         }
         if review.file < review.files.len() && (confirm || skip) {
             let file = &mut review.files[review.file];
-            if confirm { file.accepted.push(review.edit); }
+            if confirm {
+                file.accepted.push(review.edit);
+            }
             review.edit += 1;
             if review.edit == file.edits.len() {
                 review.file += 1;
@@ -701,11 +817,22 @@ impl NativeApplication {
     pub(crate) fn apply_replace_review(&mut self, review: ReplaceReview) {
         let (mut applied, mut skipped) = (0, review.skipped);
         let mut entries: Vec<workspace_undo::DocumentUndo> = Vec::new();
-        for file in review.files.into_iter().filter(|file| !file.accepted.is_empty()) {
-            let changes: Vec<_> = file.accepted.iter().map(|index| {
-                let (range, replacement) = &file.edits[*index];
-                (TextOffset(range.start)..TextOffset(range.end), replacement.clone())
-            }).collect();
+        for file in review
+            .files
+            .into_iter()
+            .filter(|file| !file.accepted.is_empty())
+        {
+            let changes: Vec<_> = file
+                .accepted
+                .iter()
+                .map(|index| {
+                    let (range, replacement) = &file.edits[*index];
+                    (
+                        TextOffset(range.start)..TextOffset(range.end),
+                        replacement.clone(),
+                    )
+                })
+                .collect();
             match self.apply_one_bulk_edit(&file.path, &file.original, changes) {
                 Ok(Some(entry)) => {
                     applied += file.accepted.len();
@@ -719,10 +846,16 @@ impl NativeApplication {
             }
         }
         self.sync_dirty_flags();
-        for index in 0..self.panes.len() { self.tell_server_about_the_change_of(index); }
-        if let Some(search) = self.search_state.search.as_mut() { search.start_search(); }
+        for index in 0..self.panes.len() {
+            self.tell_server_about_the_change_of(index);
+        }
+        if let Some(search) = self.search_state.search.as_mut() {
+            search.start_search();
+        }
         if entries.is_empty() {
-            self.status = Some(format!("已替换 {applied} 处，跳过 {skipped} 个无法写入或已变化的文件"));
+            self.status = Some(format!(
+                "已替换 {applied} 处，跳过 {skipped} 个无法写入或已变化的文件"
+            ));
             return;
         }
         // The files are one change of the workspace: they go into the undo
@@ -730,7 +863,8 @@ impl NativeApplication {
         // every one of them back.
         let mark = self.the_mark_of_the_open_documents();
         let files = entries.len();
-        self.workspace_undo.push(workspace_undo::UndoGroup::with_mark(entries, Some(mark)));
+        self.workspace_undo
+            .push(workspace_undo::UndoGroup::with_mark(entries, Some(mark)));
         self.status = Some(format!(
             "已替换 {applied} 处，涉及 {files} 个文件（跳过 {skipped} 个），按 Ctrl+Z 可以全部退回"
         ));
@@ -738,11 +872,17 @@ impl NativeApplication {
 
     pub(crate) fn open_pane_for_search_path(&self, path: &Path) -> Option<usize> {
         let canonical = path.canonicalize().ok();
-        self.panes.iter().position(|pane| pane.document.as_ref().is_some_and(|document| {
-            document.path() == path || canonical.as_ref().is_some_and(|absolute| {
-                document.path().canonicalize().is_ok_and(|opened| &opened == absolute)
+        self.panes.iter().position(|pane| {
+            pane.document.as_ref().is_some_and(|document| {
+                document.path() == path
+                    || canonical.as_ref().is_some_and(|absolute| {
+                        document
+                            .path()
+                            .canonicalize()
+                            .is_ok_and(|opened| &opened == absolute)
+                    })
             })
-        }))
+        })
     }
 
     /// Collects the answer of the search, if it has come.
@@ -760,7 +900,9 @@ impl NativeApplication {
         // work, where it went, how many tokens it was, how long it took
         // ([ADR-0013] §6).
         for work in self.search_state.semantic_index.take_the_works() {
-            self.settings_state.telemetry.record(work.to_event("ai.embedding"));
+            self.settings_state
+                .telemetry
+                .record(work.to_event("ai.embedding"));
         }
         let Some(panel) = self.search_state.search.as_mut() else {
             return false;

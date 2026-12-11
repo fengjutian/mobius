@@ -413,7 +413,13 @@ pub(crate) mod activity_bar {
     }
 
     /// Draws the icon of one activity.
-    fn draw_icon(scene: &mut FrameScene, viewport: Rect, section: &Section, icon: Rect, color: Color) {
+    fn draw_icon(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        section: &Section,
+        icon: Rect,
+        color: Color,
+    ) {
         match section {
             Section::Builtin(_) => icons::draw(scene, viewport, icon, icon_of(section), color),
             // The extension brought a **picture**: it is drawn in the place of
@@ -459,7 +465,13 @@ pub(crate) mod activity_bar {
     }
 
     /// Draws the number that tells how much there is.
-    fn draw_badge(scene: &mut FrameScene, viewport: Rect, item: Rect, count: usize, theme: &Palette) {
+    fn draw_badge(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        item: Rect,
+        count: usize,
+        theme: &Palette,
+    ) {
         let text = count.to_string();
         // The badge is as wide as its number: a badge that is too wide covers the
         // icon next to it.
@@ -856,7 +868,10 @@ pub(crate) mod sidebar {
         OpenRemoteEntry(String),
         ToggleSearchGroup(PathBuf),
         /// The file is opened at a line.
-        OpenFileAt { path: PathBuf, line: usize },
+        OpenFileAt {
+            path: PathBuf,
+            line: usize,
+        },
         /// A frame of the active debug session is selected.
         SelectDebugFrame(usize),
         /// The breakpoint of a line is put in, or taken out.
@@ -968,6 +983,9 @@ pub(crate) mod sidebar {
             "explorer.refresh" => Some(icons::Icon::Refresh),
             "explorer.collapseAll" => Some(icons::Icon::CollapseAll),
             "search.replaceInFiles" => Some(icons::Icon::Replace),
+            "search.refresh" => Some(icons::Icon::Refresh),
+            "search.clearResults" => Some(icons::Icon::Close),
+            "search.collapseAll" => Some(icons::Icon::CollapseAll),
             MORE_COMMAND => Some(icons::Icon::Ellipsis),
             _ => None,
         }
@@ -989,10 +1007,16 @@ pub(crate) mod sidebar {
     ) -> Vec<TitleButton> {
         let mut buttons = Vec::new();
         let mut right = panel.max_x() - PADDING;
-        let title_width = measurer.measure(title, 12.0).width.min(panel.size.width * 0.5);
+        let title_width = measurer
+            .measure(title, 12.0)
+            .width
+            .min(panel.size.width * 0.5);
         let left = panel.origin.x + 2.0 * PADDING + title_width;
         for action in actions {
-            if matches!(action.command.as_str(), "explorer.rename" | "explorer.delete") {
+            if matches!(
+                action.command.as_str(),
+                "explorer.rename" | "explorer.delete"
+            ) {
                 break;
             }
             let width = if title_icon(&action.command).is_some() {
@@ -1007,26 +1031,29 @@ pub(crate) mod sidebar {
             buttons.push(TitleButton {
                 title: action.title.clone(),
                 command: action.command.clone(),
-                rect: Rect::new(
-                    right,
-                    panel.origin.y + 3.0,
-                    width,
-                    TITLE_HEIGHT - 6.0,
-                ),
+                rect: Rect::new(right, panel.origin.y + 3.0, width, TITLE_HEIGHT - 6.0),
             });
         }
         if buttons.len() < actions.len() {
             let width = ICON_BUTTON_WIDTH;
-            let left = left.min((panel.max_x() - PADDING - width).max(panel.origin.x + 2.0 * PADDING));
+            let left =
+                left.min((panel.max_x() - PADDING - width).max(panel.origin.x + 2.0 * PADDING));
             while right - width < left {
-                let Some(button) = buttons.pop() else { break; };
+                let Some(button) = buttons.pop() else {
+                    break;
+                };
                 right = button.rect.max_x();
             }
             if right - width >= left {
                 buttons.push(TitleButton {
                     title: "更多".to_owned(),
                     command: MORE_COMMAND.to_owned(),
-                    rect: Rect::new(right - width, panel.origin.y + 3.0, width, TITLE_HEIGHT - 6.0),
+                    rect: Rect::new(
+                        right - width,
+                        panel.origin.y + 3.0,
+                        width,
+                        TITLE_HEIGHT - 6.0,
+                    ),
                 });
             }
         }
@@ -1037,9 +1064,7 @@ pub(crate) mod sidebar {
 
     /// The button under the point, if one is.
     pub fn hit_button(buttons: &[TitleButton], point: Point) -> Option<&TitleButton> {
-        buttons
-            .iter()
-            .find(|button| button.rect.contains(point))
+        buttons.iter().find(|button| button.rect.contains(point))
     }
 
     /// The rows of the file tree, in the order they are drawn.
@@ -1188,18 +1213,18 @@ pub(crate) mod sidebar {
         scene.push_quad(panel, theme.window.side_bar_background, viewport);
         // The color of the border on the right of the panel.
         scene.push_quad(
-            Rect::new(
-                panel.max_x() - 1.0,
-                panel.origin.y,
-                1.0,
-                panel.size.height,
-            ),
+            Rect::new(panel.max_x() - 1.0, panel.origin.y, 1.0, panel.size.height),
             theme.window.side_bar_border,
             viewport,
         );
         // The ground of the title bar: it is a shade of the panel of its own.
         scene.push_quad(
-            Rect::new(panel.origin.x, panel.origin.y, panel.size.width, TITLE_HEIGHT),
+            Rect::new(
+                panel.origin.x,
+                panel.origin.y,
+                panel.size.width,
+                TITLE_HEIGHT,
+            ),
             theme.window.side_bar_background,
             viewport,
         );
@@ -1216,8 +1241,16 @@ pub(crate) mod sidebar {
             viewport,
         );
         let title_x = panel.origin.x + PADDING;
-        let title_right = buttons.last().map_or(panel.max_x(), |button| button.rect.origin.x) - PADDING;
-        let title_bounds = Rect::new(title_x, panel.origin.y + 6.0, (title_right - title_x).max(0.0), 18.0);
+        let title_right = buttons
+            .last()
+            .map_or(panel.max_x(), |button| button.rect.origin.x)
+            - PADDING;
+        let title_bounds = Rect::new(
+            title_x,
+            panel.origin.y + 6.0,
+            (title_right - title_x).max(0.0),
+            18.0,
+        );
         if title_bounds.size.width > 0.0 {
             scene.push_text(
                 title,
@@ -1270,7 +1303,17 @@ pub(crate) mod sidebar {
             );
         }
 
-        draw_rows(scene, viewport, panel, rows, name_caret, focus, drop_target, measurer, theme);
+        draw_rows(
+            scene,
+            viewport,
+            panel,
+            rows,
+            name_caret,
+            focus,
+            drop_target,
+            measurer,
+            theme,
+        );
     }
 
     /// Draws the rows of the side bar.
@@ -1298,7 +1341,8 @@ pub(crate) mod sidebar {
         theme: &Palette,
     ) {
         for row in rows {
-            if matches!(&row.action, Action::RunCommand(id) if matches!(id.as_str(), "workspace.openFolder" | "git.clone" | "git.openRemote" | "git.closeRemote")) {
+            if matches!(&row.action, Action::RunCommand(id) if matches!(id.as_str(), "workspace.openFolder" | "git.clone" | "git.openRemote" | "git.closeRemote"))
+            {
                 draw_command_row(scene, panel, row, measurer, theme);
                 continue;
             }
@@ -1326,8 +1370,13 @@ pub(crate) mod sidebar {
             draw_hierarchy_guides(scene, panel, row, theme);
             let path = file_path(&row.action);
             let editing = matches!(&row.action, Action::Editing(_));
-            let tree_entry =
-                matches!(&row.action, Action::ToggleDirectory(_) | Action::OpenFile(_) | Action::Editing(_) | Action::OpenRemoteEntry(_));
+            let tree_entry = matches!(
+                &row.action,
+                Action::ToggleDirectory(_)
+                    | Action::OpenFile(_)
+                    | Action::Editing(_)
+                    | Action::OpenRemoteEntry(_)
+            );
             let icon_x = indent + if tree_entry { DISCLOSURE_WIDTH } else { 0.0 };
             let name_x = if row.directory || path.is_some() {
                 icon_x + MARK_WIDTH
@@ -1346,12 +1395,18 @@ pub(crate) mod sidebar {
             );
             draw_editing_field(scene, panel, editing, field, theme);
             if row.directory {
-                draw_directory_icon(scene, panel, row, indent, icon_x, editing, tree_entry, theme);
+                draw_directory_icon(
+                    scene, panel, row, indent, icon_x, editing, tree_entry, theme,
+                );
             } else if let Some(path) = path {
                 draw_file_icon(scene, panel, row, icon_x, path, theme);
             }
-            draw_row_title(scene, panel, row, name_x, field, editing, focus, measurer, theme);
-            draw_editing_caret(scene, row, editing, name_x, field, name_caret, measurer, theme);
+            draw_row_title(
+                scene, panel, row, name_x, field, editing, focus, measurer, theme,
+            );
+            draw_editing_caret(
+                scene, row, editing, name_x, field, name_caret, measurer, theme,
+            );
             draw_row_detail(scene, viewport, panel, row, measurer, theme);
         }
     }
@@ -1369,7 +1424,11 @@ pub(crate) mod sidebar {
         theme: &Palette,
     ) {
         scene.push_rounded_quad(row.rect, theme.window.button_background, panel, 5.0);
-        let width = measurer.measure(&row.title, 12.0).width.ceil().min(row.rect.size.width);
+        let width = measurer
+            .measure(&row.title, 12.0)
+            .width
+            .ceil()
+            .min(row.rect.size.width);
         scene.push_text(
             &row.title,
             Rect::new(
@@ -1438,12 +1497,7 @@ pub(crate) mod sidebar {
     ///
     /// The lines are thin: they are there to make a deep tree readable, and not
     /// to spend the room of the names on them.
-    fn draw_hierarchy_guides(
-        scene: &mut FrameScene,
-        panel: Rect,
-        row: &Row,
-        theme: &Palette,
-    ) {
+    fn draw_hierarchy_guides(scene: &mut FrameScene, panel: Rect, row: &Row, theme: &Palette) {
         // Thin hierarchy guides make a deep tree readable without spending
         // more horizontal room on exaggerated indentation.
         for level in 0..row.depth {
@@ -1521,10 +1575,19 @@ pub(crate) mod sidebar {
         }
         if tree_entry {
             icons::draw(
-                scene, panel,
-                Rect::new(icon_x, row.rect.origin.y + (ROW_HEIGHT - file_icons::SIZE) / 2.0,
-                    file_icons::SIZE, file_icons::SIZE),
-                if row.expanded { icons::Icon::FolderOpened } else { icons::Icon::Folder },
+                scene,
+                panel,
+                Rect::new(
+                    icon_x,
+                    row.rect.origin.y + (ROW_HEIGHT - file_icons::SIZE) / 2.0,
+                    file_icons::SIZE,
+                    file_icons::SIZE,
+                ),
+                if row.expanded {
+                    icons::Icon::FolderOpened
+                } else {
+                    icons::Icon::Folder
+                },
                 theme.window.file_icon_setting,
             );
         }
@@ -1707,7 +1770,9 @@ pub(crate) mod sidebar {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        let Some(clip) = area.intersection(viewport) else { return; };
+        let Some(clip) = area.intersection(viewport) else {
+            return;
+        };
         scene.push_quad(area, theme.window.input_border, clip);
         scene.push_quad(
             Rect::new(
@@ -1725,7 +1790,9 @@ pub(crate) mod sidebar {
             (area.size.width - 16.0).max(0.0),
             18.0,
         );
-        let Some(field_clip) = field.intersection(clip) else { return; };
+        let Some(field_clip) = field.intersection(clip) else {
+            return;
+        };
         let advance = measurer.measure(text, 13.0).width;
         let offset = (advance + 1.0 - field.size.width).max(0.0);
         scene.push_text(
@@ -1833,7 +1900,13 @@ pub(crate) mod sidebar {
             let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
             let first = rows[0].rect;
             assert_eq!(
-                hit(&rows, Point { x: 60.0, y: first.origin.y + 4.0 }),
+                hit(
+                    &rows,
+                    Point {
+                        x: 60.0,
+                        y: first.origin.y + 4.0
+                    }
+                ),
                 Some(&rows[0])
             );
             assert_eq!(hit(&rows, Point { x: 60.0, y: 380.0 }), None);
@@ -1842,7 +1915,10 @@ pub(crate) mod sidebar {
         #[test]
         fn clicking_a_row_of_the_tree_opens_the_file() {
             let rows = tree_rows(&nodes(), panel(), &BTreeMap::new());
-            assert_eq!(rows[1].action, Action::OpenFile(PathBuf::from("src/main.rs")));
+            assert_eq!(
+                rows[1].action,
+                Action::OpenFile(PathBuf::from("src/main.rs"))
+            );
         }
 
         #[test]
@@ -1893,10 +1969,18 @@ pub(crate) mod sidebar {
                 &mut measurer,
                 &theme(),
             );
-            assert!(scene.glyph_runs.iter().any(|run| {
-                run.text == icons::Icon::FolderOpened.codepoint().to_string()
-            }));
-            let name = scene.glyph_runs.iter().find(|run| run.text == "main.rs").unwrap().bounds;
+            assert!(
+                scene
+                    .glyph_runs
+                    .iter()
+                    .any(|run| { run.text == icons::Icon::FolderOpened.codepoint().to_string() })
+            );
+            let name = scene
+                .glyph_runs
+                .iter()
+                .find(|run| run.text == "main.rs")
+                .unwrap()
+                .bounds;
             assert_eq!(
                 name.origin.x,
                 panel().origin.x + PADDING + INDENT + DISCLOSURE_WIDTH + MARK_WIDTH
@@ -1959,7 +2043,13 @@ pub(crate) mod sidebar {
         #[test]
         fn a_narrow_row_keeps_its_title_out_of_its_detail() {
             let narrow = Rect::new(48.0, 0.0, 96.0, ROW_HEIGHT);
-            let rows = list_rows(narrow, vec![Row::text("language server diagnostics", "many problems found")]);
+            let rows = list_rows(
+                narrow,
+                vec![Row::text(
+                    "language server diagnostics",
+                    "many problems found",
+                )],
+            );
             let mut scene = FrameScene::default();
             let mut measurer = MonospaceMeasurer::new(8.0);
 
@@ -1975,12 +2065,17 @@ pub(crate) mod sidebar {
                 &theme(),
             );
 
-            let title = scene.glyph_runs.iter()
+            let title = scene
+                .glyph_runs
+                .iter()
                 .find(|run| run.text == "language server diagnostics")
                 .map(|run| run.bounds);
-            let detail = scene.glyph_runs.iter()
+            let detail = scene
+                .glyph_runs
+                .iter()
                 .find(|run| run.text == "many problems found")
-                .expect("the detail is drawn").bounds;
+                .expect("the detail is drawn")
+                .bounds;
             assert!(
                 title.is_none_or(|title| title.max_x() <= detail.origin.x),
                 "the title is clipped before the detail begins"
@@ -2007,8 +2102,11 @@ pub(crate) mod sidebar {
             let mut measurer = MonospaceMeasurer::new(8.0);
             let narrow = Rect::new(40.0, 0.0, 72.0, 200.0);
             let actions = [an_action("新文件夹", "explorer.newFolder")];
-            assert!(title_buttons(narrow, "资源管理器", &actions, &mut measurer)
-                .iter().all(|button| button.command == MORE_COMMAND));
+            assert!(
+                title_buttons(narrow, "资源管理器", &actions, &mut measurer)
+                    .iter()
+                    .all(|button| button.command == MORE_COMMAND)
+            );
         }
 
         #[test]
@@ -2144,12 +2242,7 @@ pub(crate) mod status_bar {
         scene.push_quad(rect, theme.window.status_bar_background, viewport);
         // The color of the line above the bar.
         scene.push_quad(
-            Rect::new(
-                rect.origin.x,
-                rect.origin.y,
-                rect.size.width,
-                1.0,
-            ),
+            Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
             theme.window.status_bar_border,
             viewport,
         );
@@ -2164,18 +2257,26 @@ pub(crate) mod status_bar {
             for (name, count) in [("error", errors), ("warning", warnings)] {
                 let slot = Rect::new(x, rect.origin.y, 14.0, height);
                 crate::icons::draw_by_name(
-                    scene, viewport, crate::icons::centered_rect(slot, 14.0), name, color,
+                    scene,
+                    viewport,
+                    crate::icons::centered_rect(slot, 14.0),
+                    name,
+                    color,
                 );
                 x += 16.0;
                 let count = count.to_string();
                 let width = measurer.measure(&count, 12.0).width;
-                scene.push_text(count, Rect::new(x, rect.origin.y + 4.0, width + 2.0, height - 4.0), TextStyle {
-                    clip: viewport,
-                    color,
-                    font_size: 12.0,
-                    line_height: height - 6.0,
-                    family: TextFamily::SansSerif,
-                });
+                scene.push_text(
+                    count,
+                    Rect::new(x, rect.origin.y + 4.0, width + 2.0, height - 4.0),
+                    TextStyle {
+                        clip: viewport,
+                        color,
+                        font_size: 12.0,
+                        line_height: height - 6.0,
+                        family: TextFamily::SansSerif,
+                    },
+                );
                 x += width + 8.0;
             }
         }
@@ -2346,8 +2447,14 @@ pub(crate) mod status_bar {
                 ..StatusBar::default()
             };
             let bell = bar.the_bell(rect).expect("the bar has a bell");
-            assert!(bell.contains(Point { x: 1260.0, y: 788.0 }));
-            assert!(!bell.contains(Point { x: 1200.0, y: 788.0 }));
+            assert!(bell.contains(Point {
+                x: 1260.0,
+                y: 788.0
+            }));
+            assert!(!bell.contains(Point {
+                x: 1200.0,
+                y: 788.0
+            }));
         }
     }
 }

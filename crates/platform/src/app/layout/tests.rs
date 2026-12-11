@@ -6,7 +6,7 @@ fn english_sidebar_localizes_titles_actions_and_empty_rows() {
     app.settings_state.translator = crate::i18n::Translator::new(crate::i18n::Locale::EnUs);
     let panel = Rect::new(48.0, 28.0, 320.0, 500.0);
     for (activity, title, action, row) in [
-        (Activity::Search, "Search", "Replace", "Open Folder to Search"),
+        (Activity::Search, "Search", "Refresh Search", "Open Folder to Search"),
         (Activity::Debug, "Debug", "Start", "Start Debugging…"),
         (Activity::Extensions, "Extensions", "Marketplace", "Browse Extension Marketplace…"),
     ] {
@@ -70,9 +70,9 @@ fn the_side_bar_of_the_search_has_a_box_for_the_replacement() {
     assert!(room > 40.0, "there are two boxes");
 
     let content = Rect::new(0.0, 28.0, 220.0, 600.0);
-    app.press_the_side_bar(Point { x: 24.0, y: content.origin.y + room - 14.0 }, content, &[]);
+    app.press_the_side_bar(Point { x: 32.0, y: content.origin.y + 50.0 }, content, &[]);
     assert_eq!(app.search_state.search.as_ref().unwrap().focus(), search::SearchFocus::Replace);
-    app.press_the_side_bar(Point { x: 24.0, y: content.origin.y + 14.0 }, content, &[]);
+    app.press_the_side_bar(Point { x: 50.0, y: content.origin.y + 14.0 }, content, &[]);
     app.search_state.search.as_mut().unwrap().type_text("needle");
     let rows = app.sidebar_rows(content);
     assert!(

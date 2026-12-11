@@ -12,8 +12,8 @@
 use std::{
     path::{Path, PathBuf},
     sync::{
-        mpsc::{channel, Receiver},
         Arc, Mutex,
+        mpsc::{Receiver, channel},
     },
 };
 
@@ -23,9 +23,9 @@ use mobius_workspace::search::{SearchHit, SearchIndex, SearchOptions, SearchResu
 use mobius_workspace::semantic::SemanticIndex;
 use winit::keyboard::{Key, NamedKey};
 
-use crate::rename::RenameBox;
-use crate::key_letter;
 use crate::gpu_gate::GpuGate;
+use crate::key_letter;
+use crate::rename::RenameBox;
 use crate::theme::Palette;
 
 /// The index of the files of the project, shared with the window.
@@ -500,11 +500,7 @@ impl SearchPanel {
 
     /// The keys the panel takes, said at the bottom of it.
     pub fn hint(&self) -> &'static str {
-        if self.replacing {
-            REPLACE_HINT
-        } else {
-            HINT
-        }
+        if self.replacing { REPLACE_HINT } else { HINT }
     }
 
     /// The text that is looked for.
@@ -594,6 +590,19 @@ impl SearchPanel {
         &self.hits
     }
 
+    /// Clears the visible answer without throwing away the project indexes or
+    /// the query. This mirrors VS Code's "Clear Search Results" action: the
+    /// same query can be run again without rebuilding the index.
+    pub fn clear_results(&mut self) {
+        self.all_hits.clear();
+        self.hits.clear();
+        self.selected = 0;
+        self.searched = false;
+        self.truncated = false;
+        self.search_error = None;
+        self.status = "按 Enter 搜索".to_owned();
+    }
+
     /// Which place is picked.
     pub fn selected(&self) -> usize {
         self.selected
@@ -646,15 +655,25 @@ impl SearchPanel {
 
     fn visible_hits(&self) -> Vec<usize> {
         let mut seen = std::collections::HashSet::new();
-        self.hits.iter().enumerate().filter_map(|(index, hit)| {
-            (!self.collapsed.contains(&hit.path) || seen.insert(&hit.path)).then_some(index)
-        }).collect()
+        self.hits
+            .iter()
+            .enumerate()
+            .filter_map(|(index, hit)| {
+                (!self.collapsed.contains(&hit.path) || seen.insert(&hit.path)).then_some(index)
+            })
+            .collect()
     }
 
     fn toggle_selected_file(&mut self) {
-        let Some(path) = self.selected_hit().map(|hit| hit.path.clone()) else { return; };
+        let Some(path) = self.selected_hit().map(|hit| hit.path.clone()) else {
+            return;
+        };
         if !self.collapsed.remove(&path) {
-            self.selected = self.hits.iter().position(|hit| hit.path == path).unwrap_or(self.selected);
+            self.selected = self
+                .hits
+                .iter()
+                .position(|hit| hit.path == path)
+                .unwrap_or(self.selected);
             self.collapsed.insert(path);
         }
     }
@@ -705,7 +724,8 @@ impl SearchPanel {
         }
         self.text_query = Some(query);
         if modified.is_none() {
-            self.next_reconcile = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
+            self.next_reconcile =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
         }
         std::thread::spawn(move || {
             let results = {
@@ -721,7 +741,10 @@ impl SearchPanel {
                     *shared = Some(SearchIndex::build_in(&roots));
                 } else if let Some(index) = shared.as_mut() {
                     // The files that did not change are not read again.
-                    if !modified.as_deref().is_some_and(|paths| index.refresh_modified(paths)) {
+                    if !modified
+                        .as_deref()
+                        .is_some_and(|paths| index.refresh_modified(paths))
+                    {
                         let changes = index.refresh();
                         changed = changes.read > 0 || changes.removed > 0;
                     }
@@ -750,12 +773,19 @@ impl SearchPanel {
             case_sensitive: self.case_sensitive,
             whole_word: self.whole_word,
             regex: self.regex,
-            path_filter: if self.show_path { self.path.text().trim().to_owned() } else { String::new() },
+            path_filter: if self.show_path {
+                self.path.text().trim().to_owned()
+            } else {
+                String::new()
+            },
             ..SearchOptions::default()
         }
     }
 
-    pub(crate) fn refresh_after_tree_change(&mut self, changes: &[mobius_workspace::dirwatch::TreeChange]) {
+    pub(crate) fn refresh_after_tree_change(
+        &mut self,
+        changes: &[mobius_workspace::dirwatch::TreeChange],
+    ) {
         if self.text_query.is_some() {
             self.refresh_pending.extend_from_slice(changes);
         }
@@ -839,7 +869,9 @@ impl SearchPanel {
     pub fn pump(&mut self) -> bool {
         if !self.running {
             let changes = std::mem::take(&mut self.refresh_pending);
-            let reconcile = self.next_reconcile.is_some_and(|at| std::time::Instant::now() >= at);
+            let reconcile = self
+                .next_reconcile
+                .is_some_and(|at| std::time::Instant::now() >= at);
             if (reconcile || !changes.is_empty())
                 && !self.semantic
                 && self.search_error.is_none()
@@ -851,10 +883,13 @@ impl SearchPanel {
                 let modified = if reconcile {
                     None
                 } else {
-                    changes.into_iter().map(|change| match change {
-                        TreeChange::Modified(path) => Some(path),
-                        _ => None,
-                    }).collect()
+                    changes
+                        .into_iter()
+                        .map(|change| match change {
+                            TreeChange::Modified(path) => Some(path),
+                            _ => None,
+                        })
+                        .collect()
                 };
                 return self.start_search_with(modified, true);
             }
@@ -879,7 +914,9 @@ impl SearchPanel {
         self.search_error = results.error;
         self.filter_the_hits();
         if let Some(selected) = selected {
-            self.selected = self.visible_hits().into_iter()
+            self.selected = self
+                .visible_hits()
+                .into_iter()
                 .find(|&index| self.hits[index] == selected)
                 .unwrap_or(0);
         }
@@ -919,7 +956,11 @@ impl SearchPanel {
             for hit in &self.hits {
                 files.insert(hit.path.as_path());
             }
-            format!("在 {} 个文件里找到 {} 处{rules}", files.len(), self.hits.len())
+            format!(
+                "在 {} 个文件里找到 {} 处{rules}",
+                files.len(),
+                self.hits.len()
+            )
         };
     }
 
@@ -953,7 +994,11 @@ impl SearchPanel {
                     self.look_again();
                 } else if letter.eq_ignore_ascii_case(&'p') {
                     self.show_path = !self.show_path;
-                    self.focus = if self.show_path { SearchFocus::Path } else { SearchFocus::Input };
+                    self.focus = if self.show_path {
+                        SearchFocus::Path
+                    } else {
+                        SearchFocus::Input
+                    };
                     if !self.show_path {
                         self.look_again();
                     }
@@ -961,7 +1006,11 @@ impl SearchPanel {
                     // The kinds of file are a filter on the places that were
                     // found: they are put on the list, not on the search.
                     self.show_type = !self.show_type;
-                    self.focus = if self.show_type { SearchFocus::Type } else { SearchFocus::Input };
+                    self.focus = if self.show_type {
+                        SearchFocus::Type
+                    } else {
+                        SearchFocus::Input
+                    };
                     self.filter_the_hits();
                 } else if letter.eq_ignore_ascii_case(&'s') {
                     // The search by meaning: the sentence in the box is
@@ -1142,41 +1191,50 @@ pub fn draw_background(scene: &mut FrameScene, viewport: Rect, theme: &Palette) 
 const SIDEBAR_FIELD_HEIGHT: f32 = 28.0;
 const SIDEBAR_FIELD_INSET: f32 = 8.0;
 const SIDEBAR_CONTROL_HEIGHT: f32 = 24.0;
-const SIDEBAR_CONTROLS: [Result<crate::icons::Icon, &str>; 6] = [
-    Ok(crate::icons::Icon::CaseSensitive),
-    Ok(crate::icons::Icon::WholeWord),
-    Ok(crate::icons::Icon::Regex),
-    Ok(crate::icons::Icon::Replace),
-    Err("路径"),
-    Err("类型"),
-];
+const SIDEBAR_DISCLOSURE_WIDTH: f32 = 18.0;
+const SIDEBAR_INLINE_CONTROL_WIDTH: f32 = 22.0;
+const SIDEBAR_AUXILIARY_CONTROLS: [&str; 3] = ["语义", "路径", "类型"];
 
 pub fn sidebar_boxes_height(panel: &SearchPanel) -> f32 {
     2.0 * SIDEBAR_FIELD_INSET
         + SIDEBAR_FIELD_HEIGHT * panel.sidebar_field_count() as f32
         + BOX_GAP * (panel.sidebar_field_count().saturating_sub(1)) as f32
-        + BOX_GAP + SIDEBAR_CONTROL_HEIGHT
+        + BOX_GAP
+        + SIDEBAR_CONTROL_HEIGHT
 }
 
 impl SearchPanel {
     pub fn press_sidebar_field(&mut self, area: Rect, point: Point) -> bool {
-        if area.contains(point)
-            && let Some(index) = sidebar_controls(area).iter().position(|bounds| bounds.contains(point))
-        {
-            if index == 3 {
-                self.replacing = !self.replacing;
-                self.focus = if self.replacing { SearchFocus::Replace } else { SearchFocus::Input };
+        if sidebar_disclosure(area).contains(point) {
+            self.replacing = !self.replacing;
+            self.focus = if self.replacing {
+                SearchFocus::Replace
             } else {
-                let key = ["c", "w", "r", "", "p", "t"][index];
-                self.handle_key(&Key::Character(key), None, false, true);
-            }
+                SearchFocus::Input
+            };
+            return true;
+        }
+        if let Some(index) = sidebar_inline_controls(area)
+            .iter()
+            .position(|bounds| bounds.contains(point))
+        {
+            self.handle_key(&Key::Character(["c", "w", "r"][index]), None, false, true);
+            return true;
+        }
+        if let Some(index) = sidebar_auxiliary_controls(self, area)
+            .iter()
+            .position(|bounds| bounds.contains(point))
+        {
+            self.handle_key(&Key::Character(["s", "p", "t"][index]), None, false, true);
             return true;
         }
         let focus = sidebar_fields(self, area)
             .into_iter()
             .find(|(_, _, bounds)| bounds.contains(point))
             .map(|(focus, _, _)| focus);
-        let Some(focus) = focus else { return false; };
+        let Some(focus) = focus else {
+            return false;
+        };
         self.focus = focus;
         true
     }
@@ -1187,20 +1245,47 @@ impl SearchPanel {
     }
 }
 
-fn sidebar_controls(area: Rect) -> [Rect; 6] {
-    let y = area.origin.y + SIDEBAR_FIELD_INSET + SIDEBAR_FIELD_HEIGHT + BOX_GAP;
-    let width = ((area.size.width - 2.0 * SIDEBAR_FIELD_INSET) / SIDEBAR_CONTROLS.len() as f32).max(1.0);
-    std::array::from_fn(|index| Rect::new(
-        area.origin.x + SIDEBAR_FIELD_INSET + index as f32 * width,
-        y,
-        (width - 2.0).max(1.0),
-        SIDEBAR_CONTROL_HEIGHT,
-    ))
+fn sidebar_disclosure(area: Rect) -> Rect {
+    Rect::new(
+        area.origin.x + SIDEBAR_FIELD_INSET,
+        area.origin.y + SIDEBAR_FIELD_INSET,
+        SIDEBAR_DISCLOSURE_WIDTH,
+        SIDEBAR_FIELD_HEIGHT,
+    )
+}
+
+fn sidebar_inline_controls(area: Rect) -> [Rect; 3] {
+    let right = area.max_x() - SIDEBAR_FIELD_INSET - 3.0;
+    std::array::from_fn(|index| {
+        Rect::new(
+            right - (3 - index) as f32 * SIDEBAR_INLINE_CONTROL_WIDTH,
+            area.origin.y + SIDEBAR_FIELD_INSET + 3.0,
+            SIDEBAR_INLINE_CONTROL_WIDTH,
+            SIDEBAR_CONTROL_HEIGHT - 2.0,
+        )
+    })
+}
+
+fn sidebar_auxiliary_controls(panel: &SearchPanel, area: Rect) -> [Rect; 3] {
+    let fields_height = SIDEBAR_FIELD_HEIGHT * panel.sidebar_field_count() as f32
+        + BOX_GAP * panel.sidebar_field_count().saturating_sub(1) as f32;
+    let y = area.origin.y + SIDEBAR_FIELD_INSET + fields_height + BOX_GAP;
+    let x = area.origin.x + SIDEBAR_FIELD_INSET + SIDEBAR_DISCLOSURE_WIDTH;
+    let available = (area.max_x() - SIDEBAR_FIELD_INSET - x).max(1.0);
+    let width = available / 3.0;
+    std::array::from_fn(|index| {
+        Rect::new(
+            x + index as f32 * width,
+            y,
+            width - 2.0,
+            SIDEBAR_CONTROL_HEIGHT,
+        )
+    })
 }
 
 fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &RenameBox, Rect)> {
-    let width = (area.size.width - 2.0 * SIDEBAR_FIELD_INSET).max(1.0);
-    let x = area.origin.x + SIDEBAR_FIELD_INSET;
+    let x = area.origin.x + SIDEBAR_FIELD_INSET + SIDEBAR_DISCLOSURE_WIDTH;
+    let width = (area.max_x() - SIDEBAR_FIELD_INSET - x).max(1.0);
     // The boxes that are there: the one the text is looked for in is always
     // there, the others are there when they are shown.
     let boxes = {
@@ -1220,8 +1305,9 @@ fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &RenameB
         .into_iter()
         .enumerate()
         .map(|(index, (focus, text))| {
-            let controls = if index == 0 { 0.0 } else { SIDEBAR_CONTROL_HEIGHT + BOX_GAP };
-            let y = area.origin.y + SIDEBAR_FIELD_INSET + index as f32 * (SIDEBAR_FIELD_HEIGHT + BOX_GAP) + controls;
+            let y = area.origin.y
+                + SIDEBAR_FIELD_INSET
+                + index as f32 * (SIDEBAR_FIELD_HEIGHT + BOX_GAP);
             (focus, text, Rect::new(x, y, width, SIDEBAR_FIELD_HEIGHT))
         })
         .collect()
@@ -1252,74 +1338,149 @@ pub fn draw_sidebar_boxes(
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
-    let Some(clip) = area.intersection(viewport) else { return; };
+    let Some(clip) = area.intersection(viewport) else {
+        return;
+    };
+    crate::icons::draw(
+        scene,
+        clip,
+        crate::icons::centered_rect(sidebar_disclosure(area), 16.0),
+        if panel.is_replacing() {
+            crate::icons::Icon::ChevronDown
+        } else {
+            crate::icons::Icon::ChevronRight
+        },
+        theme.window.input_foreground,
+    );
     for (focus, input, bounds) in sidebar_fields(panel, area) {
         let text = input.text();
         let focused = panel.focus() == focus;
-        let border = if focused { theme.window.focus_border } else { theme.window.input_border };
+        let border = if focused {
+            theme.window.focus_border
+        } else {
+            theme.window.input_border
+        };
         scene.push_quad(bounds, border, clip);
-        scene.push_quad(Rect::new(
-            bounds.origin.x + 1.0, bounds.origin.y + 1.0,
-            (bounds.size.width - 2.0).max(0.0), bounds.size.height - 2.0,
-        ), theme.window.input_background, clip);
-        let field = Rect::new(bounds.origin.x + 8.0, bounds.origin.y + 5.0,
-            (bounds.size.width - 16.0).max(0.0), 18.0);
-        let Some(field_clip) = field.intersection(clip) else { continue; };
+        scene.push_quad(
+            Rect::new(
+                bounds.origin.x + 1.0,
+                bounds.origin.y + 1.0,
+                (bounds.size.width - 2.0).max(0.0),
+                bounds.size.height - 2.0,
+            ),
+            theme.window.input_background,
+            clip,
+        );
+        let inline_room = if focus == SearchFocus::Input {
+            3.0 * SIDEBAR_INLINE_CONTROL_WIDTH + 4.0
+        } else {
+            0.0
+        };
+        let field = Rect::new(
+            bounds.origin.x + 8.0,
+            bounds.origin.y + 5.0,
+            (bounds.size.width - 16.0 - inline_room).max(0.0),
+            18.0,
+        );
+        let Some(field_clip) = field.intersection(clip) else {
+            continue;
+        };
         let placeholder = placeholder_of(focus);
         let metrics = measurer.measure(text, 13.0);
-        let layout = mobius_ui::single_line::SingleLineLayout::new(&metrics, input.caret(), field.size.width);
+        let layout = mobius_ui::single_line::SingleLineLayout::new(
+            &metrics,
+            input.caret(),
+            field.size.width,
+        );
         scene.push_text(
             if text.is_empty() { placeholder } else { text },
-            Rect::new(field.origin.x + layout.text_x, field.origin.y, layout.text_width, 18.0),
+            Rect::new(
+                field.origin.x + layout.text_x,
+                field.origin.y,
+                layout.text_width,
+                18.0,
+            ),
             TextStyle {
                 clip: field_clip,
-                color: if text.is_empty() { theme.window.input_placeholder_foreground } else { theme.window.input_foreground },
+                color: if text.is_empty() {
+                    theme.window.input_placeholder_foreground
+                } else {
+                    theme.window.input_foreground
+                },
                 font_size: 13.0,
                 line_height: 18.0,
                 family: TextFamily::SansSerif,
             },
         );
         if focused {
-            scene.push_quad(Rect::new(field.origin.x + layout.caret_x, field.origin.y, 1.0, 18.0),
-                theme.window.editor_cursor_foreground, field_clip);
-        }
-    }
-    let active = [
-        panel.is_case_sensitive(), panel.is_whole_word(), panel.is_regex(),
-        panel.is_replacing(), panel.show_path, panel.show_type,
-    ];
-    for ((label, bounds), active) in SIDEBAR_CONTROLS.into_iter()
-        .zip(sidebar_controls(area)).zip(active)
-    {
-        let Some(button_clip) = bounds.intersection(clip) else { continue; };
-        let background = if active { theme.window.focus_border } else { theme.window.input_border };
-        scene.push_quad(bounds, background, button_clip);
-        if !active {
             scene.push_quad(
-                Rect::new(bounds.origin.x + 1.0, bounds.origin.y + 1.0,
-                    (bounds.size.width - 2.0).max(0.0), bounds.size.height - 2.0),
-                theme.window.input_background, button_clip,
+                Rect::new(field.origin.x + layout.caret_x, field.origin.y, 1.0, 18.0),
+                theme.window.editor_cursor_foreground,
+                field_clip,
             );
         }
-        let label = match label {
-            Ok(icon) => {
-                crate::icons::draw(scene, button_clip, crate::icons::centered_rect(bounds, 16.0),
-                    icon, theme.window.input_foreground);
-                continue;
-            }
-            Err(label) => label,
+    }
+    let inline = [
+        (crate::icons::Icon::CaseSensitive, panel.is_case_sensitive()),
+        (crate::icons::Icon::WholeWord, panel.is_whole_word()),
+        (crate::icons::Icon::Regex, panel.is_regex()),
+    ];
+    for ((icon, active), bounds) in inline.into_iter().zip(sidebar_inline_controls(area)) {
+        let Some(button_clip) = bounds.intersection(clip) else {
+            continue;
         };
+        if active {
+            scene.push_quad(
+                bounds,
+                theme.window.list_active_selection_background,
+                button_clip,
+            );
+        }
+        crate::icons::draw(
+            scene,
+            button_clip,
+            crate::icons::centered_rect(bounds, 16.0),
+            icon,
+            if active {
+                theme.window.list_foreground
+            } else {
+                theme.window.input_foreground
+            },
+        );
+    }
+    let auxiliary_active = [panel.is_semantic(), panel.show_path, panel.show_type];
+    for ((label, active), bounds) in SIDEBAR_AUXILIARY_CONTROLS
+        .into_iter()
+        .zip(auxiliary_active)
+        .zip(sidebar_auxiliary_controls(panel, area))
+    {
+        let Some(button_clip) = bounds.intersection(clip) else {
+            continue;
+        };
+        if active {
+            scene.push_quad(
+                bounds,
+                theme.window.list_active_selection_background,
+                button_clip,
+            );
+        }
         let width = measurer.measure(label, 12.0).width;
-        scene.push_text(label, Rect::new(
-            bounds.origin.x + ((bounds.size.width - width) / 2.0).max(0.0),
-            bounds.origin.y + 3.0, width + 2.0, 18.0,
-        ), TextStyle {
-            clip: button_clip,
-            color: theme.window.input_foreground,
-            font_size: 12.0,
-            line_height: 18.0,
-            family: TextFamily::SansSerif,
-        });
+        scene.push_text(
+            label,
+            Rect::new(
+                bounds.origin.x + ((bounds.size.width - width) / 2.0).max(0.0),
+                bounds.origin.y + 3.0,
+                width + 2.0,
+                18.0,
+            ),
+            TextStyle {
+                clip: button_clip,
+                color: theme.window.input_foreground,
+                font_size: 12.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
     }
 }
 
@@ -1478,7 +1639,11 @@ fn draw_toggle(
         viewport,
         crate::icons::centered_rect(place, 16.0),
         icon,
-        if on { theme.window.list_foreground } else { theme.window.text_faint },
+        if on {
+            theme.window.list_foreground
+        } else {
+            theme.window.text_faint
+        },
     );
 }
 
@@ -1643,7 +1808,10 @@ fn draw_the_places(
     let first = if shown == 0 {
         0
     } else {
-        visible.iter().position(|index| *index == panel.selected()).unwrap_or(0)
+        visible
+            .iter()
+            .position(|index| *index == panel.selected())
+            .unwrap_or(0)
             .saturating_sub(shown - 1)
             .min(visible.len() - 1)
     };
@@ -1662,16 +1830,28 @@ fn draw_the_places(
         // Where the place is.
         let place_inset = if collapsed {
             crate::icons::draw(
-                scene, viewport, Rect::new(list.origin.x, y, 14.0, ROW_HEIGHT),
-                crate::icons::Icon::ChevronRight, theme.window.text_soft,
+                scene,
+                viewport,
+                Rect::new(list.origin.x, y, 14.0, ROW_HEIGHT),
+                crate::icons::Icon::ChevronRight,
+                theme.window.text_soft,
             );
             16.0
         } else {
             0.0
         };
         scene.push_text(
-            if collapsed { hit.path.display().to_string() } else { panel.place_of(hit) },
-            Rect::new(list.origin.x + place_inset, y + 1.0, PLACE_WIDTH - place_inset, 20.0),
+            if collapsed {
+                hit.path.display().to_string()
+            } else {
+                panel.place_of(hit)
+            },
+            Rect::new(
+                list.origin.x + place_inset,
+                y + 1.0,
+                PLACE_WIDTH - place_inset,
+                20.0,
+            ),
             TextStyle {
                 clip: viewport,
                 color: theme.window.text_soft,
@@ -1683,7 +1863,14 @@ fn draw_the_places(
         // The text of the line the place is on.
         scene.push_text(
             if collapsed {
-                format!("{} 条结果已折叠", panel.hits().iter().filter(|other| other.path == hit.path).count())
+                format!(
+                    "{} 条结果已折叠",
+                    panel
+                        .hits()
+                        .iter()
+                        .filter(|other| other.path == hit.path)
+                        .count()
+                )
             } else {
                 hit.text.clone()
             },
@@ -1839,8 +2026,8 @@ mod tests {
 
     #[test]
     fn the_boxes_of_the_search_are_drawn_at_the_top_of_the_side_bar() {
-        use mobius_render::TextShaper;
         use crate::editor_view::ShaperMeasurer;
+        use mobius_render::TextShaper;
 
         let mut panel = SearchPanel::with_replace(vec![PathBuf::from("C:\\project")], "needle");
         // The replacement is written in the second box.
@@ -1859,20 +2046,25 @@ mod tests {
 
         // The ground of the box of the text is at the top of the side bar.
         assert!(
-            scene.quads
-                .iter()
-                .any(|quad| quad.bounds.origin.y == area.origin.y + SIDEBAR_FIELD_INSET
-                    && quad.bounds.size.height == SIDEBAR_FIELD_HEIGHT),
+            scene.quads.iter().any(|quad| quad.bounds.origin.y
+                == area.origin.y + SIDEBAR_FIELD_INSET
+                && quad.bounds.size.height == SIDEBAR_FIELD_HEIGHT),
             "the field is inset from the top of the side bar"
         );
         // The text that is looked for, and the text that replaces it, are
         // both written down.
         assert!(
-            scene.glyph_runs.iter().any(|run| run.text.contains("needle")),
+            scene
+                .glyph_runs
+                .iter()
+                .any(|run| run.text.contains("needle")),
             "the text that is looked for is written in the box"
         );
         assert!(
-            scene.glyph_runs.iter().any(|run| run.text.contains("other")),
+            scene
+                .glyph_runs
+                .iter()
+                .any(|run| run.text.contains("other")),
             "the text that replaces it is written in the other box"
         );
     }
@@ -1898,7 +2090,11 @@ mod tests {
 
         panel.handle_key(&character("p"), Some("p"), false, false);
         assert_eq!(panel.replacement(), "p");
-        assert_eq!(panel.needle(), "needle", "the text that is looked for is not touched");
+        assert_eq!(
+            panel.needle(),
+            "needle",
+            "the text that is looked for is not touched"
+        );
     }
 
     #[test]
@@ -1973,7 +2169,11 @@ mod tests {
     #[test]
     fn the_search_finds_the_text_and_says_so() {
         let root = scratch("search-panel-finds-the-text");
-        fs::write(root.join("notes.txt"), "the first line\nthe needle is here\n").unwrap();
+        fs::write(
+            root.join("notes.txt"),
+            "the first line\nthe needle is here\n",
+        )
+        .unwrap();
 
         let mut panel = SearchPanel::new(vec![root.clone()], "needle");
         panel.start_search();
@@ -2011,7 +2211,9 @@ mod tests {
 
         fs::remove_file(root.join("b.txt")).unwrap();
         fs::write(root.join("d.txt"), "needle").unwrap();
-        panel.refresh_after_tree_change(&[mobius_workspace::dirwatch::TreeChange::Appeared(root.join("d.txt"))]);
+        panel.refresh_after_tree_change(&[mobius_workspace::dirwatch::TreeChange::Appeared(
+            root.join("d.txt"),
+        )]);
         assert!(panel.pump());
         assert_eq!(panel.selected_hit().unwrap().path, root.join("c.txt"));
         wait_for_the_search(&mut panel);
@@ -2135,11 +2337,17 @@ mod tests {
 
         assert_eq!(panel.hits().len(), 2, "both roots are searched");
         assert!(
-            panel.hits().iter().any(|hit| hit.path == first.join("a.txt")),
+            panel
+                .hits()
+                .iter()
+                .any(|hit| hit.path == first.join("a.txt")),
             "the first root is searched"
         );
         assert!(
-            panel.hits().iter().any(|hit| hit.path == second.join("b.txt")),
+            panel
+                .hits()
+                .iter()
+                .any(|hit| hit.path == second.join("b.txt")),
             "the second root is searched"
         );
     }
@@ -2343,7 +2551,11 @@ mod tests {
 
         panel.handle_key(&character("t"), None, false, true);
         panel.type_text("rs,md");
-        assert_eq!(panel.hits().len(), 2, "the Rust file and the Markdown file are left");
+        assert_eq!(
+            panel.hits().len(),
+            2,
+            "the Rust file and the Markdown file are left"
+        );
     }
 
     #[test]
@@ -2376,14 +2588,20 @@ mod tests {
             end_line: None,
             score: None,
         };
-        assert!(keeps_the_kind("", &hit), "no kind is asked for, every file is kept");
-        assert!(!keeps_the_kind("rs", &hit), "a file without an ending is not a Rust file");
+        assert!(
+            keeps_the_kind("", &hit),
+            "no kind is asked for, every file is kept"
+        );
+        assert!(
+            !keeps_the_kind("rs", &hit),
+            "a file without an ending is not a Rust file"
+        );
     }
 
     #[test]
     fn the_box_of_the_kinds_of_file_is_in_the_side_bar() {
-        use mobius_render::TextShaper;
         use crate::editor_view::ShaperMeasurer;
+        use mobius_render::TextShaper;
 
         let mut panel = SearchPanel::new(vec![PathBuf::from("C:\\project")], "needle");
         panel.handle_key(&character("t"), None, false, true);
@@ -2412,15 +2630,45 @@ mod tests {
     fn empty_sidebar_search_exposes_clickable_match_and_replace_controls() {
         let mut panel = SearchPanel::new(Vec::new(), "");
         let area = Rect::new(48.0, 58.0, 220.0, 600.0);
-        let controls = sidebar_controls(area);
-        for index in [0, 1, 2, 3, 4, 5] {
-            let origin = controls[index].origin;
-            assert!(panel.press_sidebar_field(area, Point { x: origin.x + 1.0, y: origin.y + 1.0 }));
+        for bounds in sidebar_inline_controls(area) {
+            let origin = bounds.origin;
+            assert!(panel.press_sidebar_field(
+                area,
+                Point {
+                    x: origin.x + 1.0,
+                    y: origin.y + 1.0
+                }
+            ));
+        }
+        let origin = sidebar_disclosure(area).origin;
+        assert!(panel.press_sidebar_field(
+            area,
+            Point {
+                x: origin.x + 1.0,
+                y: origin.y + 1.0
+            }
+        ));
+        for index in 0..3 {
+            let bounds = sidebar_auxiliary_controls(&panel, area)[index];
+            let origin = bounds.origin;
+            assert!(panel.press_sidebar_field(
+                area,
+                Point {
+                    x: origin.x + 1.0,
+                    y: origin.y + 1.0
+                }
+            ));
         }
         assert!(panel.is_case_sensitive() && panel.is_whole_word() && panel.is_regex());
-        assert!(panel.is_replacing() && panel.show_path && panel.show_type);
-        let origin = controls[3].origin;
-        assert!(panel.press_sidebar_field(area, Point { x: origin.x + 1.0, y: origin.y + 1.0 }));
+        assert!(panel.is_replacing() && panel.is_semantic() && panel.show_path && panel.show_type);
+        let origin = sidebar_disclosure(area).origin;
+        assert!(panel.press_sidebar_field(
+            area,
+            Point {
+                x: origin.x + 1.0,
+                y: origin.y + 1.0
+            }
+        ));
         assert!(!panel.is_replacing());
     }
 
@@ -2431,9 +2679,10 @@ mod tests {
 
         let area = Rect::new(48.0, 58.0, 220.0, 600.0);
         // The second box is the one of the kinds of file.
+        let bounds = sidebar_fields(&panel, area)[1].2;
         let point = Point {
-            x: 60.0,
-            y: sidebar_fields(&panel, area)[1].2.origin.y + 4.0,
+            x: bounds.origin.x + 4.0,
+            y: bounds.origin.y + 4.0,
         };
         assert!(panel.press_sidebar_field(area, point));
         assert_eq!(panel.focus(), SearchFocus::Type);

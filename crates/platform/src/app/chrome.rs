@@ -8,12 +8,7 @@ impl NativeApplication {
     /// The area the messages float over: everything above the status bar.
     pub(crate) fn the_area_of_the_messages(&self, size: Size) -> Rect {
         let layout = self.window_layout(size);
-        Rect::new(
-            0.0,
-            0.0,
-            size.width,
-            layout.status_bar.origin.y.max(0.0),
-        )
+        Rect::new(0.0, 0.0, size.width, layout.status_bar.origin.y.max(0.0))
     }
 
     /// The buttons of the title bar of the side bar.
@@ -26,8 +21,14 @@ impl NativeApplication {
         match &self.layout_state.sidebar.section {
             Section::Builtin(Activity::Files) if self.explorer_state.tree.is_none() => Vec::new(),
             Section::Builtin(Activity::Files) => vec![
-                sidebar::TitleAction { title: "新文件".to_owned(), command: "explorer.newFile".to_owned() },
-                sidebar::TitleAction { title: "新文件夹".to_owned(), command: "explorer.newFolder".to_owned() },
+                sidebar::TitleAction {
+                    title: "新文件".to_owned(),
+                    command: "explorer.newFile".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "新文件夹".to_owned(),
+                    command: "explorer.newFolder".to_owned(),
+                },
                 sidebar::TitleAction {
                     title: "刷新".to_owned(),
                     command: "explorer.refresh".to_owned(),
@@ -36,14 +37,34 @@ impl NativeApplication {
                     title: "全部折叠".to_owned(),
                     command: "explorer.collapseAll".to_owned(),
                 },
-                sidebar::TitleAction { title: "重命名".to_owned(), command: "explorer.rename".to_owned() },
-                sidebar::TitleAction { title: "删除".to_owned(), command: "explorer.delete".to_owned() },
+                sidebar::TitleAction {
+                    title: "重命名".to_owned(),
+                    command: "explorer.rename".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: "删除".to_owned(),
+                    command: "explorer.delete".to_owned(),
+                },
             ],
-            Section::Builtin(Activity::Search) => vec![sidebar::TitleAction {
-                title: translator.t("panel.sidebar.replace").to_owned(),
-                command: "search.replaceInFiles".to_owned(),
-            }],
-            Section::Builtin(Activity::SourceControl) if self.git_state.source_control.is_none() => Vec::new(),
+            Section::Builtin(Activity::Search) => vec![
+                sidebar::TitleAction {
+                    title: translator.t("panel.sidebar.refresh_search").to_owned(),
+                    command: "search.refresh".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: translator.t("panel.sidebar.clear_search").to_owned(),
+                    command: "search.clearResults".to_owned(),
+                },
+                sidebar::TitleAction {
+                    title: translator.t("panel.sidebar.collapse_search").to_owned(),
+                    command: "search.collapseAll".to_owned(),
+                },
+            ],
+            Section::Builtin(Activity::SourceControl)
+                if self.git_state.source_control.is_none() =>
+            {
+                Vec::new()
+            }
             Section::Builtin(Activity::SourceControl) => vec![
                 sidebar::TitleAction {
                     title: "刷新".to_owned(),
@@ -94,7 +115,9 @@ impl NativeApplication {
                     command: "extension.reload".to_owned(),
                 },
             ],
-            Section::View { id, .. } => self.extensions_state.extension_menu_buttons
+            Section::View { id, .. } => self
+                .extensions_state
+                .extension_menu_buttons
                 .iter()
                 .filter(|button| &button.view == id)
                 .map(|button| sidebar::TitleAction {
@@ -123,7 +146,8 @@ impl NativeApplication {
     pub(crate) fn status_line(&self) -> String {
         let mut status = match self.panes[front_tab(&self.groups)].document.as_ref() {
             Some(document) => {
-                let dirty = if document.is_dirty(&self.panes[front_tab(&self.groups)].editor.text()) {
+                let dirty = if document.is_dirty(&self.panes[front_tab(&self.groups)].editor.text())
+                {
                     " ●"
                 } else {
                     ""
@@ -134,8 +158,14 @@ impl NativeApplication {
         };
         // What the language server found wrong is counted, so that the user
         // knows there is something to look at.
-        if self.panes[front_tab(&self.groups)].errors > 0 || self.panes[front_tab(&self.groups)].warnings > 0 {
-            status.push_str(&format!("  ·  ✕ {}  ⚠ {}", self.panes[front_tab(&self.groups)].errors, self.panes[front_tab(&self.groups)].warnings));
+        if self.panes[front_tab(&self.groups)].errors > 0
+            || self.panes[front_tab(&self.groups)].warnings > 0
+        {
+            status.push_str(&format!(
+                "  ·  ✕ {}  ⚠ {}",
+                self.panes[front_tab(&self.groups)].errors,
+                self.panes[front_tab(&self.groups)].warnings
+            ));
         }
         // A file that is too big is not coloured, and the user is told why:
         // a document that quietly loses its colours looks broken.
@@ -166,11 +196,15 @@ impl NativeApplication {
     pub(crate) fn badges(&self) -> Badges {
         Badges {
             search: self.search_state.search_hits.len(),
-            source_control: self.git_state.source_control
+            source_control: self
+                .git_state
+                .source_control
                 .as_ref()
                 .map(|status| status.entries.len())
                 .unwrap_or(0),
-            debug: self.debug_state.breakpoints
+            debug: self
+                .debug_state
+                .breakpoints
                 .all()
                 .iter()
                 .map(|(_, lines)| lines.len())
@@ -228,10 +262,13 @@ impl NativeApplication {
             if !left.is_empty() {
                 left.push_str("  ");
             }
-            left.push_str(&translator.t_with("status.workspace", &[
-                ("name", &workspace.name),
-                ("count", &workspace.roots.len().to_string()),
-            ]));
+            left.push_str(&translator.t_with(
+                "status.workspace",
+                &[
+                    ("name", &workspace.name),
+                    ("count", &workspace.roots.len().to_string()),
+                ],
+            ));
         }
         if pane.degraded {
             if !left.is_empty() {
@@ -254,10 +291,10 @@ impl NativeApplication {
         // The right says where the caret is, what the file is, how it is
         // written and how big the text is — in that order, the way VS Code
         // reads.
-        let mut right = translator.t_with("status.cursor_position", &[
-            ("line", &line.to_string()),
-            ("column", &column.to_string()),
-        ]);
+        let mut right = translator.t_with(
+            "status.cursor_position",
+            &[("line", &line.to_string()), ("column", &column.to_string())],
+        );
         right.push_str("  ");
         right.push_str(&self.language_of_the_open_file());
         // The encoding of the file is said out loud: a file that is not
@@ -277,10 +314,13 @@ impl NativeApplication {
                 workspace_settings::Source::Workspace => "settings.scope.workspace",
             };
             right.push_str("  ");
-            right.push_str(&translator.t_with("status.scoped_zoom", &[
-                ("zoom", &self.settings_state.zoom.label()),
-                ("scope", translator.t(scope)),
-            ]));
+            right.push_str(&translator.t_with(
+                "status.scoped_zoom",
+                &[
+                    ("zoom", &self.settings_state.zoom.label()),
+                    ("scope", translator.t(scope)),
+                ],
+            ));
         } else {
             right.push_str(&format!("  {}", self.settings_state.zoom.label()));
         }
@@ -298,7 +338,8 @@ impl NativeApplication {
         }
         StatusBar {
             left,
-            problems: (pane.errors > 0 || pane.warnings > 0).then_some((pane.errors, pane.warnings)),
+            problems: (pane.errors > 0 || pane.warnings > 0)
+                .then_some((pane.errors, pane.warnings)),
             middle,
             right,
             // The bell of the messages stands at the far right of the bar:
@@ -368,16 +409,23 @@ impl NativeApplication {
         match tree {
             Some(tree) => {
                 let list = mobius_ui::list::ListViewport::new(
-                    tree.nodes().len(), panel.size.height, sidebar::ROW_HEIGHT,
+                    tree.nodes().len(),
+                    panel.size.height,
+                    sidebar::ROW_HEIGHT,
                 );
                 let mut rows = sidebar::tree_rows(
-&tree.nodes()[list.visible(self.explorer_state.explorer_scroll)],
-panel,
-&self.explorer_state.badges,
-);
+                    &tree.nodes()[list.visible(self.explorer_state.explorer_scroll)],
+                    panel,
+                    &self.explorer_state.badges,
+                );
                 for row in &mut rows {
-                    if let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) = &row.action
-                        && self.explorer_state.explorer_selection.iter().any(|picked| picked == path)
+                    if let SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) =
+                        &row.action
+                        && self
+                            .explorer_state
+                            .explorer_selection
+                            .iter()
+                            .any(|picked| picked == path)
                     {
                         row.selected = true;
                     }
@@ -387,23 +435,45 @@ panel,
                 self.rows_with_the_name_being_typed(rows, panel)
             }
             None => {
-                let mut open = sidebar::Row::text(self.settings_state.translator.t("panel.explorer.open_folder"), "");
+                let mut open = sidebar::Row::text(
+                    self.settings_state
+                        .translator
+                        .t("panel.explorer.open_folder"),
+                    "",
+                );
                 open.action = SideBarAction::RunCommand("workspace.openFolder".to_owned());
-                let mut clone = sidebar::Row::text(self.settings_state.translator.t("command.git.clone"), "");
+                let mut clone =
+                    sidebar::Row::text(self.settings_state.translator.t("command.git.clone"), "");
                 clone.action = SideBarAction::RunCommand("git.clone".to_owned());
                 let translator = &self.settings_state.translator;
                 let mut remote = sidebar::Row::text(translator.t("command.git.openRemote"), "");
                 remote.action = SideBarAction::RunCommand("git.openRemote".to_owned());
                 let mut rows = vec![
-                    (sidebar::Row::text(translator.t("panel.explorer.no_folder"), ""), 24.0, 12.0),
-                    (sidebar::Row::text(translator.t("panel.explorer.open_prompt"), ""), 38.0, 4.0),
+                    (
+                        sidebar::Row::text(translator.t("panel.explorer.no_folder"), ""),
+                        24.0,
+                        12.0,
+                    ),
+                    (
+                        sidebar::Row::text(translator.t("panel.explorer.open_prompt"), ""),
+                        38.0,
+                        4.0,
+                    ),
                     (open, 28.0, 12.0),
-                    (sidebar::Row::text(translator.t("panel.explorer.clone_prompt"), ""), 38.0, 4.0),
+                    (
+                        sidebar::Row::text(translator.t("panel.explorer.clone_prompt"), ""),
+                        38.0,
+                        4.0,
+                    ),
                     (clone, 28.0, 12.0),
                     (remote, 28.0, 12.0),
                 ];
                 if !self.session_state.recent_projects.is_empty() {
-                    rows.push((sidebar::Row::text(translator.t("panel.explorer.recent"), ""), 24.0, 4.0));
+                    rows.push((
+                        sidebar::Row::text(translator.t("panel.explorer.recent"), ""),
+                        24.0,
+                        4.0,
+                    ));
                 }
                 for path in &self.session_state.recent_projects {
                     let mut row = sidebar::Row::text(path.display().to_string(), "");
@@ -448,7 +518,12 @@ panel,
             None => panel,
         };
         let mut rows = Vec::new();
-        if let Some(search) = self.search_state.search.as_ref().filter(|search| !search.needle().is_empty()) {
+        if let Some(search) = self
+            .search_state
+            .search
+            .as_ref()
+            .filter(|search| !search.needle().is_empty())
+        {
             rows.push(sidebar::Row {
                 title: format!("搜索：{}", search.needle()),
                 detail: search.status().to_owned(),
@@ -468,16 +543,19 @@ panel,
             }
         }
         if self.search_state.search.is_none() && self.search_state.search_hits.is_empty() {
-            return sidebar::list_rows(panel, vec![sidebar::Row {
-                title: translator.t("panel.sidebar.search_project").to_owned(),
-                detail: translator.t("panel.sidebar.search_hint").to_owned(),
-                depth: 0,
-                directory: false,
-                expanded: false,
-                action: SideBarAction::RunCommand("search.findInFiles".to_owned()),
-                selected: false,
-                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
-            }]);
+            return sidebar::list_rows(
+                panel,
+                vec![sidebar::Row {
+                    title: translator.t("panel.sidebar.search_project").to_owned(),
+                    detail: translator.t("panel.sidebar.search_hint").to_owned(),
+                    depth: 0,
+                    directory: false,
+                    expanded: false,
+                    action: SideBarAction::RunCommand("search.findInFiles".to_owned()),
+                    selected: false,
+                    rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                }],
+            );
         }
         let mut groups = std::collections::BTreeMap::<&Path, Vec<_>>::new();
         for hit in &self.search_state.search_hits {
@@ -486,14 +564,18 @@ panel,
         for (path, hits) in groups {
             let collapsed = self.search_state.collapsed_search_files.contains(path);
             let mut header = sidebar::Row::text(
-                path.file_name().and_then(|name| name.to_str()).unwrap_or("?"),
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("?"),
                 hits.len().to_string(),
             );
             header.directory = true;
             header.expanded = !collapsed;
             header.action = SideBarAction::ToggleSearchGroup(path.to_path_buf());
             rows.push(header);
-            if collapsed { continue; }
+            if collapsed {
+                continue;
+            }
             rows.extend(hits.into_iter().map(|hit| sidebar::Row {
                 title: hit.text.trim().to_owned(),
                 detail: where_the_place_is(hit),
@@ -523,9 +605,10 @@ panel,
             row
         };
         match self.git_state.source_control.as_ref() {
-            Some(status) if status.entries.is_empty() => sidebar::list_rows(panel, vec![
-                sidebar::Row::text(translator.t("panel.git.no_changes"), ""),
-            ]),
+            Some(status) if status.entries.is_empty() => sidebar::list_rows(
+                panel,
+                vec![sidebar::Row::text(translator.t("panel.git.no_changes"), "")],
+            ),
             Some(status) => {
                 let root = self.the_repository_of_the_open_file();
                 let mut rows = Vec::new();
@@ -574,17 +657,21 @@ panel,
                 }
                 sidebar::list_rows(panel, rows)
             }
-            None if self.git_state.panel_load.is_some() => sidebar::list_rows(panel, vec![
-                sidebar::Row::text(translator.t("panel.git.loading"), ""),
-            ]),
-            None if self.the_repository_of_the_open_file().is_some() => sidebar::list_rows(panel, vec![
-                command("panel.git.load", "git.refreshSidebar"),
-            ]),
-            None => sidebar::list_rows(panel, vec![
-                sidebar::Row::text(translator.t("panel.git.no_repository"), ""),
-                command("command.workspace.openFolder", "workspace.openFolder"),
-                command("command.git.clone", "git.clone"),
-            ]),
+            None if self.git_state.panel_load.is_some() => sidebar::list_rows(
+                panel,
+                vec![sidebar::Row::text(translator.t("panel.git.loading"), "")],
+            ),
+            None if self.the_repository_of_the_open_file().is_some() => {
+                sidebar::list_rows(panel, vec![command("panel.git.load", "git.refreshSidebar")])
+            }
+            None => sidebar::list_rows(
+                panel,
+                vec![
+                    sidebar::Row::text(translator.t("panel.git.no_repository"), ""),
+                    command("command.workspace.openFolder", "workspace.openFolder"),
+                    command("command.git.clone", "git.clone"),
+                ],
+            ),
         }
     }
 
@@ -594,10 +681,16 @@ panel,
     /// the stack of the calls and the breakpoints are all rows of the panel.
     pub(crate) fn rows_of_the_debugger(&self, panel: Rect) -> Vec<SideBarRow> {
         let mut rows = vec![sidebar::Row {
-            title: self.debug_state.debug
+            title: self
+                .debug_state
+                .debug
                 .as_ref()
                 .map(|debug| debug.state.text())
-                .unwrap_or_else(|| self.settings_state.translator.t("panel.sidebar.debug_empty"))
+                .unwrap_or_else(|| {
+                    self.settings_state
+                        .translator
+                        .t("panel.sidebar.debug_empty")
+                })
                 .to_owned(),
             detail: "F5".to_owned(),
             depth: 0,
@@ -609,7 +702,10 @@ panel,
         }];
         if let Some(debug) = self.debug_state.debug.as_ref() {
             if !debug.variables.is_empty() {
-                rows.push(sidebar::Row::text("变量", debug.variables.len().to_string()));
+                rows.push(sidebar::Row::text(
+                    "变量",
+                    debug.variables.len().to_string(),
+                ));
                 rows.extend(debug.variables.iter().map(|variable| sidebar::Row {
                     title: variable.name.clone(),
                     detail: match variable.type_.as_deref() {
@@ -626,22 +722,26 @@ panel,
             }
             if !debug.frames.is_empty() {
                 rows.push(sidebar::Row::text("调用栈", debug.frames.len().to_string()));
-                rows.extend(debug.frames.iter().enumerate().map(|(index, frame)| {
-                    sidebar::Row {
-                        title: frame.name.clone(),
-                        detail: if index == debug.selected_frame {
-                            format!("● {}", frame.line())
-                        } else {
-                            frame.line()
-                        },
-                        depth: 1,
-                        directory: false,
-                        expanded: false,
-                        action: SideBarAction::SelectDebugFrame(index),
-                        selected: false,
-                        rect: Rect::new(0.0, 0.0, 0.0, 0.0),
-                    }
-                }));
+                rows.extend(
+                    debug
+                        .frames
+                        .iter()
+                        .enumerate()
+                        .map(|(index, frame)| sidebar::Row {
+                            title: frame.name.clone(),
+                            detail: if index == debug.selected_frame {
+                                format!("● {}", frame.line())
+                            } else {
+                                frame.line()
+                            },
+                            depth: 1,
+                            directory: false,
+                            expanded: false,
+                            action: SideBarAction::SelectDebugFrame(index),
+                            selected: false,
+                            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                        }),
+                );
             }
             // The exceptions the program is to stop on: the
             // adapter says which ones it can catch, and the person
@@ -654,11 +754,7 @@ panel,
                 for filter in &debug.exception_breaks.filters {
                     let on = debug.exception_breaks.is_on(&filter.filter);
                     rows.push(sidebar::Row {
-                        title: format!(
-                            "{} {}",
-                            if on { "☑" } else { "☐" },
-                            filter.label
-                        ),
+                        title: format!("{} {}", if on { "☑" } else { "☐" }, filter.label),
                         detail: filter.filter.clone(),
                         depth: 1,
                         directory: false,
@@ -731,10 +827,17 @@ panel,
                 // has, how many times the program has stopped at it,
                 // and which time it stops there.
                 let mut detail = Vec::new();
-                if self.debug_state.breakpoints.condition_of(&uri, line).is_some() {
+                if self
+                    .debug_state
+                    .breakpoints
+                    .condition_of(&uri, line)
+                    .is_some()
+                {
                     detail.push("有条件".to_owned());
                 }
-                if let Some(hit_condition) = self.debug_state.breakpoints.hit_condition_of(&uri, line) {
+                if let Some(hit_condition) =
+                    self.debug_state.breakpoints.hit_condition_of(&uri, line)
+                {
                     detail.push(format!("第 {hit_condition} 次才停"));
                 }
                 // A breakpoint with a message is a log point: the
@@ -774,7 +877,8 @@ panel,
         if self.extensions_state.extensions.is_empty() {
             let detail = match self.extensions_state.extension_errors.first() {
                 Some(error) => error.clone(),
-                None => translator.t("panel.sidebar.extension_folder")
+                None => translator
+                    .t("panel.sidebar.extension_folder")
                     .replace("{path}", &self.extension_folder_hint()),
             };
             let mut install = sidebar::Row::text(translator.t("command.extension.install"), "");
@@ -784,16 +888,24 @@ panel,
                 vec![market, install, sidebar::Row::text(detail, "")],
             );
         }
-        let mut rows: Vec<sidebar::Row> = self.extensions_state.extensions
+        let mut rows: Vec<sidebar::Row> = self
+            .extensions_state
+            .extensions
             .iter()
             .map(|installed| {
                 // An extension that brings views says so: the person
                 // has to be able to find the view of the extension.
-                let views = self.extensions_state.extension_views
+                let views = self
+                    .extensions_state
+                    .extension_views
                     .iter()
                     .filter(|view| view.extension_id == installed.manifest.id())
                     .count();
-                let state = if installed.enabled { "开着" } else { "停用" };
+                let state = if installed.enabled {
+                    "开着"
+                } else {
+                    "停用"
+                };
                 let detail = if views > 0 {
                     format!("{} · {state} · {views} 个视图", installed.manifest.version)
                 } else {
@@ -815,13 +927,14 @@ panel,
         sidebar::list_rows(panel, rows)
     }
 
-
     pub(crate) fn problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
         sidebar::list_rows(panel, self.diagnostic_rows())
     }
 
     pub(crate) fn document_preview_area(&self, size: Size) -> Option<Rect> {
         self.language_state.document_preview.as_ref()?;
-        self.window_layout(size).column(self.groups.active()).map(preview_area)
+        self.window_layout(size)
+            .column(self.groups.active())
+            .map(preview_area)
     }
 }

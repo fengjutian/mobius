@@ -1,5 +1,8 @@
 {
   "panel.sidebar.replace": "替换",
+  "panel.sidebar.refresh_search": "刷新搜索",
+  "panel.sidebar.clear_search": "清除搜索结果",
+  "panel.sidebar.collapse_search": "折叠全部结果",
   "panel.sidebar.start": "开始",
   "panel.sidebar.stop": "停止",
   "panel.sidebar.console": "控制台",

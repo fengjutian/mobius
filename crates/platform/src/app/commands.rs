@@ -24,9 +24,10 @@ impl NativeApplication {
     ///
     /// The editor tells the registry what is true right now; the registry
     /// says which commands that lets it run.
-    pub(crate) fn command_context(&self) -> CommandContext {        let pane = &self.panes[front_tab(&self.groups)];
-        let has_name_at_caret = rename::word_at_caret(pane.editor.buffer(), pane.editor.caret().0)
-            .is_some();
+    pub(crate) fn command_context(&self) -> CommandContext {
+        let pane = &self.panes[front_tab(&self.groups)];
+        let has_name_at_caret =
+            rename::word_at_caret(pane.editor.buffer(), pane.editor.caret().0).is_some();
         let has_repository = self.the_repository_of_the_open_file().is_some();
         CommandContext {
             has_file: pane.document.is_some(),
@@ -72,7 +73,10 @@ impl NativeApplication {
         keys.set_bool("explorerViewletFocus", self.explorer_state.explorer_focus);
         keys.set_bool("sidebarFocus", self.explorer_state.explorer_focus);
         keys.set_bool("viewFocus", self.explorer_state.explorer_focus);
-        keys.set_bool("explorerHasSelection", !self.explorer_state.explorer_selection.is_empty());
+        keys.set_bool(
+            "explorerHasSelection",
+            !self.explorer_state.explorer_selection.is_empty(),
+        );
 
         // The state of the editor.
         keys.set_bool("hasFile", pane.document.is_some());
@@ -106,10 +110,16 @@ impl NativeApplication {
         );
         keys.set_bool(
             "editorIsDirty",
-            self.tabs_state.tabs.tab(pane.tab).is_some_and(|tab| tab.dirty),
+            self.tabs_state
+                .tabs
+                .tab(pane.tab)
+                .is_some_and(|tab| tab.dirty),
         );
         // The list of the server is on screen, or a snippet is being filled in.
-        keys.set_bool("editorSuggestWidgetVisible", self.language_state.completion.is_some());
+        keys.set_bool(
+            "editorSuggestWidgetVisible",
+            self.language_state.completion.is_some(),
+        );
         keys.set_bool("inSnippetMode", self.language_state.snippet.is_some());
         // The keys the editor has of its own: the Tab key indents, the Alt
         // key adds a cursor, and there is no selection of columns.
@@ -129,7 +139,10 @@ impl NativeApplication {
                 keys.set_text("resourceBasename", &name.to_string_lossy());
             }
             if let Some(extension) = path.extension() {
-                keys.set_text("resourceExtname", &format!(".{}", extension.to_string_lossy()));
+                keys.set_text(
+                    "resourceExtname",
+                    &format!(".{}", extension.to_string_lossy()),
+                );
             }
             if let Some(folder) = path.parent() {
                 keys.set_text("resourceDirname", &folder.to_string_lossy());
@@ -144,10 +157,7 @@ impl NativeApplication {
         // The workspace: how many folders it names.
         keys.set_bool("hasWorkspace", self.session_state.open_workspace.is_some());
         if let Some(workspace) = self.session_state.open_workspace.as_ref() {
-            keys.set_text(
-                "workspaceFolderCount",
-                &workspace.roots.len().to_string(),
-            );
+            keys.set_text("workspaceFolderCount", &workspace.roots.len().to_string());
         }
 
         // The file is in a repository: the changes of it can be shown.
@@ -160,7 +170,10 @@ impl NativeApplication {
         keys.set_bool("isWindows", cfg!(target_os = "windows"));
         keys.set_bool("isLinux", cfg!(target_os = "linux"));
         keys.set_bool("isMac", cfg!(target_os = "macos"));
-        keys.set_bool("terminalHasBeenCreated", !self.tasks_state.terminals.is_empty());
+        keys.set_bool(
+            "terminalHasBeenCreated",
+            !self.tasks_state.terminals.is_empty(),
+        );
         keys
     }
 
@@ -218,18 +231,20 @@ impl NativeApplication {
         let context = self.command_context();
         let keys = self.command_context_keys(&context);
         if !self.commands.is_enabled_with(id, &context, &keys) {
-            self.status = Some(match self.commands.get(id).map(|command| command.when.clone()) {
-                Some(When::HasFile) => "没有打开的文件，这条命令用不了".to_owned(),
-                Some(When::HasNameAtCaret) => "光标处没有名字，这条命令用不了".to_owned(),
-                Some(When::HasRepository) => "这个文件不在仓库里，这条命令用不了".to_owned(),
-                Some(When::HasWorkspace) => "还没有工作区，先打开一个工作区文件".to_owned(),
-                Some(When::ExplorerFocus) => "先把键盘交给资源管理器".to_owned(),
-                Some(When::EditorTextFocus) => "先把键盘交给文本，这条命令用不了".to_owned(),
-                Some(When::Clause(clause)) => {
-                    format!("条件「{}」现在不成立，这条命令用不了", clause.text())
-                }
-                _ => format!("命令 {id} 现在用不了"),
-            });
+            self.status = Some(
+                match self.commands.get(id).map(|command| command.when.clone()) {
+                    Some(When::HasFile) => "没有打开的文件，这条命令用不了".to_owned(),
+                    Some(When::HasNameAtCaret) => "光标处没有名字，这条命令用不了".to_owned(),
+                    Some(When::HasRepository) => "这个文件不在仓库里，这条命令用不了".to_owned(),
+                    Some(When::HasWorkspace) => "还没有工作区，先打开一个工作区文件".to_owned(),
+                    Some(When::ExplorerFocus) => "先把键盘交给资源管理器".to_owned(),
+                    Some(When::EditorTextFocus) => "先把键盘交给文本，这条命令用不了".to_owned(),
+                    Some(When::Clause(clause)) => {
+                        format!("条件「{}」现在不成立，这条命令用不了", clause.text())
+                    }
+                    _ => format!("命令 {id} 现在用不了"),
+                },
+            );
             return false;
         }
         self.run_the_command(id)
@@ -301,7 +316,9 @@ impl NativeApplication {
                     self.layout_state.sidebar.hide();
                     self.status = Some("侧边栏收起来了".to_owned());
                 } else {
-                    self.layout_state.sidebar.show(self.layout_state.sidebar.section.clone());
+                    self.layout_state
+                        .sidebar
+                        .show(self.layout_state.sidebar.section.clone());
                     self.status = Some("侧边栏打开了".to_owned());
                 }
                 self.save_session();
@@ -375,7 +392,11 @@ impl NativeApplication {
             "view.fullscreen" => {
                 self.layout_state.fullscreen = !self.layout_state.fullscreen;
                 if let Some(window) = &self.window {
-                    window.set_fullscreen(self.layout_state.fullscreen.then_some(Fullscreen::Borderless(None)));
+                    window.set_fullscreen(
+                        self.layout_state
+                            .fullscreen
+                            .then_some(Fullscreen::Borderless(None)),
+                    );
                 }
                 self.save_session();
             }
@@ -437,17 +458,40 @@ impl NativeApplication {
     /// in the files.
     fn run_a_command_of_the_text(&mut self, id: &str) -> bool {
         let pane = &self.panes[front_tab(&self.groups)];
-        if pane.read_only && pane.document.is_none()
-            && matches!(id,
-                "editor.format" | "editor.cut" | "editor.paste" | "editor.undo" | "editor.redo"
-                | "editor.indent" | "editor.outdent" | "editor.toggleComment" | "editor.toggleBlockComment"
-                | "editor.moveLineUp" | "editor.moveLineDown" | "editor.copyLineUp" | "editor.copyLineDown"
-                | "editor.joinLines" | "editor.sortLines" | "editor.deleteLines"
-                | "editor.insertLineAbove" | "editor.insertLineBelow"
-                | "editor.rename" | "editor.quickFix" | "editor.refactor" | "editor.codeAction"
+        if pane.read_only
+            && pane.document.is_none()
+            && matches!(
+                id,
+                "editor.format"
+                    | "editor.cut"
+                    | "editor.paste"
+                    | "editor.undo"
+                    | "editor.redo"
+                    | "editor.indent"
+                    | "editor.outdent"
+                    | "editor.toggleComment"
+                    | "editor.toggleBlockComment"
+                    | "editor.moveLineUp"
+                    | "editor.moveLineDown"
+                    | "editor.copyLineUp"
+                    | "editor.copyLineDown"
+                    | "editor.joinLines"
+                    | "editor.sortLines"
+                    | "editor.deleteLines"
+                    | "editor.insertLineAbove"
+                    | "editor.insertLineBelow"
+                    | "editor.rename"
+                    | "editor.quickFix"
+                    | "editor.refactor"
+                    | "editor.codeAction"
             )
         {
-            self.status = Some(self.settings_state.translator.t("git.remote.read_only").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("git.remote.read_only")
+                    .to_owned(),
+            );
             return true;
         }
         match id {
@@ -507,9 +551,8 @@ impl NativeApplication {
                 }
                 let pane = &self.panes[front_tab(&self.groups)];
                 let path = pane.document.as_ref().map(|document| document.path());
-                self.language_state.document_preview = path.and_then(|path| {
-                    document_preview::Preview::open(path, || pane.editor.text())
-                });
+                self.language_state.document_preview = path
+                    .and_then(|path| document_preview::Preview::open(path, || pane.editor.text()));
                 if self.language_state.document_preview.is_none() {
                     self.note("文档预览支持 JSON、YAML 和 Markdown");
                 }
@@ -518,8 +561,12 @@ impl NativeApplication {
             "editor.rename" => self.open_rename_box(),
             "editor.codeAction" => self.request_code_action(),
             "editor.gotoDefinition" => self.request_navigation(NavigationRequest::Definition),
-            "editor.gotoTypeDefinition" => self.request_navigation(NavigationRequest::TypeDefinition),
-            "editor.gotoImplementation" => self.request_navigation(NavigationRequest::Implementation),
+            "editor.gotoTypeDefinition" => {
+                self.request_navigation(NavigationRequest::TypeDefinition)
+            }
+            "editor.gotoImplementation" => {
+                self.request_navigation(NavigationRequest::Implementation)
+            }
             "editor.findReferences" => self.request_navigation(NavigationRequest::References),
             "editor.showOutline" => self.request_the_outline(),
             "workbench.showAccessibilityView" => self.show_the_accessibility_view(),
@@ -561,6 +608,9 @@ impl NativeApplication {
             "editor.toggleFold" => self.toggle_the_region_at_the_caret(),
             "search.findInFiles" => self.open_search_panel(false),
             "search.replaceInFiles" => self.open_search_panel(true),
+            "search.refresh" => self.refresh_search_results(),
+            "search.clearResults" => self.clear_search_results(),
+            "search.collapseAll" => self.collapse_all_search_results(),
             _ => return false,
         }
         true
@@ -636,7 +686,10 @@ impl NativeApplication {
             "extension.reload" => {
                 self.reload_the_extensions();
                 let count = self.extensions_state.extensions.len();
-                self.status = Some(format!("扩展重载了：{count} 个{}", self.extension_host_note()));
+                self.status = Some(format!(
+                    "扩展重载了：{count} 个{}",
+                    self.extension_host_note()
+                ));
             }
             "agent.startTurn" => self.focus_agent_input(),
             "agent.showHistory" => self.show_the_agent_history(),
@@ -651,7 +704,11 @@ impl NativeApplication {
     /// had, Ctrl+Shift+U, belongs to the panel of the output now, the way it
     /// does in VS Code. While it is open it takes every key: a command that is
     /// typed into the document is not a command.
-    pub(crate) fn handle_command_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_command_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut box_) = self.panels_state.command_box.take() else {
             // The box is not open: the command route opens it.
             return false;
