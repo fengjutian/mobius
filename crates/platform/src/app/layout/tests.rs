@@ -2680,10 +2680,15 @@ fn tool_sections_put_their_primary_actions_in_the_title_bar() {
             .any(|action| action.command == "git.refreshSidebar")
     );
 
+    // The debugger has no buttons before a session starts: a program that is
+    // not running has nothing to stop, and the way to start one is on the
+    // empty state of the panel. The test says so, so that a button added here
+    // later has to be a decision and not an accident.
     app.layout_state.sidebar.section = Section::Builtin(Activity::Debug);
-    let debug = app.the_actions_of_the_title_bar();
-    assert!(debug.iter().any(|action| action.command == "debug.start"));
-    assert!(debug.iter().any(|action| action.command == "debug.stop"));
+    assert!(
+        app.the_actions_of_the_title_bar().is_empty(),
+        "the debugger asks for a session before it offers a button"
+    );
 
     app.layout_state.sidebar.section = Section::Builtin(Activity::Extensions);
     let extensions = app.the_actions_of_the_title_bar();

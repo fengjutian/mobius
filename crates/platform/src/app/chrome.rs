@@ -672,27 +672,18 @@ impl NativeApplication {
     /// the stack of the calls and the breakpoints are all rows of the panel.
     pub(crate) fn rows_of_the_debugger(&self, panel: Rect) -> Vec<SideBarRow> {
         let translator = &self.settings_state.translator;
-        let Some(debug) = self.debug_state.debug.as_ref() else {
-            let mut run = sidebar::Row::text(translator.t("panel.activity.debug"), "");
-            run.action = SideBarAction::RunCommand("debug.start".to_owned());
-            return sidebar::empty_state_rows(panel, [
-                (sidebar::Row::text(translator.t("panel.sidebar.debug_run"), ""), 24.0, 10.0),
-                (sidebar::Row::text(translator.t("panel.sidebar.debug_intro"), ""), 38.0, 8.0),
-                (run, 26.0, 12.0),
-                (sidebar::Row::text(translator.t("panel.sidebar.debug_setup"), ""), 72.0, 0.0),
-            ]);
-        };
-        let mut rows = vec![sidebar::Row {
-            title: debug.state.text().to_owned(),
-            detail: "F5".to_owned(),
-            depth: 0,
-            directory: false,
-            expanded: false,
-            action: SideBarAction::RunCommand("debug.start".to_owned()),
-            selected: false,
-            rect: Rect::new(0.0, 0.0, 0.0, 0.0),
-        }];
+        let mut rows = Vec::new();
         if let Some(debug) = self.debug_state.debug.as_ref() {
+            rows.push(sidebar::Row {
+                title: debug.state.text().to_owned(),
+                detail: "F5".to_owned(),
+                depth: 0,
+                directory: false,
+                expanded: false,
+                action: SideBarAction::RunCommand("debug.start".to_owned()),
+                selected: false,
+                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+            });
             if !debug.variables.is_empty() {
                 rows.push(sidebar::Row::text(
                     "变量",
@@ -809,51 +800,81 @@ impl NativeApplication {
                 });
             }
         }
-        if let Some(uri) = self.uri_of_the_open_file() {
-            let lines = self.debug_state.breakpoints.lines_of(&uri);
-            if !lines.is_empty() {
-                rows.push(sidebar::Row::text("断点", lines.len().to_string()));
-            }
-            for line in lines {
-                // What is said about the breakpoint: the condition it
-                // has, how many times the program has stopped at it,
-                // and which time it stops there.
-                let mut detail = Vec::new();
-                if self
-                    .debug_state
-                    .breakpoints
-                    .condition_of(&uri, line)
-                    .is_some()
-                {
-                    detail.push("有条件".to_owned());
-                }
-                if let Some(hit_condition) =
-                    self.debug_state.breakpoints.hit_condition_of(&uri, line)
-                {
-                    detail.push(format!("第 {hit_condition} 次才停"));
-                }
-                // A breakpoint with a message is a log point: the
-                // program does not stop there, the message is
-                // written down.
-                if let Some(message) = self.debug_state.breakpoints.log_message_of(&uri, line) {
-                    detail.push(format!("记「{message}」"));
-                }
-                if let Some(count) = self.debug_state.breakpoints.hit_count_of(&uri, line) {
-                    detail.push(format!("命中 {count} 次"));
-                }
-                rows.push(sidebar::Row {
-                    title: format!("第 {line} 行"),
-                    detail: detail.join(" · "),
-                    depth: 0,
-                    directory: false,
-                    expanded: false,
-                    action: SideBarAction::ToggleBreakpoint(line),
-                    selected: false,
-                    rect: Rect::new(0.0, 0.0, 0.0, 0.0),
-                });
-            }
+        rows.extend(self.rows_of_the_breakpoints());
+        if rows.is_empty() {
+            let mut run = sidebar::Row::text(translator.t("panel.activity.debug"), "");
+            run.action = SideBarAction::RunCommand("debug.start".to_owned());
+            return sidebar::empty_state_rows(panel, [
+                (sidebar::Row::text(translator.t("panel.sidebar.debug_run"), ""), 24.0, 10.0),
+                (sidebar::Row::text(translator.t("panel.sidebar.debug_intro"), ""), 38.0, 8.0),
+                (run, 26.0, 12.0),
+                (sidebar::Row::text(translator.t("panel.sidebar.debug_setup"), ""), 72.0, 0.0),
+            ]);
+        }
+        if self.debug_state.debug.is_none() {
+            // A breakpoint belongs to the person and not to the session that is
+            // running: the list above is there before the program starts, so
+            // the way to start it has to be there too.
+            let mut run = sidebar::Row::text(translator.t("panel.sidebar.debug_run"), "F5");
+            run.action = SideBarAction::RunCommand("debug.start".to_owned());
+            rows.push(run);
         }
         sidebar::list_rows(panel, rows)
+    }
+
+    /// The breakpoints of the file that is in front.
+    ///
+    /// A breakpoint is the person's, not the session's: the rows are here
+    /// before a program runs, the way VS Code lists them, so that a breakpoint
+    /// that was set yesterday can be read and taken away today.
+    fn rows_of_the_breakpoints(&self) -> Vec<SideBarRow> {
+        let mut rows = Vec::new();
+        let Some(uri) = self.uri_of_the_open_file() else {
+            return rows;
+        };
+        let lines = self.debug_state.breakpoints.lines_of(&uri);
+        if !lines.is_empty() {
+            rows.push(sidebar::Row::text("断点", lines.len().to_string()));
+        }
+        for line in lines {
+            // What is said about the breakpoint: the condition it
+            // has, how many times the program has stopped at it,
+            // and which time it stops there.
+            let mut detail = Vec::new();
+            if self
+                .debug_state
+                .breakpoints
+                .condition_of(&uri, line)
+                .is_some()
+            {
+                detail.push("有条件".to_owned());
+            }
+            if let Some(hit_condition) =
+                self.debug_state.breakpoints.hit_condition_of(&uri, line)
+            {
+                detail.push(format!("第 {hit_condition} 次才停"));
+            }
+            // A breakpoint with a message is a log point: the
+            // program does not stop there, the message is
+            // written down.
+            if let Some(message) = self.debug_state.breakpoints.log_message_of(&uri, line) {
+                detail.push(format!("记「{message}」"));
+            }
+            if let Some(count) = self.debug_state.breakpoints.hit_count_of(&uri, line) {
+                detail.push(format!("命中 {count} 次"));
+            }
+            rows.push(sidebar::Row {
+                title: format!("第 {line} 行"),
+                detail: detail.join(" · "),
+                depth: 0,
+                directory: false,
+                expanded: false,
+                action: SideBarAction::ToggleBreakpoint(line),
+                selected: false,
+                rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+            });
+        }
+        rows
     }
 
     /// The rows of the extensions.
