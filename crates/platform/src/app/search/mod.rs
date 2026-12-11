@@ -407,11 +407,11 @@ impl NativeApplication {
             && self.search_state.search.as_ref().is_some_and(|panel| {
                 panel.focus() != search::SearchFocus::Results
             })
-            && self.search_state.search_caret_epoch.elapsed().as_millis() % 1000 < 500
+            && self.caret_blink_epoch.elapsed().as_millis() % 1000 < 500
     }
 
     pub(crate) fn open_search_panel(&mut self, replacing: bool) {
-        self.search_state.search_caret_epoch = std::time::Instant::now();
+        self.caret_blink_epoch = std::time::Instant::now();
         let roots = self.the_roots_to_search();
         self.layout_state
             .sidebar

@@ -148,6 +148,7 @@ pub(crate) struct Chrome<'a> {
     /// The panel that finds text in the files, when it is open.
     pub(crate) search: Option<&'a SearchPanel>,
     pub(crate) search_caret_visible: bool,
+    pub(crate) editor_carets_hidden: bool,
     /// The panel that lists the symbols of the project, when it is open.
     pub(crate) symbol_panel: Option<&'a SymbolPanel>,
     /// The Ctrl+P file picker.
@@ -284,6 +285,7 @@ pub(crate) fn push_the_text_of_a_column(
     preedit: &str,
     git_marks: Option<&std::collections::BTreeMap<usize, git::LineChange>>,
     ghost: Option<&str>,
+    hide_carets: bool,
     measurer: &mut RendererMeasurer,
     theme: &theme::Palette,
 ) {
@@ -376,6 +378,7 @@ pub(crate) fn push_the_text_of_a_column(
         preedit,
         body,
         BodyOverlay {
+            hide_carets,
             find: overlay,
             highlights: highlights.as_slice(),
             marks: marks.as_slice(),
@@ -875,6 +878,7 @@ fn push_the_text_of_the_columns(
                 } else {
                     None
                 },
+                index == active_column && chrome.editor_carets_hidden,
                 &mut measurer,
                 theme,
             );

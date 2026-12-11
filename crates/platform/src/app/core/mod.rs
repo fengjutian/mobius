@@ -219,6 +219,8 @@ impl NativeApplication {
             clicks: Clicks::default(),
             wheel_remainder: 0.0,
             window_focused: true,
+            caret_blink_epoch: std::time::Instant::now(),
+            editor_carets_hidden: false,
             pinned_paths: Default::default(),
             find: None,
             panes: preparation.panes,
@@ -1068,7 +1070,6 @@ mod states {
         ) -> SearchState {
             SearchState {
                 search: None,
-                search_caret_epoch: std::time::Instant::now(),
                 search_caret_drawn: false,
                 search_needle: String::new(),
                 search_hits: Vec::new(),

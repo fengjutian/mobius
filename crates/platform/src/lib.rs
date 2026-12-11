@@ -897,7 +897,6 @@ pub struct DebugSessionState {
 pub struct SearchState {
     /// The panel that finds text in the files of the project, when it is open.
     search: Option<SearchPanel>,
-    search_caret_epoch: std::time::Instant,
     search_caret_drawn: bool,
     /// The text that was in the box the last time.
     ///
@@ -1727,6 +1726,8 @@ pub struct NativeApplication {
     clicks: Clicks,
     wheel_remainder: f32,
     window_focused: bool,
+    caret_blink_epoch: std::time::Instant,
+    editor_carets_hidden: bool,
     pinned_paths: std::collections::HashSet<PathBuf>,
     /// The find bar, when it is open.
     find: Option<FindBar>,

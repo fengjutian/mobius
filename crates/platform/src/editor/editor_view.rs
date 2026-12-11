@@ -90,6 +90,8 @@ pub struct FindOverlay<'a> {
 
 /// Everything that is drawn on top of the text of the body.
 pub struct BodyOverlay<'a> {
+    /// Whether the insertion carets are in the hidden phase of the blink.
+    pub hide_carets: bool,
     /// What the find bar leaves on the body.
     pub find: FindOverlay<'a>,
     /// The highlights of the syntax, in the order of the text.
@@ -652,7 +654,9 @@ impl EditorView {
 
         self.push_ghost(scene, editor, &overlay, body, clip, theme);
 
-        self.push_carets(scene, editor, body, clip, line_height, theme);
+        if !overlay.hide_carets {
+            self.push_carets(scene, editor, body, clip, line_height, theme);
+        }
 
         self.push_folded(scene, body, clip, line_height, theme);
     }
@@ -1430,6 +1434,7 @@ mod tests {
     /// The overlay of a body that has nothing on it.
     fn no_overlay(highlights: &[Highlight]) -> BodyOverlay<'_> {
         BodyOverlay {
+            hide_carets: false,
             find: FindOverlay {
                 bar: None,
                 matches: &[],
@@ -1814,6 +1819,7 @@ mod tests {
             "",
             Rect::new(0.0, 0.0, 1000.0, 200.0),
             BodyOverlay {
+                hide_carets: false,
                 find: FindOverlay {
                     bar: None,
                     matches: &[],

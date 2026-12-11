@@ -1391,6 +1391,7 @@ fn the_string_of_the_file_is_drawn_in_the_colour_of_a_string() {
         "",
         Rect::new(0.0, 0.0, 1000.0, 200.0),
         BodyOverlay {
+            hide_carets: false,
             find: FindOverlay {
                 bar: None,
                 matches: &[],
