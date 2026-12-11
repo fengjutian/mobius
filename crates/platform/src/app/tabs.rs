@@ -171,7 +171,8 @@ impl NativeApplication {
         let pane_us = pane_started.elapsed().as_micros() as u64;
         let activation_started = std::time::Instant::now();
         self.show_tree_of(path);
-        self.activate_tab(index);
+        // The final save below includes the preview tab changes as well.
+        self.activate_tab_without_saving(index);
         // The branch of the repository the file belongs to is read again:
         // the file may be in another repository than the one before it.
         if let Some(root) = git::repository_root(path) {
@@ -183,7 +184,7 @@ impl NativeApplication {
             self.tabs_state.preview_tabs.insert(tab);
             if let Some(previous) = previous {
                 if !self.panes[previous].is_dirty() {
-                    self.close_tab(previous);
+                    self.close_tab_without_saving(previous);
                 } else {
                     self.tabs_state.preview_tabs.remove(&self.panes[previous].tab);
                 }
@@ -210,8 +211,14 @@ impl NativeApplication {
 
     /// Brings a tab to the front.
     pub(crate) fn activate_tab(&mut self, index: usize) {
+        if self.activate_tab_without_saving(index) {
+            self.save_session();
+        }
+    }
+
+    fn activate_tab_without_saving(&mut self, index: usize) -> bool {
         if index >= self.panes.len() {
-            return;
+            return false;
         }
         // The tab is the one that is being used now, whether it came to the
         // front or it was in front already: the list of the files that were
@@ -222,7 +229,7 @@ impl NativeApplication {
             && self.groups.front() == Some(index)
             && self.tabs_state.tabs.active_index() == Some(index)
         {
-            return;
+            return false;
         }
         // The tab belongs to a column: it comes to the front there, and that
         // column becomes the one that has the keyboard.
@@ -234,7 +241,7 @@ impl NativeApplication {
         // The change waiting for the user is the one about the file that is
         // now in front.
         self.note_new_diff();
-        self.save_session();
+        true
     }
 
     /// 记住刚刚用的是哪一个标签页。
@@ -649,8 +656,14 @@ impl NativeApplication {
 
     /// Closes a tab.
     pub(crate) fn close_tab(&mut self, index: usize) {
+        if self.close_tab_without_saving(index) {
+            self.save_session();
+        }
+    }
+
+    fn close_tab_without_saving(&mut self, index: usize) -> bool {
         if index >= self.panes.len() {
-            return;
+            return false;
         }
         let tab = self.tabs_state.tabs.tabs()[index].id;
         self.tabs_state.pinned_tabs.remove(&tab);
@@ -689,14 +702,13 @@ impl NativeApplication {
             self.panes.push(EditorPane::scratch(tab, None));
             self.groups = Groups::new();
             self.groups.add(0);
-            self.save_session();
-            return;
+            return true;
         }
         // The tab in front of the active column is the one that is on screen.
         if let Some(front) = self.groups.front() {
             self.tabs_state.tabs.activate_index(front);
         }
-        self.save_session();
+        true
     }
 
     /// Closes the tab with the given id, wherever it is.
