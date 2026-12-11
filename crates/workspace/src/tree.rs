@@ -597,7 +597,12 @@ impl FileForest {
             // One folder: its files are shown directly, without a row for the
             // folder itself.
             if let Some(tree) = self.trees.first() {
-                self.visible.extend(tree.nodes().iter().cloned());
+                self.visible.extend(tree.nodes().iter().cloned().map(|mut node| {
+                    // The root row is hidden, so its children start at the
+                    // left edge of the visible hierarchy.
+                    node.depth = node.depth.saturating_sub(1);
+                    node
+                }));
             }
             return;
         }
