@@ -2398,48 +2398,6 @@ fn validate_explorer_name(name: &str) -> Result<(), String> {
     }
 }
 
-fn copy_explorer_entry(source: &Path, target: &Path) -> std::io::Result<()> {
-    let mut created = Vec::new();
-    let result = copy_explorer_tree(source, target, &mut created);
-    if result.is_err() {
-        for (path, directory) in created.into_iter().rev() {
-            if directory {
-                let _ = std::fs::remove_dir(&path);
-            } else {
-                let _ = std::fs::remove_file(&path);
-            }
-        }
-    }
-    result
-}
-
-fn copy_explorer_tree(source: &Path, target: &Path, created: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
-    let metadata = source.symlink_metadata()?;
-    let mut link = metadata.is_symlink();
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        link |= metadata.file_attributes() & 0x400 != 0;
-    }
-    if link {
-        return Err(std::io::Error::other("不复制符号链接"));
-    }
-    if metadata.is_dir() {
-        std::fs::create_dir(target)?;
-        created.push((target.to_path_buf(), true));
-        for entry in std::fs::read_dir(source)? {
-            let entry = entry?;
-            copy_explorer_tree(&entry.path(), &target.join(entry.file_name()), created)?;
-        }
-    } else {
-        let mut input = std::fs::File::open(source)?;
-        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(target)?;
-        created.push((target.to_path_buf(), false));
-        std::io::copy(&mut input, &mut output)?;
-    }
-    Ok(())
-}
-
 #[cfg(windows)]
 fn read_windows_clipboard() -> Result<String, String> {
     use std::os::windows::process::CommandExt;

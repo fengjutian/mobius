@@ -1229,7 +1229,9 @@ impl NativeApplication {
                 if affected.iter().any(|(_, _, dirty)| *dirty) {
                     return Err(translator.t("explorer.unsaved_move").to_owned());
                 }
-                std::fs::rename(source, &target).map_err(|error| error.to_string())?;                let relocated_pins: Vec<_> = self.pinned_paths.iter().filter_map(|path| {
+                files::rename(source, &target)
+                    .map_err(|error| self.the_words_of_a_file_error("explorer.operation_failed", &error))?;
+                let relocated_pins: Vec<_> = self.pinned_paths.iter().filter_map(|path| {
                     let relative = path.strip_prefix(source).ok()?;
                     let relocated = if relative.as_os_str().is_empty() { target.clone() } else { target.join(relative) };
                     Some((path.clone(), relocated))
@@ -1243,7 +1245,8 @@ impl NativeApplication {
                     self.open_file(&path);
                 }
             } else {
-                copy_explorer_entry(source, &target).map_err(|error| error.to_string())?;
+                files::copy(source, &target)
+                    .map_err(|error| self.the_words_of_a_file_error("explorer.operation_failed", &error))?;
             }
             Ok(target)
         })();
@@ -1257,8 +1260,33 @@ impl NativeApplication {
                 true
             }
             Err(error) => {
-                self.status = Some(self.settings_state.translator.t_with("explorer.operation_failed", &[("error", &error.to_string())]));
+                // The closure says what happened in the words of the window, so
+                // the words are the message: wrapping them again would put
+                // "operation failed" in front of a sentence that already says
+                // which operation failed.
+                self.status = Some(error);
                 false
+            }
+        }
+    }
+
+    /// What to say when the disk would not make or move what was asked for.
+    ///
+    /// The workspace says what went wrong; the window says it in the language
+    /// the person reads. A name that is taken has a sentence of its own,
+    /// because it is the one answer that can be tried again with another name.
+    fn the_words_of_a_file_error(&self, fallback: &str, error: &files::FsError) -> String {
+        let translator = &self.settings_state.translator;
+        match error {
+            files::FsError::AlreadyExists { path } => translator.t_with(
+                "explorer.target_exists",
+                &[("path", &path.display().to_string())],
+            ),
+            // The link is refused before anything is written, so the sentence
+            // is the one the editor has always used for it.
+            files::FsError::Link { .. } => "不复制符号链接".to_owned(),
+            files::FsError::Io(_) => {
+                translator.t_with(fallback, &[("error", &error.to_string())])
             }
         }
     }
@@ -1409,21 +1437,22 @@ impl NativeApplication {
             ExplorerEdit::NewFile(parent) => {
                 validate_explorer_name(trimmed)?;
                 let path = parent.join(trimmed);
-                std::fs::OpenOptions::new().write(true).create_new(true).open(&path)
-                    .map_err(|error| self.settings_state.translator.t_with("explorer.create_file_failed", &[("error", &error.to_string())]))?;
+                files::create_file(&path)
+                    .map_err(|error| self.the_words_of_a_file_error("explorer.create_file_failed", &error))?;
                 Some(path)
             }
             ExplorerEdit::NewFolder(parent) => {
                 validate_explorer_name(trimmed)?;
                 let path = parent.join(trimmed);
-                std::fs::create_dir(&path).map_err(|error| self.settings_state.translator.t_with("explorer.create_folder_failed", &[("error", &error.to_string())]))?;
+                files::create_dir(&path)
+                    .map_err(|error| self.the_words_of_a_file_error("explorer.create_folder_failed", &error))?;
                 Some(path)
             }
             ExplorerEdit::Rename(path) => {
                 validate_explorer_name(trimmed)?;
                 let target = path.parent().ok_or("找不到目标所在文件夹")?.join(trimmed);
-                if target.exists() { return Err(format!("{} 已经存在", target.display())); }
-                std::fs::rename(&path, &target).map_err(|error| self.settings_state.translator.t_with("explorer.rename_failed", &[("error", &error.to_string())]))?;
+                files::rename(&path, &target)
+                    .map_err(|error| self.the_words_of_a_file_error("explorer.rename_failed", &error))?;
                 Some(target)
             }
             ExplorerEdit::Delete(_) => {
