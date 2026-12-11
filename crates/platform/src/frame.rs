@@ -3129,6 +3129,23 @@ pub(crate) fn agent_composer_bounds(panel: Rect) -> (Rect, Rect) {
     (input, send)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum AgentHeaderAction {
+    Close,
+    Settings,
+    History,
+    Stop,
+}
+
+pub(crate) fn agent_header_actions(panel: Rect, running: bool) -> impl Iterator<Item = (AgentHeaderAction, Rect)> {
+    use AgentHeaderAction::*;
+    [Close, Settings, History, Stop].into_iter().take(if running { 4 } else { 3 })
+        .enumerate().map(move |(index, action)| {
+            let x = panel.max_x() - 6.0 - 24.0 * (index as f32 + 1.0);
+            (action, Rect::new(x, panel.origin.y + (sidebar::TITLE_HEIGHT - 22.0) / 2.0, 24.0, 22.0))
+        })
+}
+
 /// Draws the agent panel on the right of the window.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn push_agent_panel(
@@ -3189,13 +3206,16 @@ fn push_the_header_of_the_agent(
     );
 
     let header = Rect::new(panel.origin.x, panel.origin.y, panel.size.width, header_height);
-    let status_width = 96.0;
+    let running = agent.is_some_and(AgentSession::is_running);
+    let actions_left = agent_header_actions(panel, running).last().map_or(panel.max_x(), |(_, rect)| rect.origin.x);
+    let status_width = 84.0;
+    let status_left = actions_left - status_width - 6.0;
     scene.push_text(
         translator.t("panel.agent.title").to_owned(),
         Rect::new(
             panel.origin.x + 16.0,
             header.origin.y + 6.0,
-            (panel.size.width - status_width - 40.0).max(1.0),
+            (status_left - panel.origin.x - 20.0).max(1.0),
             18.0,
         ),
         TextStyle {
@@ -3207,7 +3227,16 @@ fn push_the_header_of_the_agent(
         },
     );
     let status = translator.t(agent::session_status_key(agent)).to_owned();
-    let status_box = Rect::new(panel.max_x() - status_width - 14.0, header.origin.y + 6.0, status_width, 18.0);
+    let status_box = Rect::new(status_left, header.origin.y + 6.0, status_width, 18.0);
+    for (action, bounds) in agent_header_actions(panel, running) {
+        let icon = match action {
+            AgentHeaderAction::Close => icons::Icon::Close,
+            AgentHeaderAction::Settings => icons::Icon::Settings,
+            AgentHeaderAction::History => icons::Icon::History,
+            AgentHeaderAction::Stop => icons::Icon::DebugStop,
+        };
+        icons::draw(scene, header, icons::centered_rect(bounds, 16.0), icon, theme.window.input_foreground);
+    }
     scene.push_quad(
         Rect::new(status_box.origin.x, status_box.origin.y + 6.0, 5.0, 5.0),
         if agent.is_some() { theme.window.success_foreground } else { theme.window.text_dim },
@@ -3247,8 +3276,9 @@ fn push_the_conversation_of_the_agent(
     theme: &theme::Palette,
     translator: &i18n::Translator,
 ) {
-    let (body, conversation_started) = match agent {
-        Some(session) => {
+    let (body, conversation_started) = match (agent_history_text, agent) {
+        (Some(text), _) => (text.to_owned(), true),
+        (None, Some(session)) => {
             let panel = session.panel();
             let mut body = String::new();
 
@@ -3263,22 +3293,20 @@ fn push_the_conversation_of_the_agent(
                 (body, true)
             }
         }
-        None => match agent_error {
+        (None, None) => match agent_error {
             Some(error) => (error.to_owned(), true),
-            // The history of the agent is shown where the conversation is,
-            // even when there is no conversation: the endpoint may be gone,
-            // and what it did is still worth reading.
-            None => match agent_history_text {
-                Some(text) => (text.to_owned(), true),
-                None => (String::new(), false),
-            },
+            None => (String::new(), false),
         },
     };
 
     if conversation_started {
         let style = TextStyle {
             clip: content,
-            color: if agent.is_none() { theme.window.error_foreground } else { theme.window.text_soft },
+            color: if agent.is_none() && agent_error.is_some() && agent_history_text.is_none() {
+                theme.window.error_foreground
+            } else {
+                theme.window.text_soft
+            },
             font_size: 13.0,
             line_height: 20.0,
             family: TextFamily::SansSerif,

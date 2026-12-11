@@ -486,14 +486,28 @@ impl NativeApplication {
         match letter {
             // Ctrl+. cancels the running turn.
             '.' => {
-                if let Some(session) = self.agent_state.agent.as_mut()
-                    && let Err(error) = session.cancel()
-                {
-                    tracing::warn!("could not cancel the turn: {error}");
-                }
+                self.cancel_agent_turn();
                 true
             }
             _ => false,
+        }
+    }
+
+    pub(crate) fn cancel_agent_turn(&mut self) {
+        if let Some(session) = self.agent_state.agent.as_mut()
+            && let Err(error) = session.cancel()
+        {
+            self.status = Some(error);
+        }
+    }
+
+    pub(crate) fn open_agent_settings(&mut self) {
+        self.agent_state.agent_input_focused = false;
+        self.open_settings();
+        if let Some(page) = &mut self.settings_state.settings_page {
+            let ai = page.categories().iter().position(|(id, _)| id == "ai");
+            page.clear_search();
+            page.pick_category(ai);
         }
     }
 
@@ -853,6 +867,10 @@ impl NativeApplication {
     pub(crate) fn submit_agent_input(&mut self) {
         let draft = self.agent_state.agent_input.text().to_owned();
         let prompt = draft.trim();
+        if !prompt.is_empty() {
+            self.agent_state.agent_history_text = None;
+            self.agent_state.agent_scroll.set(None);
+        }
         if self.start_agent_turn_with_prompt(prompt.to_owned()) {
             self.agent_state.agent_input.set_text("");
         } else if !prompt.is_empty() && let Some(starting) = self.agent_state.starting_agent.as_mut() {

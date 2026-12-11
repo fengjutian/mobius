@@ -763,6 +763,26 @@ impl NativeApplication {
     /// document are inside the window: a click on one of them belongs to it.
     fn press_in_the_content(&mut self, cursor: Point, layout: &WindowLayout, scale_factor: f64) {
         if layout.agent_panel.contains(cursor) {
+            let running = self.agent_state.agent.as_ref().is_some_and(AgentSession::is_running);
+            if let Some((action, _)) = agent_header_actions(layout.agent_panel, running)
+                .find(|(_, bounds)| bounds.contains(cursor))
+            {
+                match action {
+                    AgentHeaderAction::Close => self.toggle_agent_panel(),
+                    AgentHeaderAction::Settings => self.open_agent_settings(),
+                    AgentHeaderAction::History => {
+                        self.agent_state.agent_scroll.set(None);
+                        if self.agent_state.agent_history_text.take().is_none() {
+                            self.show_the_agent_history();
+                            if self.agent_state.agent_history_text.is_some() {
+                                self.agent_state.agent_scroll.set(Some(0.0));
+                            }
+                        }
+                    }
+                    AgentHeaderAction::Stop => self.cancel_agent_turn(),
+                }
+                return;
+            }
             self.focus_agent_input();
             let (_, send) = agent_composer_bounds(layout.agent_panel);
             if send.contains(cursor) && !self.agent_state.agent_input.text().trim().is_empty() {

@@ -87,6 +87,8 @@ pub(crate) mod icons {
         Markdown,
         Package,
         Rocket,
+        History,
+        DebugStop,
         Color,
     }
 
@@ -142,6 +144,8 @@ pub(crate) mod icons {
                 Icon::Markdown => '\u{eb1d}',
                 Icon::Package => '\u{eb29}',
                 Icon::Rocket => '\u{eb44}',
+                Icon::History => '\u{ea82}',
+                Icon::DebugStop => '\u{ead7}',
                 Icon::Color => '\u{eb5c}',
             }
         }
@@ -193,6 +197,8 @@ pub(crate) mod icons {
                 Icon::Markdown => "markdown",
                 Icon::Package => "package",
                 Icon::Rocket => "rocket",
+                Icon::History => "history",
+                Icon::DebugStop => "debug-stop",
                 Icon::Color => "symbol-color",
             }
         }
@@ -282,7 +288,7 @@ pub(crate) mod icons {
     mod tests {
         use super::*;
 
-        const ALL: [Icon; 45] = [
+        const ALL: [Icon; 47] = [
             Icon::Files,
             Icon::Search,
             Icon::SearchLarge,
@@ -327,6 +333,8 @@ pub(crate) mod icons {
             Icon::Markdown,
             Icon::Package,
             Icon::Rocket,
+            Icon::History,
+            Icon::DebugStop,
             Icon::Color,
         ];
 
