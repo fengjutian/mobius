@@ -921,6 +921,8 @@ pub struct DebugSessionState {
 pub struct SearchState {
     /// The panel that finds text in the files of the project, when it is open.
     search: Option<SearchPanel>,
+    search_caret_epoch: std::time::Instant,
+    search_caret_drawn: bool,
     /// The text that was in the box the last time.
     ///
     /// It is kept so that the person who searches twice does not have to

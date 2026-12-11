@@ -206,6 +206,11 @@ impl ApplicationHandler for NativeApplication {
             self.rebuild_the_renderer();
             self.ask_the_windows_to_be_drawn();
         }
+        let search_caret_visible = self.search_caret_visible();
+        if search_caret_visible != self.search_state.search_caret_drawn {
+            self.search_state.search_caret_drawn = search_caret_visible;
+            self.ask_the_windows_to_be_drawn();
+        }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
             std::time::Instant::now() + self.how_long_to_wait(),
         ));

@@ -147,6 +147,7 @@ pub(crate) struct Chrome<'a> {
     pub(crate) market: Option<&'a MarketBox>,
     /// The panel that finds text in the files, when it is open.
     pub(crate) search: Option<&'a SearchPanel>,
+    pub(crate) search_caret_visible: bool,
     /// The panel that lists the symbols of the project, when it is open.
     pub(crate) symbol_panel: Option<&'a SymbolPanel>,
     /// The Ctrl+P file picker.
@@ -1041,6 +1042,7 @@ fn push_the_side_bar(
                 viewport,
                 panel,
                 layout.sidebar_content(),
+                chrome.search_caret_visible,
                 ui_measurer,
                 theme,
             );

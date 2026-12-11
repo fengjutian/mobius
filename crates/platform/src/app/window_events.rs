@@ -60,6 +60,7 @@ impl NativeApplication {
 
     /// The input method says something: the text is composed, committed or let go.
     pub(crate) fn on_the_ime(&mut self, window: &Window, ime: Ime) {
+        self.search_state.search_caret_epoch = std::time::Instant::now();
         if self.handle_ime(ime) {
             window.request_redraw();
         }
@@ -233,6 +234,7 @@ impl NativeApplication {
     /// The window came to the front, or it went away.
     pub(crate) fn on_the_window_is_focused(&mut self, window: &Window, focused: bool) {
         self.window_focused = focused;
+        self.search_state.search_caret_epoch = std::time::Instant::now();
         if !focused {
             self.layout_state.resizing_panel = None;
             self.layout_state.minimap_drag = None;
@@ -264,6 +266,7 @@ impl NativeApplication {
     /// A button of the mouse was pressed or let go.
     pub(crate) fn on_the_mouse(&mut self, window: &Window, window_index: usize, event_loop: &ActiveEventLoop, state: ElementState, button: MouseButton) {
         if state == ElementState::Pressed {
+            self.search_state.search_caret_epoch = std::time::Instant::now();
             self.cancel_pending_git_overlay();
         }
         if button == MouseButton::Left && state == ElementState::Released {
@@ -539,6 +542,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
     /// A key was pressed. The panel that is on top takes it; otherwise the text does.
     pub(crate) fn on_a_key(&mut self, window: &Window, event: KeyEvent) {
         if event.state == ElementState::Pressed {
+            self.search_state.search_caret_epoch = std::time::Instant::now();
             self.cancel_pending_git_overlay();
         }
         if self.the_key_goes_to_a_box(window, &event) {
@@ -1115,6 +1119,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             ghost,
         } = self.the_parts_of_the_window();
         let explorer_focus = focus_bounds.is_some() && self.the_keyboard() == Keyboard::Explorer;
+        let search_caret_visible = self.search_caret_visible();
         let renderer = self.renderer.as_mut()?;
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 {
@@ -1202,6 +1207,7 @@ rename_preview: self.language_state.rename_preview.as_ref(),
                 extension_pick: self.extensions_state.extension_pick_box.as_ref(),
                 market: self.extensions_state.market_box.as_ref(),
                 search: self.search_state.search.as_ref(),
+                search_caret_visible,
     symbol_panel: self.search_state.symbol_panel.as_ref(),
     quick_open: self.search_state.quick_open.as_ref(),
                 palette: self.search_state.palette.as_ref(),

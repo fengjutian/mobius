@@ -1335,6 +1335,7 @@ pub fn draw_sidebar_boxes(
     viewport: Rect,
     panel: &SearchPanel,
     area: Rect,
+    caret_visible: bool,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
@@ -1412,7 +1413,7 @@ pub fn draw_sidebar_boxes(
                 family: TextFamily::SansSerif,
             },
         );
-        if focused {
+        if focused && caret_visible {
             scene.push_quad(
                 Rect::new(field.origin.x + layout.caret_x, field.origin.y, 1.0, 18.0),
                 theme.window.editor_cursor_foreground,
@@ -2042,7 +2043,7 @@ mod tests {
         let theme = crate::theme::builtin::registry().default_theme().palette;
         let area = Rect::new(48.0, 58.0, 220.0, 600.0);
         let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
-        draw_sidebar_boxes(&mut scene, viewport, &panel, area, &mut measurer, &theme);
+        draw_sidebar_boxes(&mut scene, viewport, &panel, area, true, &mut measurer, &theme);
 
         // The ground of the box of the text is at the top of the side bar.
         assert!(
@@ -2613,7 +2614,7 @@ mod tests {
         let theme = crate::theme::builtin::registry().default_theme().palette;
         let area = Rect::new(48.0, 58.0, 220.0, 600.0);
         let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
-        draw_sidebar_boxes(&mut scene, viewport, &panel, area, &mut measurer, &theme);
+        draw_sidebar_boxes(&mut scene, viewport, &panel, area, true, &mut measurer, &theme);
 
         assert!(
             scene.glyph_runs.iter().any(|run| run.text.contains("rs")),
