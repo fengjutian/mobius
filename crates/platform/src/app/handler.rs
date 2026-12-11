@@ -192,8 +192,12 @@ impl ApplicationHandler for NativeApplication {
         // it was lost through a callback, and the callback is called when the
         // device is polled: without this poll the editor would never hear
         // that the device was lost at all.
-        if let Some(renderer) = self.renderer.as_ref() {
+        let gpu_poll_interval = std::time::Duration::from_millis(250);
+        if let Some(renderer) = self.renderer.as_ref()
+            && self.last_gpu_poll.is_none_or(|last| last.elapsed() >= gpu_poll_interval)
+        {
             renderer.poll_the_device();
+            self.last_gpu_poll = Some(std::time::Instant::now());
         }
         // The device of the window in front may have been lost: the driver
         // gives it up when it crashes, when the graphics card changes, or

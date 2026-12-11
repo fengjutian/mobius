@@ -77,8 +77,9 @@ pub struct Outcome {
 
 /// Runs the highlighter on a thread of its own.
 pub struct SyntaxWorker {
-    requests: Sender<Job>,
-    results: Receiver<Outcome>,
+    channels: Option<(Sender<Job>, Receiver<Outcome>)>,
+    without_grammar: Option<Outcome>,
+    policy: HighlightPolicy,
     /// The language that is highlighted.
     ///
     /// It is the handle of the language, and it may be one an extension
@@ -100,18 +101,12 @@ pub struct SyntaxWorker {
 }
 
 impl SyntaxWorker {
-    /// Starts the highlighter.
+    /// Creates a highlighter. Its thread starts with the first request.
     pub fn new(language: Option<LanguageId>) -> Self {
-        let (requests, queue) = channel::<Job>();
-        let (sink, results) = channel::<Outcome>();
-        let for_the_thread = language.clone();
-        thread::Builder::new()
-            .name("mobius-syntax".to_owned())
-            .spawn(move || run(queue, sink, for_the_thread))
-            .expect("the highlighter thread can be started");
         SyntaxWorker {
-            requests,
-            results,
+            channels: None,
+            without_grammar: None,
+            policy: HighlightPolicy::default(),
             the_language: language.clone(),
             has_grammar: language
                 .as_ref()
@@ -196,16 +191,19 @@ impl SyntaxWorker {
         self.has_grammar = has_grammar;
         self.extra_queries = extra_queries.to_vec();
         // A failed send means the thread is gone; there is nothing to tell.
-        let _ = self
-            .requests
-            .send(Job::SetLanguage(language, self.extra_queries.clone()));
+        if let Some((requests, _)) = &self.channels {
+            let _ = requests.send(Job::SetLanguage(language, self.extra_queries.clone()));
+        }
     }
 
     /// Changes the sizes at which the highlighter gives up.
     ///
     /// The new limits are used from the next request on.
     pub fn set_policy(&mut self, policy: HighlightPolicy) {
-        let _ = self.requests.send(Job::SetPolicy(policy));
+        self.policy = policy;
+        if let Some((requests, _)) = &self.channels {
+            let _ = requests.send(Job::SetPolicy(policy));
+        }
     }
 
     /// Asks for the highlights of a range of the text.
@@ -223,7 +221,8 @@ impl SyntaxWorker {
         lines: usize,
         caret: usize,
     ) {
-        self.queue_highlight(version, Box::new(move || text), range, lines, caret);
+        let bytes = text.len();
+        self.queue_highlight(version, Box::new(move || text), range, bytes, lines, caret);
     }
 
     /// Shares the rope until the worker needs contiguous text.
@@ -233,6 +232,7 @@ impl SyntaxWorker {
             buffer.version(),
             Box::new(move || reader.text()),
             range,
+            buffer.len().0,
             buffer.line_count(),
             caret,
         );
@@ -243,11 +243,39 @@ impl SyntaxWorker {
         version: BufferVersion,
         text: Box<dyn FnOnce() -> String + Send>,
         range: Range<usize>,
+        bytes: usize,
         lines: usize,
         caret: usize,
     ) {
         self.generation += 1;
-        let _ = self.requests.send(Job::Highlight {
+        self.without_grammar = None;
+        if !self.has_grammar {
+            self.channels = None;
+            self.without_grammar = Some(Outcome {
+                version,
+                range,
+                generation: self.generation,
+                highlights: Vec::new(),
+                degraded: !self.policy.allows(bytes, lines),
+                matching: None,
+                foldables: Vec::new(),
+            });
+            return;
+        }
+        if self.channels.is_none() {
+            let (requests, queue) = channel::<Job>();
+            let (sink, results) = channel::<Outcome>();
+            let language = self.the_language.clone();
+            let queries = self.extra_queries.clone();
+            let policy = self.policy;
+            thread::Builder::new()
+                .name("mobius-syntax".to_owned())
+                .spawn(move || run(queue, sink, language, &queries, policy))
+                .expect("the highlighter thread can be started");
+            self.channels = Some((requests, results));
+        }
+        let (requests, _) = self.channels.as_ref().expect("highlighter channels");
+        let _ = requests.send(Job::Highlight {
             version,
             text,
             range,
@@ -262,8 +290,13 @@ impl SyntaxWorker {
     /// Only the newest answer is returned: an answer for an older request is
     /// worth nothing, because the text it belongs to is gone.
     pub fn poll(&mut self) -> Option<Outcome> {
+        if let Some(outcome) = self.without_grammar.take() {
+            self.finished = outcome.generation;
+            return Some(outcome);
+        }
+        let (_, results) = self.channels.as_ref()?;
         let mut newest: Option<Outcome> = None;
-        while let Ok(outcome) = self.results.try_recv() {
+        while let Ok(outcome) = results.try_recv() {
             if newest
                 .as_ref()
                 .map(|current| outcome.generation > current.generation)
@@ -288,9 +321,12 @@ fn run(
     requests: Receiver<Job>,
     results: std::sync::mpsc::Sender<Outcome>,
     language: Option<LanguageId>,
+    queries: &[String],
+    policy: HighlightPolicy,
 ) {
     let mut syntax = Syntax::new();
-    syntax.set_the_language(language, &[]);
+    syntax.set_the_language(language, queries);
+    syntax.set_policy(policy);
     while let Ok(first) = requests.recv() {
         // Only the newest *highlight* matters. A backlog of parses would make
         // the highlighter answer questions nobody is waiting for any more.
@@ -390,6 +426,18 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    #[test]
+    fn an_unused_worker_and_plain_text_need_no_thread() {
+        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        assert!(worker.channels.is_none());
+        worker.set_language(None);
+        worker.request(1, "plain text".to_owned(), 0..10, 1, 0);
+        assert!(worker.channels.is_none());
+        let outcome = worker.poll().expect("plain text has an immediate answer");
+        assert!(outcome.highlights.is_empty());
+        assert!(!worker.is_busy());
     }
 
     #[test]

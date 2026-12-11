@@ -53,6 +53,8 @@ impl NativeApplication {
     pub(crate) fn how_long_to_wait(&self) -> Duration {
         if self.inline.is_waiting() || self.explorer_open.is_some() {
             Duration::from_millis(16)
+        } else if !self.window_focused {
+            Duration::from_millis(250)
         } else {
             Duration::from_millis(100)
         }

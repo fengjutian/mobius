@@ -1739,6 +1739,7 @@ pub struct NativeApplication {
     clicks: Clicks,
     wheel_remainder: f32,
     window_focused: bool,
+    last_gpu_poll: Option<std::time::Instant>,
     caret_blink_epoch: std::time::Instant,
     editor_carets_hidden: bool,
     pinned_paths: std::collections::HashSet<PathBuf>,

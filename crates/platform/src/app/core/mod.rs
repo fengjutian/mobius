@@ -223,6 +223,7 @@ impl NativeApplication {
             clicks: Clicks::default(),
             wheel_remainder: 0.0,
             window_focused: true,
+            last_gpu_poll: None,
             caret_blink_epoch: std::time::Instant::now(),
             editor_carets_hidden: false,
             pinned_paths: Default::default(),
