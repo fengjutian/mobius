@@ -3,6 +3,85 @@
 // Part of `NativeApplication`; the parts live in `crates/platform/src/app/`.
 
 use super::*;
+use std::sync::{Arc, Mutex, mpsc};
+
+struct ExplorerLoad {
+    workspace: mobius_workspace::Workspace,
+    path: PathBuf,
+    result: mpsc::Sender<LoadedText>,
+}
+
+pub(crate) struct ExplorerLoader {
+    pending: Arc<Mutex<Option<ExplorerLoad>>>,
+    wake: mpsc::SyncSender<()>,
+}
+
+impl ExplorerLoader {
+    fn start() -> std::io::Result<Self> {
+        let pending: Arc<Mutex<Option<ExplorerLoad>>> = Arc::new(Mutex::new(None));
+        let worker_pending = Arc::clone(&pending);
+        let (wake, requests) = mpsc::sync_channel(1);
+        std::thread::Builder::new().name("mobius-file-open".into()).spawn(move || {
+            while requests.recv().is_ok() {
+                let request = worker_pending.lock().expect("explorer load slot").take();
+                let Some(request) = request else { continue };
+                let started = std::time::Instant::now();
+                let opened = request.workspace.open(&request.path);
+                tracing::debug!(
+                    target: "mobius_perf",
+                    read_us = started.elapsed().as_micros() as u64,
+                    "background document read"
+                );
+                if worker_pending.lock().expect("explorer load slot").is_some() {
+                    continue;
+                }
+                let opened = opened.map(|document| {
+                    let editor = Editor::new(document.saved_text());
+                    (document, Some(editor))
+                });
+                let _ = request.result.send(opened);
+            }
+        })?;
+        Ok(Self { pending, wake })
+    }
+
+    fn submit(&self, request: ExplorerLoad) {
+        *self.pending.lock().expect("explorer load slot") = Some(request);
+        // A queued wake already covers the current contents of the slot.
+        let _ = self.wake.try_send(());
+    }
+
+    fn cancel_pending(&self) {
+        self.pending.lock().expect("explorer load slot").take();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn explorer_loader_keeps_only_the_latest_queued_file() {
+    let (wake, requests) = mpsc::sync_channel(1);
+    let loader = ExplorerLoader {
+        pending: Arc::new(Mutex::new(None)),
+        wake,
+    };
+    let (first, first_result) = mpsc::channel();
+    let (last, _) = mpsc::channel();
+    loader.submit(ExplorerLoad {
+        workspace: mobius_workspace::Workspace::default(),
+        path: PathBuf::from("first.log"),
+        result: first,
+    });
+    loader.submit(ExplorerLoad {
+        workspace: mobius_workspace::Workspace::default(),
+        path: PathBuf::from("last.log"),
+        result: last,
+    });
+    assert_eq!(first_result.try_recv().unwrap_err(), mpsc::TryRecvError::Disconnected);
+    assert!(requests.try_recv().is_ok());
+    assert_eq!(requests.try_recv(), Err(mpsc::TryRecvError::Empty));
+    let pending = loader.pending.lock().unwrap().take().unwrap();
+    assert_eq!(pending.path, Path::new("last.log"));
+}
 
 fn is_supported_image(path: &Path) -> bool {
     path.extension().and_then(|value| value.to_str()).is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
@@ -19,6 +98,9 @@ impl NativeApplication {
 
     pub(crate) fn open_file_with_preview(&mut self, path: &Path, preview: bool) -> bool {
         self.explorer_open = None;
+        if let Some(loader) = &self.explorer_loader {
+            loader.cancel_pending();
+        }
         // A workspace file is not a text file: it opens a workspace.
         if workspace_file::is_workspace_file(path) {
             return self.open_the_workspace(path);
@@ -39,23 +121,16 @@ impl NativeApplication {
             self.open_file_with_preview(path, preview);
             return;
         }
-        let workspace = self.workspace.clone();
-        let file = path.to_path_buf();
         let (send, receive) = std::sync::mpsc::channel();
-        if std::thread::Builder::new().name("mobius-file-open".into()).spawn(move || {
-            let started = std::time::Instant::now();
-            let opened = workspace.open(&file);
-            tracing::debug!(
-                target: "mobius_perf",
-                read_us = started.elapsed().as_micros() as u64,
-                "background document read"
-            );
-            let opened = opened.map(|document| {
-                let editor = Editor::new(document.saved_text());
-                (document, Some(editor))
+        if self.explorer_loader.is_none() {
+            self.explorer_loader = ExplorerLoader::start().ok();
+        }
+        if let Some(loader) = &self.explorer_loader {
+            loader.submit(ExplorerLoad {
+                workspace: self.workspace.clone(),
+                path: path.to_path_buf(),
+                result: send,
             });
-            let _ = send.send(opened);
-        }).is_ok() {
             self.explorer_open = Some((window.id(), self.panes[front_tab(&self.groups)].tab, path.to_path_buf(), preview, receive));
         } else {
             self.open_file_with_preview(path, preview);

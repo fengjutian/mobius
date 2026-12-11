@@ -17,6 +17,10 @@ pub(crate) mod activity_bar {
     pub const ITEM_HEIGHT: f32 = 48.0;
     /// The size of the icon of an activity.
     const ICON_SIZE: f32 = icons::ACTIVITY_SIZE;
+    /// Codicons have a little more empty room on the right of their em box.
+    /// Move activity glyphs one pixel right so their visible strokes, rather
+    /// than only the font box, are centred in the bar.
+    const ICON_OPTICAL_OFFSET_X: f32 = 1.0;
     /// The size of the badge that tells how much there is.
     const BADGE_HEIGHT: f32 = 14.0;
 
@@ -371,12 +375,7 @@ pub(crate) mod activity_bar {
             } else {
                 theme.window.activity_bar_foreground
             };
-            let icon = Rect::new(
-                item.rect.origin.x + (item.rect.size.width - ICON_SIZE) / 2.0,
-                item.rect.origin.y + (ITEM_HEIGHT - ICON_SIZE) / 2.0,
-                ICON_SIZE,
-                ICON_SIZE,
-            );
+            let icon = activity_icon_rect(item.rect);
             draw_icon(scene, viewport, &item.section, icon, color);
             if let Some(count) = item.badge {
                 draw_badge(scene, viewport, item.rect, count, theme);
@@ -396,12 +395,7 @@ pub(crate) mod activity_bar {
 
     pub fn draw_settings(scene: &mut FrameScene, viewport: Rect, bar: Rect, theme: &Palette) {
         let item = settings_rect(bar);
-        let icon = Rect::new(
-            item.origin.x + (item.size.width - ICON_SIZE) / 2.0,
-            item.origin.y + (ITEM_HEIGHT - ICON_SIZE) / 2.0,
-            ICON_SIZE,
-            ICON_SIZE,
-        );
+        let icon = activity_icon_rect(item);
         // The settings button is drawn like an icon that is not picked.
         icons::draw(
             scene,
@@ -410,6 +404,15 @@ pub(crate) mod activity_bar {
             icons::Icon::Settings,
             theme.window.activity_bar_foreground,
         );
+    }
+
+    fn activity_icon_rect(item: Rect) -> Rect {
+        Rect::new(
+            item.origin.x + (item.size.width - ICON_SIZE) / 2.0 + ICON_OPTICAL_OFFSET_X,
+            item.origin.y + (item.size.height - ICON_SIZE) / 2.0,
+            ICON_SIZE,
+            ICON_SIZE,
+        )
     }
 
     /// Draws the icon of one activity.
@@ -593,6 +596,14 @@ pub(crate) mod activity_bar {
             );
             assert!(items.items[3].selected);
             assert!(!items.items[0].selected);
+        }
+
+        #[test]
+        fn activity_glyphs_are_optically_centred_in_the_bar() {
+            let glyph = activity_icon_rect(the_bar().items[0].rect);
+            assert_eq!(glyph.origin.x, 13.0);
+            assert_eq!(glyph.origin.y, 12.0);
+            assert_eq!(glyph.size.width, ICON_SIZE);
         }
 
         #[test]

@@ -1687,6 +1687,7 @@ pub struct NativeApplication {
     windows: Vec<WindowEntry>,
     /// The window that is in front, as a place in the table of the windows.
     front_window: Option<usize>,
+    explorer_loader: Option<app_session::ExplorerLoader>,
     explorer_open: Option<(
         winit::window::WindowId,
         TabId,
