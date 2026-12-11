@@ -54,6 +54,9 @@ impl ApplicationHandler for NativeApplication {
         // The agent answers on its own thread, so the window has to wake up
         // from time to time to hear what it said. Without this, the panel
         // stays as it was until the user happened to move the mouse.
+        if self.pump_explorer_open() {
+            self.ask_the_windows_to_be_drawn();
+        }
         if self.pump_agent_start()
         {
             self.ask_the_windows_to_be_drawn();

@@ -1644,6 +1644,8 @@ pub struct TabsState {
 
 struct OpenImage { path: PathBuf, width: u32, height: u32, texture: Option<ImageId> }
 
+type LoadedText = Result<(mobius_workspace::Document, Option<Editor>), mobius_workspace::WorkspaceError>;
+
 pub struct NativeApplication {
     /// 标签页：标签栏、固定与预览、关闭与拖动，以及标签与窗口的菜单。
     tabs_state: TabsState,
@@ -1685,6 +1687,13 @@ pub struct NativeApplication {
     windows: Vec<WindowEntry>,
     /// The window that is in front, as a place in the table of the windows.
     front_window: Option<usize>,
+    explorer_open: Option<(
+        winit::window::WindowId,
+        TabId,
+        PathBuf,
+        bool,
+        Receiver<LoadedText>,
+    )>,
     /// Whether a window was asked for that is not made yet.
     ///
     /// A window can only be made while the event loop is at hand, so the

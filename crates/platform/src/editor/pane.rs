@@ -199,6 +199,15 @@ impl EditorPane {
     /// A pane for a file that was opened.
     pub fn opened(tab: TabId, document: Document, language: Option<LanguageId>) -> Self {
         let editor = Editor::new(document.saved_text());
+        Self::with_document(tab, document, editor, language)
+    }
+
+    pub(crate) fn with_document(
+        tab: TabId,
+        document: Document,
+        editor: Editor,
+        language: Option<LanguageId>,
+    ) -> Self {
         // The document has its address from the start: the editor has to know
         // which files are open even when no language server is running.
         let document_uri = Some(mobius_lsp::protocol::file_uri(document.path()));

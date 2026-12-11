@@ -181,7 +181,7 @@ impl NativeApplication {
             match &row.action {
                 SideBarAction::None => {}
                 SideBarAction::OpenFile(path) => {
-                    self.open_file_with_preview(path, self.modifiers.alt_key());
+                    self.open_from_explorer(path, self.modifiers.alt_key());
                 }
                 SideBarAction::OpenFolder(path) => {
                     self.open_project_folder(path);

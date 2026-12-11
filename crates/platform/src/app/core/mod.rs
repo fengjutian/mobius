@@ -206,6 +206,7 @@ impl NativeApplication {
             agent_state: NativeApplication::the_agent_state(settings.device_state),
 
             front_window: None,
+            explorer_open: None,
             new_window_is_wanted: false,
             window: None,
             renderer: None,

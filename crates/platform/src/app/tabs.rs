@@ -50,6 +50,16 @@ impl NativeApplication {
     /// workspace: the person who asks for the text of it wants to see the
     /// text, and not to open the workspace again.
     pub(crate) fn open_the_text_of_the_file(&mut self, path: &Path, preview: bool) -> bool {
+        let workspace = self.workspace.clone();
+        self.open_loaded_text(path, preview, || workspace.open(path).map(|document| (document, None)))
+    }
+
+    pub(crate) fn open_loaded_text(
+        &mut self,
+        path: &Path,
+        preview: bool,
+        load: impl FnOnce() -> LoadedText,
+    ) -> bool {
         let started = std::time::Instant::now();
         let before = self.tabs_state.tabs.len();
         let tab = self.tabs_state.tabs.open(path.to_path_buf(), shell::title_of(path));
@@ -84,7 +94,7 @@ impl NativeApplication {
         }
 
         let read_started = std::time::Instant::now();
-        let opened = match self.workspace.open(path) {
+        let (opened, editor) = match load() {
             Ok(document) => document,
             Err(error) => {
                 self.status = Some(self.settings_state.translator.t_with("tabs.open_failed", &[
@@ -103,7 +113,8 @@ impl NativeApplication {
         // is, and the person has to know that the lines are not all the same.
         let encoding = opened.encoding();
         let mixed_endings = opened.mixed_endings();
-        let mut pane = EditorPane::opened(tab, opened, language.clone());
+        let editor = editor.unwrap_or_else(|| Editor::new(opened.saved_text()));
+        let mut pane = EditorPane::with_document(tab, opened, editor, language.clone());
         // The queries of the extensions are added to the ones of the
         // language: an extension colours more of the language.
         let queries = self.the_queries_of(language.as_ref());

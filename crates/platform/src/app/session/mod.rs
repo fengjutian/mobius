@@ -18,12 +18,70 @@ impl NativeApplication {
     }
 
     pub(crate) fn open_file_with_preview(&mut self, path: &Path, preview: bool) -> bool {
+        self.explorer_open = None;
         // A workspace file is not a text file: it opens a workspace.
         if workspace_file::is_workspace_file(path) {
             return self.open_the_workspace(path);
         }
         if is_supported_image(path) { return self.open_the_image(path, preview); }
         self.open_the_text_of_the_file(path, preview)
+    }
+
+    pub(crate) fn open_from_explorer(&mut self, path: &Path, preview: bool) {
+        let Some(window) = self.window.as_ref() else {
+            self.open_file_with_preview(path, preview);
+            return;
+        };
+        if workspace_file::is_workspace_file(path)
+            || is_supported_image(path)
+            || self.tabs_state.tabs.tabs().iter().any(|tab| tab.path.as_deref() == Some(path))
+        {
+            self.open_file_with_preview(path, preview);
+            return;
+        }
+        let workspace = self.workspace.clone();
+        let file = path.to_path_buf();
+        let (send, receive) = std::sync::mpsc::channel();
+        if std::thread::Builder::new().name("mobius-file-open".into()).spawn(move || {
+            let started = std::time::Instant::now();
+            let opened = workspace.open(&file);
+            tracing::debug!(
+                target: "mobius_perf",
+                read_us = started.elapsed().as_micros() as u64,
+                "background document read"
+            );
+            let opened = opened.map(|document| {
+                let editor = Editor::new(document.saved_text());
+                (document, Some(editor))
+            });
+            let _ = send.send(opened);
+        }).is_ok() {
+            self.explorer_open = Some((window.id(), self.panes[front_tab(&self.groups)].tab, path.to_path_buf(), preview, receive));
+        } else {
+            self.open_file_with_preview(path, preview);
+        }
+    }
+
+    pub(crate) fn pump_explorer_open(&mut self) -> bool {
+        let Some((window, tab, path, preview, receive)) = self.explorer_open.take() else {
+            return false;
+        };
+        if self.window.as_ref().is_none_or(|current| current.id() != window)
+            || self.panes.get(front_tab(&self.groups)).is_none_or(|pane| pane.tab != tab)
+        {
+            return false;
+        }
+        match receive.try_recv() {
+            Ok(opened) => {
+                self.open_loaded_text(&path, preview, || opened);
+                true
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.explorer_open = Some((window, tab, path, preview, receive));
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
+        }
     }
 
     fn open_the_image(&mut self, path: &Path, preview: bool) -> bool {
