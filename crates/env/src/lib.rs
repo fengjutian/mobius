@@ -137,6 +137,13 @@ pub const VARIABLES: &[Variable] = &[
         read_by: "platform::tests::real_adapter",
     },
     Variable {
+        name: "CODEWEAVER_E2E_PATCH",
+        what: "Whether the bridge of the end-to-end check sends the patch that the check expects",
+        default: "unset",
+        scope: Scope::Harness,
+        read_by: "the bridge fixture of platform::examples::agent_end_to_end",
+    },
+    Variable {
         name: "CODEWEAVER_EMBEDDING_MODEL",
         what: "The model the index of the meaning asks",
         default: "unset",
