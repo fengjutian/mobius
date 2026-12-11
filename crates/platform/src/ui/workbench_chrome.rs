@@ -1120,6 +1120,26 @@ pub(crate) mod sidebar {
         rows
     }
 
+    /// Lays out an inset empty state using the same bounds for drawing and clicks.
+    pub fn empty_state_rows(
+        panel: Rect,
+        rows: impl IntoIterator<Item = (Row, f32, f32)>,
+    ) -> Vec<Row> {
+        let inset = 14.0;
+        let width = (panel.size.width - 2.0 * inset).max(0.0);
+        let mut y = panel.origin.y + 10.0;
+        rows.into_iter()
+            .map_while(|(mut row, height, gap)| {
+                if width <= 0.0 || y + height > panel.max_y() {
+                    return None;
+                }
+                row.rect = Rect::new(panel.origin.x + inset, y, width, height);
+                y += height + gap;
+                Some(row)
+            })
+            .collect()
+    }
+
     /// The row that was clicked, if one was.
     ///
     /// The rows stand next to each other, so the edge between two of them

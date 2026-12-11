@@ -111,6 +111,7 @@
   "git.remote.close": "关闭远程仓库",
   "git.remote.read_only": "远程文件为只读。",
   "panel.git.no_repository": "未检测到 Git 仓库",
+  "panel.git.empty_description": "打开包含 Git 仓库的文件夹，或通过 URL 克隆仓库，即可使用源代码管理。",
   "panel.git.no_changes": "没有更改",
   "panel.git.loading": "正在读取 Git 状态…",
   "panel.git.load": "读取仓库更改",

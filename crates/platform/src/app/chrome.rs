@@ -480,19 +480,7 @@ impl NativeApplication {
                     row.action = SideBarAction::OpenFolder(path.clone());
                     rows.push((row, sidebar::ROW_HEIGHT, 0.0));
                 }
-                let inset = 14.0;
-                let width = (panel.size.width - 2.0 * inset).max(0.0);
-                let mut y = panel.origin.y + 6.0;
-                rows.into_iter()
-                    .map_while(|(mut row, height, gap)| {
-                        if y + height > panel.max_y() {
-                            return None;
-                        }
-                        row.rect = Rect::new(panel.origin.x + inset, y, width, height);
-                        y += height + gap;
-                        Some(row)
-                    })
-                    .collect()
+                sidebar::empty_state_rows(panel, rows)
             }
         }
     }
@@ -664,12 +652,16 @@ impl NativeApplication {
             None if self.the_repository_of_the_open_file().is_some() => {
                 sidebar::list_rows(panel, vec![command("panel.git.load", "git.refreshSidebar")])
             }
-            None => sidebar::list_rows(
+            None => sidebar::empty_state_rows(
                 panel,
-                vec![
-                    sidebar::Row::text(translator.t("panel.git.no_repository"), ""),
-                    command("command.workspace.openFolder", "workspace.openFolder"),
-                    command("command.git.clone", "git.clone"),
+                [
+                    (
+                        sidebar::Row::text(translator.t("panel.git.empty_description"), ""),
+                        if panel.size.width < 245.0 { 72.0 } else { 54.0 },
+                        10.0,
+                    ),
+                    (command("command.workspace.openFolder", "workspace.openFolder"), 26.0, 10.0),
+                    (command("command.git.clone", "git.clone"), 26.0, 0.0),
                 ],
             ),
         }

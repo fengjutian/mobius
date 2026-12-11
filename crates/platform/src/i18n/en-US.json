@@ -104,6 +104,7 @@
   "command.git.generateCommitMessage": "Generate Commit Message",
   "command.git.reviewChanges": "Review Workspace Changes",
   "panel.git.no_repository": "No Git repository detected",
+  "panel.git.empty_description": "To use source control, open a folder with a Git repository or clone one from a URL.",
   "panel.git.no_changes": "No changes",
   "panel.git.loading": "Loading Git status…",
   "panel.git.load": "Load Repository Changes",
