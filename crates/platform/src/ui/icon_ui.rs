@@ -20,7 +20,7 @@ pub(crate) mod icons {
     use mobius_render::{Color, FrameScene, Rect, TextFamily, TextStyle};
 
     /// The size of the icon of an activity.
-    pub const ACTIVITY_SIZE: f32 = 20.0;
+    pub const ACTIVITY_SIZE: f32 = 24.0;
 
     /// One icon of the chrome.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -29,6 +29,7 @@ pub(crate) mod icons {
         Files,
         /// The text that is looked for.
         Search,
+        SearchLarge,
         /// The changes git knows about.
         SourceControl,
         /// The debugger.
@@ -86,10 +87,11 @@ pub(crate) mod icons {
             match self {
                 Icon::Files => '\u{eaf0}',
                 Icon::Search => '\u{ea6d}',
+                Icon::SearchLarge => '\u{ec70}',
                 Icon::SourceControl => '\u{ea68}',
                 Icon::Debug => '\u{eb91}',
                 Icon::Extensions => '\u{eae6}',
-                Icon::Chat => '\u{ea6b}',
+                Icon::Chat => '\u{ec4f}',
                 Icon::Problems => '\u{ea87}',
                 Icon::FileCode => '\u{eae9}',
                 Icon::FileSetting => '\u{eb51}',
@@ -123,10 +125,11 @@ pub(crate) mod icons {
             match self {
                 Icon::Files => "files",
                 Icon::Search => "search",
+                Icon::SearchLarge => "search-large",
                 Icon::SourceControl => "source-control",
                 Icon::Debug => "debug-alt",
                 Icon::Extensions => "extensions",
-                Icon::Chat => "comment",
+                Icon::Chat => "chat-sparkle",
                 Icon::Problems => "error",
                 Icon::FileCode => "file-code",
                 Icon::FileSetting => "settings-gear",
@@ -230,9 +233,10 @@ pub(crate) mod icons {
     mod tests {
         use super::*;
 
-        const ALL: [Icon; 31] = [
+        const ALL: [Icon; 32] = [
             Icon::Files,
             Icon::Search,
+            Icon::SearchLarge,
             Icon::SourceControl,
             Icon::Debug,
             Icon::Extensions,

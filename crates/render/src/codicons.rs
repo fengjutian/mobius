@@ -278,13 +278,13 @@ mod tests {
 
     #[test]
     fn every_glyph_of_the_font_has_a_name() {
-        // The font of this editor has 630 icons. A font that is read half way
+        // The font of this editor has 654 icons. A font that is read half way
         // is a font that is half an icon set, and the count is what says so.
-        assert_eq!(how_many_glyphs(), 630);
+        assert_eq!(how_many_glyphs(), 654);
         // The sum of the codepoints of all of them: it says that the table
         // is the one of the font and not a part of it.
         let sum: u32 = the_glyphs().values().map(|one| *one as u32).sum();
-        assert_eq!(sum, 38_004_928);
+        assert_eq!(sum, 39_460_756);
     }
 
     #[test]

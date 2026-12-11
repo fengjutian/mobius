@@ -4,7 +4,7 @@ The icons of the chrome of the editor are the glyphs of **Codicons**, the icon
 font of Visual Studio Code.
 
 - Source: <https://github.com/microsoft/vscode-codicons>
-- Package: `@vscode/codicons` 0.0.46-24 (npm), file `dist/codicon.ttf`
+- Package: `@vscode/codicons` 0.0.46-53 (npm), file `dist/codicon.ttf`, matching the version declared by the local VS Code reference checkout.
 - Font family name in the file: `codicon`
 - Upem: 300, ascent: 300, descent: 0 — the glyph of an icon fills the em box,
   which is why an icon is drawn at `font-size = the size of its box`.
@@ -19,5 +19,5 @@ font of Visual Studio Code.
 
 No file of the font is modified: `codicon.ttf` is the file the package ships.
 The codepoints the editor uses are written down in
-`editor/crates/platform/src/icons.rs`, next to the names of the icons, so that
+`crates/platform/src/ui/icon_ui.rs`, next to the names of the icons, so that
 the font can be updated without hunting for magic numbers.

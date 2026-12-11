@@ -448,7 +448,7 @@ pub(crate) mod activity_bar {
     fn icon_of(section: &Section) -> icons::Icon {
         match section {
             Section::Builtin(Activity::Files) => icons::Icon::Files,
-            Section::Builtin(Activity::Search) => icons::Icon::Search,
+            Section::Builtin(Activity::Search) => icons::Icon::SearchLarge,
             Section::Builtin(Activity::SourceControl) => icons::Icon::SourceControl,
             Section::Builtin(Activity::Debug) => icons::Icon::Debug,
             Section::Builtin(Activity::Extensions) => icons::Icon::Extensions,
