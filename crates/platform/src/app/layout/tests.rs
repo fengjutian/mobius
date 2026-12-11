@@ -7,7 +7,6 @@ fn english_sidebar_localizes_titles_actions_and_empty_rows() {
     let panel = Rect::new(48.0, 28.0, 320.0, 500.0);
     for (activity, title, action, row) in [
         (Activity::Search, "Search", "Refresh Search", "Open Folder to Search"),
-        (Activity::Debug, "Debug", "Start", "Start Debugging…"),
         (Activity::Extensions, "Extensions", "Marketplace", "Browse Extension Marketplace…"),
     ] {
         app.layout_state.sidebar.section = Section::Builtin(activity);
@@ -15,6 +14,12 @@ fn english_sidebar_localizes_titles_actions_and_empty_rows() {
         assert_eq!(app.the_actions_of_the_title_bar()[0].title, action);
         assert_eq!(app.sidebar_rows(panel)[0].title, row);
     }
+    app.layout_state.sidebar.section = Section::Builtin(Activity::Debug);
+    assert_eq!(app.sidebar_title(), "Run and Debug");
+    assert!(app.the_actions_of_the_title_bar().is_empty());
+    let rows = app.sidebar_rows(panel);
+    assert_eq!(rows[0].title, "Run");
+    assert_eq!(rows[2].title, "Run and Debug");
 }
 
 #[test]

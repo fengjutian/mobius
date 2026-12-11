@@ -369,10 +369,9 @@ fn empty_tool_sections_offer_real_commands_instead_of_dead_text() {
     assert_eq!(rows[2].action, SideBarAction::RunCommand("git.clone".to_owned()));
     assert!(app.the_actions_of_the_title_bar().is_empty());
     app.layout_state.sidebar.section = Section::Builtin(Activity::Debug);
-    assert_eq!(
-        app.sidebar_rows(panel)[0].action,
-        SideBarAction::RunCommand("debug.start".to_owned())
-    );
+    assert!(app.sidebar_rows(panel).iter().any(|row| {
+        row.action == SideBarAction::RunCommand("debug.start".to_owned())
+    }));
 }
 
 

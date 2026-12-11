@@ -1361,7 +1361,7 @@ pub(crate) mod sidebar {
         theme: &Palette,
     ) {
         for row in rows {
-            if matches!(&row.action, Action::RunCommand(id) if matches!(id.as_str(), "workspace.openFolder" | "git.clone" | "git.openRemote" | "git.closeRemote"))
+            if matches!(&row.action, Action::RunCommand(id) if matches!(id.as_str(), "workspace.openFolder" | "git.clone" | "git.openRemote" | "git.closeRemote") || (id == "debug.start" && row.rect.size.height > ROW_HEIGHT))
             {
                 draw_command_row(scene, panel, row, measurer, theme);
                 continue;

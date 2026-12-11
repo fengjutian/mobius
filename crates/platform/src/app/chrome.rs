@@ -83,6 +83,7 @@ impl NativeApplication {
                     command: "git.commitSidebar".to_owned(),
                 },
             ],
+            Section::Builtin(Activity::Debug) if self.debug_state.debug.is_none() => Vec::new(),
             Section::Builtin(Activity::Debug) => vec![
                 sidebar::TitleAction {
                     title: translator.t("panel.sidebar.start").to_owned(),
@@ -672,18 +673,19 @@ impl NativeApplication {
     /// The session of the program, the variables of the place it stopped in,
     /// the stack of the calls and the breakpoints are all rows of the panel.
     pub(crate) fn rows_of_the_debugger(&self, panel: Rect) -> Vec<SideBarRow> {
+        let translator = &self.settings_state.translator;
+        let Some(debug) = self.debug_state.debug.as_ref() else {
+            let mut run = sidebar::Row::text(translator.t("panel.activity.debug"), "");
+            run.action = SideBarAction::RunCommand("debug.start".to_owned());
+            return sidebar::empty_state_rows(panel, [
+                (sidebar::Row::text(translator.t("panel.sidebar.debug_run"), ""), 24.0, 10.0),
+                (sidebar::Row::text(translator.t("panel.sidebar.debug_intro"), ""), 38.0, 8.0),
+                (run, 26.0, 12.0),
+                (sidebar::Row::text(translator.t("panel.sidebar.debug_setup"), ""), 72.0, 0.0),
+            ]);
+        };
         let mut rows = vec![sidebar::Row {
-            title: self
-                .debug_state
-                .debug
-                .as_ref()
-                .map(|debug| debug.state.text())
-                .unwrap_or_else(|| {
-                    self.settings_state
-                        .translator
-                        .t("panel.sidebar.debug_empty")
-                })
-                .to_owned(),
+            title: debug.state.text().to_owned(),
             detail: "F5".to_owned(),
             depth: 0,
             directory: false,
