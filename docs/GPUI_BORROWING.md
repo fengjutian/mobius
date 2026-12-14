@@ -111,6 +111,12 @@ LSP 是第三个接入者。`mobius-lsp::Client` 用共享 wake slot 允许进�
 也给运行中由扩展启动的新服务器安装回调。JSON-RPC 数据不进入 `AppEvent`，仍由
 `pump_lsp` 在 UI 主线程统一应用。
 
+Agent 是第四个接入者。`mobius-agent-acp::Client` 与 LSP 一样只保存通用 wake
+回调；reader 分发流式消息、工具调用、权限请求、用量或断连事件后唤醒 UI。Agent
+进程与会话的首次启动仍在后台线程完成，该线程交回答案时也发送
+`BackgroundReady`；UI 接管会话后再给 ACP client 安装流式 wake。会话事件仍由
+`AgentSession::pump` 在 UI 主线程应用到面板。
+
 这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
 线程，只统一“结果如何回到窗口”。
 
