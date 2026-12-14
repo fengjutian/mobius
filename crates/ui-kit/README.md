@@ -11,6 +11,25 @@ supplies drawing, input events, styling, and font shaping.
 cargo add mobius-ui
 ```
 
+## Development and publishing
+
+The source lives in the Mobius editor repository under `crates/ui-kit`. Run
+tests from the editor repository root:
+
+```powershell
+cargo test --manifest-path Cargo.toml -p mobius-ui
+```
+
+The standalone repository is a publishing mirror. After committing changes to
+this directory, synchronize it without including the rest of the editor:
+
+```powershell
+.\tools\publish-ui-kit.ps1
+```
+
+The script configures the `mobius-ui` remote when needed, preserves the
+standalone repository history, and publishes only this directory.
+
 This release requires Rust 1.96. Coordinates and dimensions are in logical
 pixels. Convert pointer coordinates to the same local coordinate space as the
 layout before hit testing.
