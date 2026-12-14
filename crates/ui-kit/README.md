@@ -24,6 +24,7 @@ layout before hit testing.
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |
+| `scroll_view` | Clamp two-axis pixel scrolling, reveal content, and lay out overlay scrollbars |
 | `tree` | Track expanded and visible rows from preorder depths |
 | `measure` | Supply text measurements and UTF-8 byte boundaries |
 | `single_line` | Compute horizontal scrolling and caret geometry for an input |
@@ -131,6 +132,16 @@ assert_eq!(list.row_at(12.0, 34.0, 6.0), Some(1));
 Use `row_span` to draw each visible row at its content y-coordinate minus
 the scroll offset. The viewport includes partially visible rows and
 excludes hits on its bottom edge.
+
+### Scroll views
+
+Use `ScrollViewLayout` when content has a logical-pixel size and can scroll on
+either axis. The caller owns the current `[x, y]` offset. `scroll_by` clamps
+wheel or keyboard deltas, `ensure_visible` reveals a content-space rectangle,
+and `visible_content` gives the content rectangle to draw. Horizontal and
+vertical scrollbar methods return overlay track/thumb rectangles and map thumb
+dragging back to content offsets. See [the scroll view design](docs/scroll-view.md)
+for coordinate conventions and policy boundaries.
 
 ## License
 

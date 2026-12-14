@@ -19,7 +19,10 @@ impl ScrollViewLayout {
         assert!(content_size.into_iter().all(f32::is_finite));
         assert!(viewport[2] >= 0.0 && viewport[3] >= 0.0);
         assert!(content_size[0] >= 0.0 && content_size[1] >= 0.0);
-        Self { viewport, content_size }
+        Self {
+            viewport,
+            content_size,
+        }
     }
 
     pub fn viewport(self) -> [f32; 4] {
@@ -71,40 +74,90 @@ impl ScrollViewLayout {
         ])
     }
 
-    pub fn horizontal_scrollbar(self, offset: [f32; 2], thickness: f32, min_thumb: f32) -> Option<ScrollbarLayout> {
+    pub fn horizontal_scrollbar(
+        self,
+        offset: [f32; 2],
+        thickness: f32,
+        min_thumb: f32,
+    ) -> Option<ScrollbarLayout> {
         self.scrollbar(ScrollAxis::Horizontal, offset, thickness, min_thumb)
     }
 
-    pub fn vertical_scrollbar(self, offset: [f32; 2], thickness: f32, min_thumb: f32) -> Option<ScrollbarLayout> {
+    pub fn vertical_scrollbar(
+        self,
+        offset: [f32; 2],
+        thickness: f32,
+        min_thumb: f32,
+    ) -> Option<ScrollbarLayout> {
         self.scrollbar(ScrollAxis::Vertical, offset, thickness, min_thumb)
     }
 
-    fn scrollbar(self, axis: ScrollAxis, offset: [f32; 2], thickness: f32, min_thumb: f32) -> Option<ScrollbarLayout> {
+    fn scrollbar(
+        self,
+        axis: ScrollAxis,
+        offset: [f32; 2],
+        thickness: f32,
+        min_thumb: f32,
+    ) -> Option<ScrollbarLayout> {
         assert!(thickness.is_finite() && thickness > 0.0);
         assert!(min_thumb.is_finite() && min_thumb > 0.0);
         let offset = self.clamp_offset(offset);
-        let (index, track, track_start, track_extent, viewport_extent, content_extent) = match axis {
+        let (index, track, track_start, track_extent, viewport_extent, content_extent) = match axis
+        {
             ScrollAxis::Horizontal => {
                 let thickness = thickness.min(self.viewport[3]);
-                (0, [self.viewport[0], self.viewport[1] + self.viewport[3] - thickness, self.viewport[2], thickness], self.viewport[0], self.viewport[2], self.viewport[2], self.content_size[0])
+                (
+                    0,
+                    [
+                        self.viewport[0],
+                        self.viewport[1] + self.viewport[3] - thickness,
+                        self.viewport[2],
+                        thickness,
+                    ],
+                    self.viewport[0],
+                    self.viewport[2],
+                    self.viewport[2],
+                    self.content_size[0],
+                )
             }
             ScrollAxis::Vertical => {
                 let thickness = thickness.min(self.viewport[2]);
-                (1, [self.viewport[0] + self.viewport[2] - thickness, self.viewport[1], thickness, self.viewport[3]], self.viewport[1], self.viewport[3], self.viewport[3], self.content_size[1])
+                (
+                    1,
+                    [
+                        self.viewport[0] + self.viewport[2] - thickness,
+                        self.viewport[1],
+                        thickness,
+                        self.viewport[3],
+                    ],
+                    self.viewport[1],
+                    self.viewport[3],
+                    self.viewport[3],
+                    self.content_size[1],
+                )
             }
         };
         let max_offset = self.max_offset()[index];
         if max_offset == 0.0 || track_extent <= 0.0 {
             return None;
         }
-        let thumb_extent = (track_extent * viewport_extent / content_extent).max(min_thumb).min(track_extent);
+        let thumb_extent = (track_extent * viewport_extent / content_extent)
+            .max(min_thumb)
+            .min(track_extent);
         let travel = track_extent - thumb_extent;
         let thumb_start = track_start + offset[index] / max_offset * travel;
         let thumb = match axis {
             ScrollAxis::Horizontal => [thumb_start, track[1], thumb_extent, track[3]],
             ScrollAxis::Vertical => [track[0], thumb_start, track[2], thumb_extent],
         };
-        Some(ScrollbarLayout { axis, track, thumb, track_start, travel, max_offset })
+        Some(ScrollbarLayout {
+            axis,
+            track,
+            thumb,
+            track_start,
+            travel,
+            max_offset,
+        })
     }
 }
 
@@ -149,21 +202,35 @@ mod tests {
         let view = ScrollViewLayout::new([10.0, 20.0, 300.0, 200.0], [900.0, 700.0]);
         assert_eq!(view.max_offset(), [600.0, 500.0]);
         assert_eq!(view.scroll_by([580.0, 490.0], [50.0, 50.0]), [600.0, 500.0]);
-        assert_eq!(view.visible_content([30.0, 40.0]), [30.0, 40.0, 300.0, 200.0]);
+        assert_eq!(
+            view.visible_content([30.0, 40.0]),
+            [30.0, 40.0, 300.0, 200.0]
+        );
     }
 
     #[test]
     fn revealing_moves_only_the_axes_outside_the_viewport() {
         let view = ScrollViewLayout::new([0.0, 0.0, 100.0, 80.0], [500.0, 400.0]);
-        assert_eq!(view.ensure_visible([20.0, 30.0], [50.0, 100.0, 20.0, 10.0]), [20.0, 30.0]);
-        assert_eq!(view.ensure_visible([20.0, 30.0], [5.0, 105.0, 10.0, 20.0]), [5.0, 45.0]);
-        assert_eq!(view.ensure_visible([20.0, 30.0], [200.0, 100.0, 150.0, 10.0]), [200.0, 30.0]);
+        assert_eq!(
+            view.ensure_visible([20.0, 30.0], [50.0, 100.0, 20.0, 10.0]),
+            [20.0, 30.0]
+        );
+        assert_eq!(
+            view.ensure_visible([20.0, 30.0], [5.0, 105.0, 10.0, 20.0]),
+            [5.0, 45.0]
+        );
+        assert_eq!(
+            view.ensure_visible([20.0, 30.0], [200.0, 100.0, 150.0, 10.0]),
+            [200.0, 30.0]
+        );
     }
 
     #[test]
     fn scrollbars_map_thumb_dragging_back_to_content_offsets() {
         let view = ScrollViewLayout::new([10.0, 20.0, 300.0, 200.0], [900.0, 700.0]);
-        let horizontal = view.horizontal_scrollbar([300.0, 250.0], 10.0, 24.0).unwrap();
+        let horizontal = view
+            .horizontal_scrollbar([300.0, 250.0], 10.0, 24.0)
+            .unwrap();
         assert_eq!(horizontal.track, [10.0, 210.0, 300.0, 10.0]);
         assert_eq!(horizontal.thumb, [110.0, 210.0, 100.0, 10.0]);
         assert_eq!(horizontal.offset_at(horizontal.thumb[0] + 7.0, 7.0), 300.0);
@@ -176,8 +243,15 @@ mod tests {
     #[test]
     fn fitting_or_empty_content_has_no_scrollbars() {
         let fitting = ScrollViewLayout::new([0.0, 0.0, 100.0, 80.0], [100.0, 20.0]);
-        assert!(fitting.horizontal_scrollbar([0.0, 0.0], 8.0, 18.0).is_none());
+        assert!(
+            fitting
+                .horizontal_scrollbar([0.0, 0.0], 8.0, 18.0)
+                .is_none()
+        );
         assert!(fitting.vertical_scrollbar([0.0, 0.0], 8.0, 18.0).is_none());
-        assert_eq!(fitting.visible_content([20.0, 20.0]), [0.0, 0.0, 100.0, 20.0]);
+        assert_eq!(
+            fitting.visible_content([20.0, 20.0]),
+            [0.0, 0.0, 100.0, 20.0]
+        );
     }
 }
