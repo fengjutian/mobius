@@ -12,8 +12,6 @@ pub(crate) enum Invalidation {
     None,
     /// Existing geometry can be painted again.
     Paint,
-    /// The visual and accessibility representations may have changed.
-    Accessibility,
     /// Geometry and the scene must be rebuilt.
     Layout,
 }
@@ -43,7 +41,7 @@ mod tests {
         let mut pending = PendingInvalidation::default();
         pending.request(Invalidation::Paint);
         pending.request(Invalidation::Layout);
-        pending.request(Invalidation::Accessibility);
+        pending.request(Invalidation::Paint);
 
         assert_eq!(pending.take(), Invalidation::Layout);
         assert_eq!(pending.take(), Invalidation::None);

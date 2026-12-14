@@ -65,17 +65,18 @@ Möbius Editor 继续使用 `winit + wgpu`，不把 GPUI 加入依赖，也不�
 每个窗口保存一个可合并的失效级别：
 
 ```text
-None < Paint < Accessibility < Layout
+None < Paint < Layout
 ```
 
 - `Paint`：几何不变，只需重新生成并提交场景；
-- `Accessibility`：视觉状态和语义树可能变化；
 - `Layout`：尺寸、字体、内容结构或可见范围变化，需要重新布局；
 - 多个请求合并为最强的一个，winit 只需要收到一次 `request_redraw`；
 - 一帧开始时取走 pending 状态。该帧中产生的新失效保留给下一帧。
 
 第一切片先接入全窗口重绘、新窗口首帧和重绘回调。随后逐组迁移
-`window_events.rs` 中的直接 `request_redraw()`，并按操作标注真实失效级别。
+`window_events.rs` 中的直接 `request_redraw()`，并按操作标注真实失效级别。语义树
+开始独立缓存时再增加 `Accessibility` 级别；当前语义树随窗口状态即时生成，不应
+提前引入一个没有不同执行行为的枚举值。
 在所有调用迁完以前，直接调用仍然允许，以免一次机械修改掩盖行为变化。
 
 ### 验收
