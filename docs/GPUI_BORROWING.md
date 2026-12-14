@@ -100,6 +100,11 @@ None < Paint < Layout
 `BackgroundReady` 唤醒 UI；UI 主线程收到事件后取结果并请求下一帧。定时轮询暂时
 保留，作为尚未迁移服务的通路和事件发送失败时的容错。
 
+语法高亮是第二个接入者。`mobius-syntax::SyntaxWorker` 接受一个不携带 UI 类型的
+线程安全 wake 回调，结果成功进入 channel 后调用它；platform 在事件循环创建后把
+该回调绑定到 `BackgroundReady`。结果和版本检查仍通过原有 `poll` / `pump_syntax`
+路径完成，worker 不持有窗口、场景或 winit 类型。
+
 这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
 线程，只统一“结果如何回到窗口”。
 
