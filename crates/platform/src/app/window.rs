@@ -222,8 +222,9 @@ impl NativeApplication {
     }
 
     /// Asks every window to be drawn again.
-    pub(crate) fn ask_the_windows_to_be_drawn(&self) {
-        for entry in &self.windows {
+    pub(crate) fn ask_the_windows_to_be_drawn(&mut self) {
+        for entry in &mut self.windows {
+            entry.invalidation.request(app_invalidation::Invalidation::Paint);
             if let Some(handle) = entry.handle.as_ref() {
                 handle.request_redraw();
             }
@@ -312,6 +313,7 @@ impl NativeApplication {
             handle: Some(window.clone()),
             renderer: Some(renderer),
             title_bar_logo: None,
+            invalidation: app_invalidation::PendingInvalidation::default(),
             state: WindowState::default(),
         });
         if self.front_window.is_none() {
@@ -340,6 +342,9 @@ impl NativeApplication {
             self.theme.palette.window.editor_background,
         );
         window.set_visible(true);
+        if let Some(entry) = self.windows.get_mut(index) {
+            entry.invalidation.request(app_invalidation::Invalidation::Layout);
+        }
         window.request_redraw();
         Ok(())
     }

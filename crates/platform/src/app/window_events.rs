@@ -1055,6 +1055,9 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
 
     /// The window is to be drawn again.
     pub(crate) fn on_the_redraw(&mut self, window: &Window, event_loop: &ActiveEventLoop) {
+        if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == window.id()) {
+            let _ = entry.invalidation.take();
+        }
         let frame_started = Instant::now();
         self.pump_the_frame(window);
         let pump_us = frame_started.elapsed().as_micros() as u64;

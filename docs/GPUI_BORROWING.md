@@ -1,0 +1,135 @@
+# 从 GPUI 借鉴 UI 架构
+
+## 目的
+
+Möbius Editor 继续使用 `winit + wgpu`，不把 GPUI 加入依赖，也不复制它的类型、
+宏、组件或调度器实现。本轮工作的目标是吸收 GPUI 已验证过的架构原则，减少
+`platform` 中分散的重绘、输入和组件生命周期逻辑，同时保持现有文本模型、
+`FrameScene` 和渲染边界不变。
+
+本文件描述实施顺序；已经接受的技术决策仍以
+[ADR-0002](adr/0002-wgpu-rendering.md) 和 [ADR-0005](adr/0005-ui-layer.md) 为准。
+
+## 借鉴边界
+
+借鉴以下原则：
+
+- 持久状态只有一个明确拥有者，UI 主线程串行修改它；
+- 状态修改显式报告失效，事件处理器不随处直接要求窗口重绘；
+- 后台任务只产生结果，结果回到主线程后才修改 UI 状态；
+- 普通控件按布局、命中测试、绘制三个阶段工作；
+- 每帧场景是可丢弃的纯数据，GPU 资源继续由渲染器持有；
+- 原始输入尽早转换为逻辑 Action，快捷键、菜单和命令面板共用同一入口；
+- 大列表只构建可见项，正文编辑器继续使用专用的视口布局。
+
+不做以下事情：
+
+- 不引入 `gpui` 或 `gpui_platform` crate；
+- 不建立第二套渲染后端；
+- 不在公共 API 中出现 GPUI 类型；
+- 不用通用 Flex 布局替换正文的 `TextLayout`；
+- 不让 UI 组件直接访问文件系统、进程、`wgpu::Device`、`Workspace` 或 Agent
+  传输层；
+- 不为了模仿 GPUI 而把所有业务对象包装成 Entity。
+
+## 目标分层
+
+```text
+持久状态（Workbench / Panel / EditorViewState）
+                    |
+                    v
+              View 构建函数
+                    |
+                    v
+            临时 Element / LayoutNode
+          layout + hit test + accessibility
+                    |
+                    v
+                FrameScene
+                    |
+                    v
+                 Renderer
+```
+
+`FrameScene` 继续只包含绘制数据。`Renderer` 不得持有 Buffer、Workspace、面板
+模型或 Agent 会话。`editor-core` 继续独立于 winit 和 wgpu。
+
+## 阶段 1：统一失效调度
+
+### 状态
+
+进行中。
+
+### 设计
+
+每个窗口保存一个可合并的失效级别：
+
+```text
+None < Paint < Accessibility < Layout
+```
+
+- `Paint`：几何不变，只需重新生成并提交场景；
+- `Accessibility`：视觉状态和语义树可能变化；
+- `Layout`：尺寸、字体、内容结构或可见范围变化，需要重新布局；
+- 多个请求合并为最强的一个，winit 只需要收到一次 `request_redraw`；
+- 一帧开始时取走 pending 状态。该帧中产生的新失效保留给下一帧。
+
+第一切片先接入全窗口重绘、新窗口首帧和重绘回调。随后逐组迁移
+`window_events.rs` 中的直接 `request_redraw()`，并按操作标注真实失效级别。
+在所有调用迁完以前，直接调用仍然允许，以免一次机械修改掩盖行为变化。
+
+### 验收
+
+- 失效级别的合并有无窗口测试；
+- 连续请求不会降低已经挂起的失效级别；
+- 重绘开始时能取走并清空旧请求；
+- 现有 platform 测试通过；
+- 迁移完成后，业务事件处理代码不再直接调用 `Window::request_redraw`。
+
+## 阶段 2：主线程任务与唤醒
+
+为后台结果建立统一的主线程投递入口，通过 winit 用户事件唤醒事件循环。逐步替代
+`about_to_wait` 中为了轮询 channel 而设置的周期性唤醒。任务完成后只投递结果，
+结果应用和失效请求都发生在 UI 主线程。
+
+这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
+线程，只统一“结果如何回到窗口”。
+
+## 阶段 3：Action 分发
+
+定义本项目自己的 `Action` 与 `DispatchContext`：
+
+- winit 键盘事件先匹配快捷键和 context key，再产生 Action；
+- 菜单、命令面板和快捷键调用同一个 Action；
+- 文本输入、IME preedit 和 IME commit 保留独立路径，不伪装成快捷键；
+- 一次 Action 返回状态变化和失效级别，便于测试。
+
+## 阶段 4：轻量 Element 协议
+
+先从菜单、设置页或状态栏试点一个内部 Element 协议，至少覆盖：
+
+```rust,ignore
+trait Element {
+    fn layout(&mut self, cx: &mut LayoutContext, bounds: Rect) -> LayoutNode;
+    fn hit_test(&self, point: Point, path: &mut HitPath);
+    fn paint(&self, cx: &mut PaintContext, scene: &mut FrameScene);
+    fn accessibility(&self, tree: &mut AccessibilityTree);
+}
+```
+
+协议不进入 `editor-core`，也不要求所有现有 UI 立即迁移。正文编辑器作为专用
+Element 使用现有 `TextLayout`，不把每行或每个字形变成通用组件。
+
+## 阶段 5：测试上下文与性能门槛
+
+增加无窗口 `TestUiContext`，统一模拟 Action、焦点、指针和后台结果；保留当前
+无 GPU 的布局测试。对 Element 树构建、可见列表和 `FrameScene` 生成增加基准，
+防止声明式构建引入逐帧整文档物化或不可控分配。
+
+## 实施原则
+
+- 每个阶段先迁移一个垂直切片，再扩展到全仓库；
+- 新抽象必须能用现有场景、输入或测试证明价值；
+- 不提前建立 GPUI 中本项目尚不需要的能力；
+- 每个切片都保持工作区可编译、测试可运行；
+- 跨层边界变化需要新增或修订 ADR，本路线图本身不覆盖既有 ADR。

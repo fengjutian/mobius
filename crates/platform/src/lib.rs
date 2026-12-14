@@ -158,6 +158,8 @@ mod app_agent;
 mod app_editing;
 #[path = "app/window.rs"]
 mod app_window;
+#[path = "app/invalidation.rs"]
+mod app_invalidation;
 #[path = "app/commands.rs"]
 mod app_commands;
 #[path = "app/chrome.rs"]
@@ -637,6 +639,8 @@ struct WindowEntry {
     /// The renderer of the window: every window has a surface of its own.
     renderer: Option<Renderer>,
     title_bar_logo: Option<mobius_render::ImageId>,
+    /// Why this window needs another frame. Repeated requests coalesce.
+    invalidation: app_invalidation::PendingInvalidation,
     /// The state of the window, while it is not in front.
     state: WindowState,
 }
