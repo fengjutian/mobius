@@ -1143,6 +1143,9 @@ pub(crate) mod task {
 
     use crate::rename::RenameBox;
 
+    type Wake = Arc<dyn Fn() + Send + Sync>;
+    type WakeSlot = Arc<Mutex<Option<Wake>>>;
+
     /// What a task is doing now.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub enum TaskState {
@@ -1249,7 +1252,7 @@ pub(crate) mod task {
         #[allow(dead_code)]
         input: Arc<Mutex<Option<ChildStdin>>>,
         /// Wakes the owner when output or process state changes.
-        wake: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+        wake: WakeSlot,
     }
 
     impl Task {
@@ -1329,7 +1332,7 @@ pub(crate) mod task {
             let input = child.stdin.take();
 
             let output = Arc::new(Mutex::new(TaskOutput::default()));
-            let wake = Arc::new(Mutex::new(None::<Arc<dyn Fn() + Send + Sync>>));
+            let wake = Arc::new(Mutex::new(None::<Wake>));
             // The output is read on threads of its own: a task that says a lot
             // must not hold the window.
             for stream in [
@@ -1414,7 +1417,7 @@ pub(crate) mod task {
         }
 
         /// Installs the callback that wakes the owner when the task changes.
-        pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        pub fn set_wake(&mut self, wake: Wake) {
             *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
         }
 
