@@ -11,11 +11,14 @@ if (git status --porcelain -- $prefix) {
     throw "$prefix has uncommitted changes. Commit them before publishing."
 }
 
-$existingUrl = git remote get-url $RemoteName 2>$null
-if ($LASTEXITCODE -ne 0) {
+$remoteExists = (git remote) -contains $RemoteName
+if (-not $remoteExists) {
     git remote add $RemoteName $RemoteUrl
-} elseif ($existingUrl -ne $RemoteUrl) {
-    throw "Remote '$RemoteName' points to '$existingUrl', expected '$RemoteUrl'."
+} else {
+    $existingUrl = git remote get-url $RemoteName
+    if ($existingUrl -ne $RemoteUrl) {
+        throw "Remote '$RemoteName' points to '$existingUrl', expected '$RemoteUrl'."
+    }
 }
 
 git fetch --no-tags $RemoteName $Branch

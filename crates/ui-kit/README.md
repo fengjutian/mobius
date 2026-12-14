@@ -24,7 +24,7 @@ The standalone repository is a publishing mirror. After committing changes to
 this directory, synchronize it without including the rest of the editor:
 
 ```powershell
-.\tools\publish-ui-kit.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\publish-ui-kit.ps1
 ```
 
 The script configures the `mobius-ui` remote when needed, preserves the
