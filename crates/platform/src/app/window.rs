@@ -5,6 +5,22 @@
 use super::*;
 
 impl NativeApplication {
+    /// Records why a window needs another frame and wakes winit once.
+    ///
+    /// State-changing code calls this instead of coupling itself directly to
+    /// `Window::request_redraw`. Repeated requests are coalesced on the
+    /// window entry until the redraw callback takes them.
+    pub(crate) fn invalidate_window(
+        &mut self,
+        window: &Window,
+        invalidation: app_invalidation::Invalidation,
+    ) {
+        if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == window.id()) {
+            entry.invalidation.request(invalidation);
+        }
+        window.request_redraw();
+    }
+
     /// The handle of the window, as Windows knows it.
     ///
     /// The dialog of the system needs it to know which window it belongs to.
@@ -342,10 +358,7 @@ impl NativeApplication {
             self.theme.palette.window.editor_background,
         );
         window.set_visible(true);
-        if let Some(entry) = self.windows.get_mut(index) {
-            entry.invalidation.request(app_invalidation::Invalidation::Layout);
-        }
-        window.request_redraw();
+        self.invalidate_window(&window, app_invalidation::Invalidation::Layout);
         Ok(())
     }
 }

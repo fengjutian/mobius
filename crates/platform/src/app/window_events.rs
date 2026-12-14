@@ -19,7 +19,7 @@ impl NativeApplication {
         if let Some(tab) = self.the_first_dirty_tab() {
             self.tabs_state.closing_the_window = true;
             self.panels_state.prompt = Some(Prompt::CloseDirty { tab });
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return;
         }
         // The shape of the window, and the place the person was
@@ -42,7 +42,7 @@ impl NativeApplication {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.resize(size);
         }
-        window.request_redraw();
+        self.invalidate_window(window, app_invalidation::Invalidation::Layout);
     }
 
     /// The monitor has another scale: the window has a new size in physical pixels.
@@ -55,14 +55,14 @@ impl NativeApplication {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.resize(size);
         }
-        window.request_redraw();
+        self.invalidate_window(window, app_invalidation::Invalidation::Layout);
     }
 
     /// The input method says something: the text is composed, committed or let go.
     pub(crate) fn on_the_ime(&mut self, window: &Window, ime: Ime) {
         self.caret_blink_epoch = std::time::Instant::now();
         if self.handle_ime(ime) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         }
     }
 
@@ -177,7 +177,7 @@ impl NativeApplication {
             && let Some(preview) = &mut self.language_state.document_preview
         {
             preview.drag(Point { x: point.x - area.origin.x, y: point.y - area.origin.y }, area.size);
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return;
         }
         let edge = self.layout_state.resizing_panel.or_else(|| {
@@ -199,7 +199,7 @@ impl NativeApplication {
         // hundred milliseconds anyway, and that is when the question is
         // asked.
         self.remember_where_the_pointer_rests(point, size);
-        window.request_redraw();
+        self.invalidate_window(window, app_invalidation::Invalidation::Layout);
     }
 
     /// Remembers where the pointer rests, and for how long.
@@ -255,7 +255,7 @@ impl NativeApplication {
                 self.save_the_dirty_ones("status.window_focus_lost");
             }
         }
-        window.request_redraw();
+        self.invalidate_window(window, app_invalidation::Invalidation::Paint);
     }
 
     /// The window is covered by other windows.
@@ -266,7 +266,7 @@ impl NativeApplication {
         // that time were thrown away as well. When the window is in
         // front again, it is drawn again.
         if !occluded {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Paint);
         }
     }
 
@@ -285,7 +285,7 @@ impl NativeApplication {
                 if let Some(preview) = &mut self.language_state.document_preview {
                     preview.release();
                 }
-                window.request_redraw();
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
             }
             if let Some(point) = self.cursor.filter(|point| area.contains(*point)) {
@@ -298,7 +298,7 @@ impl NativeApplication {
                     } else {
                         preview.press(local, area.size);
                     }
-                    window.request_redraw();
+                    self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 }
                 return;
             }
@@ -365,7 +365,7 @@ impl NativeApplication {
                     self.panes[front_tab(&self.groups)].view.release();
                 }
             }
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         } else if button == MouseButton::Middle && state == ElementState::Pressed {
             // The middle button pastes what is in the clipboard where the
             // pointer is, the way it does in VS Code on the machines that
@@ -373,7 +373,7 @@ impl NativeApplication {
             if let Some(cursor) = self.cursor {
                 self.paste_at_the_pointer(cursor, size);
             }
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         } else if button == MouseButton::Right && state == ElementState::Pressed {
             // The menu of the bar gives up its place: two menus at
             // once would have the person looking at the wrong one.
@@ -387,7 +387,7 @@ impl NativeApplication {
                     self.press_editor_context_menu(size);
                 }
             }
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         }
     }
 
@@ -437,7 +437,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
                 };
                 self.set_zoom(zoom);
                 self.say_the_size();
-                window.request_redraw();
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
             }
         }
@@ -454,7 +454,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             let limit = self.agent_state.agent_scroll_limit.get();
             let offset = (self.agent_state.agent_scroll.get().unwrap_or(limit) - pixels).clamp(0.0, limit);
             self.agent_state.agent_scroll.set((offset < limit).then_some(offset));
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return;
         }
         if self.visible_bottom_tab() == Some(BottomTab::Terminal)
@@ -471,7 +471,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
                     }
                 };
                 session.terminal.scroll(lines);
-                window.request_redraw();
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
             }
         }
@@ -486,7 +486,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
                 }
             };
             preview.scroll(-lines, area.size.height);
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return;
         }
         if self.layout_state.sidebar.section == Section::Builtin(Activity::Files)
@@ -509,7 +509,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
                     MouseScrollDelta::PixelDelta(pixels) => (pixels.y / f64::from(sidebar::ROW_HEIGHT)).round() as isize,
                 };
                 *scroll = list.scroll(*scroll, -lines);
-                window.request_redraw();
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
             }
         }
@@ -525,7 +525,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
                 let maximum = self.diagnostic_rows().len().saturating_sub(visible.max(1));
                 self.layout_state.problem_scroll = self.layout_state.problem_scroll.min(maximum)
                     .saturating_add_signed(-lines).min(maximum);
-                window.request_redraw();
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
             }
         }
@@ -545,14 +545,14 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
                 self.set_zoom(zoom);
                 self.say_the_size();
             }
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return;
         }
         let lines = self.vertical_wheel_lines(delta, window.scale_factor());
         if lines != 0.0 {
             let visible_lines = self.visible_lines(window.scale_factor());
             self.scroll_body_by_wheel(lines, visible_lines);
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         }
     }
 
@@ -579,7 +579,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         if let Some(area) = self.document_preview_area(self.window_size(window.scale_factor())) {
             if self.command_of_the_key(&event.logical_key.as_ref()).as_deref() == Some("editor.documentPreview") {
                 self.language_state.document_preview = None;
-                window.request_redraw();
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return true;
             }
             let preview = self.language_state.document_preview.as_mut().expect("preview area belongs to an open preview");
@@ -594,46 +594,46 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
                 Key::Named(NamedKey::End) => preview.scroll(isize::MAX, height),
                 _ => {}
             }
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         if self.search_state.replace_review.is_some() {
             if !event.repeat {
                 self.handle_replace_review(&event.logical_key.as_ref());
             }
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // A key is not a click: the clicks that were made in a row are
         // over, so that the next click is a first click again.
         self.clicks.forget();
         if self.handle_tab_menu_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         if self.handle_explorer_menu_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The menu of the editor takes every key while it is open: the
         // arrows walk its items and Enter runs the one that is pointed at.
         if self.handle_editor_menu_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The menu of the bar takes every key while it is open.
         if self.handle_app_menu_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // While the window is asking a question, it takes every key.
         if self.handle_prompt_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The list of the messages takes every key while it is open.
         if self.handle_the_list_of_the_messages(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The comparison of the file on disk with the buffer takes
@@ -644,49 +644,49 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         {
             self.panels_state.compare = None;
             self.status = Some("比较关掉了".to_owned());
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         if self.handle_explorer_edit_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The box that filters the files of the tree takes every key
         // while it is open: a name that is written in it is not a
         // command of the editor.
         if self.handle_the_filter_of_the_tree(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The list that floats over the body takes every key while it is
         // open: the arrows walk it and Enter picks one of its things.
         if self.handle_list_box_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The boxes that change the folders of the workspace take every
         // key while they are open: a path that is typed into the
         // document is not a path.
         if self.handle_workspace_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The boxes that change the extensions take every key as well:
         // a path that is typed into the document is not a path, and an
         // extension that is picked out of the document is not one.
         if self.handle_extension_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The picker of the tasks takes every key while it is open.
         if self.handle_task_picker_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The picker of the terminal profiles takes every key while
         // it is open.
         if self.handle_profile_picker_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The panel that lists the commands takes every key while it
@@ -697,52 +697,52 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
     /// Whether a panel of the window took the key.
     pub(crate) fn the_key_goes_to_a_panel(&mut self, window: &Window, event: &KeyEvent) -> bool {
         if self.handle_palette_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The developer panel takes every key while it is open.
         if self.handle_developer_key(&event.logical_key.as_ref(), window.scale_factor()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The pages of the editor take every key while they are in
         // front, and Ctrl+, opens the settings.
         if self.handle_page_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The console of the debugger takes every key while it is
         // open: what is typed into it is not typed into the document.
         if self.handle_console_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The box that asks which configuration to run takes every
         // key while it is open.
         if self.handle_launch_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Ctrl+Shift+G opens the panel of the changes. While the
         // panel is open it takes every key.
         if self.handle_git_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Ctrl+Shift+F opens the panel that finds text in the files.
         // While the panel is open it takes every key.
         if self.handle_search_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         if self.handle_quick_open_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Ctrl+T opens the panel that lists the symbols of the
         // project. While the panel is open it takes every key.
         if self.handle_symbol_panel_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Ctrl+F9 asks for the condition of the breakpoint on the
@@ -755,108 +755,108 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
     pub(crate) fn the_key_goes_to_a_part_of_the_window(&mut self, window: &Window, event: &KeyEvent) -> bool {
         if self.handle_breakpoint_box_key(&event.logical_key.as_ref(), event.text.as_deref())
         {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Ctrl+Shift+E asks for an expression to be worked out. While
         // the box is open it takes every key.
         if self.handle_debug_box_key(&event.logical_key.as_ref(), event.text.as_deref())
         {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The box that asks for a command takes every key while it is
         // open. It is opened by the command (terminal.runCommand): the key
         // it had belongs to the panel of the output now.
         if self.handle_command_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Ctrl+` opens the terminal. While the terminal has the
         // focus, what is typed goes into it.
         if self.handle_terminal_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Alt+Enter asks the server what it offers to do about the
         // place of the caret.
         if self.handle_action_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The activity bar takes the keyboard when the person says so.
         if self.handle_activity_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The tree of the Explorer takes the keys while it has them:
         // the arrows walk the rows, Enter opens them, Backspace goes to
         // the folder above.
         if self.handle_explorer_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The key may be the key of a command of the editor. The
         // route does not know the commands one by one: it asks the
         // registry.
         if self.run_the_command_of_the_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Ctrl+Shift+B builds the project; Esc closes the output of
         // the task.
         if self.handle_task_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // A rename that waits for the user to say yes takes every
         // key: nothing may happen behind it that the user cannot
         // see.
         if self.handle_rename_preview_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // While the box that asks for the new name is open, the keys
         // go to it.
         if self.handle_rename_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The box that asks for the path to write to takes every key
         // while it is open: a path that is typed into the document is
         // not a path.
         if self.handle_save_as_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         if self.handle_agent_input_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         if self.handle_agent_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         if self.handle_find_key(&event.logical_key.as_ref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // While the filter of the problems panel has the keyboard, the
         // keys go to it.
         if self.handle_problem_filter_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // While the find bar is open, the keys go to the bar.
         if self.handle_find_bar_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // The list of completions and the request for one belong to
         // the language server.
         if self.handle_lsp_key(&event.logical_key.as_ref()) {
             self.tell_server_about_the_change();
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         false
@@ -875,7 +875,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             && the_key_changes_the_text(&event.logical_key)
         {
             self.refuse_the_change_to_a_read_only_file();
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Paint);
             return;
         }
         if !matches!(event.logical_key.as_ref(), Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown)) {
@@ -1050,7 +1050,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         if typed.is_some() {
             self.ask_for_inline_completion();
         }
-        window.request_redraw();
+        self.invalidate_window(window, app_invalidation::Invalidation::Layout);
     }
 
     /// The window is to be drawn again.
@@ -1366,31 +1366,31 @@ rename_preview: self.language_state.rename_preview.as_ref(),
         // here is also what records the baseline of a change the
         // agent proposes.
         if self.pump_agent() {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         }
         // The language server answers on its own thread, so its
         // answers are collected the same way.
         if self.pump_lsp() {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         }
         // The task talks on a thread of its own as well.
         if self.pump_task() {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         }
         // The debug adapter talks on a thread of its own as well.
         if self.pump_debug() {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         }
         // The highlighter answers on its own thread as well. The
         // answer belongs to a version of the text: an answer that
         // arrives after the text changed again is dropped.
         if self.pump_syntax() {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Paint);
         }
         // The files on disk are looked at now and then, so a file
         // that changed behind the editor's back is noticed.
         if self.poll_disk() {
-            window.request_redraw();
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
         }
         // What the editor says about itself goes into the log of the
         // run, once per change.

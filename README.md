@@ -10,6 +10,7 @@ GPUI 的单向状态更新、帧调度和组件化思想，但不依赖 GPUI，�
 - [协作指南](AGENTS.md) 说明搜索范围、修改边界和验证方式。
 - [代码地图](docs/CODEBASE_MAP.md) 按功能定位源码入口。
 - [架构约束](docs/ARCHITECTURE.md) 和 [ADR 索引](docs/adr/README.md) 记录分层约束与设计理由。
+- [下一代桌面开发平台](docs/NEXT_GEN_DESKTOP_PLATFORM.md) 说明产品定位、平台边界与分阶段验收标准。
 
 ## 当前状态
 
