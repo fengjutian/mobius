@@ -770,6 +770,33 @@ mod tests {
     }
 
     #[test]
+    fn markdown_preview_uses_pixel_scrolling_and_a_draggable_scrollbar() {
+        let mut preview = Preview::open(Path::new("README.md"), || "text".to_owned()).unwrap();
+        preview.markdown_offsets = vec![0.0, 1_000.0];
+        let size = Size::new(300.0, 256.0);
+
+        preview.scroll(5, size.height);
+        assert_eq!(preview.first, 120);
+        preview.scroll(isize::MAX, size.height);
+        assert_eq!(preview.first, 800);
+
+        preview.first = 0;
+        preview.press(Point { x: 295.0, y: 200.0 }, size);
+        assert!(preview.first > 0);
+        assert!(preview.drag_offset.is_some());
+        preview.drag(
+            Point {
+                x: 295.0,
+                y: HEADER,
+            },
+            size,
+        );
+        assert_eq!(preview.first, 0);
+        preview.release();
+        assert!(preview.drag_offset.is_none());
+    }
+
+    #[test]
     fn native_preview_parses_nested_values_and_markdown_blocks() {
         let examples = [
             ("data.json", r#"{"items":[42]}"#, "[0]  42"),

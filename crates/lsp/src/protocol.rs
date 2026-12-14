@@ -229,7 +229,9 @@ impl CodeAction {
 
     /// Why the action cannot be done.
     pub fn the_reason(&self) -> Option<&str> {
-        self.disabled.as_ref().map(|disabled| disabled.reason.as_str())
+        self.disabled
+            .as_ref()
+            .map(|disabled| disabled.reason.as_str())
     }
 
     /// Whether the action has to be asked for again before it can be done.
@@ -427,7 +429,6 @@ impl From<u8> for SymbolKind {
     }
 }
 
-
 impl From<SymbolKind> for u8 {
     fn from(kind: SymbolKind) -> Self {
         match kind {
@@ -480,7 +481,6 @@ pub enum DocumentHighlightKind {
     #[default]
     Other,
 }
-
 
 impl From<u8> for DocumentHighlightKind {
     fn from(value: u8) -> Self {
@@ -777,7 +777,11 @@ pub struct CompletionItem {
     /// The other places of the document that the item changes.
     ///
     /// This is how a completion brings an import along with it.
-    #[serde(default, rename = "additionalTextEdits", alias = "additional_text_edits")]
+    #[serde(
+        default,
+        rename = "additionalTextEdits",
+        alias = "additional_text_edits"
+    )]
     pub additional_text_edits: Option<Vec<CompletionTextEdit>>,
 }
 
@@ -2496,7 +2500,12 @@ mod tests {
         // A server that says nothing about it is not asked about it.
         let quiet: InitializeResult =
             serde_json::from_str(r#"{"capabilities":{"completionProvider":true}}"#).unwrap();
-        assert!(quiet.capabilities.completion_trigger_characters().is_empty());
+        assert!(
+            quiet
+                .capabilities
+                .completion_trigger_characters()
+                .is_empty()
+        );
     }
 
     #[test]
