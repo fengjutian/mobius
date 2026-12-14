@@ -46,7 +46,9 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         // covered by other windows, and it throws away the first frames of a
         // window that has just been shown: a window that shows nothing until
         // the mouse moves over it is a window that looks broken.
-        if self.session_state.window_made_at
+        if self
+            .session_state
+            .window_made_at
             .is_some_and(|made| made.elapsed() < Duration::from_millis(1000))
         {
             self.ask_the_windows_to_be_drawn();
@@ -57,20 +59,17 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         if self.pump_explorer_open() {
             self.ask_the_windows_to_be_drawn();
         }
-        if self.pump_agent_start()
-        {
+        if self.pump_agent_start() {
             self.ask_the_windows_to_be_drawn();
         }
         // The same goes for an extension that is being installed: the market
         // may be behind a network.
-        if self.pump_extension_install()
-        {
+        if self.pump_extension_install() {
             self.ask_the_windows_to_be_drawn();
         }
         // And for the markets that are being read: an index may be behind a
         // network too.
-        if self.pump_extension_market()
-        {
+        if self.pump_extension_market() {
             self.ask_the_windows_to_be_drawn();
         }
         // And for the grammars of the languages of the extensions: they are
@@ -78,16 +77,13 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         // hear that they are there. Without this, a file of a language an
         // extension brought stays plain text until the person happens to
         // move the mouse.
-        if self.pump_the_grammars()
-        {
+        if self.pump_the_grammars() {
             self.ask_the_windows_to_be_drawn();
         }
-        if self.pump_agent()
-        {
+        if self.pump_agent() {
             self.ask_the_windows_to_be_drawn();
         }
-        if self.pump_lsp()
-        {
+        if self.pump_lsp() {
             self.ask_the_windows_to_be_drawn();
         }
         // The highlighter works on a thread of its own too: the colours of
@@ -95,16 +91,14 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         // are its answer. The window has to wake up to hear it: without
         // this, the answer waits in its channel until something else asks
         // for a picture, and the text stays plain until then.
-        if self.pump_syntax()
-        {
+        if self.pump_syntax() {
             self.ask_the_windows_to_be_drawn();
         }
         // And the debugger talks on a thread of its own: the place the
         // program stopped in, and the variables of that place, are its
         // answer. Without this, the program stops again and the window
         // keeps showing the place it stopped in before.
-        if self.pump_debug()
-        {
+        if self.pump_debug() {
             self.ask_the_windows_to_be_drawn();
         }
         // The events are written to the file once in a while, so that a
@@ -114,37 +108,31 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         // The machine is asked how it is now and then: the driver is asked
         // over the system, and that is not free.
         self.refresh_the_state_of_the_machine_if_it_is_time();
-        if self.pump_task()
-        {
+        if self.pump_task() {
             self.ask_the_windows_to_be_drawn();
         }
         // The messages go away on their own: the window has to wake up to take
         // them off the screen, or a message that should have gone stays there.
-        if self.pump_the_messages()
-        {
+        if self.pump_the_messages() {
             self.ask_the_windows_to_be_drawn();
         }
         // The search runs on a thread of its own, so the window has to wake
         // up to hear what it found.
-        if self.pump_search()
-        {
+        if self.pump_search() {
             self.ask_the_windows_to_be_drawn();
         }
         // The index of the symbols is built on a thread of its own too.
-        if self.pump_symbol_panel()
-        {
+        if self.pump_symbol_panel() {
             self.ask_the_windows_to_be_drawn();
         }
         // The host of the extensions is a program of its own, so the window
         // has to wake up to hear what it said.
-        if self.pump_extension_host()
-        {
+        if self.pump_extension_host() {
             self.ask_the_windows_to_be_drawn();
         }
         // The dialog that asks for a folder runs on a thread of its own, so
         // the window has to wake up to hear what the person answered.
-        if self.pump_folder_picker()
-        {
+        if self.pump_folder_picker() {
             self.ask_the_windows_to_be_drawn();
         }
         if self.pump_repository_clone() {
@@ -156,8 +144,7 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         if self.pump_git_panel_load() {
             self.ask_the_windows_to_be_drawn();
         }
-        if self.poll_explorer_tree()
-        {
+        if self.poll_explorer_tree() {
             self.ask_the_windows_to_be_drawn();
         }
         // The row above the text follows the caret: the symbols the caret is
@@ -169,14 +156,17 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         if self.pump_the_color_under_the_caret() {
             self.ask_the_windows_to_be_drawn();
         }
-        if self.search_state.quick_open.as_mut().is_some_and(|panel| panel.poll_refresh(Instant::now()))
+        if self
+            .search_state
+            .quick_open
+            .as_mut()
+            .is_some_and(|panel| panel.poll_refresh(Instant::now()))
         {
             self.ask_the_windows_to_be_drawn();
         }
         // The editor that waits a while before it saves a file needs to be
         // woken up to see that the hands stopped moving.
-        if self.pump_auto_save()
-        {
+        if self.pump_auto_save() {
             self.ask_the_windows_to_be_drawn();
         }
         // The model of the line completion is asked when the hands stop, and
@@ -194,7 +184,9 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         // that the device was lost at all.
         let gpu_poll_interval = std::time::Duration::from_millis(250);
         if let Some(renderer) = self.renderer.as_ref()
-            && self.last_gpu_poll.is_none_or(|last| last.elapsed() >= gpu_poll_interval)
+            && self
+                .last_gpu_poll
+                .is_none_or(|last| last.elapsed() >= gpu_poll_interval)
         {
             renderer.poll_the_device();
             self.last_gpu_poll = Some(std::time::Instant::now());
@@ -231,7 +223,9 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AppEvent) {
         match event {
             AppEvent::BackgroundReady => {
-                if self.pump_explorer_open() {
+                let explorer_changed = self.pump_explorer_open();
+                let syntax_changed = self.pump_syntax();
+                if explorer_changed || syntax_changed {
                     self.ask_the_windows_to_be_drawn();
                 }
             }
@@ -303,7 +297,10 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 self.on_the_redraw(&window, event_loop);
                 #[cfg(windows)]
                 if let Some(mut adapter) = self.windows[index].accessibility.take() {
-                    adapter.update_if_active(|| self.the_accessibility_tree().uia_update(window.scale_factor()));
+                    adapter.update_if_active(|| {
+                        self.the_accessibility_tree()
+                            .uia_update(window.scale_factor())
+                    });
                     self.windows[index].accessibility = Some(adapter);
                 }
             }

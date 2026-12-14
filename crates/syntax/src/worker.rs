@@ -20,7 +20,10 @@
 
 use std::{
     ops::Range,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, channel},
+    },
     thread,
 };
 
@@ -30,6 +33,8 @@ use crate::{Foldable, Highlight, HighlightPolicy, Language, LanguageId, Syntax};
 
 /// What the window asks the highlighter for.
 enum Job {
+    /// Changes the callback that wakes the UI after an answer is queued.
+    SetWake(Wake),
     /// Changes the language that is highlighted, with the queries of the
     /// extensions that are added to the ones of the language.
     ///
@@ -49,6 +54,8 @@ enum Job {
         generation: u64,
     },
 }
+
+type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// The answer of the highlighter.
 #[derive(Clone, Debug)]
@@ -98,6 +105,8 @@ pub struct SyntaxWorker {
     generation: u64,
     /// The number of the request that was answered last.
     finished: u64,
+    /// Wakes the owner after the worker puts an answer in its channel.
+    wake: Option<Wake>,
 }
 
 impl SyntaxWorker {
@@ -115,6 +124,18 @@ impl SyntaxWorker {
             extra_queries: Vec::new(),
             generation: 0,
             finished: 0,
+            wake: None,
+        }
+    }
+
+    /// Sets the callback used to wake the owner when an answer is ready.
+    ///
+    /// Results still travel through `poll`; the callback carries no data and
+    /// may be coalesced by the owner's event loop.
+    pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.wake = Some(wake.clone());
+        if let Some((requests, _)) = &self.channels {
+            let _ = requests.send(Job::SetWake(wake));
         }
     }
 
@@ -268,9 +289,10 @@ impl SyntaxWorker {
             let language = self.the_language.clone();
             let queries = self.extra_queries.clone();
             let policy = self.policy;
+            let wake = self.wake.clone();
             thread::Builder::new()
                 .name("mobius-syntax".to_owned())
-                .spawn(move || run(queue, sink, language, &queries, policy))
+                .spawn(move || run(queue, sink, language, &queries, policy, wake))
                 .expect("the highlighter thread can be started");
             self.channels = Some((requests, results));
         }
@@ -323,6 +345,7 @@ fn run(
     language: Option<LanguageId>,
     queries: &[String],
     policy: HighlightPolicy,
+    mut wake: Option<Wake>,
 ) {
     let mut syntax = Syntax::new();
     syntax.set_the_language(language, queries);
@@ -345,6 +368,7 @@ fn run(
         let mut outcome: Option<Outcome> = None;
         for (index, job) in pending.into_iter().enumerate() {
             match job {
+                Job::SetWake(new_wake) => wake = Some(new_wake),
                 Job::SetLanguage(language, queries) => {
                     syntax.set_the_language(language, &queries);
                 }
@@ -398,11 +422,14 @@ fn run(
                 }
             }
         }
-        if let Some(outcome) = outcome
-            && results.send(outcome).is_err()
-        {
-            // Nobody is listening any more.
-            break;
+        if let Some(outcome) = outcome {
+            if results.send(outcome).is_err() {
+                // Nobody is listening any more.
+                break;
+            }
+            if let Some(wake) = wake.as_ref() {
+                wake();
+            }
         }
     }
 }
@@ -411,6 +438,7 @@ fn run(
 mod tests {
     use super::*;
     use crate::HighlightKind;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
     /// Waits for the answer of the highlighter.
@@ -457,6 +485,20 @@ mod tests {
             "the keyword of the text is missing: {:?}",
             outcome.highlights
         );
+    }
+
+    #[test]
+    fn an_answer_wakes_the_owner() {
+        let woke = Arc::new(AtomicBool::new(false));
+        let worker_woke = Arc::clone(&woke);
+        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        worker.set_wake(Arc::new(move || {
+            worker_woke.store(true, Ordering::Release);
+        }));
+        worker.request(1, "fn main() {}".to_owned(), 0..12, 1, 0);
+
+        let _ = wait_for(&mut worker);
+        assert!(woke.load(Ordering::Acquire));
     }
 
     #[test]

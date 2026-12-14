@@ -329,9 +329,7 @@ impl NativeApplication {
         // The repository the file belongs to is found before the file is
         // opened: the branch it is on is said in the state line from the
         // start, and not only after the panel of the changes was opened.
-        let repository_root = path
-            .as_ref()
-            .and_then(|path| git::repository_root(path));
+        let repository_root = path.as_ref().and_then(|path| git::repository_root(path));
         // The project the file belongs to: the cache of that project is read
         // back before the window is there.
         let the_project = the_roots_of_the_project(path.as_deref());
@@ -343,13 +341,14 @@ impl NativeApplication {
                 workspace_file_to_open = Some(path);
             }
             Some(path) => {
-                let opened = workspace
-                    .open(&path)
-                    .map_err(|error| anyhow::anyhow!("could not open {}: {error}", path.display()))?;
+                let opened = workspace.open(&path).map_err(|error| {
+                    anyhow::anyhow!("could not open {}: {error}", path.display())
+                })?;
                 // The language of the file decides how the text is highlighted.
                 let language = Language::from_path(opened.path()).map(Language::id);
                 mixed_endings = opened.mixed_endings();
-                let tab = tabs.open(path.clone(), shell::title_of(&path));                let mut pane = EditorPane::opened(tab, opened, language.clone());
+                let tab = tabs.open(path.clone(), shell::title_of(&path));
+                let mut pane = EditorPane::opened(tab, opened, language.clone());
                 let text = pane.editor.text();
                 let bytes = text.len() as u64;
                 let lines = pane.editor.buffer().line_count();
@@ -367,7 +366,9 @@ impl NativeApplication {
                 if !large_file_policy.allows_language_server(&classification) {
                     // The file is too big: the server is not started for it.
                 } else if let Some(language) = language.as_ref()
-                    && let Some(config) = server_config.clone().or_else(|| lsp::built_in_server_for(language))
+                    && let Some(config) = server_config
+                        .clone()
+                        .or_else(|| lsp::built_in_server_for(language))
                 {
                     let root = lsp::workspace_root(&path);
                     match LspClient::start(&config, &root) {
@@ -388,7 +389,9 @@ impl NativeApplication {
                     detector.watch(document.path(), document.fingerprint());
                 }
                 // The tree of files shows the folder the open file is in.
-                tree = path.parent().map(|root| FileForest::single(root.to_path_buf()));
+                tree = path
+                    .parent()
+                    .map(|root| FileForest::single(root.to_path_buf()));
                 panes.push(pane);
             }
             None => {
@@ -544,11 +547,9 @@ impl NativeApplication {
         // Whether the file is formatted by the server when it is saved.
         let format_on_save = user_settings
             .flag(settings::FORMAT_ON_SAVE)
-            .unwrap_or(false);        // Whether the line is formatted by the server while it is typed. It
+            .unwrap_or(false); // Whether the line is formatted by the server while it is typed. It
         // is on unless the person says otherwise.
-        let format_on_type = user_settings
-            .flag(settings::FORMAT_ON_TYPE)
-            .unwrap_or(true);
+        let format_on_type = user_settings.flag(settings::FORMAT_ON_TYPE).unwrap_or(true);
         // When the editor saves a file by itself, and how long it waits
         // before it does.
         let auto_save_mode = auto_save::Mode::parse(user_settings.text(auto_save::MODE));
@@ -575,17 +576,14 @@ impl NativeApplication {
         let keybindings_changed = changes.bindings.len();
         // Two commands that want one key is a mistake that is said out loud:
         // the person has to know which one of them the key really runs.
-        let conflict = commands
-            .conflicts()
-            .first()
-            .map(|conflict| {
-                format!(
-                    "命令 {} 和 {} 都要 {} 这个键",
-                    conflict.first,
-                    conflict.second,
-                    conflict.keybinding.text()
-                )
-            });
+        let conflict = commands.conflicts().first().map(|conflict| {
+            format!(
+                "命令 {} 和 {} 都要 {} 这个键",
+                conflict.first,
+                conflict.second,
+                conflict.keybinding.text()
+            )
+        });
         // What the editor could not make of the file is said as well: a file
         // that is half applied is a file the person cannot trust.
         let status = conflict.or_else(|| {
@@ -667,10 +665,17 @@ impl NativeApplication {
         application.apply_the_zoom();
         // The theme the person chose is in force from the start: the file of
         // the settings says which one it is.
-        if let Some(id) = application.settings_state.user_settings.text(settings::COLOR_THEME)
+        if let Some(id) = application
+            .settings_state
+            .user_settings
+            .text(settings::COLOR_THEME)
             && !id.is_empty()
         {
-            application.theme = application.extensions_state.theme_registry.by_id_or_first(id).clone();
+            application.theme = application
+                .extensions_state
+                .theme_registry
+                .by_id_or_first(id)
+                .clone();
         }
         // A workspace that was named on the command line is opened now: the
         // window is there, so what went wrong can be said out loud.
@@ -688,7 +693,10 @@ impl NativeApplication {
         // What happened while the editor started is in the log too: a run
         // that failed to start is the run one wants to read about most.
         if application.dev_state.dev_log.is_some() {
-            let opened = match application.panes[front_tab(&application.groups)].document.as_ref() {
+            let opened = match application.panes[front_tab(&application.groups)]
+                .document
+                .as_ref()
+            {
                 Some(document) => format!("打开了 {}", document.path().display()),
                 None => "没有打开文件".to_owned(),
             };
@@ -700,9 +708,7 @@ impl NativeApplication {
                 application.note(&conflict);
             }
             if keybindings_changed > 0 {
-                application.note(&format!(
-                    "键位文件：{keybindings_changed} 条改动已生效"
-                ));
+                application.note(&format!("键位文件：{keybindings_changed} 条改动已生效"));
             }
             for error in &keybinding_errors {
                 application.note(error);
@@ -717,7 +723,19 @@ impl NativeApplication {
         let event_loop = EventLoop::<AppEvent>::with_user_event()
             .build()
             .context("failed to create the native event loop")?;
-        self.event_proxy = Some(event_loop.create_proxy());
+        let event_proxy = event_loop.create_proxy();
+        self.event_proxy = Some(event_proxy.clone());
+        let syntax_wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = event_proxy.send_event(AppEvent::BackgroundReady);
+        });
+        for pane in &mut self.panes {
+            pane.syntax.set_wake(syntax_wake.clone());
+        }
+        for entry in &mut self.windows {
+            for pane in &mut entry.state.panes {
+                pane.syntax.set_wake(syntax_wake.clone());
+            }
+        }
         event_loop
             .run_app(&mut self)
             .context("native event loop failed")
@@ -937,7 +955,7 @@ mod states {
             translator: i18n::Translator,
             settings_path: Option<PathBuf>,
             zoom: Zoom,
-            telemetry: telemetry::Telemetry
+            telemetry: telemetry::Telemetry,
         ) -> SettingsState {
             SettingsState {
                 settings_page: None,
@@ -1076,7 +1094,7 @@ mod states {
         /// The search state of the editor.
         pub(super) fn the_search_state(
             symbol_index: Option<SymbolIndex>,
-            semantic_index: Option<mobius_workspace::semantic::SemanticIndex>
+            semantic_index: Option<mobius_workspace::semantic::SemanticIndex>,
         ) -> SearchState {
             SearchState {
                 search: None,
