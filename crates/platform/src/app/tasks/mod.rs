@@ -6,7 +6,7 @@ use super::*;
 
 impl NativeApplication {
     /// A framework-neutral callback for background task and terminal producers.
-    pub(crate) fn task_wake(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+    pub(crate) fn background_wake(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
         self.event_proxy.clone().map(|event_proxy| {
             Arc::new(move || {
                 let _ = event_proxy.send_event(AppEvent::BackgroundReady);
@@ -74,7 +74,7 @@ impl NativeApplication {
         let environment = self.settings_state.secrets.environment();
         match Task::start_with_environment(&program, &args, &root, &environment) {
             Ok(mut task) => {
-                if let Some(wake) = self.task_wake() {
+                if let Some(wake) = self.background_wake() {
                     task.set_wake(wake);
                 }
                 self.tasks_state.task = Some(task);
@@ -311,7 +311,7 @@ impl NativeApplication {
         let environment = self.settings_state.secrets.environment();
         match Task::start_with_environment(&program, &arguments, &folder, &environment) {
             Ok(mut task) => {
-                if let Some(wake) = self.task_wake() {
+                if let Some(wake) = self.background_wake() {
                     task.set_wake(wake);
                 }
                 self.tasks_state.task = Some(task);
@@ -820,7 +820,7 @@ impl NativeApplication {
             &environment,
         ) {
             Ok(mut terminal) => {
-                if let Some(wake) = self.task_wake() {
+                if let Some(wake) = self.background_wake() {
                     terminal.set_wake(wake);
                 }
                 let session = TerminalSession {

@@ -226,12 +226,16 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 let explorer_changed = self.pump_explorer_open();
                 let syntax_changed = self.pump_syntax();
                 let lsp_changed = self.pump_lsp();
+                let extension_install_changed = self.pump_extension_install();
+                let extension_market_changed = self.pump_extension_market();
                 let agent_started = self.pump_agent_start();
                 let agent_changed = self.pump_agent();
                 let task_changed = self.pump_task();
                 if explorer_changed
                     || syntax_changed
                     || lsp_changed
+                    || extension_install_changed
+                    || extension_market_changed
                     || agent_started
                     || agent_changed
                     || task_changed

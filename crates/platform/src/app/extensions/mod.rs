@@ -4,6 +4,15 @@
 
 use super::*;
 
+type BackgroundWake = Option<Arc<dyn Fn() + Send + Sync>>;
+
+fn send_and_wake<T>(sender: &std::sync::mpsc::Sender<T>, value: T, wake: &BackgroundWake) {
+    let _ = sender.send(value);
+    if let Some(wake) = wake {
+        wake();
+    }
+}
+
 impl NativeApplication {
     /// Sets the host of the extensions to use.
     ///
@@ -570,6 +579,7 @@ impl NativeApplication {
         let id = id.to_owned();
         let shown = id.clone();
         let (sender, result) = std::sync::mpsc::channel();
+        let wake = self.background_wake();
         std::thread::spawn(move || {
             let mut said = format!("市场里没有扩展 {id}");
             for market in &markets {
@@ -581,13 +591,13 @@ impl NativeApplication {
                     &store_path,
                 ) {
                     Ok(installed) => {
-                        let _ = sender.send(Ok((market.clone(), installed.folder.display().to_string())));
+                        send_and_wake(&sender, Ok((market.clone(), installed.folder.display().to_string())), &wake);
                         return;
                     }
                     Err(reason) => said = reason,
                 }
             }
-            let _ = sender.send(Err(said));
+            send_and_wake(&sender, Err(said), &wake);
         });
         self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
@@ -712,17 +722,18 @@ impl NativeApplication {
         let shown = id.clone();
         let said_market = market.clone();
         let (sender, result) = std::sync::mpsc::channel();
+        let wake = self.background_wake();
         std::thread::spawn(move || {
             let said = match extensions::install_from_registry(
                 &market, &id, &folder, &known, &store_path,
             ) {
                 Ok(installed) => {
-                    let _ = sender.send(Ok((market.clone(), installed.folder.display().to_string())));
+                    send_and_wake(&sender, Ok((market.clone(), installed.folder.display().to_string())), &wake);
                     return;
                 }
                 Err(reason) => reason,
             };
-            let _ = sender.send(Err(said));
+            send_and_wake(&sender, Err(said), &wake);
         });
         self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
@@ -771,6 +782,7 @@ impl NativeApplication {
         let shown = id.clone();
         let said_market = market.clone();
         let (sender, result) = std::sync::mpsc::channel();
+        let wake = self.background_wake();
         std::thread::spawn(move || {
             let said = match extensions::upgrade_from_registry(
                 &market,
@@ -780,12 +792,12 @@ impl NativeApplication {
                 &store_path,
             ) {
                 Ok(installed) => {
-                    let _ = sender.send(Ok((market.clone(), installed.folder.display().to_string())));
+                    send_and_wake(&sender, Ok((market.clone(), installed.folder.display().to_string())), &wake);
                     return;
                 }
                 Err(reason) => reason,
             };
-            let _ = sender.send(Err(said));
+            send_and_wake(&sender, Err(said), &wake);
         });
         self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
@@ -843,6 +855,7 @@ impl NativeApplication {
         let shown = id.clone();
         let said_market = market.clone();
         let (sender, result) = std::sync::mpsc::channel();
+        let wake = self.background_wake();
         std::thread::spawn(move || {
             let said = match extensions::downgrade_from_registry(
                 &market,
@@ -852,12 +865,12 @@ impl NativeApplication {
                 &store_path,
             ) {
                 Ok(installed) => {
-                    let _ = sender.send(Ok((market.clone(), installed.folder.display().to_string())));
+                    send_and_wake(&sender, Ok((market.clone(), installed.folder.display().to_string())), &wake);
                     return;
                 }
                 Err(reason) => reason,
             };
-            let _ = sender.send(Err(said));
+            send_and_wake(&sender, Err(said), &wake);
         });
         self.extensions_state.installing_extension = Some(InstallingExtension {
             id: shown.clone(),
@@ -897,6 +910,7 @@ impl NativeApplication {
         self.extensions_state.extension_box = None;
         self.extensions_state.extension_pick_box = None;
         let (sender, result) = std::sync::mpsc::channel();
+        let wake = self.background_wake();
         std::thread::spawn(move || {
             let mut entries: Vec<(String, extensions::RegistryEntry)> = Vec::new();
             let mut said: Vec<String> = Vec::new();
@@ -915,10 +929,10 @@ impl NativeApplication {
             // that is empty because nothing could be read is not a market
             // that has nothing in it.
             if entries.is_empty() && !said.is_empty() {
-                let _ = sender.send(Err(said.join("；")));
+                send_and_wake(&sender, Err(said.join("；")), &wake);
                 return;
             }
-            let _ = sender.send(Ok((entries, said)));
+            send_and_wake(&sender, Ok((entries, said)), &wake);
         });
         self.extensions_state.loading_market = Some(LoadingMarket { result });
         self.status = Some("正在读市场…".to_owned());

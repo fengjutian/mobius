@@ -780,7 +780,7 @@ impl NativeApplication {
         let environment = self.settings_state.secrets.environment();
         match Task::start_with_environment(&program, &args, &root, &environment) {
             Ok(mut task) => {
-                if let Some(wake) = self.task_wake() {
+                if let Some(wake) = self.background_wake() {
                     task.set_wake(wake);
                 }
                 self.tasks_state.task = Some(task);
