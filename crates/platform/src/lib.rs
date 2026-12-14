@@ -321,7 +321,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key, ModifiersState, NamedKey, NativeKey},
     window::{CursorIcon, Fullscreen, ImePurpose, ResizeDirection, Window, WindowAttributes, WindowId},
 };
@@ -1666,6 +1666,13 @@ type ExplorerOpen = (
     Receiver<(LoadedText, Option<String>)>,
 );
 
+/// Messages that wake the UI thread without waiting for its polling timer.
+#[derive(Clone, Copy, Debug)]
+enum AppEvent {
+    /// A background producer has put a result in its existing channel.
+    BackgroundReady,
+}
+
 pub struct NativeApplication {
     /// 标签页：标签栏、固定与预览、关闭与拖动，以及标签与窗口的菜单。
     tabs_state: TabsState,
@@ -1713,6 +1720,8 @@ pub struct NativeApplication {
     last_saved_recent: Option<(PathBuf, recent::Recent)>,
     explorer_loader: Option<app_session::ExplorerLoader>,
     explorer_open: Option<ExplorerOpen>,
+    /// The event-loop door used by background producers to wake the UI.
+    event_proxy: Option<EventLoopProxy<AppEvent>>,
     /// Whether a window was asked for that is not made yet.
     ///
     /// A window can only be made while the event loop is at hand, so the

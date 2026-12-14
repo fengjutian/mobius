@@ -211,6 +211,7 @@ impl NativeApplication {
             last_saved_recent: None,
             explorer_loader: None,
             explorer_open: None,
+            event_proxy: None,
             new_window_is_wanted: false,
             window: None,
             renderer: None,
@@ -713,7 +714,10 @@ impl NativeApplication {
         // The host is started here: the extensions are known by now, and the
         // host has to be told which ones are on.
         self.start_extension_host();
-        let event_loop = EventLoop::new().context("failed to create the native event loop")?;
+        let event_loop = EventLoop::<AppEvent>::with_user_event()
+            .build()
+            .context("failed to create the native event loop")?;
+        self.event_proxy = Some(event_loop.create_proxy());
         event_loop
             .run_app(&mut self)
             .context("native event loop failed")

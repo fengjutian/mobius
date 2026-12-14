@@ -4,7 +4,7 @@
 
 use super::*;
 
-impl ApplicationHandler for NativeApplication {
+impl ApplicationHandler<AppEvent> for NativeApplication {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none()
             && let Err(error) = self.create_window(event_loop)
@@ -226,6 +226,16 @@ impl ApplicationHandler for NativeApplication {
         event_loop.set_control_flow(ControlFlow::WaitUntil(
             std::time::Instant::now() + self.how_long_to_wait(),
         ));
+    }
+
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AppEvent) {
+        match event {
+            AppEvent::BackgroundReady => {
+                if self.pump_explorer_open() {
+                    self.ask_the_windows_to_be_drawn();
+                }
+            }
+        }
     }
 
     /// Called when something happened to the window.

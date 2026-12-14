@@ -17,10 +17,11 @@ pub(crate) struct ExplorerLoader {
 }
 
 impl ExplorerLoader {
-    fn start() -> std::io::Result<Self> {
+    fn start(wake_ui: Option<EventLoopProxy<AppEvent>>) -> std::io::Result<Self> {
         let pending: Arc<Mutex<Option<ExplorerLoad>>> = Arc::new(Mutex::new(None));
         let worker_pending = Arc::clone(&pending);
         let (wake, requests) = mpsc::sync_channel(1);
+        let worker_wake_ui = wake_ui.clone();
         std::thread::Builder::new().name("mobius-file-open".into()).spawn(move || {
             while requests.recv().is_ok() {
                 let request = worker_pending.lock().expect("explorer load slot").take();
@@ -50,7 +51,11 @@ impl ExplorerLoader {
                     Ok(None) => continue,
                     Err(error) => (Err(error), None),
                 };
-                let _ = request.result.send((opened, branch));
+                if request.result.send((opened, branch)).is_ok()
+                    && let Some(wake_ui) = worker_wake_ui.as_ref()
+                {
+                    let _ = wake_ui.send_event(AppEvent::BackgroundReady);
+                }
             }
         })?;
         Ok(Self { pending, wake })
@@ -134,7 +139,7 @@ impl NativeApplication {
         }
         let (send, receive) = std::sync::mpsc::channel();
         if self.explorer_loader.is_none() {
-            self.explorer_loader = ExplorerLoader::start().ok();
+            self.explorer_loader = ExplorerLoader::start(self.event_proxy.clone()).ok();
         }
         if let Some(loader) = &self.explorer_loader {
             loader.submit(ExplorerLoad {
