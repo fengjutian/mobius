@@ -101,8 +101,13 @@ impl VisualLine {
     }
 
     pub fn text_offset_at(&self, offset: usize) -> f32 {
-        self.offset_at(offset) + self.hints.iter().filter(|hint| hint.offset == offset)
-            .map(|hint| hint.width).sum::<f32>()
+        self.offset_at(offset)
+            + self
+                .hints
+                .iter()
+                .filter(|hint| hint.offset == offset)
+                .map(|hint| hint.width)
+                .sum::<f32>()
     }
 
     /// The byte offsets of the line's characters, in order.
@@ -150,7 +155,17 @@ impl TextLayout {
         hidden_lines: &[usize],
         measurer: &mut dyn TextMeasurer,
     ) -> Self {
-        Self::build_with_hints(buffer, first_line, max_lines, width, font_size, line_height, hidden_lines, &[], measurer)
+        Self::build_with_hints(
+            buffer,
+            first_line,
+            max_lines,
+            width,
+            font_size,
+            line_height,
+            hidden_lines,
+            &[],
+            measurer,
+        )
     }
 
     /// Builds the viewport with virtual text ordered by document byte offset.
@@ -252,12 +267,17 @@ impl TextLayout {
             let remaining = max_lines - layout.lines.len();
             let mut budget = 16 * 1024;
             let (text, mut metrics) = loop {
-                let end = line_range.start.0.saturating_add(budget).min(line_range.end.0);
+                let end = line_range
+                    .start
+                    .0
+                    .saturating_add(budget)
+                    .min(line_range.end.0);
                 let text = buffer.slice(line_range.start..TextOffset(end));
                 let metrics = measurer.measure(&text, font_size);
                 if end == line_range.end.0
                     || wrap(&text, &metrics, width, remaining)
-                        .last().is_some_and(|(segment, _)| segment.end < text.len())
+                        .last()
+                        .is_some_and(|(segment, _)| segment.end < text.len())
                 {
                     break (text, metrics);
                 }
@@ -267,7 +287,11 @@ impl TextLayout {
             let end = hints.partition_point(|hint| hint.offset <= line_range.start.0 + text.len());
             let mut positioned = Vec::new();
             let mut added_width = 0.0;
-            let mut shifts = if start == end { Vec::new() } else { vec![0.0; text.len() + 1] };
+            let mut shifts = if start == end {
+                Vec::new()
+            } else {
+                vec![0.0; text.len() + 1]
+            };
             for hint in &hints[start..end] {
                 let relative = hint.offset - line_range.start.0;
                 if !text.is_char_boundary(relative) {
@@ -294,11 +318,22 @@ impl TextLayout {
             for (segment, bounds) in wrap(&text, &metrics, width, remaining) {
                 let start = line_range.start.0 + segment.start;
                 let end = line_range.start.0 + segment.end;
-                let origin = if segment.is_empty() { 0.0 } else { metrics.offset_at(segment.start) };
-                let hints = positioned.iter()
-                    .filter(|hint| (start..end).contains(&hint.offset) || (hint.offset == end && end == line_range.end.0))
+                let origin = if segment.is_empty() {
+                    0.0
+                } else {
+                    metrics.offset_at(segment.start)
+                };
+                let hints = positioned
+                    .iter()
+                    .filter(|hint| {
+                        (start..end).contains(&hint.offset)
+                            || (hint.offset == end && end == line_range.end.0)
+                    })
                     .cloned()
-                    .map(|mut hint| { hint.x -= origin; hint })
+                    .map(|mut hint| {
+                        hint.x -= origin;
+                        hint
+                    })
                     .collect();
                 layout.lines.push(VisualLine {
                     hints,
@@ -327,7 +362,10 @@ impl TextLayout {
 
     /// The index of the visual line that contains a byte offset.
     pub fn line_index_of(&self, offset: usize) -> Option<usize> {
-        self.row_of(VisualPosition { offset, affinity: WrapAffinity::Upstream })
+        self.row_of(VisualPosition {
+            offset,
+            affinity: WrapAffinity::Upstream,
+        })
     }
 
     pub fn row_of(&self, position: VisualPosition) -> Option<usize> {
@@ -364,7 +402,10 @@ impl TextLayout {
             offset,
             affinity: WrapAffinity::Upstream,
         };
-        Some(self.position_on_adjacent_row(position, rows, self.point_of(position)?.0)?.offset)
+        Some(
+            self.position_on_adjacent_row(position, rows, self.point_of(position)?.0)?
+                .offset,
+        )
     }
 
     pub fn position_on_adjacent_row(
@@ -414,7 +455,11 @@ impl TextLayout {
     }
 
     fn nearest_offset(line: &VisualLine, x: f32) -> usize {
-        if let Some(hint) = line.hints.iter().find(|hint| x >= hint.x && x < hint.x + hint.width) {
+        if let Some(hint) = line
+            .hints
+            .iter()
+            .find(|hint| x >= hint.x && x < hint.x + hint.width)
+        {
             return hint.offset;
         }
         // The character boundaries of the line, with their x offsets.
@@ -438,7 +483,12 @@ impl TextLayout {
 ///
 /// Returns the byte ranges of the pieces, together with the x offsets of
 /// their byte boundaries relative to the piece's own start.
-fn wrap(text: &str, metrics: &LineMetrics, width: f32, max_rows: usize) -> Vec<(Range<usize>, Vec<f32>)> {
+fn wrap(
+    text: &str,
+    metrics: &LineMetrics,
+    width: f32,
+    max_rows: usize,
+) -> Vec<(Range<usize>, Vec<f32>)> {
     if text.is_empty() {
         return vec![(0..0, vec![0.0])];
     }
@@ -510,7 +560,10 @@ mod tests {
         let layout = TextLayout::build(&buffer, 0, 10, 20.0, 16.0, 20.0, &[1], &mut measurer);
         assert_eq!(layout.hit_test(10.0, 0.0), Some(1));
         assert_eq!(layout.offset_on_adjacent_row(1, 1), Some(3));
-        assert_eq!(layout.offset_on_adjacent_row(3, 1), layout.hit_test(10.0, 40.0));
+        assert_eq!(
+            layout.offset_on_adjacent_row(3, 1),
+            layout.hit_test(10.0, 40.0)
+        );
         assert_eq!(layout.hit_test(10.0, 40.0), Some(13));
     }
 
@@ -518,8 +571,21 @@ mod tests {
     fn inline_hints_take_space_and_click_back_to_the_document_offset() {
         let buffer = Buffer::new("abcd\n");
         let mut measurer = MonospaceMeasurer::new(10.0);
-        let hints = [InlineHint { offset: 2, text: ":T".into() }];
-        let layout = TextLayout::build_with_hints(&buffer, 0, 8, 40.0, 16.0, 20.0, &[], &hints, &mut measurer);
+        let hints = [InlineHint {
+            offset: 2,
+            text: ":T".into(),
+        }];
+        let layout = TextLayout::build_with_hints(
+            &buffer,
+            0,
+            8,
+            40.0,
+            16.0,
+            20.0,
+            &[],
+            &hints,
+            &mut measurer,
+        );
         assert_eq!(layout.lines[0].text, "ab");
         assert_eq!(layout.lines[1].text, "cd");
         assert_eq!(layout.lines[1].text_offset_at(2), 20.0);
@@ -602,7 +668,10 @@ mod tests {
     fn layout_with_a_lens() -> TextLayout {
         let buffer = Buffer::new("one\ntwo\nthree\n");
         let mut measurer = MonospaceMeasurer::new(10.0);
-        let decorations = [Decoration { line: 1, text: "3 references".to_owned() }];
+        let decorations = [Decoration {
+            line: 1,
+            text: "3 references".to_owned(),
+        }];
         TextLayout::build_with_hints_and_decorations(
             &buffer,
             0,
@@ -623,7 +692,13 @@ mod tests {
         let kinds: Vec<RowKind> = layout.lines.iter().map(|line| line.kind).collect();
         assert_eq!(
             kinds,
-            vec![RowKind::Text, RowKind::Decoration, RowKind::Text, RowKind::Text, RowKind::Text]
+            vec![
+                RowKind::Text,
+                RowKind::Decoration,
+                RowKind::Text,
+                RowKind::Text,
+                RowKind::Text
+            ]
         );
         assert_eq!(layout.lines[1].text, "3 references");
         // The row of the decoration is above the line it belongs to.
@@ -650,7 +725,9 @@ mod tests {
         let layout = layout_with_a_lens();
         // The row of the decoration is the second one: a click on it goes to
         // the line it belongs to, and the caret stands at the start of it.
-        let position = layout.hit_position(5.0, 20.0).expect("the click finds a place");
+        let position = layout
+            .hit_position(5.0, 20.0)
+            .expect("the click finds a place");
         assert_eq!(position.offset, 4);
         // The row the caret is on is a row of text, never the decoration.
         let row = layout.row_of(position).expect("the caret is on a row");
@@ -663,7 +740,10 @@ mod tests {
         // The offset of the line is still found, and it is found on the row of
         // the text and not on the row of the decoration.
         let offset = layout.lines[2].range.start;
-        let row = layout.row_of(VisualPosition { offset, affinity: WrapAffinity::Upstream });
+        let row = layout.row_of(VisualPosition {
+            offset,
+            affinity: WrapAffinity::Upstream,
+        });
         assert_eq!(row, Some(2));
     }
 
@@ -690,7 +770,10 @@ mod tests {
     fn a_decoration_on_a_wrapped_line_sits_above_its_first_row() {
         let buffer = Buffer::new("abcdefghij\nsecond\n");
         let mut measurer = MonospaceMeasurer::new(10.0);
-        let decorations = [Decoration { line: 0, text: "run".to_owned() }];
+        let decorations = [Decoration {
+            line: 0,
+            text: "run".to_owned(),
+        }];
         let layout = TextLayout::build_with_hints_and_decorations(
             &buffer,
             0,

@@ -37,8 +37,8 @@ use crate::{
     framing::{FrameReader, Framing, serialize},
     protocol::{
         CodeAction, CodeLens, CompletionItem, CompletionList, CompletionTrigger, Diagnostic,
-        DocumentHighlight, DocumentSymbol, Location, Position, Range, SymbolInformation,
-        SemanticTokens, SemanticTokensLegend, ServerCommand, SignatureHelp, TextChange,
+        DocumentHighlight, DocumentSymbol, Location, Position, Range, SemanticTokens,
+        SemanticTokensLegend, ServerCommand, SignatureHelp, SymbolInformation, TextChange,
         TextDocumentIdentifier, TextDocumentItem, TextDocumentSyncKind, TextEdit,
         VersionedTextDocumentIdentifier, WorkspaceEdit,
     },
@@ -163,7 +163,10 @@ enum Pending {
     ///
     /// The question is carried with the answer: the four questions have the
     /// same shape and are not the same question.
-    Places(PlaceQuery, Sender<(PlaceQuery, Result<Vec<Location>, LspError>)>),
+    Places(
+        PlaceQuery,
+        Sender<(PlaceQuery, Result<Vec<Location>, LspError>)>,
+    ),
     /// The places of a document that hold the same word.
     Highlights(Sender<Result<Vec<DocumentHighlight>, LspError>>),
     /// The answer of a request about a document that is a list of things.
@@ -171,7 +174,10 @@ enum Pending {
     /// The question is carried with the answer: the links of a document, the
     /// parts that can be folded, the parts a place is in and the colours it
     /// paints with are four different answers.
-    Document(DocumentQuery, Sender<(DocumentQuery, Result<Value, LspError>)>),
+    Document(
+        DocumentQuery,
+        Sender<(DocumentQuery, Result<Value, LspError>)>,
+    ),
 }
 
 /// What the editor asked about a document.
@@ -1357,11 +1363,7 @@ impl Client {
     }
 
     /// Asks the server where the type of the thing under the caret is made.
-    pub fn request_type_definition(
-        &self,
-        uri: &str,
-        position: Position,
-    ) -> Result<i64, LspError> {
+    pub fn request_type_definition(&self, uri: &str, position: Position) -> Result<i64, LspError> {
         if !self.supports_type_definitions() {
             return Err(LspError::Protocol(
                 "the server does not say where the type of a thing is made".to_owned(),
@@ -1376,11 +1378,7 @@ impl Client {
     }
 
     /// Asks the server where the thing under the caret is carried out.
-    pub fn request_implementation(
-        &self,
-        uri: &str,
-        position: Position,
-    ) -> Result<i64, LspError> {
+    pub fn request_implementation(&self, uri: &str, position: Position) -> Result<i64, LspError> {
         if !self.supports_implementations() {
             return Err(LspError::Protocol(
                 "the server does not say where a thing is carried out".to_owned(),
@@ -1561,10 +1559,7 @@ impl Client {
         self.pending
             .lock()
             .expect("the pending lock is not poisoned")
-            .insert(
-                id,
-                Pending::Document(query, self.document_sender.clone()),
-            );
+            .insert(id, Pending::Document(query, self.document_sender.clone()));
         let message = json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -1595,10 +1590,7 @@ impl Client {
         self.pending
             .lock()
             .expect("the pending lock is not poisoned")
-            .insert(
-                id,
-                Pending::Places(query, self.place_sender.clone()),
-            );
+            .insert(id, Pending::Places(query, self.place_sender.clone()));
 
         let message = json!({
             "jsonrpc": "2.0",
@@ -2188,10 +2180,7 @@ fn read_loop(
 }
 
 fn wake_owner(wake: &WakeSlot) {
-    let callback = wake
-        .lock()
-        .expect("the wake lock is not poisoned")
-        .clone();
+    let callback = wake.lock().expect("the wake lock is not poisoned").clone();
     if let Some(callback) = callback {
         callback();
     }
@@ -2512,6 +2501,7 @@ fn one_code_action(value: Value) -> Result<CodeAction, LspError> {
 mod tests {
     use super::*;
     use crate::protocol::InitializeResult;
+    use std::sync::atomic::AtomicBool;
 
     /// The abilities of a server that says what it can do.
     fn abilities_of(capabilities: &str) -> Abilities {
@@ -2524,6 +2514,19 @@ mod tests {
             code_action_resolve: result.capabilities.supports_code_action_resolve(),
             ..Abilities::default()
         }
+    }
+
+    #[test]
+    fn queued_protocol_data_wakes_the_owner() {
+        let woke = Arc::new(AtomicBool::new(false));
+        let callback_woke = Arc::clone(&woke);
+        let wake: WakeSlot = Arc::new(Mutex::new(Some(Arc::new(move || {
+            callback_woke.store(true, Ordering::Release);
+        }))));
+
+        wake_owner(&wake);
+
+        assert!(woke.load(Ordering::Acquire));
     }
 
     #[test]
@@ -2593,10 +2596,9 @@ mod tests {
 
     #[test]
     fn a_thing_the_server_kept_to_itself_has_to_be_asked_for_again() {
-        let action: CodeAction = serde_json::from_str(
-            r#"{"title":"慢慢来","kind":"quickfix","data":{"id":7}}"#,
-        )
-        .expect("the action is read");
+        let action: CodeAction =
+            serde_json::from_str(r#"{"title":"慢慢来","kind":"quickfix","data":{"id":7}}"#)
+                .expect("the action is read");
         assert!(action.needs_resolving());
         let action: CodeAction =
             serde_json::from_str(r#"{"title":"马上做","kind":"quickfix"}"#).expect("read");

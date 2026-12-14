@@ -5,6 +5,7 @@ use std::path::Path;
 use mobius_render::{FrameScene, Point, Rect, Renderer, Size, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
 use mobius_ui::list::ListViewport;
+use mobius_ui::scroll_view::{ScrollViewLayout, ScrollbarLayout};
 use mobius_ui::tree::{TreeRows, indent_x};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde_yaml::Value;
@@ -168,21 +169,39 @@ impl Preview {
     }
 
     fn list(&self, height: f32) -> ListViewport {
-        if self.tree.is_none() {
-            let pixels = self.markdown_offsets.last().copied().unwrap_or(0.0).ceil() as usize;
-            return ListViewport::new(pixels, height - HEADER, 1.0);
-        }
-        let count = self.tree
+        let count = self
+            .tree
             .as_ref()
             .map_or(self.rows.len(), |tree| tree.visible().len());
         ListViewport::new(count, height - HEADER, ROW_HEIGHT)
     }
 
+    fn markdown_view(&self, size: Size) -> ScrollViewLayout {
+        ScrollViewLayout::new(
+            [0.0, HEADER, size.width, (size.height - HEADER).max(0.0)],
+            [
+                size.width,
+                self.markdown_offsets.last().copied().unwrap_or(0.0),
+            ],
+        )
+    }
+
+    fn markdown_scrollbar(&self, size: Size) -> Option<ScrollbarLayout> {
+        self.markdown_view(size)
+            .vertical_scrollbar([0.0, self.first as f32], 12.0, 18.0)
+    }
+
     pub fn scroll(&mut self, lines: isize, height: f32) {
-        let step = if self.tree.is_none() { 24 } else { 1 };
-        self.first = self
-            .list(height)
-            .scroll(self.first, lines.saturating_mul(step));
+        if self.tree.is_none() {
+            let size = Size::new(0.0, height);
+            self.first = self.markdown_view(size).scroll_by(
+                [0.0, self.first as f32],
+                [0.0, lines.saturating_mul(24) as f32],
+            )[1]
+            .round() as usize;
+        } else {
+            self.first = self.list(height).scroll(self.first, lines);
+        }
     }
 
     fn track(size: Size) -> Rect {
@@ -205,20 +224,32 @@ impl Preview {
 
     pub fn press(&mut self, point: Point, size: Size) {
         let track = Self::track(size);
-        if track.contains(point)
-            && let Some(bar) = self
+        if track.contains(point) {
+            if self.tree.is_none() {
+                if let Some(bar) = self.markdown_scrollbar(size) {
+                    let offset = point.y - bar.thumb[1];
+                    let anchor = if (0.0..bar.thumb[3]).contains(&offset) {
+                        offset
+                    } else {
+                        self.first = bar.offset_at(point.y, bar.thumb[3] / 2.0).round() as usize;
+                        bar.thumb[3] / 2.0
+                    };
+                    self.drag_offset = Some(anchor);
+                }
+            } else if let Some(bar) = self
                 .list(size.height)
                 .scrollbar(self.first, track.size.height)
-        {
-            let y = point.y - track.origin.y;
-            let offset = y - bar.thumb_top;
-            let anchor = if (0.0..bar.thumb_height).contains(&offset) {
-                offset
-            } else {
-                self.first = bar.first_at(y - bar.thumb_height / 2.0);
-                bar.thumb_height / 2.0
-            };
-            self.drag_offset = Some(anchor);
+            {
+                let y = point.y - track.origin.y;
+                let offset = y - bar.thumb_top;
+                let anchor = if (0.0..bar.thumb_height).contains(&offset) {
+                    offset
+                } else {
+                    self.first = bar.first_at(y - bar.thumb_height / 2.0);
+                    bar.thumb_height / 2.0
+                };
+                self.drag_offset = Some(anchor);
+            }
         } else if point.y >= HEADER && point.x < track.origin.x {
             let visible = self.list(size.height).visible(self.first);
             let offset = ((point.y - HEADER) / ROW_HEIGHT).floor() as usize;
@@ -233,12 +264,17 @@ impl Preview {
     }
 
     pub fn drag(&mut self, point: Point, size: Size) {
-        if let Some(offset) = self.drag_offset
-            && let Some(bar) = self
+        if let Some(offset) = self.drag_offset {
+            if self.tree.is_none() {
+                if let Some(bar) = self.markdown_scrollbar(size) {
+                    self.first = bar.offset_at(point.y, offset).round() as usize;
+                }
+            } else if let Some(bar) = self
                 .list(size.height)
                 .scrollbar(self.first, Self::track(size).size.height)
-        {
-            self.first = bar.first_at(point.y - HEADER - offset);
+            {
+                self.first = bar.first_at(point.y - HEADER - offset);
+            }
         }
     }
 
@@ -313,7 +349,8 @@ impl Preview {
         } else {
             let list = self.list(viewport.size.height);
             for (index, visible_index) in list.visible(self.first).enumerate() {
-                let row_index = self.tree
+                let row_index = self
+                    .tree
                     .as_ref()
                     .map_or(visible_index, |tree| tree.visible()[visible_index]);
                 let row = &self.rows[row_index];
@@ -325,7 +362,11 @@ impl Preview {
                             scene,
                             content,
                             Rect::new(x, y, 16.0, ROW_HEIGHT),
-                            if expanded { crate::icons::Icon::ChevronDown } else { crate::icons::Icon::ChevronRight },
+                            if expanded {
+                                crate::icons::Icon::ChevronDown
+                            } else {
+                                crate::icons::Icon::ChevronRight
+                            },
                             style.color,
                         );
                     }
@@ -349,7 +390,21 @@ impl Preview {
         let mut track = Self::track(viewport.size);
         track.origin.x += viewport.origin.x;
         track.origin.y += viewport.origin.y;
-        if let Some(bar) = self
+        if self.tree.is_none() {
+            if let Some(bar) = self.markdown_scrollbar(viewport.size) {
+                scene.push_quad(track, theme.window.panel_background, viewport);
+                scene.push_quad(
+                    Rect::new(
+                        bar.thumb[0] + viewport.origin.x + 2.0,
+                        bar.thumb[1] + viewport.origin.y,
+                        (bar.thumb[2] - 4.0).max(1.0),
+                        bar.thumb[3],
+                    ),
+                    theme.window.minimap_slider,
+                    track,
+                );
+            }
+        } else if let Some(bar) = self
             .list(viewport.size.height)
             .scrollbar(self.first, track.size.height)
         {
@@ -417,8 +472,9 @@ impl Preview {
             }
         }
         self.first = self
-            .list(content.size.height + HEADER)
-            .scroll(self.first, 0);
+            .markdown_view(Size::new(content.size.width, content.size.height + HEADER))
+            .clamp_offset([0.0, self.first as f32])[1]
+            .round() as usize;
         let scroll = self.first as f32;
         let start = self
             .markdown_offsets

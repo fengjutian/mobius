@@ -225,7 +225,8 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
             AppEvent::BackgroundReady => {
                 let explorer_changed = self.pump_explorer_open();
                 let syntax_changed = self.pump_syntax();
-                if explorer_changed || syntax_changed {
+                let lsp_changed = self.pump_lsp();
+                if explorer_changed || syntax_changed || lsp_changed {
                     self.ask_the_windows_to_be_drawn();
                 }
             }

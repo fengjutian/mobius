@@ -725,8 +725,9 @@ impl NativeApplication {
             .context("failed to create the native event loop")?;
         let event_proxy = event_loop.create_proxy();
         self.event_proxy = Some(event_proxy.clone());
+        let syntax_event_proxy = event_proxy.clone();
         let syntax_wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-            let _ = event_proxy.send_event(AppEvent::BackgroundReady);
+            let _ = syntax_event_proxy.send_event(AppEvent::BackgroundReady);
         });
         for pane in &mut self.panes {
             pane.syntax.set_wake(syntax_wake.clone());
@@ -735,6 +736,11 @@ impl NativeApplication {
             for pane in &mut entry.state.panes {
                 pane.syntax.set_wake(syntax_wake.clone());
             }
+        }
+        if let Some(server) = self.language_state.server.as_ref() {
+            server.set_wake(Arc::new(move || {
+                let _ = event_proxy.send_event(AppEvent::BackgroundReady);
+            }));
         }
         event_loop
             .run_app(&mut self)

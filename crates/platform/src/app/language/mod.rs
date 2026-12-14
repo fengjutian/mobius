@@ -150,6 +150,11 @@ impl NativeApplication {
         let root = lsp::workspace_root(&path);
         match LspClient::start(&config, &root) {
             Ok(client) => {
+                if let Some(event_proxy) = self.event_proxy.clone() {
+                    client.set_wake(Arc::new(move || {
+                        let _ = event_proxy.send_event(AppEvent::BackgroundReady);
+                    }));
+                }
                 let uri = mobius_lsp::protocol::file_uri(&path);
                 let text = self.panes[tab].editor.text();
                 let _ = client.did_open(&uri, lsp::language_id(&language), 1, &text);
@@ -283,7 +288,13 @@ impl NativeApplication {
         let buffer = pane.editor.buffer();
         let lines = buffer.line_count();
         let mut problems = Vec::new();
-        for diagnostic in self.language_state.diagnostics.get(uri).into_iter().flatten() {
+        for diagnostic in self
+            .language_state
+            .diagnostics
+            .get(uri)
+            .into_iter()
+            .flatten()
+        {
             if diagnostic.range.start.line as usize >= lines
                 || diagnostic.range.end.line as usize >= lines
             {
@@ -309,21 +320,35 @@ impl NativeApplication {
     pub(crate) fn pump_lsp(&mut self) -> bool {
         let pane = &mut self.panes[front_tab(&self.groups)];
         let hints_changed = self.language_state.inlay_hints.poll(
-            self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
+            self.language_state.server.as_ref(),
+            pane.document_uri.as_deref(),
+            pane.editor.buffer(),
+            &mut pane.view,
         );
         let semantic_changed = self.language_state.semantic_tokens.poll(
-            self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
+            self.language_state.server.as_ref(),
+            pane.document_uri.as_deref(),
+            pane.editor.buffer(),
+            &mut pane.view,
         );
         let lenses_changed = self.language_state.code_lenses.poll(
-            self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), &mut pane.view,
+            self.language_state.server.as_ref(),
+            pane.document_uri.as_deref(),
+            pane.editor.buffer(),
+            &mut pane.view,
         );
         let caret = pane.editor.caret().0;
         let signature_changed = self.language_state.signature_help.poll(
-            self.language_state.server.as_ref(), pane.document_uri.as_deref(), pane.editor.buffer(), caret,
+            self.language_state.server.as_ref(),
+            pane.document_uri.as_deref(),
+            pane.editor.buffer(),
+            caret,
         );
         let events = match self.language_state.server.as_ref() {
             Some(server) => server.drain_events(),
-            None => return hints_changed || semantic_changed || lenses_changed || signature_changed,
+            None => {
+                return hints_changed || semantic_changed || lenses_changed || signature_changed;
+            }
         };
         let lists = match self.language_state.server.as_ref() {
             Some(server) => server.drain_completions(),
@@ -441,15 +466,25 @@ impl NativeApplication {
                     if diagnostics.is_empty() {
                         self.language_state.diagnostics.remove(&uri);
                     } else {
-                        self.language_state.diagnostics.insert(uri.clone(), diagnostics.clone());
+                        self.language_state
+                            .diagnostics
+                            .insert(uri.clone(), diagnostics.clone());
                     }
                     // The server may talk about other documents; only the one
                     // on screen is drawn.
-                    if Some(uri.as_str()) != self.panes[front_tab(&self.groups)].document_uri.as_deref() {
+                    if Some(uri.as_str())
+                        != self.panes[front_tab(&self.groups)].document_uri.as_deref()
+                    {
                         continue;
                     }
-                    let marks = lsp::marks_for(self.panes[front_tab(&self.groups)].editor.buffer(), &diagnostics);
-                    let annotations = lsp::annotations_for(self.panes[front_tab(&self.groups)].editor.buffer(), &diagnostics);
+                    let marks = lsp::marks_for(
+                        self.panes[front_tab(&self.groups)].editor.buffer(),
+                        &diagnostics,
+                    );
+                    let annotations = lsp::annotations_for(
+                        self.panes[front_tab(&self.groups)].editor.buffer(),
+                        &diagnostics,
+                    );
                     self.panes[front_tab(&self.groups)].errors = marks
                         .iter()
                         .filter(|mark| mark.severity == MarkSeverity::Error)
@@ -492,15 +527,25 @@ impl NativeApplication {
     ) -> bool {
         let mut changed = false;
         for (id, list) in lists {
-            if self.language_state.completion_request.as_ref().is_none_or(|(pending, _)| *pending != id) {
+            if self
+                .language_state
+                .completion_request
+                .as_ref()
+                .is_none_or(|(pending, _)| *pending != id)
+            {
                 continue;
             }
-            let (_, origin) = self.language_state.completion_request.take().expect("matching request");
+            let (_, origin) = self
+                .language_state
+                .completion_request
+                .take()
+                .expect("matching request");
             if self.completion_target().as_ref() != Some(&origin) {
                 continue;
             }
             let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
-            let prefix = completion::word_before(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
+            let prefix =
+                completion::word_before(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
             // The snippets of the extensions are **one list** with the ones
             // of the server: a snippet and a suggestion of the server are
             // both things that could come next at the caret.
@@ -512,7 +557,8 @@ impl NativeApplication {
             let mut offered = list.the_items();
             offered.extend(self.the_snippet_items());
             let items = completion::matching(offered, &prefix);
-            let start = completion::word_start(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
+            let start =
+                completion::word_start(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
             if let Some(popup) =
                 CompletionPopup::with_commit_characters(items, start, commit_characters)
             {
@@ -609,9 +655,7 @@ impl NativeApplication {
     /// Handles the places the server lit up.
     pub(crate) fn handle_the_highlights(
         &mut self,
-        highlights: Vec<
-            Result<Vec<mobius_lsp::protocol::DocumentHighlight>, mobius_lsp::LspError>,
-        >,
+        highlights: Vec<Result<Vec<mobius_lsp::protocol::DocumentHighlight>, mobius_lsp::LspError>>,
     ) -> bool {
         let mut changed = false;
         for answer in highlights {
@@ -783,7 +827,8 @@ impl NativeApplication {
                 changed = true;
                 continue;
             }
-            if self.panes[front_tab(&self.groups)].document_uri.as_deref() != Some(request.uri.as_str())
+            if self.panes[front_tab(&self.groups)].document_uri.as_deref()
+                != Some(request.uri.as_str())
             {
                 // The question was about another file: the answer does not
                 // belong to what is on screen.
@@ -857,9 +902,8 @@ impl NativeApplication {
                     } else if let Some(popup) = ActionPopup::new(actions) {
                         let count = popup.len();
                         self.language_state.actions = Some(popup);
-                        self.status = Some(format!(
-                            "有 {count} 个操作，上下键挑，回车确认，Esc 取消"
-                        ));
+                        self.status =
+                            Some(format!("有 {count} 个操作，上下键挑，回车确认，Esc 取消"));
                     }
                     changed = true;
                 }
@@ -912,7 +956,9 @@ impl NativeApplication {
         // A server that takes incremental changes never looks at the text,
         // and copying the whole document for every keystroke is what makes a
         // big file feel slow.
-        let text = if self.language_state.server
+        let text = if self
+            .language_state
+            .server
             .as_ref()
             .is_none_or(|server| server.wants_the_whole_document())
         {
@@ -944,7 +990,11 @@ impl NativeApplication {
             return false;
         }
         let backwards = self.modifiers.shift_key();
-        let mut session = self.language_state.snippet.take().expect("the snippet is being filled in");
+        let mut session = self
+            .language_state
+            .snippet
+            .take()
+            .expect("the snippet is being filled in");
         let was_at_the_end = session.is_at_the_end();
         let place = if backwards {
             session.previous()
@@ -1022,16 +1072,24 @@ impl NativeApplication {
             self.language_state.hover = None;
             return true;
         }
-        if self.language_state.signature_help.text().is_some() && matches!(key, Key::Named(NamedKey::Escape)) {
+        if self.language_state.signature_help.text().is_some()
+            && matches!(key, Key::Named(NamedKey::Escape))
+        {
             self.language_state.signature_help.clear();
             return true;
         }
-        if self.language_state.completion.is_some() && self.language_state.completion_origin != self.completion_target() {
+        if self.language_state.completion.is_some()
+            && self.language_state.completion_origin != self.completion_target()
+        {
             self.language_state.completion = None;
             self.language_state.completion_origin = None;
         }
         if self.language_state.completion.is_some() {
-            let mut completion = self.language_state.completion.take().expect("the list is open");
+            let mut completion = self
+                .language_state
+                .completion
+                .take()
+                .expect("the list is open");
             match key {
                 Key::Named(NamedKey::Escape) => {
                     // The list closes and the editor takes the keyboard back.
@@ -1119,7 +1177,11 @@ impl NativeApplication {
         if !completion.ends_with_text(text) {
             return false;
         }
-        let completion = self.language_state.completion.take().expect("the list is open");
+        let completion = self
+            .language_state
+            .completion
+            .take()
+            .expect("the list is open");
         self.take_the_completion(completion);
         true
     }
@@ -1208,7 +1270,9 @@ impl NativeApplication {
         // What the work of the completion was, is written down now: the
         // facts and nothing else ([ADR-0013] §6).
         for work in self.inline.take_the_works() {
-            self.settings_state.telemetry.record(work.to_event("ai.completion"));
+            self.settings_state
+                .telemetry
+                .record(work.to_event("ai.completion"));
         }
         changed
     }
@@ -1221,7 +1285,9 @@ impl NativeApplication {
             return;
         };
         let position = lsp::position_of(self.panes[origin.tab].editor.buffer(), origin.caret);
-        let outcome = self.language_state.server
+        let outcome = self
+            .language_state
+            .server
             .as_ref()
             .map(|server| server.request_completion(&origin.uri, position, trigger));
         match outcome {
@@ -1253,7 +1319,9 @@ impl NativeApplication {
         let Some(language) = self.the_language_id_of(document.path()) else {
             return Vec::new();
         };
-        self.extensions_state.extension_contrib.items_of(language.name())
+        self.extensions_state
+            .extension_contrib
+            .items_of(language.name())
     }
 
     /// Opens the list of the snippets of the extensions.
@@ -1316,11 +1384,15 @@ impl NativeApplication {
     /// The question is asked again only when the word changed: asking about
     /// the same word twice would give the same answer twice.
     pub(crate) fn ask_about_the_word_at_the_caret(&mut self) -> bool {
-        let Some(server) = self.language_state.server.as_ref() else { return false; };
+        let Some(server) = self.language_state.server.as_ref() else {
+            return false;
+        };
         if !server.supports_document_highlights() {
             return false;
         }
-        let Some(uri) = self.uri_of_the_open_file() else { return false; };
+        let Some(uri) = self.uri_of_the_open_file() else {
+            return false;
+        };
         let word = {
             let pane = &self.panes[front_tab(&self.groups)];
             lsp::the_word_at(pane.editor.buffer(), pane.editor.caret().0)
@@ -1425,7 +1497,9 @@ impl NativeApplication {
         &mut self,
         answer: Result<Vec<mobius_lsp::protocol::DocumentSymbol>, mobius_lsp::LspError>,
     ) -> bool {
-        let Some(request) = self.language_state.outline_request.take() else { return false; };
+        let Some(request) = self.language_state.outline_request.take() else {
+            return false;
+        };
         let Ok(symbols) = answer else {
             if request.panel {
                 self.status = Some("语言服务器没有说出文档的大纲".to_owned());
@@ -1476,7 +1550,9 @@ impl NativeApplication {
 
     /// Asks the server for the symbols of the workspace that match a name.
     pub(crate) fn request_the_workspace_symbols(&mut self, query: &str) {
-        let Some(server) = self.language_state.server.as_ref() else { return; };
+        let Some(server) = self.language_state.server.as_ref() else {
+            return;
+        };
         if !server.supports_workspace_symbols() {
             return;
         }
@@ -1500,7 +1576,9 @@ impl NativeApplication {
         &mut self,
         answer: Result<Vec<mobius_lsp::protocol::SymbolInformation>, mobius_lsp::LspError>,
     ) -> bool {
-        let Some(query) = self.language_state.workspace_symbol_request.take() else { return false; };
+        let Some(query) = self.language_state.workspace_symbol_request.take() else {
+            return false;
+        };
         let Ok(symbols) = answer else {
             self.status = Some("语言服务器没有回答".to_owned());
             return false;
@@ -1527,7 +1605,9 @@ impl NativeApplication {
                 })
             })
             .collect();
-        let Some(panel) = self.search_state.symbol_panel.as_mut() else { return false; };
+        let Some(panel) = self.search_state.symbol_panel.as_mut() else {
+            return false;
+        };
         panel.set_symbols(entries);
         // The status of the panel is the status of the window: the bar at
         // the bottom says what the list of the symbols holds, and the answer
@@ -1566,10 +1646,8 @@ impl NativeApplication {
             self.status = Some("没有打开的文件".to_owned());
             return;
         };
-        let position = lsp::position_of(
-            self.panes[front_tab(&self.groups)].editor.buffer(),
-            offset,
-        );
+        let position =
+            lsp::position_of(self.panes[front_tab(&self.groups)].editor.buffer(), offset);
         let Some(server) = self.language_state.server.as_ref() else {
             self.status = Some("没有语言服务器，无法显示悬浮提示".to_owned());
             return;
@@ -1664,7 +1742,8 @@ impl NativeApplication {
                 // about: an answer that comes back for a text that has
                 // changed since then does not fit the text that is there
                 // now.
-                self.language_state.formatting = Some(self.panes[front_tab(&self.groups)].editor.version());
+                self.language_state.formatting =
+                    Some(self.panes[front_tab(&self.groups)].editor.version());
                 self.status = Some("正在格式化…".to_owned());
             }
             Some(Err(error)) => {
@@ -1702,17 +1781,22 @@ impl NativeApplication {
             // change. It is not asked again until the text changes, or it
             // would keep saying the same thing and the file would keep being
             // written.
-            self.settings_state.formatted_at = Some(self.panes[front_tab(&self.groups)].editor.version());
+            self.settings_state.formatted_at =
+                Some(self.panes[front_tab(&self.groups)].editor.version());
             return false;
         }
-        if let Err(error) = self.panes[front_tab(&self.groups)].editor.replace_edits(changes) {
+        if let Err(error) = self.panes[front_tab(&self.groups)]
+            .editor
+            .replace_edits(changes)
+        {
             tracing::warn!("could not put the formatting in: {error}");
             self.status = Some(format!("格式化结果写不进去：{error}"));
             return false;
         }
         // The text is formatted now: it is not formatted again until it
         // changes.
-        self.settings_state.formatted_at = Some(self.panes[front_tab(&self.groups)].editor.version());
+        self.settings_state.formatted_at =
+            Some(self.panes[front_tab(&self.groups)].editor.version());
         // The tab now says that it has changes that are not on disk, and the
         // server has to hear about the new text: its answers are about the
         // text that is on screen and not about the text as the file was
@@ -2027,9 +2111,7 @@ impl NativeApplication {
     /// Returns `None` when the server does not do this, or does not answer in
     /// time: the selection is then grown by the syntax tree, the way it was
     /// before.
-    pub(crate) fn the_chain_of_the_caret(
-        &mut self,
-    ) -> Option<Vec<mobius_lsp::protocol::Range>> {
+    pub(crate) fn the_chain_of_the_caret(&mut self) -> Option<Vec<mobius_lsp::protocol::Range>> {
         let index = front_tab(&self.groups);
         let version = self.panes[index].editor.version();
         if let Some((asked_at, chain)) = self.panes[index].selection_chain.as_ref()
@@ -2145,13 +2227,7 @@ impl NativeApplication {
             let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
             let position =
                 lsp::position_of(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
-            Some(server.request_on_type_formatting(
-                &uri,
-                position,
-                &character.to_string(),
-                4,
-                true,
-            ))
+            Some(server.request_on_type_formatting(&uri, position, &character.to_string(), 4, true))
         });
         let Some(Some(result)) = outcome else {
             return;
@@ -2198,7 +2274,10 @@ impl NativeApplication {
         if changes.is_empty() {
             return false;
         }
-        if let Err(error) = self.panes[front_tab(&self.groups)].editor.replace_edits(changes) {
+        if let Err(error) = self.panes[front_tab(&self.groups)]
+            .editor
+            .replace_edits(changes)
+        {
             tracing::warn!("could not put the on-type formatting in: {error}");
             self.status = Some(format!("打完就格式化的结果写不进去：{error}"));
             return false;
@@ -2216,7 +2295,11 @@ impl NativeApplication {
     /// cancels the turn of the agent.
     pub(crate) fn handle_action_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
         if self.language_state.actions.is_some() {
-            let mut actions = self.language_state.actions.take().expect("the list is open");
+            let mut actions = self
+                .language_state
+                .actions
+                .take()
+                .expect("the list is open");
             match key {
                 Key::Named(NamedKey::Escape) => {
                     // The list closes and the editor takes the keyboard back.
@@ -2305,22 +2388,28 @@ impl NativeApplication {
         };
         let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
         let range = lsp::line_range(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
-        let diagnostics: Vec<_> = self.language_state.diagnostics.get(&uri).into_iter().flatten()
-            .filter(|diagnostic| diagnostic.range.start.line <= range.start.line
-                && diagnostic.range.end.line >= range.start.line)
+        let diagnostics: Vec<_> = self
+            .language_state
+            .diagnostics
+            .get(&uri)
+            .into_iter()
+            .flatten()
+            .filter(|diagnostic| {
+                diagnostic.range.start.line <= range.start.line
+                    && diagnostic.range.end.line >= range.start.line
+            })
             .cloned()
             .collect();
-        let outcome = self.language_state.server.as_ref().map(|server| {
-            server.request_code_action(&uri, range, &diagnostics, kind.the_kinds())
-        });
+        let outcome =
+            self.language_state.server.as_ref().map(|server| {
+                server.request_code_action(&uri, range, &diagnostics, kind.the_kinds())
+            });
         match outcome {
             Some(Ok(())) => {
                 // 这些操作是关于哪个文件的，和那个文件当时是第几版：单子上的
                 // 东西可能过很久才被选中。
-                self.language_state.action_target = Some((
-                    uri,
-                    self.panes[front_tab(&self.groups)].editor.version(),
-                ));
+                self.language_state.action_target =
+                    Some((uri, self.panes[front_tab(&self.groups)].editor.version()));
                 self.status = Some("正在问服务器这里能做什么…".to_owned());
             }
             Some(Err(error)) => {
@@ -2364,7 +2453,9 @@ impl NativeApplication {
     ///
     /// The answer comes later: the window collects it and does the thing.
     pub(crate) fn ask_the_server_for_the_whole_action(&mut self, action: &CodeAction) {
-        let outcome = self.language_state.server
+        let outcome = self
+            .language_state
+            .server
             .as_ref()
             .map(|server| server.request_code_action_resolve(action));
         match outcome {
@@ -2391,7 +2482,10 @@ impl NativeApplication {
             let (uri, version) = match self.language_state.action_target.clone() {
                 Some(target) => target,
                 None => (
-                    self.panes[front_tab(&self.groups)].document_uri.clone().unwrap_or_default(),
+                    self.panes[front_tab(&self.groups)]
+                        .document_uri
+                        .clone()
+                        .unwrap_or_default(),
                     self.panes[front_tab(&self.groups)].editor.version(),
                 ),
             };
@@ -2416,9 +2510,10 @@ impl NativeApplication {
             return;
         }
         if let Some(command) = action.command.as_ref() {
-            let outcome = self.language_state.server.as_ref().map(|server| {
-                server.execute_command(&command.command, command.arguments.clone())
-            });
+            let outcome =
+                self.language_state.server.as_ref().map(|server| {
+                    server.execute_command(&command.command, command.arguments.clone())
+                });
             match outcome {
                 Some(Ok(())) => self.status = Some(format!("让服务器去做：{title}")),
                 Some(Err(error)) => {
@@ -2451,8 +2546,13 @@ impl NativeApplication {
             self.status = Some("这个文件没有语言服务器，重命名不了".to_owned());
             return;
         };
-        let position = lsp::position_of(self.panes[front_tab(&self.groups)].editor.buffer(), rename.start());
-        let outcome = self.language_state.server
+        let position = lsp::position_of(
+            self.panes[front_tab(&self.groups)].editor.buffer(),
+            rename.start(),
+        );
+        let outcome = self
+            .language_state
+            .server
             .as_ref()
             .map(|server| server.request_rename(&uri, position, &new_name));
         match outcome {
@@ -2546,7 +2646,9 @@ impl NativeApplication {
     /// the whole text is only asked for when the person looks at the item. An
     /// item is only asked about once.
     pub(crate) fn ask_to_resolve_the_picked_completion(&mut self) {
-        let item = self.language_state.completion
+        let item = self
+            .language_state
+            .completion
             .as_ref()
             .and_then(|popup| popup.selected_item().cloned());
         let Some(item) = item else {
@@ -2581,15 +2683,15 @@ impl NativeApplication {
         let Some(character) = typed.chars().last() else {
             return;
         };
-        let wanted = self.language_state.server
+        let wanted = self
+            .language_state
+            .server
             .as_ref()
             .is_some_and(|server| server.wants_the_character(&character.to_string()));
         if !wanted {
             return;
         }
-        self.request_completion(lsp::CompletionTrigger::TriggerCharacter(
-            character,
-        ));
+        self.request_completion(lsp::CompletionTrigger::TriggerCharacter(character));
     }
 
     pub(crate) fn diagnostic_rows(&self) -> Vec<SideBarRow> {
@@ -2620,59 +2722,64 @@ impl NativeApplication {
                 "筛选条件把它们都挡掉了",
             ));
         } else {
-        let mut groups: Vec<_> = kept.iter().collect();
-        groups.sort_by_key(|(left, _)| *left);
-        for (uri, diagnostics) in groups {
-            let path = mobius_lsp::protocol::uri_to_path(uri);
-            let title = path.as_ref().and_then(|path| path.file_name())
-                .and_then(|name| name.to_str()).unwrap_or(uri);
-            rows.push(sidebar::Row::text(title, diagnostics.len().to_string()));
-            for diagnostic in diagnostics {
-                let line = diagnostic.range.start.line as usize + 1;
-                let mut detail = format!("第 {line} 行");
-                // The server may say that the thing is old, or that it is not
-                // needed: the person has to know that.
-                for tag in diagnostic.tags.iter().flatten() {
-                    let name = match tag {
-                        1 => "不需要",
-                        2 => "已废弃",
-                        _ => continue,
-                    };
-                    detail.push_str(&format!(" · {name}"));
-                }
-                let mut row = sidebar::Row::text(diagnostic.message.clone(), detail);
-                row.depth = 1;
-                if let Some(path) = &path {
-                    row.action = SideBarAction::OpenFileAt { path: path.clone(), line };
-                }
-                rows.push(row);
-                // The places that belong to the problem are rows of their
-                // own: they are places the person can go to.
-                for related in diagnostic.related_information.iter().flatten() {
-                    let related_path =
-                        mobius_lsp::protocol::uri_to_path(&related.location.uri);
-                    let related_line = related.location.range.start.line as usize + 1;
-                    let name = related_path
-                        .as_ref()
-                        .and_then(|path| path.file_name())
-                        .and_then(|name| name.to_str())
-                        .unwrap_or(&related.location.uri)
-                        .to_owned();
-                    let mut row = sidebar::Row::text(
-                        related.message.clone(),
-                        format!("{name} 第 {related_line} 行"),
-                    );
-                    row.depth = 2;
-                    if let Some(path) = &related_path {
+            let mut groups: Vec<_> = kept.iter().collect();
+            groups.sort_by_key(|(left, _)| *left);
+            for (uri, diagnostics) in groups {
+                let path = mobius_lsp::protocol::uri_to_path(uri);
+                let title = path
+                    .as_ref()
+                    .and_then(|path| path.file_name())
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(uri);
+                rows.push(sidebar::Row::text(title, diagnostics.len().to_string()));
+                for diagnostic in diagnostics {
+                    let line = diagnostic.range.start.line as usize + 1;
+                    let mut detail = format!("第 {line} 行");
+                    // The server may say that the thing is old, or that it is not
+                    // needed: the person has to know that.
+                    for tag in diagnostic.tags.iter().flatten() {
+                        let name = match tag {
+                            1 => "不需要",
+                            2 => "已废弃",
+                            _ => continue,
+                        };
+                        detail.push_str(&format!(" · {name}"));
+                    }
+                    let mut row = sidebar::Row::text(diagnostic.message.clone(), detail);
+                    row.depth = 1;
+                    if let Some(path) = &path {
                         row.action = SideBarAction::OpenFileAt {
                             path: path.clone(),
-                            line: related_line,
+                            line,
                         };
                     }
                     rows.push(row);
+                    // The places that belong to the problem are rows of their
+                    // own: they are places the person can go to.
+                    for related in diagnostic.related_information.iter().flatten() {
+                        let related_path = mobius_lsp::protocol::uri_to_path(&related.location.uri);
+                        let related_line = related.location.range.start.line as usize + 1;
+                        let name = related_path
+                            .as_ref()
+                            .and_then(|path| path.file_name())
+                            .and_then(|name| name.to_str())
+                            .unwrap_or(&related.location.uri)
+                            .to_owned();
+                        let mut row = sidebar::Row::text(
+                            related.message.clone(),
+                            format!("{name} 第 {related_line} 行"),
+                        );
+                        row.depth = 2;
+                        if let Some(path) = &related_path {
+                            row.action = SideBarAction::OpenFileAt {
+                                path: path.clone(),
+                                line: related_line,
+                            };
+                        }
+                        rows.push(row);
+                    }
                 }
             }
-        }
         }
         // The problems that a task found are problems too: they are in the
         // same panel, and they are places the person can go to.
@@ -2709,12 +2816,16 @@ impl NativeApplication {
         let gate = self.gpu_gate.clone();
         // The model of the vectors is worked out before the thread starts: the
         // thread does not have the settings of the person.
-        let backend =
-            ai_endpoints::the_embedding_backend_on(&self.settings_state.user_settings, self.agent_state.device_state);
+        let backend = ai_endpoints::the_embedding_backend_on(
+            &self.settings_state.user_settings,
+            self.agent_state.device_state,
+        );
         // Where the vectors come from, in the words of the program that is
         // started: the address of the endpoint and the model to ask for.
-        let endpoint =
-            ai_endpoints::the_endpoint_of_the_semantic_index(&self.settings_state.user_settings, self.agent_state.device_state);
+        let endpoint = ai_endpoints::the_endpoint_of_the_semantic_index(
+            &self.settings_state.user_settings,
+            self.agent_state.device_state,
+        );
         // The file the program of the index writes down, and the editor reads
         // back.
         let building = index_process::the_file_of_the_building_index(path.as_deref());
@@ -2761,13 +2872,11 @@ impl NativeApplication {
                         // why the index could not be written down is more
                         // important than the reason why it was built here.
                         problem = Some(format!("语义索引是在编辑器里建的（{reason}）"));
-                        *guard = Some(
-                            mobius_workspace::semantic::SemanticIndex::build_with_gate(
-                                &roots,
-                                backend.as_ref(),
-                                &mut ask,
-                            ),
-                        );
+                        *guard = Some(mobius_workspace::semantic::SemanticIndex::build_with_gate(
+                            &roots,
+                            backend.as_ref(),
+                            &mut ask,
+                        ));
                     }
                 }
             } else if let Some(index) = guard.as_mut() {
