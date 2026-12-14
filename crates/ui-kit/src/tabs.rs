@@ -185,7 +185,8 @@ mod tests {
         assert_eq!(strip.max_scroll(), 90.0);
         assert_eq!(strip.visible(), 0..2);
         assert_eq!(strip.reveal(2), 90.0);
-        let strip = strip.with_scroll(strip.reveal(2));
+        let revealed = strip.reveal(2);
+        let strip = strip.with_scroll(revealed);
         assert_eq!(strip.visible(), 1..3);
         assert_eq!(strip.tab_bounds(2), Some([120.0, 20.0, 90.0, 32.0]));
         assert_eq!(strip.scroll_by(100.0), 90.0);

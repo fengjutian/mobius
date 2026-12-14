@@ -99,10 +99,7 @@ impl NativeApplication {
         if !self.agent_state.agent_panel_open {
             self.toggle_agent_panel();
         }
-        self.status = Some(format!(
-            "显示了 {} 次执行记录",
-            history.executions.len()
-        ));
+        self.status = Some(format!("显示了 {} 次执行记录", history.executions.len()));
     }
 
     /// Remembers one execution of the agent.
@@ -124,7 +121,8 @@ impl NativeApplication {
 
     /// The agent's transcript so far.
     pub fn agent_transcript(&self) -> String {
-        self.agent_state.agent
+        self.agent_state
+            .agent
             .as_ref()
             .map(|session| session.panel().transcript.clone())
             .unwrap_or_default()
@@ -134,7 +132,9 @@ impl NativeApplication {
     pub fn pump_agent(&mut self) -> bool {
         // Whether the turn was running before the events came in: a turn
         // that has just ended is a turn that can be written down.
-        let was_running = self.agent_state.agent
+        let was_running = self
+            .agent_state
+            .agent
             .as_ref()
             .map(|session| session.is_running())
             .unwrap_or(false);
@@ -186,7 +186,9 @@ impl NativeApplication {
             .worth(tokens)
             .took(turn.started_at.elapsed().as_millis() as u64);
         let work = if cancelled { work.called_off() } else { work };
-        self.settings_state.telemetry.record(work.to_event("ai.question"));
+        self.settings_state
+            .telemetry
+            .record(work.to_event("ai.question"));
     }
 
     /// Writes down what a turn of the agent did.
@@ -427,7 +429,9 @@ impl NativeApplication {
         // same two keys serve both, and the one that is actually waiting
         // gets them.
         if control && alt {
-            let waiting_for_permission = self.agent_state.agent
+            let waiting_for_permission = self
+                .agent_state
+                .agent
                 .as_ref()
                 .and_then(|session| session.panel().pending_permission())
                 .is_some();
@@ -487,7 +491,9 @@ impl NativeApplication {
     }
 
     pub(crate) fn answer_agent_permission(&mut self, allow: bool) -> bool {
-        let Some(session) = self.agent_state.agent.as_mut() else { return false };
+        let Some(session) = self.agent_state.agent.as_mut() else {
+            return false;
+        };
         if session.panel().pending_permission().is_none() {
             return false;
         }
@@ -608,7 +614,11 @@ impl NativeApplication {
             };
             // The agent works in the directory of the open file, so its
             // context is the file the user is actually looking at.
-            if self.settings_state.user_settings.text(agent::CWD).is_none_or(|cwd| cwd.trim().is_empty())
+            if self
+                .settings_state
+                .user_settings
+                .text(agent::CWD)
+                .is_none_or(|cwd| cwd.trim().is_empty())
                 && let Some(document) = self.panes[front_tab(&self.groups)].document.as_ref()
                 && let Some(directory) = document.path().parent()
             {
@@ -626,7 +636,9 @@ impl NativeApplication {
             let (sender, result) = std::sync::mpsc::channel();
             let event_proxy = self.event_proxy.clone();
             std::thread::spawn(move || {
-                if sender.send(AgentSession::start_with_env(&settings, env)).is_ok()
+                if sender
+                    .send(AgentSession::start_with_env(&settings, env))
+                    .is_ok()
                     && let Some(event_proxy) = event_proxy
                 {
                     let _ = event_proxy.send_event(AppEvent::BackgroundReady);
@@ -647,7 +659,10 @@ impl NativeApplication {
 
     fn chat_provider_environment(&self) -> Result<Vec<(String, String)>, String> {
         let setting = |id| {
-            self.settings_state.user_settings.text(id).map(str::trim)
+            self.settings_state
+                .user_settings
+                .text(id)
+                .map(str::trim)
                 .filter(|value| !value.is_empty())
         };
         let Some(provider) = setting(agent::PROVIDER) else {
@@ -660,14 +675,23 @@ impl NativeApplication {
         };
         let model = setting(agent::MODEL).ok_or("请填写 AI 对话模型。")?;
         let mut env = vec![
-            ("CODEWEAVER_ACP_RUNTIME_ID".to_owned(), "pi-local".to_owned()),
+            (
+                "CODEWEAVER_ACP_RUNTIME_ID".to_owned(),
+                "pi-local".to_owned(),
+            ),
             ("PI_PROVIDER".to_owned(), provider.to_owned()),
             ("PI_MODEL".to_owned(), model.to_owned()),
-            ("PI_BASE_URL".to_owned(), setting(agent::BASE_URL).unwrap_or_default().to_owned()),
+            (
+                "PI_BASE_URL".to_owned(),
+                setting(agent::BASE_URL).unwrap_or_default().to_owned(),
+            ),
         ];
         if let Some(key) = self.settings_state.secrets.get(secret) {
             env.push((variable.to_owned(), key.trim().to_owned()));
-        } else if std::env::var(variable).ok().is_none_or(|key| key.trim().is_empty()) {
+        } else if std::env::var(variable)
+            .ok()
+            .is_none_or(|key| key.trim().is_empty())
+        {
             return Err("请在设置 → 用户 → AI 中填写对应供应商的 API Key。".to_owned());
         }
         Ok(env)
@@ -734,7 +758,11 @@ impl NativeApplication {
     /// (`CODEWEAVER_AGENT_LOCAL=1`).
     pub(crate) fn the_context_may_leave_with(&mut self, router: &mobius_inference::Router) -> bool {
         let marked = self.agent_state.context_is_local_only
-            || self.agent_state.pending_material.iter().any(|piece| piece.local_only);
+            || self
+                .agent_state
+                .pending_material
+                .iter()
+                .any(|piece| piece.local_only);
         if !marked {
             return true;
         }
@@ -784,7 +812,9 @@ impl NativeApplication {
         if !asked {
             // The agent is not there yet: the question waits for it, and the
             // material waits with it.
-            let said = self.agent_state.agent_error
+            let said = self
+                .agent_state
+                .agent_error
                 .clone()
                 .unwrap_or_else(|| "agent 正在启动…".to_owned());
             self.status = Some(format!("{}：{said}", question.title));
@@ -804,7 +834,8 @@ impl NativeApplication {
 
     /// The context the user chose to send with the question.
     pub(crate) fn chosen_context(&self) -> Vec<ContextItem> {
-        self.agent_state.agent
+        self.agent_state
+            .agent
             .as_ref()
             .map(|session| {
                 session
@@ -828,7 +859,11 @@ impl NativeApplication {
         };
         match starting.result.try_recv() {
             Ok(result) => {
-                let starting = self.agent_state.starting_agent.take().expect("the start was checked");
+                let starting = self
+                    .agent_state
+                    .starting_agent
+                    .take()
+                    .expect("the start was checked");
                 match result {
                     Ok(session) => {
                         if let Some(event_proxy) = self.event_proxy.clone() {
@@ -844,7 +879,8 @@ impl NativeApplication {
                         self.refresh_agent_context();
                         if let Some(prompt) = starting.question
                             && self.send_agent_prompt(&prompt)
-                            && starting.submitted_draft.as_deref() == Some(self.agent_state.agent_input.text())
+                            && starting.submitted_draft.as_deref()
+                                == Some(self.agent_state.agent_input.text())
                         {
                             self.agent_state.agent_input.set_text("");
                         }
@@ -887,13 +923,19 @@ impl NativeApplication {
         }
         if self.start_agent_turn_with_prompt(prompt.to_owned()) {
             self.agent_state.agent_input.set_text("");
-        } else if !prompt.is_empty() && let Some(starting) = self.agent_state.starting_agent.as_mut() {
+        } else if !prompt.is_empty()
+            && let Some(starting) = self.agent_state.starting_agent.as_mut()
+        {
             starting.submitted_draft = Some(draft);
         }
     }
 
     /// Handles text editing and submission in the AI conversation input.
-    pub(crate) fn handle_agent_input_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_agent_input_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         if !self.agent_state.agent_panel_open || !self.agent_state.agent_input_focused {
             return false;
         }
@@ -909,7 +951,10 @@ impl NativeApplication {
             Key::Named(NamedKey::ArrowRight) => self.agent_state.agent_input.right(),
             _ if !self.modifiers.control_key()
                 && let Some(text) = text
-                && !text.chars().any(char::is_control) => self.agent_state.agent_input.type_text(text),
+                && !text.chars().any(char::is_control) =>
+            {
+                self.agent_state.agent_input.type_text(text)
+            }
             _ => {}
         }
         true
@@ -922,7 +967,9 @@ impl NativeApplication {
     /// says is what the routing table of [ADR-0013] §2 reads.
     pub(crate) fn refresh_the_state_of_the_machine_if_it_is_time(&mut self) {
         let now = Instant::now();
-        if self.agent_state.device_state_asked_at
+        if self
+            .agent_state
+            .device_state_asked_at
             .is_some_and(|asked| now.duration_since(asked) < Duration::from_secs(30))
         {
             return;

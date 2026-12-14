@@ -52,7 +52,7 @@ pointer capture, drag thresholds, reordering, pinned-tab policy, and animation.
 use mobius_ui::tabs::TabStripLayout;
 
 let strip = TabStripLayout::new([10.0, 20.0, 240.0, 32.0], [90.0, 120.0, 80.0], 0.0);
-let scroll = strip.reveal(0.0, 2);
+let scroll = strip.reveal(2);
 let strip = strip.with_scroll(scroll);
 
 assert_eq!(strip.tab_at([30.0, 30.0]), Some(0));

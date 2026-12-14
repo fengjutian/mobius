@@ -28,7 +28,10 @@ pub const DEEPSEEK_KEY: &str = "ai.deepseekApiKey";
 pub const MINIMAX_KEY: &str = "ai.minimaxApiKey";
 
 pub fn is_endpoint_setting(id: &str) -> bool {
-    matches!(id, COMMAND | ARGS | CWD | PROVIDER | BASE_URL | MODEL | DEEPSEEK_KEY | MINIMAX_KEY)
+    matches!(
+        id,
+        COMMAND | ARGS | CWD | PROVIDER | BASE_URL | MODEL | DEEPSEEK_KEY | MINIMAX_KEY
+    )
 }
 
 /// How the editor finds the agent endpoint.
@@ -43,19 +46,33 @@ pub struct EndpointSettings {
 }
 
 impl EndpointSettings {
-    pub fn from_user_settings(settings: &crate::user_settings::UserSettings) -> Result<Option<Self>, String> {
-        let Some(program) = settings.text(COMMAND).map(str::trim).filter(|s| !s.is_empty()) else {
+    pub fn from_user_settings(
+        settings: &crate::user_settings::UserSettings,
+    ) -> Result<Option<Self>, String> {
+        let Some(program) = settings
+            .text(COMMAND)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return Ok(None);
         };
         let args = match settings.text(ARGS).map(str::trim).filter(|s| !s.is_empty()) {
-            Some(args) => serde_json::from_str::<Vec<String>>(args)
-                .map_err(|_| "请在设置 → 用户 → AI 中将 ACP 启动参数填写为 JSON 字符串数组。".to_owned())?,
+            Some(args) => serde_json::from_str::<Vec<String>>(args).map_err(|_| {
+                "请在设置 → 用户 → AI 中将 ACP 启动参数填写为 JSON 字符串数组。".to_owned()
+            })?,
             None => Vec::new(),
         };
-        let cwd = settings.text(CWD).map(str::trim).filter(|s| !s.is_empty())
+        let cwd = settings
+            .text(CWD)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-        Ok(Some(Self { program: program.to_owned(), args, cwd }))
+        Ok(Some(Self {
+            program: program.to_owned(),
+            args,
+            cwd,
+        }))
     }
     /// Reads the endpoint settings from the environment.
     ///
@@ -183,10 +200,14 @@ impl AgentSession {
             return Err("no permission request is waiting".to_owned());
         };
         let outcome = if allow {
-            PermissionOutcome::selected(pending.option_for("allow_once")
-                .ok_or("The agent did not offer a one-time approval")?)
+            PermissionOutcome::selected(
+                pending
+                    .option_for("allow_once")
+                    .ok_or("The agent did not offer a one-time approval")?,
+            )
         } else {
-            pending.option_for("reject_once")
+            pending
+                .option_for("reject_once")
                 .map_or_else(PermissionOutcome::cancelled, PermissionOutcome::selected)
         };
         self.client

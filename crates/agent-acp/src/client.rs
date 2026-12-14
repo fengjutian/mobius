@@ -504,10 +504,7 @@ fn read_loop(
 }
 
 fn wake_owner(wake: &WakeSlot) {
-    let callback = wake
-        .lock()
-        .expect("the wake lock is not poisoned")
-        .clone();
+    let callback = wake.lock().expect("the wake lock is not poisoned").clone();
     if let Some(callback) = callback {
         callback();
     }
@@ -695,6 +692,7 @@ fn parse_permission_request(message: &Value) -> Option<PermissionRequest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
 
     /// Feeds one frame through the dispatcher and returns the events it produced.
     fn events_for(frame: &str) -> Vec<SessionEvent> {
@@ -707,6 +705,19 @@ mod tests {
             .insert(7, "sess-1".to_owned());
         dispatch(frame, &pending, &turns, &sender);
         events.try_iter().collect()
+    }
+
+    #[test]
+    fn queued_protocol_data_wakes_the_owner() {
+        let woke = Arc::new(AtomicBool::new(false));
+        let callback_woke = Arc::clone(&woke);
+        let wake: WakeSlot = Arc::new(Mutex::new(Some(Arc::new(move || {
+            callback_woke.store(true, Ordering::Release);
+        }))));
+
+        wake_owner(&wake);
+
+        assert!(woke.load(Ordering::Acquire));
     }
 
     #[test]
