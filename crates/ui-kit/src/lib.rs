@@ -8,6 +8,7 @@ pub mod popup_menu;
 pub mod scroll_view;
 pub mod single_line;
 pub mod split_pane;
+pub mod tabs;
 pub mod tree;
 pub mod variable_list;
 

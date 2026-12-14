@@ -56,7 +56,12 @@ impl SplitLayout {
 
 /// Expand the divider's clickable rectangle by padding on all four edges.
 pub fn divider_hit_bounds([x, y, width, height]: [f32; 4], padding: f32) -> [f32; 4] {
-    [x - padding, y - padding, width + 2.0 * padding, height + 2.0 * padding]
+    [
+        x - padding,
+        y - padding,
+        width + 2.0 * padding,
+        height + 2.0 * padding,
+    ]
 }
 
 #[cfg(test)]
@@ -69,12 +74,24 @@ mod tests {
         let side = SplitLayout::from_extents(bounds, SplitAxis::Horizontal, 40.0, 2.0, 58.0);
         assert_eq!(side.first, [10.0, 20.0, 40.0, 80.0]);
         assert_eq!(side.second, [52.0, 20.0, 58.0, 80.0]);
-        assert_eq!(divider_hit_bounds(side.divider, 3.0), [47.0, 17.0, 8.0, 86.0]);
+        assert_eq!(
+            divider_hit_bounds(side.divider, 3.0),
+            [47.0, 17.0, 8.0, 86.0]
+        );
         let stacked = SplitLayout::from_extents(bounds, SplitAxis::Vertical, 30.0, 2.0, 48.0);
         assert_eq!(stacked.divider, [10.0, 50.0, 100.0, 2.0]);
         assert_eq!(stacked.second, [10.0, 52.0, 100.0, 48.0]);
-        assert_eq!(SplitAxis::Horizontal.drag_fraction(bounds, [-5.0, 20.0], 0.15..=0.85), 0.15);
-        assert_eq!(SplitAxis::Vertical.drag_fraction(bounds, [10.0, 60.0], 0.15..=0.85), 0.5);
-        assert_eq!(SplitAxis::Vertical.drag_fraction(bounds, [10.0, 120.0], 0.15..=0.85), 0.85);
+        assert_eq!(
+            SplitAxis::Horizontal.drag_fraction(bounds, [-5.0, 20.0], 0.15..=0.85),
+            0.15
+        );
+        assert_eq!(
+            SplitAxis::Vertical.drag_fraction(bounds, [10.0, 60.0], 0.15..=0.85),
+            0.5
+        );
+        assert_eq!(
+            SplitAxis::Vertical.drag_fraction(bounds, [10.0, 120.0], 0.15..=0.85),
+            0.85
+        );
     }
 }

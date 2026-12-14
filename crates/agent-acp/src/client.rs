@@ -44,6 +44,9 @@ use crate::{
 /// silent from holding the window for ever.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
 
+type Wake = Arc<dyn Fn() + Send + Sync>;
+type WakeSlot = Arc<Mutex<Option<Wake>>>;
+
 /// An event produced by the agent, in the editor's own vocabulary.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionEvent {
@@ -132,6 +135,8 @@ pub struct Client {
     turns: Arc<Mutex<HashMap<crate::protocol::RequestId, String>>>,
     events: Receiver<SessionEvent>,
     running: Arc<AtomicBool>,
+    /// Wakes the owner after the reader queues an event or response.
+    wake: WakeSlot,
     reader: Option<JoinHandle<()>>,
     child: Option<Child>,
 }
@@ -188,12 +193,16 @@ impl Client {
             Arc::new(Mutex::new(HashMap::new()));
         let next_id = Arc::new(Mutex::new(1));
         let running = Arc::new(AtomicBool::new(true));
+        let wake: WakeSlot = Arc::new(Mutex::new(None));
 
         let reader = {
             let pending = Arc::clone(&pending);
             let turns = Arc::clone(&turns);
             let running = Arc::clone(&running);
-            std::thread::spawn(move || read_loop(stdout, pending, turns, event_sender, running))
+            let wake = Arc::clone(&wake);
+            std::thread::spawn(move || {
+                read_loop(stdout, pending, turns, event_sender, running, wake)
+            })
         };
 
         let client = Client {
@@ -203,12 +212,18 @@ impl Client {
             turns,
             events,
             running,
+            wake,
             reader: Some(reader),
             child: Some(child),
         };
 
         client.initialize()?;
         Ok(client)
+    }
+
+    /// Sets the callback used to wake the owner when protocol data is ready.
+    pub fn set_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
     }
 
     /// Sends `initialize` and returns the agent's capabilities.
@@ -456,6 +471,7 @@ fn read_loop(
     turns: Arc<Mutex<HashMap<crate::protocol::RequestId, String>>>,
     events: Sender<SessionEvent>,
     running: Arc<AtomicBool>,
+    wake: WakeSlot,
 ) {
     let mut reader = BufReader::new(stdout);
     let mut frames = FrameReader::new();
@@ -468,6 +484,7 @@ fn read_loop(
             Ok(_) => {
                 for frame in frames.push(line.as_bytes()) {
                     dispatch(&frame, &pending, &turns, &events);
+                    wake_owner(&wake);
                 }
             }
             Err(_) => break,
@@ -483,6 +500,17 @@ fn read_loop(
     let _ = events.send(SessionEvent::Disconnected {
         reason: "the agent endpoint closed its output".to_owned(),
     });
+    wake_owner(&wake);
+}
+
+fn wake_owner(wake: &WakeSlot) {
+    let callback = wake
+        .lock()
+        .expect("the wake lock is not poisoned")
+        .clone();
+    if let Some(callback) = callback {
+        callback();
+    }
 }
 
 /// Handles one decoded frame.

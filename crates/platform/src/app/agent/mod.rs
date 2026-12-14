@@ -624,8 +624,13 @@ impl NativeApplication {
                 }
             };
             let (sender, result) = std::sync::mpsc::channel();
+            let event_proxy = self.event_proxy.clone();
             std::thread::spawn(move || {
-                let _ = sender.send(AgentSession::start_with_env(&settings, env));
+                if sender.send(AgentSession::start_with_env(&settings, env)).is_ok()
+                    && let Some(event_proxy) = event_proxy
+                {
+                    let _ = event_proxy.send_event(AppEvent::BackgroundReady);
+                }
             });
             self.agent_state.starting_agent = Some(StartingAgent {
                 submitted_draft: None,
@@ -826,6 +831,11 @@ impl NativeApplication {
                 let starting = self.agent_state.starting_agent.take().expect("the start was checked");
                 match result {
                     Ok(session) => {
+                        if let Some(event_proxy) = self.event_proxy.clone() {
+                            session.set_wake(Arc::new(move || {
+                                let _ = event_proxy.send_event(AppEvent::BackgroundReady);
+                            }));
+                        }
                         self.agent_state.agent = Some(session);
                         self.agent_state.agent_error = None;
                         self.status = Some("agent 已就绪".to_owned());

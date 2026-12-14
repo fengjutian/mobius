@@ -11,6 +11,7 @@
 use std::{
     env,
     path::PathBuf,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -92,6 +93,11 @@ pub struct AgentSession {
 }
 
 impl AgentSession {
+    /// Wakes the UI after the ACP reader queues protocol data.
+    pub(crate) fn set_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.client.set_wake(wake);
+    }
+
     /// Starts the endpoint and opens a session.
     #[cfg(test)]
     pub fn start(settings: &EndpointSettings) -> Result<Self, String> {

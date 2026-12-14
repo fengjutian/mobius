@@ -29,6 +29,7 @@ layout before hit testing.
 | `measure` | Supply text measurements and UTF-8 byte boundaries |
 | `single_line` | Compute horizontal scrolling and caret geometry for an input |
 | `split_pane` | Lay out two panes and compute divider hit targets and drag fractions |
+| `tabs` | Lay out scrollable tabs, reveal active tabs, and hit close or drop positions |
 
 ### Fixed-height lists
 
@@ -142,6 +143,15 @@ and `visible_content` gives the content rectangle to draw. Horizontal and
 vertical scrollbar methods return overlay track/thumb rectangles and map thumb
 dragging back to content offsets. See [the scroll view design](docs/scroll-view.md)
 for coordinate conventions and policy boundaries.
+
+### Tab strips
+
+Pass measured preferred widths to `TabStripLayout`. Tabs keep those widths and
+overflow horizontally; `scroll_by` clamps movement and `reveal` exposes an
+active tab. The layout reports partially visible tabs, full tab rectangles,
+close-button hits, and drag-and-drop insertion slots. The application owns tab
+identifiers, labels, reorder policy, and drawing. See [the tab strip
+design](docs/tabs.md) for coordinate and overflow rules.
 
 ## License
 

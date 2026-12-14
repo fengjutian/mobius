@@ -15,7 +15,10 @@ impl VariableListLayout {
         let mut total = 0.0;
         for height in heights {
             let end = total + height;
-            assert!(end.is_finite() && end > total, "row heights must advance the layout");
+            assert!(
+                end.is_finite() && end > total,
+                "row heights must advance the layout"
+            );
             edges.push(end);
             total = end;
         }
@@ -37,7 +40,9 @@ impl VariableListLayout {
     /// be finite and nonnegative.
     pub fn clamp_scroll(&self, scroll: f32, viewport_height: f32) -> f32 {
         assert!(viewport_height.is_finite() && viewport_height >= 0.0);
-        scroll.max(0.0).min((self.content_height() - viewport_height).max(0.0))
+        scroll
+            .max(0.0)
+            .min((self.content_height() - viewport_height).max(0.0))
     }
 
     /// Includes partially visible rows and excludes rows just outside the window.

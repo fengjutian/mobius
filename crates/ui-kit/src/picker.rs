@@ -14,7 +14,10 @@ impl PickerLayout {
     /// The viewport is [x, y, width, height] in logical pixels.
     pub fn new(viewport: [f32; 4], preferred_width: f32, rows: usize) -> Self {
         let [x, y, viewport_width, _] = viewport;
-        let width = preferred_width.min(viewport_width - 40.0).max(200.0).min(viewport_width);
+        let width = preferred_width
+            .min(viewport_width - 40.0)
+            .max(200.0)
+            .min(viewport_width);
         let visible_rows = rows.min(MAX_VISIBLE_ROWS);
         let height = HEADER_HEIGHT + visible_rows as f32 * ITEM_HEIGHT + PADDING * 2.0;
         Self {
@@ -63,6 +66,9 @@ mod tests {
         assert_eq!(layout.row_at([70.0, first + 2.0 * ITEM_HEIGHT]), None);
         let long = PickerLayout::new([0.0, 0.0, 800.0, 600.0], 640.0, 24);
         assert_eq!(long.visible_rows(), 10);
-        assert_eq!(long.row_at([80.0, long.first_row_y() + 10.0 * ITEM_HEIGHT]), None);
+        assert_eq!(
+            long.row_at([80.0, long.first_row_y() + 10.0 * ITEM_HEIGHT]),
+            None
+        );
     }
 }
