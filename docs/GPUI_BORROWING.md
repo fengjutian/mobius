@@ -105,6 +105,12 @@ None < Paint < Layout
 该回调绑定到 `BackgroundReady`。结果和版本检查仍通过原有 `poll` / `pump_syntax`
 路径完成，worker 不持有窗口、场景或 winit 类型。
 
+LSP 是第三个接入者。`mobius-lsp::Client` 用共享 wake slot 允许进程启动后再安装
+回调；reader 每次把一个协议帧分发到既有结果 channel 后唤醒 UI，服务器断开并
+结束 pending 请求时也会唤醒。platform 在启动事件循环时给已有服务器安装回调，
+也给运行中由扩展启动的新服务器安装回调。JSON-RPC 数据不进入 `AppEvent`，仍由
+`pump_lsp` 在 UI 主线程统一应用。
+
 这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
 线程，只统一“结果如何回到窗口”。
 
