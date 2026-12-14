@@ -4,13 +4,27 @@ pub(crate) mod terminal {
     use std::{
         io::{Read, Write},
         path::Path,
-        sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc},
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+            mpsc,
+        },
     };
 
     use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
-    use crate::task::{TaskOutput, TaskState};
     use crate::shell_integration::{Osc633Parser, ShellState};
+    use crate::task::{TaskOutput, TaskState};
+
+    type Wake = Arc<dyn Fn() + Send + Sync>;
+    type WakeSlot = Arc<Mutex<Option<Wake>>>;
+
+    fn notify(slot: &WakeSlot) {
+        let callback = slot.lock().expect("the wake lock is not poisoned").clone();
+        if let Some(callback) = callback {
+            callback();
+        }
+    }
 
     pub struct Terminal {
         master: Option<Box<dyn MasterPty + Send>>,
@@ -21,6 +35,7 @@ pub(crate) mod terminal {
         exit: Option<TaskState>,
         /// What the shell has said about the commands that ran.
         shell: Arc<Mutex<ShellState>>,
+        wake: WakeSlot,
     }
 
     impl Terminal {
@@ -30,7 +45,12 @@ pub(crate) mod terminal {
         /// [`Terminal::start_with_environment`], which adds the secrets of the
         /// person.
         #[allow(dead_code)]
-        pub fn start(program: &str, args: &[String], directory: &Path, size: PtySize) -> anyhow::Result<Self> {
+        pub fn start(
+            program: &str,
+            args: &[String],
+            directory: &Path,
+            size: PtySize,
+        ) -> anyhow::Result<Self> {
             Self::start_with_environment(program, args, directory, size, &[])
         }
 
@@ -66,6 +86,8 @@ pub(crate) mod terminal {
             let read_finished = Arc::clone(&drained);
             let shell = Arc::new(Mutex::new(ShellState::new()));
             let told = Arc::clone(&shell);
+            let wake = Arc::new(Mutex::new(None::<Wake>));
+            let reader_wake = Arc::clone(&wake);
             let (input, pending) = mpsc::sync_channel::<Vec<u8>>(128);
             let input = Arc::new(input);
             #[cfg(windows)]
@@ -111,8 +133,10 @@ pub(crate) mod terminal {
                     if !text.is_empty() {
                         parsed.lock().unwrap().process(&text);
                     }
+                    notify(&reader_wake);
                 }
                 read_finished.store(true, Ordering::Release);
+                notify(&reader_wake);
             });
 
             std::thread::spawn(move || {
@@ -122,8 +146,21 @@ pub(crate) mod terminal {
                     }
                 }
             });
-            Ok(Self { master: Some(pair.master), child: Some(child), input: Some(input),
-                screen, drained, exit: None, shell })
+            Ok(Self {
+                master: Some(pair.master),
+                child: Some(child),
+                input: Some(input),
+                screen,
+                drained,
+                exit: None,
+                shell,
+                wake,
+            })
+        }
+
+        /// Installs the callback that wakes the owner when terminal output arrives.
+        pub fn set_wake(&mut self, wake: Wake) {
+            *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
         }
 
         /// What the shell has said about the commands that ran.
@@ -131,7 +168,10 @@ pub(crate) mod terminal {
         /// A shell that says nothing leaves the state empty: the editor does
         /// not know where one command ends and the next one begins.
         pub fn shell(&self) -> ShellState {
-            self.shell.lock().expect("the shell lock is not poisoned").clone()
+            self.shell
+                .lock()
+                .expect("the shell lock is not poisoned")
+                .clone()
         }
 
         pub fn resize(&self, size: PtySize) -> anyhow::Result<()> {
@@ -151,10 +191,12 @@ pub(crate) mod terminal {
         pub fn write_input(&self, text: &str) -> Result<(), String> {
             let input = self.input.as_ref().ok_or("终端输入已关闭")?;
             self.screen.lock().unwrap().set_scrollback(0);
-            input.try_send(text.as_bytes().to_vec()).map_err(|error| match error {
-                mpsc::TrySendError::Full(_) => "终端输入队列已满".to_owned(),
-                mpsc::TrySendError::Disconnected(_) => "终端输入已关闭".to_owned(),
-            })
+            input
+                .try_send(text.as_bytes().to_vec())
+                .map_err(|error| match error {
+                    mpsc::TrySendError::Full(_) => "终端输入队列已满".to_owned(),
+                    mpsc::TrySendError::Disconnected(_) => "终端输入已关闭".to_owned(),
+                })
         }
 
         pub fn scroll(&self, lines: isize) {
@@ -494,7 +536,11 @@ pub(crate) mod shell_integration {
             while index < data.len() {
                 if self.inside {
                     match self.take_the_body(data, index) {
-                        Body::Done { next, payload, terminator } => {
+                        Body::Done {
+                            next,
+                            payload,
+                            terminator,
+                        } => {
                             index = next;
                             self.inside = false;
                             self.take_it(&payload, &mut segments, &mut text, terminator);
@@ -629,7 +675,8 @@ pub(crate) mod shell_integration {
         if needle.len() > haystack.len() {
             return None;
         }
-        (0..=haystack.len() - needle.len()).find(|&place| &haystack[place..place + needle.len()] == needle)
+        (0..=haystack.len() - needle.len())
+            .find(|&place| &haystack[place..place + needle.len()] == needle)
     }
 
     /// The event of a sequence, when it says one.
@@ -959,7 +1006,11 @@ pub(crate) mod shell_integration {
         fn a_sequence_that_is_cut_in_two_is_read_all_the_same() {
             let mut parser = Osc633Parser::new();
             let first = parser.feed(b"text \x1b]633;D;");
-            assert!(first.iter().all(|segment| matches!(segment, Segment::Text(_))));
+            assert!(
+                first
+                    .iter()
+                    .all(|segment| matches!(segment, Segment::Text(_)))
+            );
             let second = parser.feed(b"0\x07 more");
             assert_eq!(
                 the_events_of(&second),
@@ -973,7 +1024,11 @@ pub(crate) mod shell_integration {
             let mut parser = Osc633Parser::new();
             let segments = parser.feed(b"before \x1b]633;B\x07 after");
             match &segments[..] {
-                [Segment::Text(before), Segment::Event(ShellEvent::CommandStart), Segment::Text(after)] => {
+                [
+                    Segment::Text(before),
+                    Segment::Event(ShellEvent::CommandStart),
+                    Segment::Text(after),
+                ] => {
                     assert_eq!(before, "before ");
                     assert_eq!(after, " after");
                 }
@@ -1193,6 +1248,8 @@ pub(crate) mod task {
         /// goes into it. The tests are what reads it back today.
         #[allow(dead_code)]
         input: Arc<Mutex<Option<ChildStdin>>>,
+        /// Wakes the owner when output or process state changes.
+        wake: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     }
 
     impl Task {
@@ -1272,6 +1329,7 @@ pub(crate) mod task {
             let input = child.stdin.take();
 
             let output = Arc::new(Mutex::new(TaskOutput::default()));
+            let wake = Arc::new(Mutex::new(None::<Arc<dyn Fn() + Send + Sync>>));
             // The output is read on threads of its own: a task that says a lot
             // must not hold the window.
             for stream in [
@@ -1279,11 +1337,22 @@ pub(crate) mod task {
                 Box::new(stderr),
             ] {
                 let output = Arc::clone(&output);
+                let output_wake = Arc::clone(&wake);
                 std::thread::spawn(move || {
                     let reader = BufReader::new(stream);
                     for line in reader.lines().map_while(Result::ok) {
-                        let mut output = output.lock().expect("the output lock is not poisoned");
-                        output.lines.push(line);
+                        output
+                            .lock()
+                            .expect("the output lock is not poisoned")
+                            .lines
+                            .push(line);
+                        let callback = output_wake
+                            .lock()
+                            .expect("the wake lock is not poisoned")
+                            .clone();
+                        if let Some(callback) = callback {
+                            callback();
+                        }
                     }
                 });
             }
@@ -1293,24 +1362,45 @@ pub(crate) mod task {
             let child = Arc::new(Mutex::new(Some(child)));
             let waiter = Arc::clone(&child);
             let finished = Arc::clone(&output);
-            std::thread::spawn(move || loop {
-                std::thread::sleep(Duration::from_millis(100));
-                let mut guard = waiter.lock().expect("the child lock is not poisoned");
-                let Some(child) = guard.as_mut() else {
-                    return;
-                };
-                match child.try_wait() {
-                    Ok(Some(status)) => {
-                        let code = status.code().unwrap_or(-1);
-                        let mut output = finished.lock().expect("the output lock is not poisoned");
-                        output.state = TaskState::Finished(code);
+            let finished_wake = Arc::clone(&wake);
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_millis(100));
+                    let mut guard = waiter.lock().expect("the child lock is not poisoned");
+                    let Some(child) = guard.as_mut() else {
                         return;
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        let mut output = finished.lock().expect("the output lock is not poisoned");
-                        output.state = TaskState::Failed(error.to_string());
-                        return;
+                    };
+                    match child.try_wait() {
+                        Ok(Some(status)) => {
+                            let code = status.code().unwrap_or(-1);
+                            let mut output =
+                                finished.lock().expect("the output lock is not poisoned");
+                            output.state = TaskState::Finished(code);
+                            drop(output);
+                            if let Some(callback) = finished_wake
+                                .lock()
+                                .expect("the wake lock is not poisoned")
+                                .clone()
+                            {
+                                callback();
+                            }
+                            return;
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            let mut output =
+                                finished.lock().expect("the output lock is not poisoned");
+                            output.state = TaskState::Failed(error.to_string());
+                            drop(output);
+                            if let Some(callback) = finished_wake
+                                .lock()
+                                .expect("the wake lock is not poisoned")
+                                .clone()
+                            {
+                                callback();
+                            }
+                            return;
+                        }
                     }
                 }
             });
@@ -1319,7 +1409,13 @@ pub(crate) mod task {
                 output,
                 child,
                 input: Arc::new(Mutex::new(input)),
+                wake,
             })
+        }
+
+        /// Installs the callback that wakes the owner when the task changes.
+        pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+            *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
         }
 
         /// What the task has said so far.
@@ -1405,10 +1501,7 @@ pub(crate) mod task {
             return Some(("cargo".to_owned(), vec!["build".to_owned()]));
         }
         if root.join("package.json").is_file() {
-            return Some((
-                "npm".to_owned(),
-                vec!["run".to_owned(), "build".to_owned()],
-            ));
+            return Some(("npm".to_owned(), vec!["run".to_owned(), "build".to_owned()]));
         }
         if root.join("go.mod").is_file() {
             return Some(("go".to_owned(), vec!["build".to_owned()]));
@@ -1505,10 +1598,16 @@ pub(crate) mod task {
             task.write_input("hello\n").expect("the input is written");
 
             let output = wait_for_output(&task, |output| {
-                output.lines.iter().any(|line| line.contains("you said hello"))
+                output
+                    .lines
+                    .iter()
+                    .any(|line| line.contains("you said hello"))
             });
             assert!(
-                output.lines.iter().any(|line| line.contains("you said hello")),
+                output
+                    .lines
+                    .iter()
+                    .any(|line| line.contains("you said hello")),
                 "got {:?}",
                 output.lines
             );
@@ -1551,19 +1650,22 @@ pub(crate) mod task {
             let directory = scratch_dir("task-output");
             let task = Task::start(
                 "cmd",
-                &[
-                    "/c".to_owned(),
-                    "echo hello from the task".to_owned(),
-                ],
+                &["/c".to_owned(), "echo hello from the task".to_owned()],
                 &directory,
             )
             .expect("the task starts");
 
             let output = wait_for_output(&task, |output| {
-                output.lines.iter().any(|line| line.contains("hello from the task"))
+                output
+                    .lines
+                    .iter()
+                    .any(|line| line.contains("hello from the task"))
             });
             assert!(
-                output.lines.iter().any(|line| line.contains("hello from the task")),
+                output
+                    .lines
+                    .iter()
+                    .any(|line| line.contains("hello from the task")),
                 "got {:?}",
                 output.lines
             );
@@ -1572,16 +1674,10 @@ pub(crate) mod task {
         #[test]
         fn a_task_that_fails_says_so() {
             let directory = scratch_dir("task-failure");
-            let task = Task::start(
-                "cmd",
-                &["/c".to_owned(), "exit 3".to_owned()],
-                &directory,
-            )
-            .expect("the task starts");
+            let task = Task::start("cmd", &["/c".to_owned(), "exit 3".to_owned()], &directory)
+                .expect("the task starts");
 
-            let output = wait_for_output(&task, |output| {
-                output.state != TaskState::Running
-            });
+            let output = wait_for_output(&task, |output| output.state != TaskState::Running);
             assert_eq!(output.state, TaskState::Finished(3));
         }
 
@@ -1589,7 +1685,10 @@ pub(crate) mod task {
         fn a_task_that_cannot_be_started_is_refused() {
             let directory = scratch_dir("task-missing");
             let outcome = Task::start("this-program-is-not-there", &[], &directory);
-            assert!(outcome.is_err(), "the editor has to say why it cannot run it");
+            assert!(
+                outcome.is_err(),
+                "the editor has to say why it cannot run it"
+            );
         }
 
         #[test]
@@ -1611,7 +1710,8 @@ pub(crate) mod task {
 
         #[test]
         fn a_command_line_is_split_into_the_program_and_its_arguments() {
-            let (program, args) = split_command("cargo build --release").expect("the line is split");
+            let (program, args) =
+                split_command("cargo build --release").expect("the line is split");
             assert_eq!(program, "cargo");
             assert_eq!(args, vec!["build".to_owned(), "--release".to_owned()]);
         }
@@ -1623,7 +1723,8 @@ pub(crate) mod task {
             assert_eq!(program, "C:\\Program Files\\tool.exe");
             assert_eq!(args, vec!["--flag".to_owned()]);
 
-            let (program, args) = split_command("echo \"one argument\"").expect("the line is split");
+            let (program, args) =
+                split_command("echo \"one argument\"").expect("the line is split");
             assert_eq!(program, "echo");
             assert_eq!(args, vec!["one argument".to_owned()]);
         }
@@ -1808,9 +1909,7 @@ pub(crate) mod problem_matcher {
                 .as_str()
                 .map(str::to_owned)
                 .unwrap_or_else(|| "external".to_owned());
-            let default_severity = value["severity"]
-                .as_str()
-                .and_then(Severity::of_a_word);
+            let default_severity = value["severity"].as_str().and_then(Severity::of_a_word);
             let pattern = &value["pattern"];
             let patterns = match pattern {
                 Value::Array(list) => {
@@ -2005,10 +2104,19 @@ pub(crate) mod problem_matcher {
     /// The matchers that are known.
     fn the_known_matcher(name: &str) -> Result<(Vec<Pattern>, String), String> {
         let (source, patterns): (&str, Vec<(&str, PatternSpec)>) = match name {
-            "$rustc" => ("rust", vec![("$rustc-message", PatternSpec::RustcMessage), ("$rustc-place", PatternSpec::RustcPlace)]),
+            "$rustc" => (
+                "rust",
+                vec![
+                    ("$rustc-message", PatternSpec::RustcMessage),
+                    ("$rustc-place", PatternSpec::RustcPlace),
+                ],
+            ),
             "$gcc" => ("gcc", vec![("$gcc", PatternSpec::Gcc)]),
             "$tsc" => ("ts", vec![("$tsc", PatternSpec::Tsc)]),
-            "$eslint-compact" => ("eslint", vec![("$eslint-compact", PatternSpec::EslintCompact)]),
+            "$eslint-compact" => (
+                "eslint",
+                vec![("$eslint-compact", PatternSpec::EslintCompact)],
+            ),
             "$eslint-stylish" => (
                 "eslint",
                 vec![
@@ -2211,14 +2319,20 @@ pub(crate) mod problem_matcher {
                 .feed(" --> src/main.rs:7")
                 .expect("the problem is found");
             assert_eq!(problem.line, 7);
-            assert_eq!(problem.column, 1, "a place without a column is in the first one");
+            assert_eq!(
+                problem.column, 1,
+                "a place without a column is in the first one"
+            );
         }
 
         #[test]
         fn a_line_that_is_not_a_problem_is_skipped() {
             let mut matcher = rustc(Path::new("C:/work"));
             assert_eq!(matcher.feed("   Compiling foo v0.1.0"), None);
-            assert_eq!(matcher.feed("    Finished dev [unoptimized] target(s)"), None);
+            assert_eq!(
+                matcher.feed("    Finished dev [unoptimized] target(s)"),
+                None
+            );
         }
 
         #[test]
@@ -2323,7 +2437,8 @@ pub(crate) mod problem_matcher {
 
         #[test]
         fn a_matcher_that_is_not_known_is_refused() {
-            let error = Matcher::named("$nope", Path::new(".")).expect_err("there is no such matcher");
+            let error =
+                Matcher::named("$nope", Path::new(".")).expect_err("there is no such matcher");
             assert!(error.contains("$nope"), "got {error}");
         }
     }

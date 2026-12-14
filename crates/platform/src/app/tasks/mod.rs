@@ -5,6 +5,14 @@
 use super::*;
 
 impl NativeApplication {
+    /// A framework-neutral callback for background task and terminal producers.
+    pub(crate) fn task_wake(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+        self.event_proxy.clone().map(|event_proxy| {
+            Arc::new(move || {
+                let _ = event_proxy.send_event(AppEvent::BackgroundReady);
+            }) as Arc<dyn Fn() + Send + Sync>
+        })
+    }
     /// The room that is kept at the bottom of the window for the output of a
     /// task.
     #[cfg(test)]
@@ -65,7 +73,10 @@ impl NativeApplication {
         // The secrets of the person are given to the task.
         let environment = self.settings_state.secrets.environment();
         match Task::start_with_environment(&program, &args, &root, &environment) {
-            Ok(task) => {
+            Ok(mut task) => {
+                if let Some(wake) = self.task_wake() {
+                    task.set_wake(wake);
+                }
                 self.tasks_state.task = Some(task);
                 self.tasks_state.task_output = TaskOutput::default();
                 self.tasks_state.task_title = title.clone();
@@ -104,8 +115,7 @@ impl NativeApplication {
             self.tasks_state.task_definitions = tasks_json::Tasks::default();
             return;
         };
-        let (tasks, errors) =
-            tasks_json::read(&root.join(".vscode").join(tasks_json::FILE_NAME));
+        let (tasks, errors) = tasks_json::read(&root.join(".vscode").join(tasks_json::FILE_NAME));
         for error in errors {
             self.note(&error);
         }
@@ -117,7 +127,10 @@ impl NativeApplication {
     /// The group of the builds and the group of the tests are the two groups
     /// VS Code has: a task of the group of the builds is the one the "run the
     /// build task" command runs.
-    pub(crate) fn the_default_task_of_the_group(&self, build: bool) -> Option<tasks_json::TaskDefinition> {
+    pub(crate) fn the_default_task_of_the_group(
+        &self,
+        build: bool,
+    ) -> Option<tasks_json::TaskDefinition> {
         self.tasks_state
             .task_definitions
             .tasks
@@ -125,8 +138,13 @@ impl NativeApplication {
             .find(|task| {
                 matches!(
                     (task.group, build),
-                    (Some(tasks_json::TaskGroup::Build { is_default: true }), true)
-                        | (Some(tasks_json::TaskGroup::Test { is_default: true }), false)
+                    (
+                        Some(tasks_json::TaskGroup::Build { is_default: true }),
+                        true
+                    ) | (
+                        Some(tasks_json::TaskGroup::Test { is_default: true }),
+                        false
+                    )
                 )
             })
             .cloned()
@@ -292,7 +310,10 @@ impl NativeApplication {
         // git can see.
         let environment = self.settings_state.secrets.environment();
         match Task::start_with_environment(&program, &arguments, &folder, &environment) {
-            Ok(task) => {
+            Ok(mut task) => {
+                if let Some(wake) = self.task_wake() {
+                    task.set_wake(wake);
+                }
                 self.tasks_state.task = Some(task);
                 self.tasks_state.task_output = TaskOutput::default();
                 self.tasks_state.task_title = title.clone();
@@ -358,7 +379,11 @@ impl NativeApplication {
     ///
     /// The picker takes every key while it is open: a task that is typed
     /// into the document is not a task.
-    pub(crate) fn handle_task_picker_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_task_picker_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut picker) = self.tasks_state.task_picker.take() else {
             return false;
         };
@@ -369,12 +394,7 @@ impl NativeApplication {
                 self.status = Some("取消了".to_owned());
             }
             task_picker::PickerCommand::Run(number) => {
-                let definition = self
-                    .tasks_state
-                    .task_definitions
-                    .tasks
-                    .get(number)
-                    .cloned();
+                let definition = self.tasks_state.task_definitions.tasks.get(number).cloned();
                 match definition {
                     Some(definition) => self.run_the_task(&definition),
                     None => self.status = Some("这个任务不在了".to_owned()),
@@ -396,7 +416,9 @@ impl NativeApplication {
     /// does it.
     pub(crate) fn open_the_profile_picker(&mut self) {
         let profiles = self.the_terminal_profiles();
-        let current = profiles.the_default_one().map(|profile| profile.name.clone());
+        let current = profiles
+            .the_default_one()
+            .map(|profile| profile.name.clone());
         let rows: Vec<profile_picker::ProfileRow> = profiles
             .profiles
             .iter()
@@ -420,7 +442,11 @@ impl NativeApplication {
     ///
     /// The picker takes every key while it is open: a shell that is typed
     /// into the document is not a shell.
-    pub(crate) fn handle_profile_picker_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_profile_picker_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut picker) = self.tasks_state.profile_picker.take() else {
             return false;
         };
@@ -520,7 +546,9 @@ impl NativeApplication {
 
     /// The terminal that is shown, when there is one.
     pub(crate) fn the_active_terminal(&self) -> Option<&TerminalSession> {
-        self.tasks_state.terminals.get(self.tasks_state.active_terminal)
+        self.tasks_state
+            .terminals
+            .get(self.tasks_state.active_terminal)
     }
 
     /// The terminal that is shown, when there is one.
@@ -550,8 +578,11 @@ impl NativeApplication {
         {
             let size = self.window_size(window.scale_factor());
             let area = bottom_panel::content(self.window_layout(size).bottom_panel);
-            let cell_width = self.renderer.as_mut()
-                .map_or(8.0, |renderer| renderer.measure_text("M", 13.0, TextFamily::Monospace).width);
+            let cell_width = self.renderer.as_mut().map_or(8.0, |renderer| {
+                renderer
+                    .measure_text("M", 13.0, TextFamily::Monospace)
+                    .width
+            });
             let pty_size = portable_pty::PtySize {
                 rows: ((area.size.height - 44.0) / 18.0).clamp(1.0, 256.0) as u16,
                 cols: ((area.size.width - 24.0) / cell_width.max(1.0)).clamp(1.0, 512.0) as u16,
@@ -564,10 +595,16 @@ impl NativeApplication {
                 self.status = Some(format!("终端尺寸更新失败：{error}"));
             }
         }
-        let Some(session) = self.the_active_terminal_mut() else { return false; };
+        let Some(session) = self.the_active_terminal_mut() else {
+            return false;
+        };
         let output = session.terminal.output();
         let finished = !matches!(output.state, TaskState::Running);
-        let cursor = if finished { None } else { session.terminal.cursor() };
+        let cursor = if finished {
+            None
+        } else {
+            session.terminal.cursor()
+        };
         if output == session.output && cursor == session.cursor {
             return false;
         }
@@ -782,7 +819,10 @@ impl NativeApplication {
             portable_pty::PtySize::default(),
             &environment,
         ) {
-            Ok(terminal) => {
+            Ok(mut terminal) => {
+                if let Some(wake) = self.task_wake() {
+                    terminal.set_wake(wake);
+                }
                 let session = TerminalSession {
                     terminal,
                     shell: shell_integration::ShellState::new(),
@@ -794,8 +834,7 @@ impl NativeApplication {
                 self.tasks_state.terminals.push(session);
                 self.tasks_state.active_terminal = self.tasks_state.terminals.len() - 1;
                 self.select_bottom_tab(BottomTab::Terminal);
-                self.status =
-                    Some("终端开着：写命令回车就跑，Esc 把键盘还给编辑器".to_owned());
+                self.status = Some("终端开着：写命令回车就跑，Esc 把键盘还给编辑器".to_owned());
             }
             Err(error) => {
                 tracing::warn!("could not start the terminal: {error}");
@@ -833,7 +872,9 @@ impl NativeApplication {
     /// it: the shell says when a command is done, and the editor knows
     /// where one command ends and the next one begins.
     pub(crate) fn write_the_script_of_the_shell(&self, program: &str, args: &mut Vec<String>) {
-        let Some(shell) = shell_integration::ShellKind::of(program) else { return; };
+        let Some(shell) = shell_integration::ShellKind::of(program) else {
+            return;
+        };
         if !shell.takes_a_script() {
             return;
         }
@@ -882,7 +923,11 @@ impl NativeApplication {
     }
 
     /// Routes keystrokes to the focused terminal.
-    pub(crate) fn handle_terminal_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_terminal_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let ctrl = self.modifiers.control_key();
         let shift = self.modifiers.shift_key();
         let alt = self.modifiers.alt_key();
@@ -894,7 +939,9 @@ impl NativeApplication {
         if !self.tasks_state.terminal_has_focus {
             return false;
         }
-        let Some(session) = self.the_active_terminal() else { return false; };
+        let Some(session) = self.the_active_terminal() else {
+            return false;
+        };
         if matches!(key, Key::Named(NamedKey::Escape)) && !shift {
             self.tasks_state.terminal_has_focus = false;
             return true;
@@ -904,7 +951,9 @@ impl NativeApplication {
         let application_cursor = session.terminal.application_cursor();
         let bytes = match key {
             Key::Character(_) if ctrl && !shift && !alt => {
-                let Some(letter @ 'a'..='z') = letter else { return false; };
+                let Some(letter @ 'a'..='z') = letter else {
+                    return false;
+                };
                 control = char::from(letter as u8 - b'a' + 1).to_string();
                 control.as_str()
             }
@@ -921,12 +970,48 @@ impl NativeApplication {
             Key::Named(NamedKey::Insert) => "\x1b[2~",
             Key::Named(NamedKey::PageUp) => "\x1b[5~",
             Key::Named(NamedKey::PageDown) => "\x1b[6~",
-            Key::Named(NamedKey::ArrowUp) => if application_cursor { "\x1bOA" } else { "\x1b[A" },
-            Key::Named(NamedKey::ArrowDown) => if application_cursor { "\x1bOB" } else { "\x1b[B" },
-            Key::Named(NamedKey::ArrowRight) => if application_cursor { "\x1bOC" } else { "\x1b[C" },
-            Key::Named(NamedKey::ArrowLeft) => if application_cursor { "\x1bOD" } else { "\x1b[D" },
-            Key::Named(NamedKey::Home) => if application_cursor { "\x1bOH" } else { "\x1b[H" },
-            Key::Named(NamedKey::End) => if application_cursor { "\x1bOF" } else { "\x1b[F" },
+            Key::Named(NamedKey::ArrowUp) => {
+                if application_cursor {
+                    "\x1bOA"
+                } else {
+                    "\x1b[A"
+                }
+            }
+            Key::Named(NamedKey::ArrowDown) => {
+                if application_cursor {
+                    "\x1bOB"
+                } else {
+                    "\x1b[B"
+                }
+            }
+            Key::Named(NamedKey::ArrowRight) => {
+                if application_cursor {
+                    "\x1bOC"
+                } else {
+                    "\x1b[C"
+                }
+            }
+            Key::Named(NamedKey::ArrowLeft) => {
+                if application_cursor {
+                    "\x1bOD"
+                } else {
+                    "\x1b[D"
+                }
+            }
+            Key::Named(NamedKey::Home) => {
+                if application_cursor {
+                    "\x1bOH"
+                } else {
+                    "\x1b[H"
+                }
+            }
+            Key::Named(NamedKey::End) => {
+                if application_cursor {
+                    "\x1bOF"
+                } else {
+                    "\x1b[F"
+                }
+            }
             Key::Named(NamedKey::Space) => " ",
             Key::Character(value) => text.unwrap_or_else(|| value.as_ref()),
             _ => return true,

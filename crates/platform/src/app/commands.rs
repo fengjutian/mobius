@@ -779,7 +779,10 @@ impl NativeApplication {
         // git can see.
         let environment = self.settings_state.secrets.environment();
         match Task::start_with_environment(&program, &args, &root, &environment) {
-            Ok(task) => {
+            Ok(mut task) => {
+                if let Some(wake) = self.task_wake() {
+                    task.set_wake(wake);
+                }
                 self.tasks_state.task = Some(task);
                 self.tasks_state.task_output = TaskOutput::default();
                 self.tasks_state.task_title = title.clone();

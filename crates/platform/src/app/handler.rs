@@ -228,11 +228,13 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 let lsp_changed = self.pump_lsp();
                 let agent_started = self.pump_agent_start();
                 let agent_changed = self.pump_agent();
+                let task_changed = self.pump_task();
                 if explorer_changed
                     || syntax_changed
                     || lsp_changed
                     || agent_started
                     || agent_changed
+                    || task_changed
                 {
                     self.ask_the_windows_to_be_drawn();
                 }
