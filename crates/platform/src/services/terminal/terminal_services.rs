@@ -1614,6 +1614,30 @@ pub(crate) mod task {
         }
 
         #[test]
+        fn task_output_wakes_its_owner() {
+            let directory = scratch_dir("task-wake");
+            let mut task = Task::start_with_input(
+                "cmd",
+                &[
+                    "/c".to_owned(),
+                    "set /p answer= && echo !answer!".to_owned(),
+                ],
+                &directory,
+            )
+            .expect("the task starts");
+            let (sent, received) = std::sync::mpsc::channel();
+            task.set_wake(Arc::new(move || {
+                let _ = sent.send(());
+            }));
+
+            task.write_input("wake\n").expect("the input is written");
+
+            received
+                .recv_timeout(Duration::from_secs(10))
+                .expect("output wakes the owner");
+        }
+
+        #[test]
         fn a_task_that_does_not_take_input_says_so() {
             let directory = scratch_dir("task-no-input");
             let task = Task::start("cmd", &["/c".to_owned(), "echo hi".to_owned()], &directory)

@@ -117,6 +117,11 @@ Agent 是第四个接入者。`mobius-agent-acp::Client` 与 LSP 一样只保存
 `BackgroundReady`；UI 接管会话后再给 ACP client 安装流式 wake。会话事件仍由
 `AgentSession::pump` 在 UI 主线程应用到面板。
 
+任务与终端是第五批接入者。进程 stdout/stderr reader、退出监视线程和 PTY reader
+在共享状态更新后调用通用 wake 回调；platform 创建任务或终端时把回调绑定到
+`BackgroundReady`。事件本身不携带输出，`pump_task` / `pump_terminal` 仍在 UI
+主线程读取快照、运行 problem matcher、更新终端光标和决定是否失效窗口。
+
 这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
 线程，只统一“结果如何回到窗口”。
 
