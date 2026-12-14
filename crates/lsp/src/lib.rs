@@ -44,6 +44,9 @@ use crate::{
     },
 };
 
+type Wake = Arc<dyn Fn() + Send + Sync>;
+type WakeSlot = Arc<Mutex<Option<Wake>>>;
+
 /// The version of the protocol the editor speaks.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
@@ -490,6 +493,8 @@ pub struct Client {
     waiting: Arc<Mutex<Option<Waiting>>>,
     /// The last lines the server wrote to its error output.
     errors: Arc<Mutex<Vec<String>>>,
+    /// Wakes the owner after the reader queues an answer or event.
+    wake: WakeSlot,
     reader: Option<JoinHandle<()>>,
     child: Option<Child>,
 }
@@ -564,6 +569,7 @@ impl Client {
         let ready = Arc::new(AtomicBool::new(false));
         let waiting: Arc<Mutex<Option<Waiting>>> = Arc::new(Mutex::new(None));
         let abilities: Arc<OnceLock<Abilities>> = Arc::new(OnceLock::new());
+        let wake: WakeSlot = Arc::new(Mutex::new(None));
 
         // The server writes what it thinks about the program to its error
         // output. Nobody is watching it, but when the server dies that text
@@ -578,8 +584,9 @@ impl Client {
             let running = Arc::clone(&running);
             let stdin = Arc::clone(&stdin);
             let errors = Arc::clone(&errors);
+            let wake = Arc::clone(&wake);
             std::thread::spawn(move || {
-                read_loop(stdout, stdin, pending, event_sender, running, errors)
+                read_loop(stdout, stdin, pending, event_sender, running, errors, wake)
             })
         };
 
@@ -646,9 +653,18 @@ impl Client {
             abilities,
             waiting,
             errors,
+            wake,
             reader: Some(reader),
             child: Some(child),
         })
+    }
+
+    /// Sets the callback used to wake the owner when the reader queues data.
+    ///
+    /// Protocol data still travels through the existing drain methods; this
+    /// callback only makes an event loop stop waiting.
+    pub fn set_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
     }
 
     /// The last lines the server wrote to its error output.
@@ -2081,6 +2097,7 @@ fn read_loop(
     events: Sender<LspEvent>,
     running: Arc<AtomicBool>,
     errors: Arc<Mutex<Vec<String>>>,
+    wake: WakeSlot,
 ) {
     let mut reader = BufReader::new(stdout);
     let mut frames = FrameReader::content_length();
@@ -2094,6 +2111,7 @@ fn read_loop(
         };
         for frame in frames.push(&chunk[..read]) {
             dispatch(&frame, &stdin, &pending, &events);
+            wake_owner(&wake);
         }
     }
 
@@ -2166,6 +2184,17 @@ fn read_loop(
         }
     };
     let _ = events.send(LspEvent::Disconnected { reason });
+    wake_owner(&wake);
+}
+
+fn wake_owner(wake: &WakeSlot) {
+    let callback = wake
+        .lock()
+        .expect("the wake lock is not poisoned")
+        .clone();
+    if let Some(callback) = callback {
+        callback();
+    }
 }
 
 /// Keeps the last lines the server wrote to its error output.
