@@ -21,6 +21,7 @@ layout before hit testing.
 | --- | --- |
 | `popup_menu` | Position an anchored menu and map pointer coordinates to rows |
 | `anchored_popup` | Place a floating panel below an anchor or flip it above |
+| `button` | Lay out icon/text buttons, expand hit targets, and resolve interaction state |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |
@@ -52,6 +53,15 @@ assert_eq!(viewport.visible(viewport.scroll(0, 5)), 5..15);
 Use `scrollbar` to obtain the thumb geometry when the list can scroll.
 `Scrollbar::first_at` converts a dragged thumb position, relative to the
 track's top, back into the first row.
+
+### Buttons
+
+Use `ButtonLayout` with measured label and optional icon sizes. It returns
+content rectangles for start, center, or end alignment and can calculate an
+ideal content-sized button. `hit` supports extra pointer slop without changing
+painted bounds. `ButtonInteraction::visual_state` resolves disabled, pressed,
+hovered, focused, and idle presentation states. The application owns commands,
+input capture, colors, and drawing. See [the button design](docs/button.md).
 
 ### Popup menus
 
