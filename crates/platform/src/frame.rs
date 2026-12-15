@@ -148,6 +148,7 @@ pub(crate) struct Chrome<'a> {
     /// The panel that finds text in the files, when it is open.
     pub(crate) search: Option<&'a SearchPanel>,
     pub(crate) search_caret_visible: bool,
+    pub(crate) agent_caret_visible: bool,
     pub(crate) editor_carets_hidden: bool,
     /// The panel that lists the symbols of the project, when it is open.
     pub(crate) symbol_panel: Option<&'a SymbolPanel>,
@@ -1098,6 +1099,7 @@ fn push_the_agent_of_the_window(
             chrome.agent_history_text(),
             chrome.agent_input(),
             chrome.agent_input_focused(),
+            chrome.agent_caret_visible,
             // The composition of the input method is in the box that has the
             // keyboard, which is this one while it is focused.
             if chrome.agent_input_focused() {
@@ -3422,6 +3424,7 @@ pub(crate) fn push_agent_panel(
     agent_history_text: Option<&str>,
     input: &RenameBox,
     input_focused: bool,
+    caret_visible: bool,
     // The text of the input method that is not committed yet. It is written at
     // the caret of the box, because that is where the box would put it: a
     // composition that is not shown is a box that looks like it did not hear
@@ -3475,6 +3478,7 @@ pub(crate) fn push_agent_panel(
         panel,
         input,
         input_focused,
+        caret_visible,
         preedit,
         theme,
         translator,
@@ -3984,6 +3988,7 @@ fn push_the_composer_of_the_agent(
     panel: Rect,
     input: &RenameBox,
     input_focused: bool,
+    caret_visible: bool,
     preedit: &str,
     theme: &theme::Palette,
     translator: &i18n::Translator,
@@ -4065,7 +4070,7 @@ fn push_the_composer_of_the_agent(
     // that has the keyboard and shows nothing looks like a box that is not
     // there at all. It is drawn before the text that is asked for as well, so
     // that a click in an empty box answers at once.
-    if input_focused {
+    if input_focused && caret_visible {
         let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
         let before = measurer.measure(&question[..caret], 13.0).width;
         scene.push_quad(

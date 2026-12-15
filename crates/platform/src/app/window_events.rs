@@ -432,6 +432,15 @@ impl NativeApplication {
             && self.caret_blink_epoch.elapsed().as_millis() % 1000 >= 500
     }
 
+    /// Whether the caret in the AI composer is in the visible half of its cycle.
+    pub(crate) fn agent_caret_visible(&self) -> bool {
+        self.window_focused
+            && self.agent_state.agent_panel_open
+            && self.agent_state.agent_input_focused
+            && self.the_keyboard() == Keyboard::AgentInput
+            && self.caret_blink_epoch.elapsed().as_millis() % 1000 < 500
+    }
+
     /// The window came to the front, or it went away.
     pub(crate) fn on_the_window_is_focused(&mut self, window: &Window, focused: bool) {
         self.window_focused = focused;
@@ -1494,6 +1503,7 @@ impl NativeApplication {
         } = self.the_parts_of_the_window();
         let explorer_focus = focus_bounds.is_some() && self.the_keyboard() == Keyboard::Explorer;
         let search_caret_visible = self.search_caret_visible();
+        let agent_caret_visible = self.agent_caret_visible();
         let editor_carets_hidden = self.editor_carets_hidden();
         let renderer = self.renderer.as_mut()?;
         let size = window.inner_size();
@@ -1604,6 +1614,7 @@ impl NativeApplication {
                 market: self.extensions_state.market_box.as_ref(),
                 search: self.search_state.search.as_ref(),
                 search_caret_visible,
+                agent_caret_visible,
                 editor_carets_hidden,
                 symbol_panel: self.search_state.symbol_panel.as_ref(),
                 quick_open: self.search_state.quick_open.as_ref(),

@@ -1199,6 +1199,7 @@ mod states {
                 agent_error: None,
                 agent_input: RenameBox::message("询问 AI"),
                 agent_input_focused: false,
+                agent_caret_drawn: false,
                 agent_scroll: std::cell::Cell::new(None),
                 agent_scroll_limit: std::cell::Cell::new(0.0),
                 agent_history: None,

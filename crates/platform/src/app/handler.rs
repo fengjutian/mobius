@@ -210,6 +210,11 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
             self.search_state.search_caret_drawn = search_caret_visible;
             self.ask_the_windows_to_be_drawn();
         }
+        let agent_caret_visible = self.agent_caret_visible();
+        if agent_caret_visible != self.agent_state.agent_caret_drawn {
+            self.agent_state.agent_caret_drawn = agent_caret_visible;
+            self.ask_the_windows_to_be_drawn();
+        }
         let editor_carets_hidden = self.editor_carets_hidden();
         if editor_carets_hidden != self.editor_carets_hidden {
             self.editor_carets_hidden = editor_carets_hidden;

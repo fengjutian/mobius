@@ -738,6 +738,8 @@ pub struct AgentState {
     agent_input: RenameBox,
     /// Whether the AI conversation input owns the keyboard.
     agent_input_focused: bool,
+    /// Whether the blinking caret was present in the last submitted frame.
+    agent_caret_drawn: bool,
     agent_scroll: std::cell::Cell<Option<f32>>,
     agent_scroll_limit: std::cell::Cell<f32>,
     /// What the agent did, remembered from one run to the next.
