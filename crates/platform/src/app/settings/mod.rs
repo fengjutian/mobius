@@ -826,6 +826,16 @@ impl NativeApplication {
         match self.page_in_front() {
             Some(TabKind::Welcome) => true,
             Some(TabKind::Settings) => {
+                if self
+                    .settings_state
+                    .settings_page
+                    .as_ref()
+                    .is_some_and(|page| page.is_editing())
+                    && self.the_key_is_the_paste_of_the_clipboard(key)
+                {
+                    self.paste_into_the_settings_box();
+                    return true;
+                }
                 if self.is_a_chord_of_a_command(key) {
                     return false;
                 }
@@ -841,6 +851,31 @@ impl NativeApplication {
             }
             _ => false,
         }
+    }
+
+    /// Pastes plain text into the settings field that currently owns the
+    /// keyboard. Secret fields keep this text only in their masked edit buffer
+    /// until Enter commits it to the secret store.
+    fn paste_into_the_settings_box(&mut self) {
+        let text = match clipboard::text() {
+            Ok(Some(text)) => text,
+            Ok(None) => {
+                self.status = Some("剪贴板里没有文字".to_owned());
+                return;
+            }
+            Err(reason) => {
+                self.status = Some(format!("读不到剪贴板：{reason}"));
+                return;
+            }
+        };
+        // A settings control is a single-line field. Dropping trailing line
+        // endings also handles API keys copied from a terminal with a newline.
+        let text = text.trim_end_matches(['\r', '\n']);
+        let Some(page) = self.settings_state.settings_page.as_mut() else {
+            return;
+        };
+        page.type_in_the_box(text);
+        self.status = Some(format!("已粘贴 {} 个字符", text.chars().count()));
     }
 
     /// Whether the key is a chord that a command of the editor wants.

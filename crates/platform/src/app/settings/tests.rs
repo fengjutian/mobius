@@ -1636,6 +1636,33 @@ fn the_extensions_section_lists_what_is_installed() {
 // ---- The secrets of the person.
 
 #[test]
+fn the_paste_key_goes_into_the_api_key_field() {
+    let _guard = the_clipboard_of_the_machine();
+    clipboard::set_text("sk-pasted-from-clipboard\r\n").expect("the clipboard accepts the key");
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.open_settings();
+    let page = app
+        .settings_state
+        .settings_page
+        .as_mut()
+        .expect("the settings page is open");
+    page.type_text(agent::DEEPSEEK_KEY);
+    page.select(0);
+    assert!(page.begin_editing(), "the API key field owns the keyboard");
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.handle_page_key(&character("v"), None));
+
+    let page = app.settings_state.settings_page.as_ref().unwrap();
+    assert_eq!(page.the_text_being_written(), "sk-pasted-from-clipboard");
+    assert_eq!(
+        app.editor().text(),
+        "",
+        "the document does not receive the key"
+    );
+}
+
+#[test]
 fn a_secret_is_kept_and_the_value_is_never_in_the_clear() {
     let (mut app, settings) = an_editor_with_its_own_settings("secrets-keep");
 
