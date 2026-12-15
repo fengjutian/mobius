@@ -148,6 +148,23 @@ fn opening_the_agent_panel_gives_its_input_the_keyboard() {
 }
 
 #[test]
+fn the_agent_input_caret_blinks_while_it_has_the_keyboard() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.toggle_agent_panel();
+
+    assert!(
+        app.agent_caret_visible(),
+        "the cycle starts with the caret on"
+    );
+
+    app.caret_blink_epoch = Instant::now() - Duration::from_millis(600);
+    assert!(
+        !app.agent_caret_visible(),
+        "the second half hides the caret"
+    );
+}
+
+#[test]
 fn the_agent_input_edits_text_and_escape_returns_the_keyboard() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.focus_agent_input();
