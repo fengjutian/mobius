@@ -1514,6 +1514,27 @@ pub(crate) mod settings {
             self.box_.backspace();
         }
 
+        /// Removes the character after the caret in the setting field.
+        pub fn delete_in_the_box(&mut self) {
+            if self.editing.is_some() {
+                self.box_.delete();
+            }
+        }
+
+        /// Moves the setting field's caret without leaving edit mode.
+        pub fn move_in_the_box(&mut self, direction: mobius_ui::action::Direction) {
+            if self.editing.is_none() {
+                return;
+            }
+            match direction {
+                mobius_ui::action::Direction::Left => self.box_.left(),
+                mobius_ui::action::Direction::Right => self.box_.right(),
+                mobius_ui::action::Direction::Start => self.box_.home(),
+                mobius_ui::action::Direction::End => self.box_.end(),
+                _ => {}
+            }
+        }
+
         /// Keeps what is written in the box of the setting.
         ///
         /// Returns the setting that changed and the value it has now.

@@ -871,6 +871,19 @@ impl NativeApplication {
             match key {
                 Key::Named(NamedKey::Escape) => page.cancel_the_writing(),
                 Key::Named(NamedKey::Backspace) => page.backspace_in_the_box(),
+                Key::Named(NamedKey::Delete) => page.delete_in_the_box(),
+                Key::Named(NamedKey::ArrowLeft) => {
+                    page.move_in_the_box(mobius_ui::action::Direction::Left)
+                }
+                Key::Named(NamedKey::ArrowRight) => {
+                    page.move_in_the_box(mobius_ui::action::Direction::Right)
+                }
+                Key::Named(NamedKey::Home) => {
+                    page.move_in_the_box(mobius_ui::action::Direction::Start)
+                }
+                Key::Named(NamedKey::End) => {
+                    page.move_in_the_box(mobius_ui::action::Direction::End)
+                }
                 Key::Named(NamedKey::Enter) => {
                     // The value of a secret goes into the store of the
                     // secrets, not into the file of the settings.
@@ -1517,7 +1530,8 @@ impl NativeApplication {
                     settings::Hit::Setting(index) => page.select(index),
                     settings::Hit::Control(index) => {
                         page.select(index);
-                        // A switch is flipped at once; a list of choices opens.
+                        // A switch is flipped at once; a text field takes the
+                        // keyboard; a list of choices opens.
                         let is_a_switch = matches!(
                             page.selected_setting().map(|setting| &setting.control),
                             Some(settings::Control::Toggle { .. })
@@ -1526,7 +1540,7 @@ impl NativeApplication {
                             if let Some((id, value)) = page.toggle_selected() {
                                 self.put_the_setting(&id, &value);
                             }
-                        } else {
+                        } else if !page.begin_editing() {
                             page.open_choices();
                         }
                     }

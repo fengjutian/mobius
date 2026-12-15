@@ -14,7 +14,10 @@
 use std::time::{Duration, Instant};
 
 use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
-use mobius_ui::TextMeasurer;
+use mobius_ui::{
+    TextMeasurer,
+    button::{ButtonAlignment, ButtonLayout},
+};
 
 use crate::theme::Palette;
 
@@ -366,7 +369,9 @@ pub fn the_boxes(area: Rect, toasts: &Toasts, measurer: &mut dyn TextMeasurer) -
             let mut x = rect.origin.x + PADDING;
             let y = rect.max_y() - PADDING - BUTTON;
             for button in &toast.buttons {
-                let width = measurer.measure(&button.title, 12.0).width + 16.0;
+                let label = measurer.measure(&button.title, 12.0);
+                let width =
+                    ButtonLayout::ideal_size([label.width, BUTTON - 6.0], None, [8.0, 3.0], 0.0)[0];
                 buttons.push((Rect::new(x, y, width, BUTTON), button.title.clone()));
                 x += width + 8.0;
             }
@@ -404,7 +409,7 @@ pub enum ToastHit {
 pub fn hit_toast(boxes: &[ToastBox], point: Point) -> Option<ToastHit> {
     for box_ in boxes {
         for (number, (rect, _)) in box_.buttons.iter().enumerate() {
-            if rect.contains(point) {
+            if button_layout(*rect, [8.0, 3.0]).hit([point.x, point.y], [0.0, 0.0]) {
                 return Some(ToastHit::Button(box_.index, number));
             }
         }
@@ -481,10 +486,10 @@ pub enum CenterHit {
 
 /// The thing of the list of the messages that was pressed.
 pub fn hit_center(center: &Center, point: Point) -> Option<CenterHit> {
-    if center.clear.contains(point) {
+    if button_layout(center.clear, [8.0, 2.0]).hit([point.x, point.y], [0.0, 0.0]) {
         return Some(CenterHit::Clear);
     }
-    if center.quiet.contains(point) {
+    if button_layout(center.quiet, [8.0, 2.0]).hit([point.x, point.y], [0.0, 0.0]) {
         return Some(CenterHit::Quiet);
     }
     for (rect, index) in &center.rows {
@@ -606,20 +611,17 @@ fn draw_one(scene: &mut FrameScene, viewport: Rect, box_: &ToastBox, theme: &Pal
     );
     // The buttons of the message.
     for (rect, title) in &box_.buttons {
+        let button = button_layout(*rect, [8.0, 3.0]);
+        let label = rect_of(button.label_bounds());
         scene.push_overlay_quad(*rect, theme.window.button_background, viewport);
         scene.push_overlay_text(
             title.clone(),
-            Rect::new(
-                rect.origin.x + 8.0,
-                rect.origin.y + 3.0,
-                (rect.size.width - 16.0).max(8.0),
-                rect.size.height - 6.0,
-            ),
+            label,
             TextStyle {
                 clip: viewport,
                 color: theme.window.button_foreground,
                 font_size: 12.0,
-                line_height: rect.size.height - 6.0,
+                line_height: label.size.height,
                 family: TextFamily::SansSerif,
             },
         );
@@ -750,23 +752,43 @@ pub fn draw_center(
 
 /// Draws one small button of the list.
 fn draw_a_button(scene: &mut FrameScene, viewport: Rect, rect: Rect, title: &str, theme: &Palette) {
+    let button = button_layout(rect, [8.0, 2.0]);
+    let label = rect_of(button.label_bounds());
     scene.push_overlay_quad(rect, theme.window.button_background, viewport);
     scene.push_overlay_text(
         title.to_owned(),
-        Rect::new(
-            rect.origin.x + 8.0,
-            rect.origin.y + 2.0,
-            (rect.size.width - 16.0).max(8.0),
-            rect.size.height - 4.0,
-        ),
+        label,
         TextStyle {
             clip: viewport,
             color: theme.window.button_foreground,
             font_size: 12.0,
-            line_height: rect.size.height - 4.0,
+            line_height: label.size.height,
             family: TextFamily::SansSerif,
         },
     );
+}
+
+fn button_layout(rect: Rect, padding: [f32; 2]) -> ButtonLayout {
+    ButtonLayout::new(
+        [
+            rect.origin.x,
+            rect.origin.y,
+            rect.size.width,
+            rect.size.height,
+        ],
+        [
+            (rect.size.width - padding[0] * 2.0).max(0.0),
+            (rect.size.height - padding[1] * 2.0).max(0.0),
+        ],
+        None,
+        padding,
+        0.0,
+        ButtonAlignment::Center,
+    )
+}
+
+fn rect_of([x, y, width, height]: [f32; 4]) -> Rect {
+    Rect::new(x, y, width, height)
 }
 
 /// The height of a message with that many lines.

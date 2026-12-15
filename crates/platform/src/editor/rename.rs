@@ -10,6 +10,7 @@
 use mobius_lsp::positions::offset_at;
 use mobius_lsp::protocol::WorkspaceEdit;
 use mobius_text::{Buffer, TextOffset};
+use mobius_ui::{action::Direction, text_field::TextFieldState};
 use winit::keyboard::{Key, NamedKey};
 
 /// One place of a rename, with the text that is there and the text that
@@ -120,10 +121,8 @@ fn name_of(uri: &str) -> String {
 pub struct RenameBox {
     /// The name as it is now.
     original: String,
-    /// The name as the user has it.
-    current: String,
-    /// Where the caret is in the name, counted in bytes.
-    caret: usize,
+    /// Renderer-independent editing state shared by every text box.
+    field: TextFieldState,
     /// The byte offset where the name starts in the document.
     start: usize,
     /// What the box is asking for, when it is not a name.
@@ -140,11 +139,9 @@ impl RenameBox {
     /// language server is asked about.
     pub fn new(original: impl Into<String>, start: usize) -> Self {
         let original = original.into();
-        let caret = original.len();
         RenameBox {
-            current: original.clone(),
+            field: TextFieldState::new(original.clone()),
             original,
-            caret,
             start,
             title: None,
         }
@@ -157,8 +154,7 @@ impl RenameBox {
     pub fn message(title: impl Into<String>) -> Self {
         RenameBox {
             original: String::new(),
-            current: String::new(),
-            caret: 0,
+            field: TextFieldState::default(),
             start: 0,
             title: Some(title.into()),
         }
@@ -179,7 +175,7 @@ impl RenameBox {
 
     /// The name as the user has it.
     pub fn text(&self) -> &str {
-        &self.current
+        self.field.text()
     }
 
     /// Where the name starts in the document.
@@ -189,53 +185,37 @@ impl RenameBox {
 
     /// Where the caret is in the name.
     pub fn caret(&self) -> usize {
-        self.caret
+        self.field.selection().head
     }
 
     /// Whether the name is still the one it was.
     pub fn is_unchanged(&self) -> bool {
-        self.current == self.original
+        self.field.text() == self.original
     }
 
     /// Adds text at the caret.
     pub fn type_text(&mut self, text: &str) {
-        self.current.insert_str(self.caret, text);
-        self.caret += text.len();
+        self.field.insert(text);
     }
 
     /// Removes the character before the caret.
     pub fn backspace(&mut self) {
-        if self.caret == 0 {
-            return;
-        }
-        let start = self.previous_boundary(self.caret);
-        self.current.replace_range(start..self.caret, "");
-        self.caret = start;
+        self.field.backspace(false);
     }
 
     /// Removes the character at the caret.
     pub fn delete(&mut self) {
-        if self.caret >= self.current.len() {
-            return;
-        }
-        let end = self.next_boundary(self.caret);
-        self.current.replace_range(self.caret..end, "");
+        self.field.delete(false);
     }
 
     /// Moves the caret one character to the left.
     pub fn left(&mut self) {
-        if self.caret == 0 {
-            return;
-        }
-        self.caret = self.previous_boundary(self.caret);
+        self.field.move_caret(Direction::Left, false, false);
     }
 
     /// Moves the caret one character to the right.
     pub fn right(&mut self) {
-        if self.caret >= self.current.len() {
-            return;
-        }
-        self.caret = self.next_boundary(self.caret);
+        self.field.move_caret(Direction::Right, false, false);
     }
 
     /// Puts other text into the box.
@@ -243,8 +223,7 @@ impl RenameBox {
     /// The caret goes to the end of the new text: the text is something the
     /// user is looking at, and the caret is where they go on from there.
     pub fn set_text(&mut self, text: &str) {
-        self.current = text.to_owned();
-        self.caret = self.current.len();
+        self.field = TextFieldState::new(text);
     }
 
     /// Replaces a part of the text with something else.
@@ -256,15 +235,15 @@ impl RenameBox {
     /// The caret goes to the end of what was put in: the text is something the
     /// user is looking at, and the caret is where they go on from there.
     pub fn replace(&mut self, start: usize, length: usize, text: &str) {
-        if start > self.current.len() {
+        if start > self.field.text().len() {
             // The place is past the end of the text: there is nothing to
             // replace, and the text stays as it is.
             return;
         }
         let start = self.back_to_a_boundary(start);
-        let end = self.back_to_a_boundary((start + length).min(self.current.len()));
-        self.current.replace_range(start..end, text);
-        self.caret = start + text.len();
+        let end = self.back_to_a_boundary((start + length).min(self.field.text().len()));
+        self.field.set_selection(start, end);
+        self.field.insert(text);
     }
 
     /// Moves a place back to the start of the character it is in.
@@ -272,11 +251,11 @@ impl RenameBox {
     /// A place in the middle of a character is not a place: the text is cut
     /// at the places between the characters, and nowhere else.
     fn back_to_a_boundary(&self, place: usize) -> usize {
-        if place >= self.current.len() {
-            return self.current.len();
+        if place >= self.field.text().len() {
+            return self.field.text().len();
         }
         let mut place = place;
-        while place > 0 && !self.current.is_char_boundary(place) {
+        while place > 0 && !self.field.text().is_char_boundary(place) {
             place -= 1;
         }
         place
@@ -330,30 +309,12 @@ impl RenameBox {
 
     /// Moves the caret to the beginning of the name.
     pub fn home(&mut self) {
-        self.caret = 0;
+        self.field.move_caret(Direction::Start, false, false);
     }
 
     /// Moves the caret to the end of the name.
     pub fn end(&mut self) {
-        self.caret = self.current.len();
-    }
-
-    /// The place before the given one that is between two characters.
-    fn previous_boundary(&self, place: usize) -> usize {
-        let mut start = place.saturating_sub(1);
-        while start > 0 && !self.current.is_char_boundary(start) {
-            start -= 1;
-        }
-        start
-    }
-
-    /// The place after the given one that is between two characters.
-    fn next_boundary(&self, place: usize) -> usize {
-        let mut end = place + 1;
-        while end < self.current.len() && !self.current.is_char_boundary(end) {
-            end += 1;
-        }
-        end.min(self.current.len())
+        self.field.move_caret(Direction::End, false, false);
     }
 }
 
