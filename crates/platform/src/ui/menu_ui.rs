@@ -1381,6 +1381,10 @@ pub(crate) mod explorer_menu {
                 .filter(|action| action.enabled())
                 .cloned()
         }
+
+        pub fn bounds(&self, viewport: Rect) -> Rect {
+            popup_menu_layout::rect(menu_layout(self, viewport).bounds())
+        }
     }
 
     fn menu_layout(menu: &ExplorerMenu, viewport: Rect) -> mobius_ui::popup_menu::PopupMenuLayout {
@@ -1650,6 +1654,10 @@ pub(crate) mod editor_menu {
             let row = layout.row_at([point.x, point.y])?;
             ACTIONS.get(row).copied()
         }
+
+        pub fn bounds(&self, viewport: Rect) -> Rect {
+            popup_menu_layout::rect(menu_layout(self, viewport).bounds())
+        }
     }
 
     /// 菜单在屏幕上的那块地方。
@@ -1839,6 +1847,10 @@ pub(crate) mod tab_menu {
             let layout = menu_layout(self, viewport);
             let row = layout.row_at([point.x, point.y])?;
             ACTIONS.get(row).copied()
+        }
+
+        pub fn bounds(&self, viewport: Rect) -> Rect {
+            popup_menu_layout::rect(menu_layout(self, viewport).bounds())
         }
     }
 

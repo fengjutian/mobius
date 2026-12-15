@@ -12,6 +12,9 @@ pub(crate) struct UiOverlayId(pub(crate) u64);
 
 impl UiOverlayId {
     pub(crate) const COMMAND_PALETTE: Self = Self(1);
+    pub(crate) const EXPLORER_MENU: Self = Self(2);
+    pub(crate) const EDITOR_MENU: Self = Self(3);
+    pub(crate) const TAB_MENU: Self = Self(4);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
