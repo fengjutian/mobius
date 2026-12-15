@@ -279,6 +279,8 @@ pub struct SearchPanel {
     /// the device whether it may read another file, and it waits when the
     /// frame has no room.
     gate: GpuGate,
+    /// Wakes the owner after a background search answer has been queued.
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl SearchPanel {
@@ -343,7 +345,13 @@ impl SearchPanel {
             refresh_pending: Vec::new(),
             next_reconcile: None,
             answers: None,
+            wake: None,
         }
+    }
+
+    /// Installs the callback that wakes the owner when search results arrive.
+    pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.wake = Some(wake);
     }
 
     /// The text that replaces what was found.
@@ -718,6 +726,7 @@ impl SearchPanel {
         // then, and the answer is dropped then.
         let options = self.text_search_options();
         let query = (needle.clone(), options.clone());
+        let wake = self.wake.clone();
         let refreshing = self.text_query.as_ref() == Some(&query) && self.searched;
         if !automatic {
             self.status = format!("正在找 {needle}…");
@@ -753,6 +762,9 @@ impl SearchPanel {
                 (!automatic || changed).then(|| index.search(&needle, options))
             };
             let _ = sender.send(results);
+            if let Some(wake) = wake {
+                wake();
+            }
         });
         self.answers = Some(answers);
         self.running = true;
@@ -809,6 +821,7 @@ impl SearchPanel {
         // scheduler of the device before it reads another file, and waits
         // when the frame has no room for it.
         let gate = self.gate.clone();
+        let wake = self.wake.clone();
         self.semantic_backend = backend.name().to_owned();
         self.status = format!("正在按意思找 {needle}…");
         std::thread::spawn(move || {
@@ -852,6 +865,9 @@ impl SearchPanel {
                 results
             };
             let _ = sender.send(Some(results));
+            if let Some(wake) = wake {
+                wake();
+            }
         });
         self.answers = Some(answers);
         self.running = true;
@@ -2003,6 +2019,24 @@ mod tests {
     /// A key that is a letter.
     fn character(letter: &str) -> Key<&'_ str> {
         Key::Character(letter)
+    }
+
+    #[test]
+    fn finished_search_results_wake_the_owner() {
+        let root = scratch("search-wake");
+        fs::write(root.join("a.txt"), "needle\n").expect("the file is written");
+        let mut panel = SearchPanel::new(vec![root], "needle");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        panel.set_wake(Arc::new(move || {
+            let _ = sender.send(());
+        }));
+
+        assert!(panel.start_search());
+
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("search results wake the owner");
+        assert!(panel.pump(), "the results were queued before the wake");
     }
 
     /// A key that is named.

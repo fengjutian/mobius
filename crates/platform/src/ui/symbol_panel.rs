@@ -15,6 +15,7 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::Arc;
 
 use mobius_render::{FrameScene, Rect, Size, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
@@ -115,6 +116,10 @@ impl SymbolPanel {
         Self::looking_in(roots, false)
     }
 
+    pub fn new_with_wake(roots: Vec<PathBuf>, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self::looking_with_wake(roots, false, None, Some(wake))
+    }
+
     /// A panel that asks the language server for the symbols as well.
     ///
     /// The panel is **never empty**: the index of the project is built on a
@@ -124,6 +129,13 @@ impl SymbolPanel {
     /// an empty answer is not a reason to throw the symbols away.
     pub fn from_the_server(roots: Vec<PathBuf>) -> Self {
         Self::looking_in(roots, true)
+    }
+
+    pub fn from_the_server_with_wake(
+        roots: Vec<PathBuf>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self::looking_with_wake(roots, true, None, Some(wake))
     }
 
     /// A panel that looks for the symbols itself, and maybe asks the server
@@ -142,9 +154,26 @@ impl SymbolPanel {
         Self::looking_with(roots, false, Some(index))
     }
 
+    pub fn with_index_and_wake(
+        roots: Vec<PathBuf>,
+        index: SymbolIndex,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self::looking_with_wake(roots, false, Some(index), Some(wake))
+    }
+
     /// A panel that looks in the given folders, with or without an index that
     /// is already there.
     fn looking_with(roots: Vec<PathBuf>, server: bool, index: Option<SymbolIndex>) -> Self {
+        Self::looking_with_wake(roots, server, index, None)
+    }
+
+    fn looking_with_wake(
+        roots: Vec<PathBuf>,
+        server: bool,
+        index: Option<SymbolIndex>,
+        wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Self {
         let (sender, answers) = channel();
         let where_ = roots.clone();
         // The thread is left to finish on its own: the panel may be gone by
@@ -155,6 +184,9 @@ impl SymbolPanel {
                 None => index_in(&where_, IndexOptions::default()),
             };
             let _ = sender.send(index);
+            if let Some(wake) = wake {
+                wake();
+            }
         });
         SymbolPanel {
             box_: RenameBox::message("符号"),
@@ -695,6 +727,23 @@ mod tests {
     fn the_panel_starts_with_the_index_being_built() {
         let panel = panel_of("symbol-panel-starting");
         assert!(panel.status().contains("正在找"), "got {}", panel.status());
+    }
+
+    #[test]
+    fn a_finished_symbol_index_wakes_the_owner() {
+        let folder = crate::testing::scratch_dir("symbol-panel-wake");
+        std::fs::write(folder.join("a.rs"), "fn hello() {}\n").expect("the file");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let _panel = SymbolPanel::new_with_wake(
+            vec![folder],
+            Arc::new(move || {
+                let _ = sender.send(());
+            }),
+        );
+
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the symbol index wakes the owner");
     }
 
     #[test]

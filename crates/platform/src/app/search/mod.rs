@@ -443,6 +443,9 @@ impl NativeApplication {
         // The door of the device: the index is background work, and it asks
         // the scheduler before it reads another file.
         panel.set_gate(self.gpu_gate.clone());
+        if let Some(wake) = self.background_wake() {
+            panel.set_wake(wake);
+        }
         // Where the model of the vectors is: the endpoints of the person come
         // first.
         panel.set_the_configured_endpoints(ai_endpoints::the_configured_endpoints(
@@ -547,15 +550,25 @@ impl NativeApplication {
             .server
             .as_ref()
             .is_some_and(|server| server.supports_workspace_symbols());
+        let wake = self.background_wake();
         self.search_state.symbol_panel = Some(if from_the_server {
-            SymbolPanel::from_the_server(roots.clone())
+            match wake.clone() {
+                Some(wake) => SymbolPanel::from_the_server_with_wake(roots.clone(), wake),
+                None => SymbolPanel::from_the_server(roots.clone()),
+            }
         } else if let Some(index) = self.search_state.symbol_index.take() {
             // The index of the last look is still there: it is refreshed
             // instead of being built again, and only the files that changed
             // are read.
-            SymbolPanel::with_index(roots, index)
+            match wake.clone() {
+                Some(wake) => SymbolPanel::with_index_and_wake(roots, index, wake),
+                None => SymbolPanel::with_index(roots, index),
+            }
         } else {
-            SymbolPanel::new(roots)
+            match wake {
+                Some(wake) => SymbolPanel::new_with_wake(roots, wake),
+                None => SymbolPanel::new(roots),
+            }
         });
         self.status = Some(format!(
             "{where_}写要找的符号的名字，↑↓ 挑一个，回车打开；{}",

@@ -131,6 +131,11 @@ Agent 是第四个接入者。`mobius-agent-acp::Client` 与 LSP 一样只保存
 UI。进程 Host 与 Wasm Host 共用 `Host::set_wake`，platform 不需要知道运行方式；
 语法注册、Host 消息处理和权限判断仍在对应的 UI 主线程 pump 中完成。
 
+全文搜索、语义搜索与工程符号索引是第八批接入者。搜索面板保存通用 wake 回调，
+每次后台搜索结果入队后通知 UI；符号面板在启动索引线程前取得回调，避免小工程的
+索引在线程安装回调前完成。结果筛选、索引持久化和界面状态更新仍由
+`pump_search` / `pump_symbol_panel` 在 UI 主线程完成。
+
 这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
 线程，只统一“结果如何回到窗口”。
 

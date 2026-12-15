@@ -230,6 +230,8 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 let extension_market_changed = self.pump_extension_market();
                 let grammar_changed = self.pump_the_grammars();
                 let extension_host_changed = self.pump_extension_host();
+                let search_changed = self.pump_search();
+                let symbol_changed = self.pump_symbol_panel();
                 let agent_started = self.pump_agent_start();
                 let agent_changed = self.pump_agent();
                 let task_changed = self.pump_task();
@@ -240,6 +242,8 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                     || extension_market_changed
                     || grammar_changed
                     || extension_host_changed
+                    || search_changed
+                    || symbol_changed
                     || agent_started
                     || agent_changed
                     || task_changed
