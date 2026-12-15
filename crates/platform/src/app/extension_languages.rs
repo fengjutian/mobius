@@ -28,6 +28,8 @@ pub struct GrammarLoader {
     sender: Option<std::sync::mpsc::Sender<(LanguageId, Result<(), String>)>>,
     /// The answers of the threads.
     answers: Option<std::sync::mpsc::Receiver<(LanguageId, Result<(), String>)>>,
+    /// Wakes the owner after a grammar answer has been queued.
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl GrammarLoader {
@@ -39,7 +41,13 @@ impl GrammarLoader {
             settled: Vec::new(),
             sender: None,
             answers: None,
+            wake: None,
         }
+    }
+
+    /// Installs the callback that wakes the owner when a grammar is ready.
+    pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.wake = Some(wake);
     }
 
     /// Makes sure the grammar of a language is on its way.
@@ -74,9 +82,13 @@ impl GrammarLoader {
         };
         self.loading.push(language.clone());
         let language = language.clone();
+        let wake = self.wake.clone();
         std::thread::spawn(move || {
             let outcome = registry::load_the_grammar(&language);
             let _ = sender.send((language, outcome));
+            if let Some(wake) = wake {
+                wake();
+            }
         });
     }
 
@@ -235,9 +247,10 @@ impl NativeApplication {
         let Some(language) = language.as_ref() else {
             return;
         };
-        self.extensions_state
-            .grammar_loader
-            .load_in_the_background(language);
+        if let Some(wake) = self.background_wake() {
+            self.extensions_state.grammar_loader.set_wake(wake);
+        }
+        self.extensions_state.grammar_loader.load_in_the_background(language);
     }
 
     /// Picks up the answers of the threads that load the grammars.

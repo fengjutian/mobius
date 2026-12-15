@@ -40,6 +40,14 @@ pub enum Host {
 }
 
 impl Host {
+    /// Installs the callback that wakes the owner when host output arrives.
+    pub fn set_wake(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        match self {
+            Host::Process(session) => session.set_wake(wake),
+            Host::Wasm(session) => session.set_wake(wake),
+        }
+    }
+
     /// Starts the host of one extension and says hello to it.
     ///
     /// Which kind of host it is comes from the extension itself: a manifest

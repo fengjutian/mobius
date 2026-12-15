@@ -126,6 +126,11 @@ Agent 是第四个接入者。`mobius-agent-acp::Client` 与 LSP 一样只保存
 原有 channel，再发送 `BackgroundReady`；`pump_extension_install` 与
 `pump_extension_market` 仍只在 UI 主线程更新扩展列表、面板状态和提示文字。
 
+扩展 Grammar Loader 与扩展 Host 是第七批接入者。语法编译完成、独立进程 Host
+读到协议行、Wasm Host 写出 stdout/stderr 或结束、扩展网络请求完成后都会主动唤醒
+UI。进程 Host 与 Wasm Host 共用 `Host::set_wake`，platform 不需要知道运行方式；
+语法注册、Host 消息处理和权限判断仍在对应的 UI 主线程 pump 中完成。
+
 这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
 线程，只统一“结果如何回到窗口”。
 

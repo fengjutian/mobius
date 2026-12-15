@@ -56,7 +56,10 @@ impl NativeApplication {
                 is_wasm,
                 limits,
             ) {
-                Ok(session) => {
+                Ok(mut session) => {
+                    if let Some(wake) = self.background_wake() {
+                        session.set_wake(wake);
+                    }
                     if is_wasm {
                         wasm_started += 1;
                     }
@@ -1682,6 +1685,7 @@ impl NativeApplication {
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
         let sender = self.extensions_state.extension_net.sender().clone();
+        let wake = self.background_wake();
         let extension = extension.to_owned();
         std::thread::spawn(move || {
             let answer =
@@ -1692,11 +1696,11 @@ impl NativeApplication {
                     })),
                     Err(reason) => Err(reason),
                 };
-            let _ = sender.send(extension_net::Answered {
+            send_and_wake(&sender, extension_net::Answered {
                 extension,
                 id,
                 answer,
-            });
+            }, &wake);
         });
         TheAnswer::Later
     }

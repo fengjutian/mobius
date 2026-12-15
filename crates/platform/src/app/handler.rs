@@ -228,6 +228,8 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 let lsp_changed = self.pump_lsp();
                 let extension_install_changed = self.pump_extension_install();
                 let extension_market_changed = self.pump_extension_market();
+                let grammar_changed = self.pump_the_grammars();
+                let extension_host_changed = self.pump_extension_host();
                 let agent_started = self.pump_agent_start();
                 let agent_changed = self.pump_agent();
                 let task_changed = self.pump_task();
@@ -236,6 +238,8 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                     || lsp_changed
                     || extension_install_changed
                     || extension_market_changed
+                    || grammar_changed
+                    || extension_host_changed
                     || agent_started
                     || agent_changed
                     || task_changed

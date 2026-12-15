@@ -12,11 +12,22 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::protocol::{self, Message, Response};
+
+type Wake = Arc<dyn Fn() + Send + Sync>;
+type WakeSlot = Arc<Mutex<Option<Wake>>>;
+
+fn notify(slot: &WakeSlot) {
+    let callback = slot.lock().expect("the wake lock is not poisoned").clone();
+    if let Some(callback) = callback {
+        callback();
+    }
+}
 
 /// How long the host is given to stop before it is killed.
 const STOP_TIMEOUT: Duration = Duration::from_millis(300);
@@ -53,6 +64,8 @@ pub struct Client {
     kept: Vec<Result<Message, String>>,
     /// The number the next request gets.
     next_id: u64,
+    /// Wakes the owner after the reader queues a line or reaches the end.
+    wake: WakeSlot,
 }
 
 impl Client {
@@ -72,6 +85,8 @@ impl Client {
         let stdin = child.stdin.take().ok_or(HostError::Pipes)?;
         let stdout = child.stdout.take().ok_or(HostError::Pipes)?;
         let (sender, lines) = channel();
+        let wake = Arc::new(Mutex::new(None::<Wake>));
+        let reader_wake = Arc::clone(&wake);
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 match line {
@@ -79,13 +94,16 @@ impl Client {
                         if sender.send(Ok(line)).is_err() {
                             break;
                         }
+                        notify(&reader_wake);
                     }
                     Err(error) => {
                         let _ = sender.send(Err(error.to_string()));
+                        notify(&reader_wake);
                         break;
                     }
                 }
             }
+            notify(&reader_wake);
         });
         Ok(Client {
             child,
@@ -93,7 +111,13 @@ impl Client {
             lines,
             kept: Vec::new(),
             next_id: 1,
+            wake,
         })
+    }
+
+    /// Installs the callback that wakes the owner when host output arrives.
+    pub fn set_wake(&mut self, wake: Wake) {
+        *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
     }
 
     /// Asks the host something, and returns the number the answer will carry.

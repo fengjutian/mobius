@@ -152,6 +152,11 @@ pub struct HostSession {
 }
 
 impl HostSession {
+    /// Installs the callback that wakes the owner when host output arrives.
+    pub fn set_wake(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.client.set_wake(wake);
+    }
+
     /// Starts the host of one extension and says hello to it.
     ///
     /// The extension is named in the hello, so that the host knows what it

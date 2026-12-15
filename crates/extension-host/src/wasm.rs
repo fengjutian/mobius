@@ -324,6 +324,8 @@ impl StdinStream for InputPipe {
 struct OutputPipe {
     /// Where the bytes go.
     bytes: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    /// Wakes the owner after bytes have been queued.
+    wake: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
 }
 
 impl AsyncWrite for OutputPipe {
@@ -333,6 +335,9 @@ impl AsyncWrite for OutputPipe {
         data: &[u8],
     ) -> Poll<io::Result<usize>> {
         let _ = self.bytes.send(data.to_vec());
+        if let Some(wake) = self.wake.lock().expect("the wake lock is not poisoned").clone() {
+            wake();
+        }
         Poll::Ready(Ok(data.len()))
     }
 
@@ -398,6 +403,8 @@ struct WasmClient {
     /// Whether the module asked for more memory than it may have and did not
     /// get it.
     refused: Arc<AtomicBool>,
+    /// Wakes the owner when output arrives or the module ends.
+    wake: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
 }
 
 impl WasmClient {
@@ -451,6 +458,7 @@ impl WasmClient {
         let (to_module, lines) = tokio::sync::mpsc::unbounded_channel();
         let (said, from_module) = tokio::sync::mpsc::unbounded_channel();
         let (complained, from_error) = tokio::sync::mpsc::unbounded_channel();
+        let wake = Arc::new(Mutex::new(None::<Arc<dyn Fn() + Send + Sync>>));
 
         let mut builder = WasiCtxBuilder::new();
         builder.stdin(InputPipe {
@@ -462,9 +470,11 @@ impl WasmClient {
         });
         builder.stdout(OutputPipe {
             bytes: said.clone(),
+            wake: Arc::clone(&wake),
         });
         builder.stderr(OutputPipe {
             bytes: complained.clone(),
+            wake: Arc::clone(&wake),
         });
         // The module gets one variable of its own, and **not** the
         // environment of the editor.
@@ -526,6 +536,7 @@ impl WasmClient {
         let id = extension.id.clone();
         let memory_limit = limits.memory_bytes;
         let refused_here = Arc::clone(&refused);
+        let ending_wake = Arc::clone(&wake);
         std::thread::spawn(move || {
             let mut store = store;
             let reason = match start.call(&mut store, ()) {
@@ -562,6 +573,10 @@ impl WasmClient {
                 Some(reason) => Ending::Broken(reason),
                 None => Ending::Quiet,
             };
+            drop(told);
+            if let Some(wake) = ending_wake.lock().expect("the wake lock is not poisoned").clone() {
+                wake();
+            }
         });
 
         Ok(WasmClient {
@@ -576,7 +591,12 @@ impl WasmClient {
             ending,
             engine,
             refused,
+            wake,
         })
+    }
+
+    fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
     }
 
     /// Asks the module something, and returns the number the answer carries.
@@ -769,6 +789,11 @@ pub struct WasmSession {
 }
 
 impl WasmSession {
+    /// Installs the callback that wakes the owner when module output arrives.
+    pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.client.set_wake(wake);
+    }
+
     /// Starts the module of an extension and says hello to it, with the
     /// limits of the default.
     ///
