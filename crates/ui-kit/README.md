@@ -48,6 +48,10 @@ layout before hit testing.
 | `tooltip` | Place a tooltip around an anchor with flipping and viewport clamping |
 | `toolbar` | Lay out horizontal actions with deterministic overflow |
 | `breadcrumb` | Preserve a path root and suffix while collapsing middle items |
+| `badge` | Size compact labels and removable chips |
+| `progress` | Clamp determinate progress into a track |
+| `drag_drop` | Resolve drag thresholds, insertion slots, and edge scrolling |
+| `multi_split` | Normalize and lay out any number of resizable panes |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |
