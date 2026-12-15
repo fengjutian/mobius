@@ -1278,6 +1278,8 @@ fn the_settings_page_starts_on_the_values_in_force() {
 #[test]
 fn the_settings_page_changes_the_limit_at_once() {
     let mut app = NativeApplication::new(None).expect("the application starts");
+    app.settings_state.settings_path =
+        Some(scratch_dir("settings-limit-at-once").join("settings.json"));
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.handle_page_key(&character(","), None));
 
@@ -1296,6 +1298,60 @@ fn the_settings_page_changes_the_limit_at_once() {
         app.panes[front_tab(&app.groups)].policy.max_bytes,
         1_100_000,
         "the new limit is in force at once"
+    );
+}
+
+#[test]
+fn a_setting_that_cannot_be_written_is_rolled_back_on_the_page() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    let previously_loaded = app
+        .settings_state
+        .user_settings
+        .get(settings::MAX_BYTES)
+        .cloned();
+    let directory = scratch_dir("settings-write-rollback");
+    app.settings_state.settings_path = Some(directory);
+    app.open_settings();
+    let page = app.settings_state.settings_page.as_mut().unwrap();
+    let before = page.value_of(settings::MAX_BYTES).unwrap();
+    assert!(page.set_value(settings::MAX_BYTES, &SettingValue::Number(2_000_000.0)));
+
+    app.put_the_setting(settings::MAX_BYTES, &SettingValue::Number(2_000_000.0));
+
+    assert_eq!(
+        app.settings_state
+            .settings_page
+            .as_ref()
+            .unwrap()
+            .value_of(settings::MAX_BYTES),
+        Some(before)
+    );
+    assert_eq!(
+        app.settings_state
+            .user_settings
+            .get(settings::MAX_BYTES)
+            .cloned(),
+        previously_loaded
+    );
+}
+
+#[test]
+fn changing_the_chat_provider_keeps_its_model_and_base_url_coherent() {
+    let (mut app, _settings) = an_editor_with_its_own_settings("provider-linked-defaults");
+    app.open_settings();
+
+    app.put_the_setting(
+        agent::PROVIDER,
+        &SettingValue::Text("minimax-cn".to_owned()),
+    );
+
+    assert_eq!(
+        app.settings_state.user_settings.text(agent::MODEL),
+        Some("MiniMax-M3")
+    );
+    assert_eq!(
+        app.settings_state.user_settings.text(agent::BASE_URL),
+        Some("")
     );
 }
 

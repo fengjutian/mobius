@@ -369,11 +369,12 @@ fn is_a_leap_year(year: u64) -> bool {
 }
 
 /// Translation key for the session state shown in the panel header.
-pub(crate) fn session_status_key(session: Option<&AgentSession>) -> &'static str {
+pub(crate) fn session_status_key(session: Option<&AgentSession>, has_error: bool) -> &'static str {
     match session {
         Some(session) if session.is_running() => "panel.agent.running",
         Some(_) => "panel.agent.connected",
-        None => "panel.agent.disconnected",
+        None if has_error => "panel.agent.error",
+        None => "panel.agent.idle",
     }
 }
 

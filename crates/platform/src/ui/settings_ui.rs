@@ -1012,10 +1012,6 @@ pub(crate) mod settings {
                     ("", "无启动参数"),
                     ("[]", "空参数列表"),
                     (
-                        "[\"codeweaver-hermes-lab/dist/runners/acp-server.js\"]",
-                        "仓库内 Hermes ACP 服务",
-                    ),
-                    (
                         "[\"../codeweaver-hermes-lab/dist/runners/acp-server.js\"]",
                         "相邻仓库 Hermes ACP 服务",
                     ),
@@ -1230,6 +1226,10 @@ pub(crate) mod settings {
         box_: RenameBox,
         /// The language used by labels owned by the settings page.
         locale: Locale,
+        /// Persistence errors shown next to the control that caused them.
+        errors: std::collections::BTreeMap<String, String>,
+        /// Last values known to have been accepted by their backing scope.
+        committed: std::collections::BTreeMap<String, Value>,
     }
 
     impl Page {
@@ -1242,6 +1242,10 @@ pub(crate) mod settings {
         /// The page, with its built-in labels translated for the interface.
         pub fn new_localized(mut settings: Vec<Setting>, translator: &Translator) -> Self {
             localize_catalog(&mut settings, translator);
+            let committed = settings
+                .iter()
+                .map(|setting| (setting.id.clone(), setting.control.value()))
+                .collect();
             Page {
                 settings,
                 search: RenameBox::message(translator.t("settings.search_placeholder")),
@@ -1252,6 +1256,8 @@ pub(crate) mod settings {
                 editing: None,
                 box_: RenameBox::message(translator.t("settings.title")),
                 locale: translator.locale(),
+                errors: std::collections::BTreeMap::new(),
+                committed,
             }
         }
 
@@ -1263,6 +1269,18 @@ pub(crate) mod settings {
         /// The setting with this name.
         pub fn setting(&self, id: &str) -> Option<&Setting> {
             self.settings.iter().find(|setting| setting.id == id)
+        }
+
+        pub fn set_error(&mut self, id: &str, error: Option<String>) {
+            if let Some(error) = error {
+                self.errors.insert(id.to_owned(), error);
+            } else {
+                self.errors.remove(id);
+            }
+        }
+
+        pub fn error(&self, id: &str) -> Option<&str> {
+            self.errors.get(id).map(String::as_str)
         }
 
         /// The kinds of settings that are shown, and the titles of them.
@@ -1556,7 +1574,19 @@ pub(crate) mod settings {
             let Some(setting) = self.settings.iter_mut().find(|setting| setting.id == id) else {
                 return false;
             };
-            setting.control.set(&setting.default.clone())
+            let value = self
+                .committed
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| setting.default.clone());
+            setting.control.set(&value)
+        }
+
+        pub fn mark_saved(&mut self, id: &str) {
+            if let Some(setting) = self.settings.iter().find(|setting| setting.id == id) {
+                self.committed
+                    .insert(id.to_owned(), setting.control.value());
+            }
         }
 
         /// The value of a setting.
@@ -1929,6 +1959,7 @@ pub(crate) mod settings {
         picked_foreground: Color,
         row: Color,
         accent: Color,
+        error: Color,
     }
 
     fn colors(theme: &crate::theme::Palette) -> Colors {
@@ -1946,6 +1977,7 @@ pub(crate) mod settings {
             picked_foreground: window.list_active_selection_foreground,
             row: window.list_inactive_selection_background,
             accent: window.focus_border,
+            error: window.error_foreground,
         }
     }
 
@@ -2285,12 +2317,17 @@ pub(crate) mod settings {
                     family: TextFamily::SansSerif,
                 },
             );
+            let error = page.error(&setting.id);
             scene.push_text(
-                setting.id.to_owned(),
+                error.unwrap_or(&setting.id).to_owned(),
                 Rect::new(text_left, rect.origin.y + 50.0, detail_width, 16.0),
                 TextStyle {
                     clip: viewport,
-                    color: colors.description,
+                    color: if error.is_some() {
+                        colors.error
+                    } else {
+                        colors.description
+                    },
                     font_size: 11.0,
                     line_height: 14.0,
                     family: TextFamily::SansSerif,
@@ -3038,6 +3075,15 @@ pub(crate) mod settings {
             let (id, value) = page.pick_choice().expect("the choice is taken");
             assert_eq!(id, COLOR_THEME);
             assert_eq!(value, Value::Text("CodeWeaver Dark".to_owned()));
+        }
+
+        #[test]
+        fn a_dropdown_opens_on_its_current_value() {
+            let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+            select(&mut page, COLOR_THEME);
+            assert!(page.set_value(COLOR_THEME, &Value::Text("CodeWeaver Dark".to_owned())));
+            assert!(page.open_choices());
+            assert_eq!(page.open().unwrap().choice, 1);
         }
 
         #[test]

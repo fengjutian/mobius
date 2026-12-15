@@ -329,6 +329,8 @@
   "panel.agent.elapsed": "用时 {seconds}s",
   "panel.agent.connected": "已连接",
   "panel.agent.disconnected": "未连接",
+  "panel.agent.idle": "未启动",
+  "panel.agent.error": "配置错误",
   "panel.agent.empty_description": "描述你想解决的问题，或指定要查看的文件。",
   "panel.agent.empty_title": "开始新对话",
   "panel.agent.input_placeholder": "询问代码、解释错误或要求修改…",

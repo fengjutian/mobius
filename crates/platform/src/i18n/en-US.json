@@ -329,6 +329,8 @@
   "panel.agent.elapsed": "Elapsed {seconds}s",
   "panel.agent.connected": "Connected",
   "panel.agent.disconnected": "Not Connected",
+  "panel.agent.idle": "Not Started",
+  "panel.agent.error": "Configuration Error",
   "panel.agent.empty_description": "Describe the problem or specify a file to inspect.",
   "panel.agent.empty_title": "Start a new conversation",
   "panel.agent.input_placeholder": "Ask about code, errors, or changes…",

@@ -3646,6 +3646,7 @@ pub(crate) fn push_agent_panel(
         panel,
         header_height,
         agent,
+        agent_error.is_some(),
         theme,
         translator,
     );
@@ -3747,6 +3748,7 @@ fn push_the_header_of_the_agent(
     panel: Rect,
     header_height: f32,
     agent: Option<&AgentSession>,
+    has_error: bool,
     theme: &theme::Palette,
     translator: &i18n::Translator,
 ) {
@@ -3785,7 +3787,9 @@ fn push_the_header_of_the_agent(
             family: TextFamily::SansSerif,
         },
     );
-    let status = translator.t(agent::session_status_key(agent)).to_owned();
+    let status = translator
+        .t(agent::session_status_key(agent, has_error))
+        .to_owned();
     let status_box = Rect::new(status_left, header.origin.y + 6.0, status_width, 18.0);
     for (action, bounds) in agent_header_actions(panel, running) {
         let icon = match action {

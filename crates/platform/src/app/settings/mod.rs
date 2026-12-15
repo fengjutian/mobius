@@ -1183,15 +1183,17 @@ impl NativeApplication {
     /// before it counts is a setting nobody changes.
     pub(crate) fn put_the_setting(&mut self, id: &str, value: &SettingValue) {
         let written = self.write_the_setting(id, value);
-        if written.is_err() {
+        if written.is_err() && self.settings_state.settings_path.is_some() {
             // The control was changed optimistically by the click. Put it
             // back before reloading the persisted scope so the UI cannot
             // claim that a failed write succeeded.
             if let Some(page) = self.settings_state.settings_page.as_mut() {
                 page.reset_value(id);
             }
-            self.reload_the_settings_page();
             return;
+        }
+        if let Some(page) = self.settings_state.settings_page.as_mut() {
+            page.mark_saved(id);
         }
         if id == agent::PROVIDER
             && let SettingValue::Text(provider) = value
@@ -1208,15 +1210,15 @@ impl NativeApplication {
                 (agent::MODEL, SettingValue::Text(model.to_owned())),
             ];
             for (linked_id, linked_value) in linked {
-                if let Err(error) = self.write_the_setting_of_the_user(
-                    linked_id,
-                    linked_value.to_json(),
-                ) {
+                if let Err(error) =
+                    self.write_the_setting_of_the_user(linked_id, linked_value.to_json())
+                {
                     self.status = Some(error);
                     return;
                 }
                 if let Some(page) = self.settings_state.settings_page.as_mut() {
                     page.set_value(linked_id, &linked_value);
+                    page.mark_saved(linked_id);
                 }
             }
         }
@@ -1537,6 +1539,7 @@ impl NativeApplication {
                 continue;
             }
             page.set_value(&id, &value);
+            page.mark_saved(&id);
         }
     }
 
@@ -1563,6 +1566,9 @@ impl NativeApplication {
         };
         if let Err(error) = &result {
             self.status = Some(error.clone());
+        }
+        if let Some(page) = self.settings_state.settings_page.as_mut() {
+            page.set_error(id, result.as_ref().err().cloned());
         }
         result
     }
