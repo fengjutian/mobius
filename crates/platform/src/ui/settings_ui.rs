@@ -957,18 +957,33 @@ pub(crate) mod settings {
             },
             default: Value::Text("deepseek".to_owned()),
         }];
-        let mut advanced = ai_text_settings(&[
-            (
+        let mut advanced = vec![
+            ai_choice_setting(
                 crate::agent::BASE_URL,
                 "AI 对话 API 基础地址",
-                "留空使用供应商默认地址。DeepSeek 使用 https://api.deepseek.com，MiniMax 中国站使用 https://api.minimaxi.com/anthropic。",
+                "选择供应商的 API 地址；使用默认地址时由供应商决定。",
+                &[
+                    ("", "供应商默认地址"),
+                    ("https://api.deepseek.com", "DeepSeek 官方地址"),
+                    (
+                        "https://api.minimaxi.com/anthropic",
+                        "MiniMax 中国站官方地址",
+                    ),
+                ],
             ),
-            (
+            ai_choice_setting(
                 crate::agent::MODEL,
                 "AI 对话模型",
-                "例如 DeepSeek 的 deepseek-flash 或 MiniMax 的 MiniMax-M3。",
+                "选择内置供应商支持的对话模型。",
+                &[
+                    ("", "供应商默认模型"),
+                    ("deepseek-flash", "DeepSeek Flash"),
+                    ("MiniMax-M3", "MiniMax M3"),
+                    ("kimi-k2.5", "Kimi K2.5"),
+                    ("qwen3-coder-plus", "Qwen3 Coder Plus"),
+                ],
             ),
-        ]);
+        ];
         for setting in &mut advanced {
             setting.category = "ai_advanced".to_owned();
         }
@@ -977,44 +992,75 @@ pub(crate) mod settings {
     }
 
     fn the_ai_acp_settings() -> Vec<Setting> {
-        let mut settings = ai_text_settings(&[
-            (
+        let mut settings = vec![
+            ai_choice_setting(
                 crate::agent::COMMAND,
                 "ACP 启动命令",
-                "启动 AI 对话使用的本机程序，例如 node 或可执行文件的完整路径。",
+                "选择启动 ACP 运行时的本机程序。",
+                &[
+                    ("", "未设置"),
+                    ("node", "Node.js"),
+                    ("npx", "npx"),
+                    ("bun", "Bun"),
+                ],
             ),
-            (
+            ai_choice_setting(
                 crate::agent::ARGS,
                 "ACP 启动参数",
-                "填写 JSON 字符串数组，例如 [\"D:/agents/acp-server.js\"]。",
+                "选择 ACP 服务脚本相对于工作目录的位置。",
+                &[
+                    ("", "无启动参数"),
+                    ("[]", "空参数列表"),
+                    (
+                        "[\"codeweaver-hermes-lab/dist/runners/acp-server.js\"]",
+                        "仓库内 Hermes ACP 服务",
+                    ),
+                    (
+                        "[\"../codeweaver-hermes-lab/dist/runners/acp-server.js\"]",
+                        "相邻仓库 Hermes ACP 服务",
+                    ),
+                ],
             ),
-            (
+            ai_choice_setting(
                 crate::agent::CWD,
                 "ACP 工作目录",
-                "留空时使用当前文件所在目录，未打开文件时使用编辑器的工作目录。",
+                "选择 ACP 进程的工作目录。",
+                &[
+                    ("", "当前文件或编辑器工作目录"),
+                    (".", "当前目录"),
+                    ("..", "上一级目录"),
+                ],
             ),
-        ]);
+        ];
         for setting in &mut settings {
             setting.category = "ai_advanced".to_owned();
         }
         settings
     }
 
-    fn ai_text_settings(rows: &[(&str, &str, &str)]) -> Vec<Setting> {
-        let mut settings = Vec::new();
-        for &(id, title, description) in rows {
-            settings.push(Setting {
-                id: id.to_owned(),
-                title: title.to_owned(),
-                description: description.to_owned(),
-                category: "ai".to_owned(),
-                control: Control::Text {
-                    value: String::new(),
-                },
-                default: Value::Text(String::new()),
-            });
+    fn ai_choice_setting(
+        id: &str,
+        title: &str,
+        description: &str,
+        choices: &[(&str, &str)],
+    ) -> Setting {
+        Setting {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            description: description.to_owned(),
+            category: "ai".to_owned(),
+            control: Control::Choice {
+                options: choices
+                    .iter()
+                    .map(|(value, title)| Choice {
+                        value: (*value).to_owned(),
+                        title: (*title).to_owned(),
+                    })
+                    .collect(),
+                value: String::new(),
+            },
+            default: Value::Text(String::new()),
         }
-        settings
     }
 
     /// The secrets of the person, one row for every one that is in the store.
@@ -1824,11 +1870,25 @@ pub(crate) mod settings {
         let Control::Choice { options, .. } = &setting.control else {
             return None;
         };
-        let height = options.len() as f32 * CHOICE_HEIGHT;
-        // The list of choices opens under the control, and it never hangs over
-        // the bottom of the page.
-        let top = (control.max_y() + 2.0).min(layout.list.max_y() - height);
-        Some(Rect::new(control.origin.x, top, control.size.width, height))
+        let select = mobius_ui::select::SelectLayout::new(
+            [
+                control.origin.x,
+                control.origin.y,
+                control.size.width,
+                control.size.height,
+            ],
+            [
+                layout.list.origin.x,
+                layout.list.origin.y,
+                layout.list.size.width,
+                layout.list.size.height,
+            ],
+            options.len() as f32 * CHOICE_HEIGHT,
+            CHOICE_HEIGHT,
+            options.len(),
+        );
+        let [x, y, width, height] = select.popup_bounds();
+        Some(Rect::new(x, y, width, height))
     }
 
     /// The colors the page is drawn with.
@@ -2377,7 +2437,7 @@ pub(crate) mod settings {
         scene: &mut FrameScene,
         viewport: Rect,
         rect: Rect,
-        name: &str,
+        _name: &str,
         is_set: &bool,
         written: Option<&str>,
         colors: &Colors,
@@ -2414,24 +2474,6 @@ pub(crate) mod settings {
             TextStyle {
                 clip: rect,
                 color,
-                font_size: 13.0,
-                line_height: 18.0,
-                family: TextFamily::SansSerif,
-            },
-        );
-        // The name of the secret is written next to the box, so that the
-        // person knows which secret they are looking at.
-        scene.push_text(
-            name.to_owned(),
-            Rect::new(
-                rect.origin.x + 10.0,
-                rect.origin.y + 4.0,
-                (rect.size.width - 20.0).max(20.0),
-                CONTROL_HEIGHT,
-            ),
-            TextStyle {
-                clip: rect,
-                color: colors.description,
                 font_size: 13.0,
                 line_height: 18.0,
                 family: TextFamily::SansSerif,
@@ -2659,7 +2701,7 @@ pub(crate) mod settings {
         }
 
         #[test]
-        fn clicking_ai_shows_acp_fields_in_user_settings() {
+        fn ai_and_ai_advanced_split_common_and_runtime_settings() {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
             let ai = page
                 .categories()
@@ -2672,28 +2714,46 @@ pub(crate) mod settings {
                     .iter()
                     .any(|&index| page.settings()[index].id == id)
             };
-            for id in [crate::agent::COMMAND, crate::agent::ARGS, crate::agent::CWD] {
-                assert!(!shown(&page, id));
-            }
-            for id in [
-                crate::agent::PROVIDER,
-                crate::agent::BASE_URL,
-                crate::agent::MODEL,
-                crate::agent::DEEPSEEK_KEY,
-            ] {
+            for id in [crate::agent::PROVIDER, crate::agent::DEEPSEEK_KEY] {
                 assert!(shown(&page, id));
             }
             for id in [
+                crate::agent::BASE_URL,
+                crate::agent::MODEL,
+                crate::agent::COMMAND,
+                crate::agent::ARGS,
+                crate::agent::CWD,
                 crate::agent::MINIMAX_KEY,
                 crate::agent::KIMI_KEY,
                 crate::agent::QWEN_KEY,
             ] {
                 assert!(!shown(&page, id));
             }
+            let advanced = page
+                .categories()
+                .iter()
+                .position(|(id, _)| id == "ai_advanced")
+                .unwrap();
+            page.pick_category(Some(advanced));
+            for id in [
+                crate::agent::BASE_URL,
+                crate::agent::MODEL,
+                crate::agent::COMMAND,
+                crate::agent::ARGS,
+                crate::agent::CWD,
+            ] {
+                assert!(shown(&page, id));
+            }
             page.set_scope(Scope::Workspace);
             assert!(!shown(&page, crate::agent::COMMAND));
             assert!(!shown(&page, crate::agent::PROVIDER));
             assert!(!shown(&page, crate::agent::DEEPSEEK_KEY));
+            let ai = page
+                .categories()
+                .iter()
+                .position(|(id, _)| id == "ai")
+                .unwrap();
+            page.pick_category(Some(ai));
             assert!(shown(&page, crate::ai_endpoints::COMPLETION_URL));
         }
 
@@ -2713,6 +2773,50 @@ pub(crate) mod settings {
                     .map(|option| option.value.as_str())
                     .collect::<Vec<_>>(),
                 ["deepseek", "minimax-cn", "kimi", "qwen"]
+            );
+        }
+
+        #[test]
+        fn ai_advanced_values_are_picked_from_dropdowns() {
+            let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+            for id in [
+                crate::agent::BASE_URL,
+                crate::agent::MODEL,
+                crate::agent::COMMAND,
+                crate::agent::ARGS,
+                crate::agent::CWD,
+            ] {
+                let setting = page.setting(id).expect("the AI setting is in the list");
+                let Control::Choice { options, .. } = &setting.control else {
+                    panic!("{id} must be selected instead of typed");
+                };
+                assert!(options.len() > 1, "{id} offers useful choices");
+                assert_eq!(options[0].value, "", "{id} can be left unset");
+            }
+        }
+
+        #[test]
+        fn an_api_key_can_be_typed_and_is_returned_only_to_the_secret_store() {
+            let mut page = Page::new(catalog_with_secrets(
+                &values(),
+                &crate::theme::builtin::registry(),
+                &[],
+            ));
+            select(&mut page, crate::agent::DEEPSEEK_KEY);
+            assert!(
+                page.begin_editing(),
+                "the API key field accepts keyboard input"
+            );
+            page.type_in_the_box("sk-secret-value");
+            assert_eq!(page.the_text_being_written(), "sk-secret-value");
+            let (name, value) = page
+                .keep_what_is_written_in_a_secret()
+                .expect("the API key is sent to the secret store");
+            assert_eq!(name, crate::agent::DEEPSEEK_KEY);
+            assert_eq!(value, "sk-secret-value");
+            assert_eq!(
+                page.value_of(crate::agent::DEEPSEEK_KEY),
+                Some(Value::Flag(true))
             );
         }
 
@@ -2739,7 +2843,7 @@ pub(crate) mod settings {
         #[test]
         fn the_page_knows_when_a_click_stays_in_the_edited_box() {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-            select(&mut page, crate::agent::BASE_URL);
+            select(&mut page, crate::ai_endpoints::COMPLETION_URL);
             let edited_row = page
                 .row_of(
                     page.selected_index()
@@ -2867,7 +2971,7 @@ pub(crate) mod settings {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
             page.type_text("字号");
             page.clear_search();
-            assert_eq!(page.visible().len(), 36);
+            assert_eq!(page.visible().len(), 35);
         }
 
         #[test]
@@ -2882,7 +2986,7 @@ pub(crate) mod settings {
             assert!(layout.search.max_y() <= layout.tree.origin.y);
             assert_eq!(
                 page.categories().len(),
-                6,
+                7,
                 "the tree has the kinds of settings"
             );
         }
