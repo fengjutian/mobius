@@ -54,6 +54,7 @@ layout before hit testing.
 | `quick_pick_state` | Fuzzy-match grouped async results with multi-select and create actions |
 | `select` | Filter, navigate, and lay out single- or multi-select options and groups |
 | `form_controls` | Lay out labeled check/radio indicators and switches |
+| `form` | Track validation/submission and control slider, number, and segmented values |
 | `dialog` | Center constrained modal sections and end-aligned actions |
 | `tooltip` | Place a tooltip around an anchor with flipping and viewport clamping |
 | `toolbar` | Lay out horizontal actions with deterministic overflow |
