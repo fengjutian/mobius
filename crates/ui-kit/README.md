@@ -63,7 +63,7 @@ layout before hit testing.
 | `breadcrumb` | Preserve a path root and suffix while collapsing middle items |
 | `badge` | Size compact labels and removable chips |
 | `progress` | Clamp determinate progress into a track |
-| `drag_drop` | Resolve drag thresholds, insertion slots, and edge scrolling |
+| `drag_drop` | Negotiate payload effects, targets, async drops, hover expansion, and edge scrolling |
 | `multi_split` | Normalize and lay out any number of resizable panes |
 | `overlay` | Order, dismiss, capture, and restore focus across floating UI layers |
 | `grid` | Resolve fixed, intrinsic, and fractional row/column tracks |
