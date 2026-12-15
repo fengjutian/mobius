@@ -48,13 +48,21 @@ pub const SIDEBAR_MAX_WIDTH: f32 = 480.0;
 
 pub fn sidebar_width_for_window(requested: f32, window: f32, activity: f32, agent: f32) -> f32 {
     let available = (window - activity - agent - 140.0).max(0.0);
-    requested.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH).min(available)
+    requested
+        .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+        .min(available)
 }
 
 #[test]
 fn sidebar_width_respects_fixed_limits_and_available_space() {
-    assert_eq!(sidebar_width_for_window(0.0, 1920.0, 48.0, 0.0), SIDEBAR_MIN_WIDTH);
-    assert_eq!(sidebar_width_for_window(2000.0, 1920.0, 48.0, 0.0), SIDEBAR_MAX_WIDTH);
+    assert_eq!(
+        sidebar_width_for_window(0.0, 1920.0, 48.0, 0.0),
+        SIDEBAR_MIN_WIDTH
+    );
+    assert_eq!(
+        sidebar_width_for_window(2000.0, 1920.0, 48.0, 0.0),
+        SIDEBAR_MAX_WIDTH
+    );
     assert_eq!(sidebar_width_for_window(480.0, 500.0, 48.0, 200.0), 112.0);
 }
 /// The height of the strip the tabs are drawn in.
@@ -503,7 +511,12 @@ fn divide(
     let first_share = usable * ratio;
     let second_share = usable - first_share;
     let split = SplitLayout::from_extents(
-        [area.origin.x, area.origin.y, area.size.width, area.size.height],
+        [
+            area.origin.x,
+            area.origin.y,
+            area.size.width,
+            area.size.height,
+        ],
         (*axis).into(),
         first_share + SEPARATOR * first.lines() as f32,
         SEPARATOR,
@@ -541,8 +554,14 @@ mod tests {
         assert_eq!(numbers["tabBarTop"], MENU_BAR_HEIGHT);
         // The text of the document starts below the tabs and the row that
         // says where the file is, and to the right of the line numbers.
-        assert_eq!(numbers["textTop"], MENU_BAR_HEIGHT + TAB_BAR_HEIGHT + breadcrumbs::HEIGHT);
-        assert_eq!(numbers["textLeft"], ACTIVITY_BAR_WIDTH + SIDEBAR_WIDTH + GAP + GUTTER_WIDTH + BODY_INSET);
+        assert_eq!(
+            numbers["textTop"],
+            MENU_BAR_HEIGHT + TAB_BAR_HEIGHT + breadcrumbs::HEIGHT
+        );
+        assert_eq!(
+            numbers["textLeft"],
+            ACTIVITY_BAR_WIDTH + SIDEBAR_WIDTH + GAP + GUTTER_WIDTH + BODY_INSET
+        );
         assert_eq!(numbers["statusBarTop"], 800.0 - STATUS_BAR_HEIGHT);
         // The room at the bottom is kept for the panel of a task.
         assert_eq!(numbers["bottomHeight"], 0.0);

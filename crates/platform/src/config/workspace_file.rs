@@ -144,10 +144,7 @@ impl Workspace {
             return Err(format!("{} 不在了", path.display()));
         }
         if self.roots.iter().any(|root| same_folder(&root.path, &path)) {
-            return Err(format!(
-                "{} 已经在工作区里了",
-                root_name(&path)
-            ));
+            return Err(format!("{} 已经在工作区里了", root_name(&path)));
         }
         let name = root_name(&path);
         self.roots.push(Root {
@@ -282,8 +279,8 @@ pub fn write(path: &Path, contents: &Contents) -> Result<(), String> {
 
 /// Reads the contents of a workspace file out of its text.
 fn parse(text: &str) -> Result<Contents, String> {
-    let value: Value = serde_json::from_str(text)
-        .map_err(|error| format!("这个文件不是合法的 JSON：{error}"))?;
+    let value: Value =
+        serde_json::from_str(text).map_err(|error| format!("这个文件不是合法的 JSON：{error}"))?;
     let Some(file) = value.as_object() else {
         return Err("最外层必须是一个对象 {…}".to_owned());
     };
@@ -299,10 +296,7 @@ fn parse(text: &str) -> Result<Contents, String> {
                 let Some(path) = entry.get("path").and_then(Value::as_str) else {
                     return Err(format!("folders 里的第 {} 项没有 path", index + 1));
                 };
-                let name = entry
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
+                let name = entry.get("name").and_then(Value::as_str).map(str::to_owned);
                 folders.push(Folder {
                     path: path.to_owned(),
                     name,
@@ -375,10 +369,7 @@ mod tests {
     #[test]
     fn the_name_of_a_workspace_is_the_name_of_its_file() {
         assert_eq!(name_of(Path::new("a/project.code-workspace")), "project");
-        assert_eq!(
-            name_of(Path::new("C:/a/project.code-workspace")),
-            "project"
-        );
+        assert_eq!(name_of(Path::new("C:/a/project.code-workspace")), "project");
     }
 
     #[test]
@@ -409,12 +400,16 @@ mod tests {
 
     #[test]
     fn the_settings_of_the_file_are_read() {
-        let contents = parse(
-            r#"{ "settings": { "editor.fontSize": 16, "editor.tabSize": "4" } }"#,
-        )
-        .expect("the file is read");
-        assert_eq!(contents.settings.get("editor.fontSize").map(String::as_str), Some("16"));
-        assert_eq!(contents.settings.get("editor.tabSize").map(String::as_str), Some("4"));
+        let contents = parse(r#"{ "settings": { "editor.fontSize": 16, "editor.tabSize": "4" } }"#)
+            .expect("the file is read");
+        assert_eq!(
+            contents.settings.get("editor.fontSize").map(String::as_str),
+            Some("16")
+        );
+        assert_eq!(
+            contents.settings.get("editor.tabSize").map(String::as_str),
+            Some("4")
+        );
     }
 
     #[test]
@@ -441,26 +436,25 @@ mod tests {
     #[test]
     fn a_relative_path_is_taken_from_the_folder_of_the_file() {
         let base = Path::new("C:/work");
-        let contents = parse(r#"{ "folders": [ { "path": "../editor" } ] }"#)
-            .expect("the file is read");
+        let contents =
+            parse(r#"{ "folders": [ { "path": "../editor" } ] }"#).expect("the file is read");
         let roots = contents.roots(base);
         assert_eq!(roots[0].path, PathBuf::from("C:/work").join("../editor"));
     }
 
     #[test]
     fn an_absolute_path_stays_where_it_is() {
-        let contents = parse(r#"{ "folders": [ { "path": "D:/other" } ] }"#)
-            .expect("the file is read");
+        let contents =
+            parse(r#"{ "folders": [ { "path": "D:/other" } ] }"#).expect("the file is read");
         let roots = contents.roots(Path::new("C:/work"));
         assert_eq!(roots[0].path, PathBuf::from("D:/other"));
     }
 
     #[test]
     fn the_name_of_a_folder_is_the_name_the_file_gives_it() {
-        let contents = parse(
-            r#"{ "folders": [ { "path": "a" }, { "path": "b", "name": "乙" } ] }"#,
-        )
-        .expect("the file is read");
+        let contents =
+            parse(r#"{ "folders": [ { "path": "a" }, { "path": "b", "name": "乙" } ] }"#)
+                .expect("the file is read");
         let roots = contents.roots(Path::new("C:/work"));
         assert_eq!(roots[0].name, "a");
         assert_eq!(roots[1].name, "乙");
@@ -581,14 +575,12 @@ mod tests {
     #[test]
     fn a_folder_that_is_not_there_is_not_added() {
         let directory = scratch_dir("workspace-add-missing");
-        let file = write_file(
-            &directory,
-            "project.code-workspace",
-            r#"{ "folders": [] }"#,
-        );
+        let file = write_file(&directory, "project.code-workspace", r#"{ "folders": [] }"#);
         let mut workspace = Workspace::open(&file).expect("the workspace is opened");
 
-        let said = workspace.add_root("nowhere").expect_err("the folder is not there");
+        let said = workspace
+            .add_root("nowhere")
+            .expect_err("the folder is not there");
         assert!(said.contains("不在了"), "got {said}");
         assert!(workspace.roots.is_empty(), "nothing was added");
     }
@@ -605,7 +597,9 @@ mod tests {
         );
         let mut workspace = Workspace::open(&file).expect("the workspace is opened");
 
-        let said = workspace.add_root("editor").expect_err("it is already there");
+        let said = workspace
+            .add_root("editor")
+            .expect_err("it is already there");
         assert!(said.contains("已经"), "got {said}");
         assert_eq!(workspace.roots.len(), 1);
     }
@@ -622,7 +616,9 @@ mod tests {
         );
         let mut workspace = Workspace::open(&file).expect("the workspace is opened");
 
-        let name = workspace.remove_root(&folder).expect("the folder is taken out");
+        let name = workspace
+            .remove_root(&folder)
+            .expect("the folder is taken out");
         assert_eq!(name, "editor");
         assert_eq!(workspace.roots.len(), 1);
         assert_eq!(workspace.contents().folders.len(), 1);

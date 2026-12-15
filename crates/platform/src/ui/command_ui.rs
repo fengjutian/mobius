@@ -242,9 +242,14 @@ pub(crate) mod command_palette {
                 .iter()
                 .map(|command| {
                     let mut command = command.clone();
-                    command.title = translate(translator.t(&i18n::command_key(&command.id)), &command.title);
-                    command.category =
-                        translate(translator.t(&i18n::category_key(&command.category)), &command.category);
+                    command.title = translate(
+                        translator.t(&i18n::command_key(&command.id)),
+                        &command.title,
+                    );
+                    command.category = translate(
+                        translator.t(&i18n::category_key(&command.category)),
+                        &command.category,
+                    );
                     PaletteRow {
                         enabled: command.when.allows_with(context, keys),
                         command,
@@ -507,7 +512,11 @@ pub(crate) mod command_palette {
             },
         );
         let text = palette.input().text();
-        let shown_text = if text.is_empty() { "（还没有写）" } else { text };
+        let shown_text = if text.is_empty() {
+            "（还没有写）"
+        } else {
+            text
+        };
         scene.push_text(
             shown_text.to_owned(),
             Rect::new(
@@ -644,7 +653,7 @@ pub(crate) mod command_palette {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::commands::{When};
+        use crate::commands::When;
 
         fn registry() -> CommandRegistry {
             let mut registry = CommandRegistry::new();
@@ -677,7 +686,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn the_panel_lists_the_commands_of_the_editor() {
-            let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             let titles: Vec<&str> = palette
                 .rows()
                 .into_iter()
@@ -690,7 +705,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn writing_in_the_box_narrows_the_list_down() {
-            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let mut palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             for letter in ["t", "e", "r"] {
                 palette.handle_key(&Key::Character(letter), Some(letter), false);
             }
@@ -704,7 +725,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn the_letters_are_matched_without_the_case_counting() {
-            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let mut palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             palette.handle_key(&Key::Character("F"), Some("F"), false);
             let titles: Vec<&str> = palette
                 .rows()
@@ -716,7 +743,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn a_command_that_cannot_be_used_is_still_listed() {
-            let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             let rename = palette
                 .rows()
                 .into_iter()
@@ -727,7 +760,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn the_enter_key_runs_the_command_that_is_picked() {
-            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let mut palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             // The first command of the list is picked: the down key takes the
             // next one.
             palette.handle_key(&Key::<&str>::Named(NamedKey::ArrowDown), None, false);
@@ -737,7 +776,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn the_group_of_a_command_is_what_is_written_to_find_it() {
-            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let mut palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             // The group is part of what the panel looks for: the name of an
             // extension finds the commands of that extension.
             for letter in ["终", "端"] {
@@ -753,7 +798,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn the_group_of_a_command_is_carried_by_its_row() {
-            let palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             let row = palette
                 .rows()
                 .into_iter()
@@ -764,7 +815,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn the_escape_key_closes_the_panel() {
-            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let mut palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             assert_eq!(
                 palette.handle_key(&Key::<&str>::Named(NamedKey::Escape), None, false),
                 PaletteCommand::Close
@@ -773,7 +830,13 @@ pub(crate) mod command_palette {
 
         #[test]
         fn the_letters_of_the_word_may_stand_apart() {
-            let mut palette = CommandPalette::open(&registry(), &Context::default(), &ContextKeys::new(), &translator(), &[]);
+            let mut palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
             // The word is in the id of the command, spread over it: `fmt` finds
             // `editor.format`, the way VS Code finds it.
             for letter in ["f", "m", "t"] {
@@ -813,21 +876,21 @@ pub(crate) mod command_palette {
 pub(crate) mod quick_open {
     //! The file picker opened by Ctrl+P.
 
-    use std::collections::HashSet;
-    use std::path::{Path, PathBuf};
-    use std::sync::mpsc::{self, Receiver, TryRecvError};
-    use std::time::{Duration, Instant};
-    use mobius_workspace::ignore::{self, IgnoreRules};
-    use mobius_workspace::index::SymbolEntry;
-    use mobius_workspace::tree;
-    use mobius_workspace::worktree::Worktree;
-    use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-    use mobius_ui::TextMeasurer;
-    use winit::keyboard::{Key, NamedKey};
     use crate::command_palette::CommandPalette;
     use crate::goto_line::GotoLine;
     use crate::rename::RenameBox;
     use crate::theme::Palette;
+    use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+    use mobius_ui::TextMeasurer;
+    use mobius_workspace::ignore::{self, IgnoreRules};
+    use mobius_workspace::index::SymbolEntry;
+    use mobius_workspace::tree;
+    use mobius_workspace::worktree::Worktree;
+    use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::{self, Receiver, TryRecvError};
+    use std::time::{Duration, Instant};
+    use winit::keyboard::{Key, NamedKey};
 
     const ROW_HEIGHT: f32 = 24.0;
     const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
@@ -981,13 +1044,20 @@ pub(crate) mod quick_open {
             self.filter();
             let restored_row = selected_path
                 .and_then(|path| self.shown().position(|candidate| *candidate == path));
-            self.selected = restored_row.unwrap_or_else(|| old_row.min(self.shown.len().saturating_sub(1)));
+            self.selected =
+                restored_row.unwrap_or_else(|| old_row.min(self.shown.len().saturating_sub(1)));
             true
         }
 
-        pub fn shown(&self) -> impl Iterator<Item=&PathBuf> { self.shown.iter().filter_map(|i| self.files.get(*i)) }
-        pub fn selected(&self) -> usize { self.selected }
-        pub fn input(&self) -> &RenameBox { &self.input }
+        pub fn shown(&self) -> impl Iterator<Item = &PathBuf> {
+            self.shown.iter().filter_map(|i| self.files.get(*i))
+        }
+        pub fn selected(&self) -> usize {
+            self.selected
+        }
+        pub fn input(&self) -> &RenameBox {
+            &self.input
+        }
 
         /// What the box asks for now.
         ///
@@ -1051,7 +1121,9 @@ pub(crate) mod quick_open {
         }
 
         /// Whether the list has nothing to show.
-        pub fn is_empty(&self) -> bool { self.len() == 0 }
+        pub fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
 
         /// Puts the lines of the file that is open in the box.
         ///
@@ -1072,7 +1144,10 @@ pub(crate) mod quick_open {
         /// A click gives a place on the screen; the panel turns it into a place in
         /// the list with [`row_at`] and then asks for the path.
         pub fn path_at(&self, row: usize) -> Option<PathBuf> {
-            self.shown.get(row).and_then(|index| self.files.get(*index)).cloned()
+            self.shown
+                .get(row)
+                .and_then(|index| self.files.get(*index))
+                .cloned()
         }
 
         /// What is at that place in the list.
@@ -1081,7 +1156,10 @@ pub(crate) mod quick_open {
         /// for.
         pub fn command_at(&self, row: usize) -> Command {
             match self.mode() {
-                Mode::Files => self.path_at(row).map(Command::Open).unwrap_or(Command::None),
+                Mode::Files => self
+                    .path_at(row)
+                    .map(Command::Open)
+                    .unwrap_or(Command::None),
                 Mode::Commands => self
                     .commands
                     .as_ref()
@@ -1096,14 +1174,21 @@ pub(crate) mod quick_open {
                     .unwrap_or(Command::None),
                 Mode::Symbols => self.shown_symbols.get(row).map_or(Command::None, |&index| {
                     let symbol = &self.symbols[index];
-                    Command::GoTo { line: symbol.line as u32, column: None }
+                    Command::GoTo {
+                        line: symbol.line as u32,
+                        column: None,
+                    }
                 }),
             }
         }
 
         pub fn place(&self, path: &Path) -> String {
-            self.roots.iter().find_map(|root| path.strip_prefix(root).ok())
-                .unwrap_or(path).to_string_lossy().replace('\\', "/")
+            self.roots
+                .iter()
+                .find_map(|root| path.strip_prefix(root).ok())
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/")
         }
         fn filter(&mut self) {
             match self.mode() {
@@ -1131,7 +1216,10 @@ pub(crate) mod quick_open {
 
         fn filter_symbols(&mut self) {
             let needle = self.the_needle().trim().to_lowercase();
-            self.shown_symbols = self.symbols.iter().enumerate()
+            self.shown_symbols = self
+                .symbols
+                .iter()
+                .enumerate()
                 .filter(|(_, symbol)| symbol.name.to_lowercase().contains(&needle))
                 .map(|(index, _)| index)
                 .collect();
@@ -1190,7 +1278,12 @@ pub(crate) mod quick_open {
             }
             order
         }
-        pub fn handle<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>, control: bool) -> Command {
+        pub fn handle<T: AsRef<str>>(
+            &mut self,
+            key: &Key<T>,
+            text: Option<&str>,
+            control: bool,
+        ) -> Command {
             match key {
                 Key::Named(NamedKey::Escape) => return Command::Close,
                 Key::Named(NamedKey::Enter) => return self.pick(),
@@ -1268,12 +1361,16 @@ pub(crate) mod quick_open {
             match self.mode() {
                 Mode::Symbols => {
                     if !self.shown_symbols.is_empty() {
-                        self.selected = self.selected.checked_sub(1).unwrap_or(self.shown_symbols.len() - 1);
+                        self.selected = self
+                            .selected
+                            .checked_sub(1)
+                            .unwrap_or(self.shown_symbols.len() - 1);
                     }
                 }
                 Mode::Files => {
                     if !self.shown.is_empty() {
-                        self.selected = self.selected.checked_sub(1).unwrap_or(self.shown.len() - 1);
+                        self.selected =
+                            self.selected.checked_sub(1).unwrap_or(self.shown.len() - 1);
                     }
                 }
                 Mode::Commands => {
@@ -1333,10 +1430,14 @@ pub(crate) mod quick_open {
         git_ignored: Option<&HashSet<String>>,
         out: &mut Vec<PathBuf>,
     ) {
-        if out.len() >= MAX_FILES { return; }
+        if out.len() >= MAX_FILES {
+            return;
+        }
         let mut rules = rules.clone();
         rules.read(folder);
-        let Ok(entries) = worktree.entries(folder) else { return; };
+        let Ok(entries) = worktree.entries(folder) else {
+            return;
+        };
         for entry in entries.iter() {
             let path = &entry.path;
             let relative = path
@@ -1362,7 +1463,9 @@ pub(crate) mod quick_open {
                 }
                 out.push(path.clone());
             }
-            if out.len() >= MAX_FILES { break; }
+            if out.len() >= MAX_FILES {
+                break;
+            }
         }
     }
 
@@ -1376,7 +1479,8 @@ pub(crate) mod quick_open {
         let width = WIDTH
             .min((viewport.size.width - 40.0).max(200.0))
             .min(viewport.size.width);
-        let height = HEADER_HEIGHT + rows.clamp(1, VISIBLE_ROWS) as f32 * ROW_HEIGHT + BOTTOM_PADDING;
+        let height =
+            HEADER_HEIGHT + rows.clamp(1, VISIBLE_ROWS) as f32 * ROW_HEIGHT + BOTTOM_PADDING;
         Rect::new(
             viewport.origin.x + (viewport.size.width - width) / 2.0,
             body.origin.y + TOP_GAP,
@@ -1394,10 +1498,9 @@ pub(crate) mod quick_open {
     fn first_row(panel: &QuickOpen) -> usize {
         match panel.mode() {
             Mode::Files | Mode::Symbols => panel.selected().saturating_sub(VISIBLE_ROWS - 1),
-            Mode::Commands => panel
-                .commands
-                .as_ref()
-                .map_or(0, |commands| commands.selected().saturating_sub(VISIBLE_ROWS - 1)),
+            Mode::Commands => panel.commands.as_ref().map_or(0, |commands| {
+                commands.selected().saturating_sub(VISIBLE_ROWS - 1)
+            }),
             Mode::Line => panel
                 .line
                 .as_ref()
@@ -1426,7 +1529,14 @@ pub(crate) mod quick_open {
         panel_bounds(viewport, body, panel).contains(point)
     }
 
-    pub fn draw(scene: &mut FrameScene, viewport: Rect, body: Rect, panel: &QuickOpen, measurer: &mut dyn TextMeasurer, theme: &Palette) {
+    pub fn draw(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        body: Rect,
+        panel: &QuickOpen,
+        measurer: &mut dyn TextMeasurer,
+        theme: &Palette,
+    ) {
         let first = first_row(panel);
         let empty = panel.is_empty();
         let rect = panel_bounds(viewport, body, panel);
@@ -1435,24 +1545,54 @@ pub(crate) mod quick_open {
         // A line around the box: the box is over the text, and its edge is what
         // says where it ends.
         let border = theme.window.widget_border;
-        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0), border, viewport);
-        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0), border, viewport);
-        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height), border, viewport);
-        scene.push_overlay_quad(Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height), border, viewport);
+        scene.push_overlay_quad(
+            Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
+            border,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0),
+            border,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height),
+            border,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height),
+            border,
+            viewport,
+        );
         draw_query(scene, rect, panel, measurer, theme);
         match panel.mode() {
             Mode::Files => draw_the_files(scene, viewport, rect, panel, first, measurer, theme),
-            Mode::Commands => draw_the_commands(scene, viewport, rect, panel, first, measurer, theme),
+            Mode::Commands => {
+                draw_the_commands(scene, viewport, rect, panel, first, measurer, theme)
+            }
             Mode::Line => draw_the_lines(scene, viewport, rect, panel, first, measurer, theme),
             Mode::Symbols => {
-                let rows: Vec<_> = panel.shown_symbols.iter().skip(first).take(VISIBLE_ROWS)
+                let rows: Vec<_> = panel
+                    .shown_symbols
+                    .iter()
+                    .skip(first)
+                    .take(VISIBLE_ROWS)
                     .map(|&index| {
                         let symbol = &panel.symbols[index];
                         (symbol.line, symbol.name.as_str())
                     })
                     .collect();
-                crate::goto_line::draw_rows(scene, viewport, rect, rect.origin.y + HEADER_HEIGHT,
-                    &rows, panel.selected().saturating_sub(first), measurer, theme);
+                crate::goto_line::draw_rows(
+                    scene,
+                    viewport,
+                    rect,
+                    rect.origin.y + HEADER_HEIGHT,
+                    &rows,
+                    panel.selected().saturating_sub(first),
+                    measurer,
+                    theme,
+                );
             }
         }
         if empty {
@@ -1462,7 +1602,22 @@ pub(crate) mod quick_open {
                 Mode::Line => "写下行的号",
                 Mode::Symbols => "没有可显示的文件符号",
             };
-            scene.push_overlay_text(hint.to_owned(), Rect::new(rect.origin.x + 12.0, rect.origin.y + HEADER_HEIGHT + 2.0, rect.size.width - 24.0, 20.0), TextStyle { clip: rect, color: theme.window.description_foreground, font_size: 13.0, line_height: 19.0, family: TextFamily::SansSerif });
+            scene.push_overlay_text(
+                hint.to_owned(),
+                Rect::new(
+                    rect.origin.x + 12.0,
+                    rect.origin.y + HEADER_HEIGHT + 2.0,
+                    rect.size.width - 24.0,
+                    20.0,
+                ),
+                TextStyle {
+                    clip: rect,
+                    color: theme.window.description_foreground,
+                    font_size: 13.0,
+                    line_height: 19.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
         }
     }
 
@@ -1483,10 +1638,19 @@ pub(crate) mod quick_open {
             return;
         }
         let clip = Rect::new(rect.origin.x + 12.0, rect.origin.y + 9.0, width, 24.0);
-        let layout = mobius_ui::single_line::SingleLineLayout::new(&metrics, label.len() + 2 + input.caret(), width);
+        let layout = mobius_ui::single_line::SingleLineLayout::new(
+            &metrics,
+            label.len() + 2 + input.caret(),
+            width,
+        );
         scene.push_overlay_text(
             query,
-            Rect::new(clip.origin.x + layout.text_x, clip.origin.y, layout.text_width, clip.size.height),
+            Rect::new(
+                clip.origin.x + layout.text_x,
+                clip.origin.y,
+                layout.text_width,
+                clip.size.height,
+            ),
             TextStyle {
                 clip,
                 color: theme.window.quick_input_foreground,
@@ -1496,7 +1660,12 @@ pub(crate) mod quick_open {
             },
         );
         scene.push_overlay_quad(
-            Rect::new(clip.origin.x + layout.caret_x, clip.origin.y + 3.0, 1.0, 16.0),
+            Rect::new(
+                clip.origin.x + layout.caret_x,
+                clip.origin.y + 3.0,
+                1.0,
+                16.0,
+            ),
             theme.window.quick_input_foreground,
             clip,
         );
@@ -1516,12 +1685,39 @@ pub(crate) mod quick_open {
         for (row, path) in shown.into_iter().enumerate() {
             let y = rect.origin.y + HEADER_HEIGHT + row as f32 * ROW_HEIGHT;
             // The row that is picked is the one that stands out.
-            if first + row == panel.selected() { scene.push_overlay_quad(Rect::new(rect.origin.x + 1.0, y, rect.size.width - 2.0, ROW_HEIGHT), theme.window.quick_input_list_focus_background, viewport); }
+            if first + row == panel.selected() {
+                scene.push_overlay_quad(
+                    Rect::new(rect.origin.x + 1.0, y, rect.size.width - 2.0, ROW_HEIGHT),
+                    theme.window.quick_input_list_focus_background,
+                    viewport,
+                );
+            }
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?");
-            scene.push_overlay_text(name.to_owned(), Rect::new(rect.origin.x + 12.0, y + 2.0, rect.size.width * 0.4, 20.0), TextStyle { clip: rect, color: theme.window.quick_input_foreground, font_size: 13.0, line_height: 19.0, family: TextFamily::SansSerif });
+            scene.push_overlay_text(
+                name.to_owned(),
+                Rect::new(rect.origin.x + 12.0, y + 2.0, rect.size.width * 0.4, 20.0),
+                TextStyle {
+                    clip: rect,
+                    color: theme.window.quick_input_foreground,
+                    font_size: 13.0,
+                    line_height: 19.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
             // The place of the file is said quietly: it is the detail of the file.
-            let place = panel.place(path); let measured = measurer.measure(&place, 12.0).width;
-            scene.push_overlay_text(place, Rect::new(rect.max_x() - measured - 12.0, y + 3.0, measured, 18.0), TextStyle { clip: rect, color: theme.window.description_foreground, font_size: 12.0, line_height: 17.0, family: TextFamily::SansSerif });
+            let place = panel.place(path);
+            let measured = measurer.measure(&place, 12.0).width;
+            scene.push_overlay_text(
+                place,
+                Rect::new(rect.max_x() - measured - 12.0, y + 3.0, measured, 18.0),
+                TextStyle {
+                    clip: rect,
+                    color: theme.window.description_foreground,
+                    font_size: 12.0,
+                    line_height: 17.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
         }
     }
 
@@ -1538,7 +1734,9 @@ pub(crate) mod quick_open {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        let Some(commands) = panel.commands.as_ref() else { return; };
+        let Some(commands) = panel.commands.as_ref() else {
+            return;
+        };
         let rows = commands.rows();
         let rows = rows.into_iter().skip(first).collect::<Vec<_>>();
         crate::command_palette::draw_rows(
@@ -1563,7 +1761,9 @@ pub(crate) mod quick_open {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        let Some(line) = panel.line.as_ref() else { return; };
+        let Some(line) = panel.line.as_ref() else {
+            return;
+        };
         let rows = line.rows();
         let rows = rows.into_iter().skip(first).collect::<Vec<_>>();
         crate::goto_line::draw_rows(
@@ -1609,7 +1809,10 @@ pub(crate) mod quick_open {
             let run = &scene.overlay_glyph_runs[0];
             assert_eq!(run.bounds.origin.x, run.clip.origin.x);
             let before_caret = panel.label().chars().count() + 2 + 1;
-            assert_eq!(scene.overlay_quads[0].bounds.origin.x, run.clip.origin.x + before_caret as f32 * 8.0);
+            assert_eq!(
+                scene.overlay_quads[0].bounds.origin.x,
+                run.clip.origin.x + before_caret as f32 * 8.0
+            );
         }
 
         /// The panel of the commands, with the commands the checks need.
@@ -1715,9 +1918,14 @@ pub(crate) mod quick_open {
             let panel = QuickOpen::new(vec![root.clone()]);
             let shown: Vec<_> = panel.shown().cloned().collect();
 
-            assert!(shown.contains(&root.join("main.rs")), "the source file is listed");
             assert!(
-                !shown.iter().any(|path| path.components().any(|part| part.as_os_str() == ".dev-logs")),
+                shown.contains(&root.join("main.rs")),
+                "the source file is listed"
+            );
+            assert!(
+                !shown.iter().any(|path| path
+                    .components()
+                    .any(|part| part.as_os_str() == ".dev-logs")),
                 "the files of an ignored folder are not listed: {shown:?}"
             );
         }
@@ -1733,12 +1941,26 @@ pub(crate) mod quick_open {
             let rect = panel_rect(viewport, body, panel.len());
 
             // The first row is under the text that is written in.
-            let point = Point { x: rect.origin.x + 20.0, y: rect.origin.y + HEADER_HEIGHT + ROW_HEIGHT / 2.0 };
+            let point = Point {
+                x: rect.origin.x + 20.0,
+                y: rect.origin.y + HEADER_HEIGHT + ROW_HEIGHT / 2.0,
+            };
             let row = row_at(viewport, body, &panel, point).expect("the first row is there");
             assert_eq!(panel.path_at(row), Some(root.join("a.txt")));
 
             // A click above the list is on the box, not on a file.
-            assert_eq!(row_at(viewport, body, &panel, Point { x: point.x, y: rect.origin.y + 4.0 }), None);
+            assert_eq!(
+                row_at(
+                    viewport,
+                    body,
+                    &panel,
+                    Point {
+                        x: point.x,
+                        y: rect.origin.y + 4.0
+                    }
+                ),
+                None
+            );
             // A click outside the box is outside the picker.
             assert!(!contains(viewport, body, &panel, Point { x: 2.0, y: 2.0 }));
         }
@@ -1751,7 +1973,10 @@ pub(crate) mod quick_open {
 
             assert_eq!(rect.size.width, WIDTH);
             assert_eq!(rect.origin.x, (1600.0 - WIDTH) / 2.0);
-            assert!(rect.origin.x > body.origin.x + 100.0, "it is not glued to the left edge of the text");
+            assert!(
+                rect.origin.x > body.origin.x + 100.0,
+                "it is not glued to the left edge of the text"
+            );
         }
 
         #[test]
@@ -1802,7 +2027,11 @@ pub(crate) mod quick_open {
 
             panel.handle(&Key::Character(">"), Some(">"), false);
 
-            assert_eq!(panel.mode(), Mode::Commands, "the box asks for the commands");
+            assert_eq!(
+                panel.mode(),
+                Mode::Commands,
+                "the box asks for the commands"
+            );
             let titles: Vec<String> = panel
                 .commands
                 .as_ref()
@@ -1841,7 +2070,11 @@ pub(crate) mod quick_open {
                 .iter()
                 .map(|row| row.command.title.clone())
                 .collect();
-            assert_eq!(titles, vec!["格式化文档".to_owned()], "only the command that matches is listed");
+            assert_eq!(
+                titles,
+                vec!["格式化文档".to_owned()],
+                "only the command that matches is listed"
+            );
         }
 
         #[test]
@@ -1872,20 +2105,25 @@ pub(crate) mod quick_open {
             panel.handle(&Key::Character("@"), Some("@"), false);
             panel.handle(&Key::Character("beta"), Some("beta"), false);
             panel.set_symbols(
-                [("Alpha", 2), ("Beta", 9)].into_iter().map(|(name, line)| SymbolEntry {
-                    path: PathBuf::from("module.rs"),
-                    name: name.to_owned(),
-                    kind: mobius_syntax::SymbolKind::Function,
-                    line,
-                    column: 1,
-                    depth: 0,
-                }).collect(),
+                [("Alpha", 2), ("Beta", 9)]
+                    .into_iter()
+                    .map(|(name, line)| SymbolEntry {
+                        path: PathBuf::from("module.rs"),
+                        name: name.to_owned(),
+                        kind: mobius_syntax::SymbolKind::Function,
+                        line,
+                        column: 1,
+                        depth: 0,
+                    })
+                    .collect(),
             );
             assert_eq!(panel.mode(), Mode::Symbols);
             assert!(matches!(panel.command_at(0), Command::GoTo { line: 9, .. }));
             assert!(matches!(panel.command_at(1), Command::None));
-            assert!(matches!(panel.handle::<&str>(&Key::Named(NamedKey::Enter), None, false),
-                Command::GoTo { line: 9, .. }));
+            assert!(matches!(
+                panel.handle::<&str>(&Key::Named(NamedKey::Enter), None, false),
+                Command::GoTo { line: 9, .. }
+            ));
             for _ in 0..5 {
                 panel.handle::<&str>(&Key::Named(NamedKey::Backspace), None, false);
             }
@@ -1900,7 +2138,11 @@ pub(crate) mod quick_open {
 
             panel.handle(&Key::Character(":"), Some(":"), false);
             assert_eq!(panel.mode(), Mode::Line, "the box asks for a line");
-            panel.set_the_lines((1..=30).map(|number| format!("the line {number}")).collect());
+            panel.set_the_lines(
+                (1..=30)
+                    .map(|number| format!("the line {number}"))
+                    .collect(),
+            );
 
             for digit in ["1", "2"] {
                 panel.handle(&Key::Character(digit), Some(digit), false);
@@ -2170,7 +2412,11 @@ pub(crate) mod goto_line {
             assert_eq!(box_.the_place(), Some((12, Some(5))));
 
             box_.set_the_text("nowhere");
-            assert_eq!(box_.the_place(), None, "a number that is not a number asks for nothing");
+            assert_eq!(
+                box_.the_place(),
+                None,
+                "a number that is not a number asks for nothing"
+            );
         }
 
         #[test]

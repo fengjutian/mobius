@@ -225,7 +225,13 @@ pub(crate) mod icons {
         push_glyph(scene, viewport, rect, icon.codepoint(), color, false);
     }
 
-    pub fn draw_overlay(scene: &mut FrameScene, viewport: Rect, rect: Rect, icon: Icon, color: Color) {
+    pub fn draw_overlay(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        rect: Rect,
+        icon: Icon,
+        color: Color,
+    ) {
         push_glyph(scene, viewport, rect, icon.codepoint(), color, true);
     }
 
@@ -262,7 +268,14 @@ pub(crate) mod icons {
     }
 
     /// Draws one glyph of the icon font.
-    fn push_glyph(scene: &mut FrameScene, viewport: Rect, rect: Rect, glyph: char, color: Color, overlay: bool) {
+    fn push_glyph(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        rect: Rect,
+        glyph: char,
+        color: Color,
+        overlay: bool,
+    ) {
         let size = rect.size.width.min(rect.size.height).max(1.0);
         let bounds = Rect::new(
             rect.origin.x + (rect.size.width - size) / 2.0,
@@ -500,8 +513,8 @@ pub mod file_icons {
             match extension.to_lowercase().as_str() {
                 "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "c" | "h" | "cc" | "cpp" | "hpp"
                 | "go" | "java" | "rb" | "php" | "cs" | "swift" | "kt" | "scala" | "sh" | "ps1"
-                | "html" | "htm" | "css" | "scss" | "sass" | "astro" | "mjs" | "cjs"
-                | "sql" | "lua" => Kind::Code,
+                | "html" | "htm" | "css" | "scss" | "sass" | "astro" | "mjs" | "cjs" | "sql"
+                | "lua" => Kind::Code,
                 "toml" | "json" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "xml" | "env"
                 | "properties" | "lock" => Kind::Setting,
                 "md" | "txt" | "log" | "rst" | "adoc" | "csv" => Kind::Text,
@@ -556,13 +569,29 @@ pub mod file_icons {
         icons::draw(scene, viewport, rect, icon_of(kind), color);
     }
 
-    pub fn draw_path(scene: &mut FrameScene, viewport: Rect, rect: Rect, path: &Path, theme: &Palette) {
+    pub fn draw_path(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        rect: Rect,
+        path: &Path,
+        theme: &Palette,
+    ) {
         let kind = Kind::of(path);
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-        let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let extension = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default();
         let icon = match name.to_ascii_lowercase().as_str() {
-            "package.json" | "package-lock.json" | "pnpm-lock.yaml" | "pnpm-workspace.yaml"
-            | "yarn.lock" | "cargo.lock" => icons::Icon::Package,
+            "package.json"
+            | "package-lock.json"
+            | "pnpm-lock.yaml"
+            | "pnpm-workspace.yaml"
+            | "yarn.lock"
+            | "cargo.lock" => icons::Icon::Package,
             _ => match extension.to_ascii_lowercase().as_str() {
                 "astro" => icons::Icon::Rocket,
                 "html" | "htm" => icons::Icon::Globe,

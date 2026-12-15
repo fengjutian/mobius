@@ -148,7 +148,8 @@ pub(crate) mod compare {
             return;
         }
         let shown = changed.len().min(VISIBLE);
-        let height = (HEAD + PADDING * 2.0 + shown as f32 * LINE_HEIGHT).min(body.size.height - 20.0);
+        let height =
+            (HEAD + PADDING * 2.0 + shown as f32 * LINE_HEIGHT).min(body.size.height - 20.0);
         let width = WIDTH.min(body.size.width - 20.0);
         let x = body.origin.x + (body.size.width - width) / 2.0;
         let y = body.origin.y + (body.size.height - height) / 2.0;
@@ -205,7 +206,12 @@ pub(crate) mod compare {
             // The text of the file on disk.
             scene.push_overlay_text(
                 difference.disk.clone(),
-                Rect::new(box_.origin.x + PADDING + 76.0, top, half - 76.0, LINE_HEIGHT),
+                Rect::new(
+                    box_.origin.x + PADDING + 76.0,
+                    top,
+                    half - 76.0,
+                    LINE_HEIGHT,
+                ),
                 TextStyle {
                     clip: box_,
                     color: theme.window.diff_removed_foreground,
@@ -599,8 +605,11 @@ pub(crate) mod diff_review {
             let base = "old\r\nend\r\n";
             let approved = BTreeSet::from([1]);
             let outcome = apply_proposal(&proposal, "", base, 1, base, 2, &approved);
-            assert!(matches!(outcome, ApplyOutcome::Applied { text, hunks: 1, .. } if text == "old\r\nend"));
-            let outcome = apply_proposal(&proposal, "", base, 1, "user edit\r\nend\r\n", 1, &approved);
+            assert!(
+                matches!(outcome, ApplyOutcome::Applied { text, hunks: 1, .. } if text == "old\r\nend")
+            );
+            let outcome =
+                apply_proposal(&proposal, "", base, 1, "user edit\r\nend\r\n", 1, &approved);
             assert!(matches!(outcome, ApplyOutcome::DoesNotFit { .. }));
         }
 
@@ -678,7 +687,8 @@ pub(crate) mod diff_review {
 
         #[test]
         fn only_the_approved_block_is_applied() {
-            let patch = "--- a/f.txt\n+++ b/f.txt\n@@ -1,1 +1,2 @@\n a\n+A\n@@ -3,1 +4,2 @@\n c\n+C\n";
+            let patch =
+                "--- a/f.txt\n+++ b/f.txt\n@@ -1,1 +1,2 @@\n a\n+A\n@@ -3,1 +4,2 @@\n c\n+C\n";
             let approved = BTreeSet::from([0usize]);
             let outcome = apply_proposal(
                 &proposal("f.txt", 2),

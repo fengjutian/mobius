@@ -97,7 +97,11 @@ pub fn of(path: &Path, root: Option<&Path>) -> Vec<Crumb> {
             // The project itself is the first piece: it says which project
             // the file belongs to.
             if let Some(name) = root.file_name() {
-                crumbs.push(Crumb::new(name.to_string_lossy(), root.to_path_buf(), false));
+                crumbs.push(Crumb::new(
+                    name.to_string_lossy(),
+                    root.to_path_buf(),
+                    false,
+                ));
             }
             for (label, place) in folders(rest, root) {
                 crumbs.push(Crumb::new(label, place, false));
@@ -278,12 +282,7 @@ pub fn draw(scene: &mut FrameScene, viewport: Rect, rect: Rect, strip: &Strip, t
     scene.push_quad(rect, theme.window.breadcrumbs_background, viewport);
     // The color of the line under the row.
     scene.push_quad(
-        Rect::new(
-            rect.origin.x,
-            rect.max_y() - 1.0,
-            rect.size.width,
-            1.0,
-        ),
+        Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0),
         theme.window.breadcrumbs_border,
         viewport,
     );
@@ -427,23 +426,30 @@ mod tests {
             start: Position::new(start, 0),
             end: Position::new(end, 0),
         };
-        let symbol = |name: &str, start: u32, end: u32, children: Vec<DocumentSymbol>| {
-            DocumentSymbol {
+        let symbol =
+            |name: &str, start: u32, end: u32, children: Vec<DocumentSymbol>| DocumentSymbol {
                 name: name.to_owned(),
                 detail: None,
                 kind: SymbolKind::Function,
                 range: range(start, end),
                 selection_range: range(start, start),
                 children,
-            }
-        };
+            };
         // The file: a module at lines 0..40, with a function at 10..20.
-        let outline = vec![symbol("module", 0, 40, vec![symbol("run", 10, 20, Vec::new())])];
+        let outline = vec![symbol(
+            "module",
+            0,
+            40,
+            vec![symbol("run", 10, 20, Vec::new())],
+        )];
         let path = Path::new("D:/work/project/src/main.rs");
 
         let crumbs = symbols(path, &outline, 15);
         assert_eq!(
-            crumbs.iter().map(|crumb| crumb.label.as_str()).collect::<Vec<_>>(),
+            crumbs
+                .iter()
+                .map(|crumb| crumb.label.as_str())
+                .collect::<Vec<_>>(),
             vec!["module", "run"],
             "the chain goes from the largest symbol to the smallest"
         );
@@ -454,7 +460,10 @@ mod tests {
         // module.
         let crumbs = symbols(path, &outline, 30);
         assert_eq!(
-            crumbs.iter().map(|crumb| crumb.label.as_str()).collect::<Vec<_>>(),
+            crumbs
+                .iter()
+                .map(|crumb| crumb.label.as_str())
+                .collect::<Vec<_>>(),
             vec!["module"]
         );
 
@@ -493,10 +502,13 @@ mod tests {
         let crumbs = of(path, Some(root));
         let strip = strip(row(), &crumbs, &mut measurer());
         let place = strip.crumbs[1].rect;
-        let found = hit(&strip, Point {
-            x: place.origin.x + 1.0,
-            y: place.origin.y + 4.0,
-        });
+        let found = hit(
+            &strip,
+            Point {
+                x: place.origin.x + 1.0,
+                y: place.origin.y + 4.0,
+            },
+        );
         assert_eq!(found.map(|crumb| crumb.label.as_str()), Some("src"));
         assert!(hit(&strip, Point { x: 5.0, y: 5.0 }).is_none());
     }

@@ -152,9 +152,9 @@ pub fn parse(text: &str) -> Loaded {
             .and_then(Value::as_str)
             .filter(|program| !program.trim().is_empty());
         let Some(program) = program else {
-            loaded.errors.push(format!(
-                "配置「{name}」没有 program，不知道要调试哪个程序"
-            ));
+            loaded
+                .errors
+                .push(format!("配置「{name}」没有 program，不知道要调试哪个程序"));
             continue;
         };
         let mut args = Vec::new();
@@ -384,7 +384,12 @@ pub fn draw(
     );
     scene.push_text(
         "挑一个调试配置".to_owned(),
-        Rect::new(panel.origin.x + 16.0, panel.origin.y + 10.0, panel.size.width - 32.0, 24.0),
+        Rect::new(
+            panel.origin.x + 16.0,
+            panel.origin.y + 10.0,
+            panel.size.width - 32.0,
+            24.0,
+        ),
         TextStyle {
             clip: viewport,
             color: theme.window.panel_title_active_foreground,
@@ -407,7 +412,12 @@ pub fn draw(
         if selected {
             // The row that is picked is the one that stands out.
             scene.push_quad(
-                Rect::new(panel.origin.x + 6.0, y - 2.0, panel.size.width - 12.0, ROW_HEIGHT),
+                Rect::new(
+                    panel.origin.x + 6.0,
+                    y - 2.0,
+                    panel.size.width - 12.0,
+                    ROW_HEIGHT,
+                ),
                 theme.window.list_active_selection_background,
                 viewport,
             );
@@ -522,7 +532,12 @@ mod tests {
     #[test]
     fn a_file_without_configurations_is_named() {
         let loaded = parse(r#"{ "version": "0.2.0" }"#);
-        assert!(loaded.errors.iter().any(|error| error.contains("configurations")));
+        assert!(
+            loaded
+                .errors
+                .iter()
+                .any(|error| error.contains("configurations"))
+        );
     }
 
     #[test]
@@ -598,23 +613,31 @@ mod tests {
     fn the_picker_starts_on_the_first_configuration_and_the_arrows_move() {
         let mut picker = a_picker();
         assert_eq!(
-            picker.selected().map(|configuration| configuration.name.as_str()),
+            picker
+                .selected()
+                .map(|configuration| configuration.name.as_str()),
             Some("跑测试")
         );
         picker.handle_key(&named(winit::keyboard::NamedKey::ArrowDown));
         assert_eq!(
-            picker.selected().map(|configuration| configuration.name.as_str()),
+            picker
+                .selected()
+                .map(|configuration| configuration.name.as_str()),
             Some("第二个")
         );
         // The list does not wrap around.
         picker.handle_key(&named(winit::keyboard::NamedKey::ArrowDown));
         assert_eq!(
-            picker.selected().map(|configuration| configuration.name.as_str()),
+            picker
+                .selected()
+                .map(|configuration| configuration.name.as_str()),
             Some("第二个")
         );
         picker.handle_key(&named(winit::keyboard::NamedKey::ArrowUp));
         assert_eq!(
-            picker.selected().map(|configuration| configuration.name.as_str()),
+            picker
+                .selected()
+                .map(|configuration| configuration.name.as_str()),
             Some("跑测试")
         );
     }
@@ -664,10 +687,8 @@ mod tests {
         assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
         assert_eq!(loaded.configurations.len(), 1);
         assert_eq!(loaded.configurations[0].kind.as_deref(), Some("one"));
-        let request = loaded.configurations[0].request(
-            Path::new("C:/work/main.rs"),
-            Path::new("C:/work"),
-        );
+        let request =
+            loaded.configurations[0].request(Path::new("C:/work/main.rs"), Path::new("C:/work"));
         assert_eq!(request.kind.as_deref(), Some("one"));
     }
 }

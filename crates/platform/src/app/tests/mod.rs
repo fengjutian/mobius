@@ -20,8 +20,7 @@ fn app_with_body(text: &str) -> NativeApplication {
     let mut measurer = MonospaceMeasurer::new(10.0);
     let pane = app.pane_mut();
     pane.editor.load_text(text);
-    pane
-        .view
+    pane.view
         .layout(pane.editor.buffer(), 1000.0, 200.0, &mut measurer);
     app
 }
@@ -32,7 +31,7 @@ fn an_editor_with_a_market(key: &str) -> NativeApplication {
     let market = directory.join("market.json");
     std::fs::write(
         &market,
-            r#"{ "extensions": [
+        r#"{ "extensions": [
                 { "id": "codeweaver.rust-tools", "name": "rust-tools",
                   "version": "1.2.0", "displayName": "Rust Tools",
                   "description": "几个 Rust 项目的命令",
@@ -118,11 +117,8 @@ fn a_package_of_a_version(_key: &str, version: &str) -> Vec<u8> {
     ] {
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
-        writer
-            .start_file(name, options)
-            .expect("the entry starts");
-        std::io::Write::write_all(&mut writer, content.as_bytes())
-            .expect("the entry is written");
+        writer.start_file(name, options).expect("the entry starts");
+        std::io::Write::write_all(&mut writer, content.as_bytes()).expect("the entry is written");
     }
     writer
         .finish()
@@ -137,7 +133,7 @@ fn an_editor_with_categories(key: &str) -> NativeApplication {
     let market = directory.join("market.json");
     std::fs::write(
         &market,
-            r#"{ "extensions": [
+        r#"{ "extensions": [
                 { "id": "codeweaver.rust-tools", "name": "rust-tools",
                   "version": "1.2.0", "displayName": "Rust Tools",
                   "categories": ["programming"],
@@ -193,7 +189,12 @@ fn the_place_of_the_thing(
     viewport: Rect,
     index: usize,
 ) -> Option<Point> {
-    let rect = menu_bar::menu_rect(layout.menu_bar, menu, viewport, &mut MonospaceMeasurer::new(8.0));
+    let rect = menu_bar::menu_rect(
+        layout.menu_bar,
+        menu,
+        viewport,
+        &mut MonospaceMeasurer::new(8.0),
+    );
     let mut y = rect.origin.y;
     while y < rect.max_y() {
         let point = Point {
@@ -358,7 +359,8 @@ fn a_workspace_file(name: &str) -> (PathBuf, PathBuf) {
 
 /// The names of the rows of the tree of files.
 fn the_names_of_the_tree(app: &NativeApplication) -> Vec<String> {
-    app.explorer_state.tree
+    app.explorer_state
+        .tree
         .as_ref()
         .expect("the tree of files is there")
         .nodes()
@@ -391,8 +393,11 @@ fn a_workspace_with_a_folder_that_has_settings(
     let (directory, file) = a_workspace_file_with_settings(name, workspace_settings);
     let folder = directory.join("first");
     fs::create_dir_all(folder.join(".vscode")).expect("the folder is there");
-    fs::write(folder.join(".vscode").join("settings.json"), folder_settings)
-        .expect("the file of the settings is written");
+    fs::write(
+        folder.join(".vscode").join("settings.json"),
+        folder_settings,
+    )
+    .expect("the file of the settings is written");
     (directory, file)
 }
 
@@ -542,8 +547,7 @@ fn git_project(name: &str) -> Option<(PathBuf, PathBuf)> {
     let file = directory.join("notes.txt");
     fs::write(&file, "the first line\n").expect("the file is written");
     git::run(&directory, &["init", "--quiet"]).expect("the repository is made");
-    git::run(&directory, &["config", "user.email", "check@example.com"])
-        .expect("the email is set");
+    git::run(&directory, &["config", "user.email", "check@example.com"]).expect("the email is set");
     git::run(&directory, &["config", "user.name", "check"]).expect("the name is set");
     git::run(&directory, &["add", "notes.txt"]).expect("the file is added");
     git::run(&directory, &["commit", "-m", "the first one"]).expect("the commit is made");
@@ -559,8 +563,7 @@ fn git_project_with_two_changes(name: &str) -> Option<(PathBuf, PathBuf)> {
     let (directory, file) = git_project(name)?;
     fs::write(&file, "one\ntwo\nthree\nfour\n").expect("the file is written");
     git::run(&directory, &["add", "notes.txt"]).expect("the file is added");
-    git::run(&directory, &["commit", "-m", "the second one"])
-        .expect("the commit is made");
+    git::run(&directory, &["commit", "-m", "the second one"]).expect("the commit is made");
     fs::write(&file, "ONE\ntwo\nTHREE\nfour\n").expect("the file is changed");
     Some((directory, file))
 }
@@ -586,9 +589,10 @@ fn git_project_with_two_branches(name: &str) -> Option<(PathBuf, PathBuf)> {
 
 /// The place of the branch that is called `other` in the panel.
 fn the_place_of_the_branch(panel: &GitPanel, name: &str) -> Option<usize> {
-    panel.branch_items.iter().position(|item| {
-        matches!(item, git::BranchItem::Branch(branch) if branch.name == name)
-    })
+    panel
+        .branch_items
+        .iter()
+        .position(|item| matches!(item, git::BranchItem::Branch(branch) if branch.name == name))
 }
 
 /// The text that is in the box that asks for the message of a commit.
@@ -601,7 +605,7 @@ fn the_message_in_the_box(app: &NativeApplication) -> String {
 }
 
 /// The tasks of a project, as they are written in the file of the tasks.
-    const THE_TASKS: &str = r#"{
+const THE_TASKS: &str = r#"{
       "version": "2.0.0",
       "tasks": [
         {
@@ -678,22 +682,28 @@ fn git_project_with_a_remote(name: &str) -> Option<(PathBuf, PathBuf)> {
 fn app_in_development_mode(name: &str) -> (NativeApplication, PathBuf) {
     let directory = scratch_dir(name);
     let log = directory.join("editor.log");
-    let app = NativeApplication::in_development_mode(None, log.clone())
-        .expect("the application starts");
+    let app =
+        NativeApplication::in_development_mode(None, log.clone()).expect("the application starts");
     (app, log)
 }
 
 /// Opens the page of the keys, with the command that is named picked.
 fn the_page_of_the_keys(app: &mut NativeApplication, title: &str) {
     app.open_shortcuts();
-    let index = app.settings_state.shortcuts_page
+    let index = app
+        .settings_state
+        .shortcuts_page
         .as_ref()
         .expect("the page is open")
         .rows()
         .iter()
         .position(|row| row.title.contains(title))
         .expect("the command is listed");
-    let page = app.settings_state.shortcuts_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .shortcuts_page
+        .as_mut()
+        .expect("the page is open");
     for _ in 0..index {
         page.move_selection(1);
     }
@@ -735,7 +745,7 @@ fn a_project_with_an_extension(name: &str) -> (PathBuf, PathBuf) {
     fs::create_dir_all(&extension).expect("the folder is made");
     fs::write(
         extension.join("extension.json"),
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                  "engines": { "codeweaver": ">=0.10.0" } }"#,
     )
     .expect("the manifest is written");
@@ -746,10 +756,7 @@ fn a_project_with_an_extension(name: &str) -> (PathBuf, PathBuf) {
 ///
 /// The extension has a program when `with_main` is asked for: an
 /// extension without a program has commands that cannot run.
-fn a_project_with_an_extension_that_has_commands(
-    name: &str,
-    with_main: bool,
-) -> PathBuf {
+fn a_project_with_an_extension_that_has_commands(name: &str, with_main: bool) -> PathBuf {
     let directory = scratch_dir(name);
     let extension = extensions::project_folder(&directory).join("one");
     fs::create_dir_all(&extension).expect("the folder is made");
@@ -810,7 +817,7 @@ fn an_extension_to_install(key: &str) -> PathBuf {
     fs::create_dir_all(&folder).expect("the folder is made");
     fs::write(
         folder.join("extension.json"),
-            r#"{ "name": "my-tool", "displayName": "My Tool", "version": "1.0.0",
+        r#"{ "name": "my-tool", "displayName": "My Tool", "version": "1.0.0",
                  "engines": { "codeweaver": ">=0.10.0" }, "main": "./main.js",
                  "contributes": { "commands": [
                     { "command": "my-tool.go", "title": "跑 My Tool" }
@@ -876,7 +883,7 @@ fn a_package_to_install(key: &str) -> PathBuf {
     for (name, content) in [
         (
             "my-tool/extension.json",
-                r#"{ "name": "my-tool", "displayName": "My Tool", "version": "1.0.0",
+            r#"{ "name": "my-tool", "displayName": "My Tool", "version": "1.0.0",
                      "engines": { "codeweaver": ">=0.10.0" }, "main": "./main.js",
                      "contributes": { "commands": [
                         { "command": "my-tool.go", "title": "跑 My Tool" }
@@ -886,11 +893,8 @@ fn a_package_to_install(key: &str) -> PathBuf {
     ] {
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
-        writer
-            .start_file(name, options)
-            .expect("the entry starts");
-        std::io::Write::write_all(&mut writer, content.as_bytes())
-            .expect("the entry is written");
+        writer.start_file(name, options).expect("the entry starts");
+        std::io::Write::write_all(&mut writer, content.as_bytes()).expect("the entry is written");
     }
     let bytes = writer
         .finish()
@@ -914,7 +918,11 @@ fn the_fake_host() -> Option<PathBuf> {
     };
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
-        .join(if cfg!(debug_assertions) { "debug" } else { "release" })
+        .join(if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        })
         .join(name);
     if path.is_file() {
         Some(path)
@@ -1020,7 +1028,7 @@ fn a_project_with_an_extension_that_has_a_button(name: &str) -> PathBuf {
     fs::create_dir_all(&extension).expect("the folder is made");
     fs::write(
         extension.join("extension.json"),
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                  "engines": { "codeweaver": ">=0.10.0" }, "main": "./main.js",
                  "contributes": {
                     "commands": [ { "command": "one.go", "title": "跑 One" } ],
@@ -1082,10 +1090,7 @@ fn an_agent_that_is_not_local() -> mobius_inference::Router {
 }
 
 /// The file the cache of a project is written to.
-fn the_cache_of(
-    settings: &std::path::Path,
-    roots: &[std::path::PathBuf],
-) -> std::path::PathBuf {
+fn the_cache_of(settings: &std::path::Path, roots: &[std::path::PathBuf]) -> std::path::PathBuf {
     mobius_workspace::cache::the_folder_of(settings, roots)
         .expect("the project has a cache")
         .join(mobius_workspace::semantic::THE_FILE)

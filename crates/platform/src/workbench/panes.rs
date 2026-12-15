@@ -92,9 +92,11 @@ impl Shape {
     pub fn has_stacked(&self) -> bool {
         match self {
             Shape::Leaf => false,
-            Shape::Split { axis, first, second } => {
-                *axis == Axis::Stacked || first.has_stacked() || second.has_stacked()
-            }
+            Shape::Split {
+                axis,
+                first,
+                second,
+            } => *axis == Axis::Stacked || first.has_stacked() || second.has_stacked(),
         }
     }
 
@@ -131,11 +133,13 @@ impl Shape {
                         second: second.clone(),
                     })
                 } else {
-                    second.split_at(leaf - count, axis).map(|new_second| Shape::Split {
-                        axis: *own,
-                        first: first.clone(),
-                        second: Box::new(new_second),
-                    })
+                    second
+                        .split_at(leaf - count, axis)
+                        .map(|new_second| Shape::Split {
+                            axis: *own,
+                            first: first.clone(),
+                            second: Box::new(new_second),
+                        })
                 }
             }
         }
@@ -181,7 +185,7 @@ impl Shape {
             }
         }
     }
-/// The shape without the columns that are not kept.
+    /// The shape without the columns that are not kept.
     ///
     /// A window whose column shows nothing cannot be put back — there is no
     /// file to open — so that column is left out. The place it had is given
@@ -203,7 +207,11 @@ impl Shape {
                 *index += 1;
                 kept.then_some(Shape::Leaf)
             }
-            Shape::Split { axis, first, second } => {
+            Shape::Split {
+                axis,
+                first,
+                second,
+            } => {
                 let first = first.prune(keep, index);
                 let second = second.prune(keep, index);
                 match (first, second) {
@@ -341,9 +349,14 @@ mod tests {
         let shape = Shape::of_leaves(2)
             .split_at(1, Axis::Stacked)
             .expect("it is divided");
-        let pruned = shape.pruned(&[false, true, true]).expect("something is left");
+        let pruned = shape
+            .pruned(&[false, true, true])
+            .expect("something is left");
         assert_eq!(pruned.leaves(), 2);
-        assert!(pruned.has_stacked(), "the column under it is still under it");
+        assert!(
+            pruned.has_stacked(),
+            "the column under it is still under it"
+        );
     }
 
     #[test]
@@ -351,7 +364,9 @@ mod tests {
         let shape = Shape::of_leaves(2)
             .split_at(1, Axis::Stacked)
             .expect("it is divided");
-        let pruned = shape.pruned(&[true, false, true]).expect("something is left");
+        let pruned = shape
+            .pruned(&[true, false, true])
+            .expect("something is left");
         assert_eq!(pruned.leaves(), 2);
         assert!(!pruned.has_stacked(), "the window is a row again");
     }

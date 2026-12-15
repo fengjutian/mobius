@@ -69,9 +69,7 @@ pub fn parse(text: &str) -> Changes {
     let value: Value = match serde_json::from_str(text) {
         Ok(value) => value,
         Err(error) => {
-            changes
-                .errors
-                .push(format!("键位文件读不出来：{error}"));
+            changes.errors.push(format!("键位文件读不出来：{error}"));
             return changes;
         }
     };
@@ -132,7 +130,12 @@ pub fn user_path() -> Option<PathBuf> {
     if let Some(base) = std::env::var_os("XDG_CONFIG_HOME") {
         return Some(PathBuf::from(base).join("CodeWeaver").join(FILE_NAME));
     }
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config").join("CodeWeaver").join(FILE_NAME))
+    std::env::var_os("HOME").map(|home| {
+        PathBuf::from(home)
+            .join(".config")
+            .join("CodeWeaver")
+            .join(FILE_NAME)
+    })
 }
 
 /// Reads one file, naming the file in what it says about a mistake.
@@ -339,22 +342,38 @@ mod tests {
         let changes = parse(r#"[{ "command": "editor.format" }, { "key": "f2" }]"#);
         assert_eq!(changes.bindings.len(), 0);
         assert_eq!(changes.errors.len(), 2);
-        assert!(changes.errors[0].contains("第 1 条"), "got {:?}", changes.errors);
-        assert!(changes.errors[1].contains("第 2 条"), "got {:?}", changes.errors);
+        assert!(
+            changes.errors[0].contains("第 1 条"),
+            "got {:?}",
+            changes.errors
+        );
+        assert!(
+            changes.errors[1].contains("第 2 条"),
+            "got {:?}",
+            changes.errors
+        );
     }
 
     #[test]
     fn a_file_that_is_not_a_list_says_what_it_should_be() {
         let changes = parse(r#"{ "key": "f2" }"#);
         assert!(changes.bindings.is_empty());
-        assert!(changes.errors[0].contains("列表"), "got {:?}", changes.errors);
+        assert!(
+            changes.errors[0].contains("列表"),
+            "got {:?}",
+            changes.errors
+        );
     }
 
     #[test]
     fn a_file_that_is_not_json_says_so_and_nothing_more() {
         let changes = parse("this is not json");
         assert!(changes.bindings.is_empty());
-        assert!(changes.errors[0].contains("读不出来"), "got {:?}", changes.errors);
+        assert!(
+            changes.errors[0].contains("读不出来"),
+            "got {:?}",
+            changes.errors
+        );
     }
 
     #[test]
@@ -466,7 +485,11 @@ mod tests {
         let changes =
             parse(r#"[{ "key": "f2", "command": "editor.rename", "when": "editorTextFocus &&" }]"#);
         assert_eq!(changes.errors.len(), 1, "got {:?}", changes.errors);
-        assert!(changes.errors[0].contains("第 1 条"), "got {:?}", changes.errors);
+        assert!(
+            changes.errors[0].contains("第 1 条"),
+            "got {:?}",
+            changes.errors
+        );
         assert!(changes.errors[0].contains("&&"), "got {:?}", changes.errors);
         // The binding is still good: only its condition could not be read.
         assert_eq!(changes.bindings.len(), 1);

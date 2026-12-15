@@ -14,8 +14,8 @@
 //! again.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 
 use mobius_render::{FrameScene, Rect, Size, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
@@ -583,7 +583,9 @@ pub fn draw_panel(
         viewport,
     );
     let text = panel.field().text();
-    let before = text.get(..panel.field().caret().min(text.len())).unwrap_or("");
+    let before = text
+        .get(..panel.field().caret().min(text.len()))
+        .unwrap_or("");
     let width_before = measurer.measure(before, 14.0).width;
     scene.push_overlay_text(
         text.to_owned(),
@@ -750,7 +752,11 @@ mod tests {
     fn the_symbols_of_the_project_are_in_the_panel() {
         let mut panel = panel_of("symbol-panel-found");
         wait(&mut panel);
-        let names: Vec<&str> = panel.shown().iter().map(|entry| entry.name.as_str()).collect();
+        let names: Vec<&str> = panel
+            .shown()
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
         assert!(names.contains(&"hello"), "{names:?}");
         assert!(names.contains(&"goodbye"), "{names:?}");
     }
@@ -760,7 +766,11 @@ mod tests {
         let mut panel = panel_of("symbol-panel-filter");
         wait(&mut panel);
         panel.handle_key(&character("g"), None, false);
-        let names: Vec<&str> = panel.shown().iter().map(|entry| entry.name.as_str()).collect();
+        let names: Vec<&str> = panel
+            .shown()
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
         assert_eq!(names, vec!["goodbye"]);
     }
 
@@ -788,8 +798,16 @@ mod tests {
             !panel.set_symbols(vec![symbol_of_the_server("alpha")]),
             "the list did not change"
         );
-        let names: Vec<&str> = panel.shown().iter().map(|entry| entry.name.as_str()).collect();
-        assert_eq!(names, vec!["goodbye"], "the symbol that matches is still there");
+        let names: Vec<&str> = panel
+            .shown()
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["goodbye"],
+            "the symbol that matches is still there"
+        );
         assert!(
             panel.status().contains("找到 1 个"),
             "the status says what the list holds, got {}",
@@ -807,7 +825,11 @@ mod tests {
             panel.set_symbols(vec![symbol_of_the_server("goodbye_again")]),
             "the list changed"
         );
-        let names: Vec<&str> = panel.shown().iter().map(|entry| entry.name.as_str()).collect();
+        let names: Vec<&str> = panel
+            .shown()
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
         assert_eq!(names, vec!["goodbye_again"]);
     }
 

@@ -63,7 +63,9 @@ impl NativeApplication {
     /// Returns whether the click was on a frame: a click that was not is
     /// none of the panel's business.
     pub(crate) fn press_the_debug_panel(&mut self, cursor: Point, size: Size) -> bool {
-        if self.visible_bottom_tab() != Some(BottomTab::DebugConsole) || self.debug_state.console.is_some() {
+        if self.visible_bottom_tab() != Some(BottomTab::DebugConsole)
+            || self.debug_state.console.is_some()
+        {
             // The panel of the task is drawn over the panel of the
             // debugger: the click is not on a frame.
             return false;
@@ -141,7 +143,8 @@ impl NativeApplication {
     /// The breakpoints of a file, as they are drawn in its margin.
     pub(crate) fn breakpoint_marks_of(&self, uri: &str) -> Vec<BreakpointMark> {
         let conditions = self.debug_state.breakpoints.conditions_of(uri);
-        self.debug_state.breakpoints
+        self.debug_state
+            .breakpoints
             .lines_of(uri)
             .into_iter()
             .map(|line| BreakpointMark {
@@ -338,7 +341,11 @@ impl NativeApplication {
     /// that asks for an expression to watch. Each of them takes every key
     /// while it is open: a word that is typed into the document behind a
     /// box is not a word for the box.
-    pub(crate) fn handle_debug_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_debug_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         if self.debug_state.function_box.is_some() {
             return self.handle_the_function_box_key(key, text);
         }
@@ -379,7 +386,11 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the box that asks for an expression to watch.
-    pub(crate) fn handle_the_watch_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_the_watch_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut box_) = self.debug_state.watch_box.take() else {
             return false;
         };
@@ -529,7 +540,11 @@ impl NativeApplication {
     ///
     /// While the console is open it takes every key: a letter that is typed
     /// into it is not a letter of the document behind it.
-    pub(crate) fn handle_console_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_console_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         if !self.console_receives_input() {
             return false;
         }
@@ -609,7 +624,11 @@ impl NativeApplication {
             return;
         };
         let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
-        let line = self.panes[front_tab(&self.groups)].editor.buffer().line_of_offset(caret) + 1;
+        let line = self.panes[front_tab(&self.groups)]
+            .editor
+            .buffer()
+            .line_of_offset(caret)
+            + 1;
         if self.debug_state.breakpoints.toggle(&uri, line as u32) {
             // The place of the breakpoint is remembered, so that it follows
             // the text when the file changes above it.
@@ -658,8 +677,12 @@ impl NativeApplication {
         // by writing it again, not by writing it from nothing.
         let there = match question {
             BreakpointQuestion::Condition => self.debug_state.breakpoints.condition_of(&uri, line),
-            BreakpointQuestion::HitCondition => self.debug_state.breakpoints.hit_condition_of(&uri, line),
-            BreakpointQuestion::LogMessage => self.debug_state.breakpoints.log_message_of(&uri, line),
+            BreakpointQuestion::HitCondition => {
+                self.debug_state.breakpoints.hit_condition_of(&uri, line)
+            }
+            BreakpointQuestion::LogMessage => {
+                self.debug_state.breakpoints.log_message_of(&uri, line)
+            }
         };
         if let Some(text) = there {
             box_.set_text(text);
@@ -751,25 +774,35 @@ impl NativeApplication {
                     self.debug_state.breakpoints.set_condition(&uri, line, None);
                     self.status = Some(format!("第 {line} 行的条件去掉了，每次都停"));
                 } else {
-                    self.debug_state.breakpoints.set_condition(&uri, line, Some(answer));
+                    self.debug_state
+                        .breakpoints
+                        .set_condition(&uri, line, Some(answer));
                     self.status = Some(format!("第 {line} 行的条件：{answer}"));
                 }
             }
             BreakpointQuestion::HitCondition => {
                 if answer.is_empty() {
-                    self.debug_state.breakpoints.set_hit_condition(&uri, line, None);
+                    self.debug_state
+                        .breakpoints
+                        .set_hit_condition(&uri, line, None);
                     self.status = Some(format!("第 {line} 行每次都停了"));
                 } else {
-                    self.debug_state.breakpoints.set_hit_condition(&uri, line, Some(answer));
+                    self.debug_state
+                        .breakpoints
+                        .set_hit_condition(&uri, line, Some(answer));
                     self.status = Some(format!("第 {line} 行第 {answer} 次命中才停"));
                 }
             }
             BreakpointQuestion::LogMessage => {
                 if answer.is_empty() {
-                    self.debug_state.breakpoints.set_log_message(&uri, line, None);
+                    self.debug_state
+                        .breakpoints
+                        .set_log_message(&uri, line, None);
                     self.status = Some(format!("第 {line} 行不再记日志，每次都停"));
                 } else {
-                    self.debug_state.breakpoints.set_log_message(&uri, line, Some(answer));
+                    self.debug_state
+                        .breakpoints
+                        .set_log_message(&uri, line, Some(answer));
                     self.status = Some(format!("第 {line} 行记日志：{answer}"));
                 }
             }
@@ -973,7 +1006,8 @@ impl NativeApplication {
             ));
         }
         // No launch.json: the file that is open, started in its own folder.
-        let mut request = mobius_dap::protocol::LaunchRequest::new(debug::path_for_the_adapter(&path));
+        let mut request =
+            mobius_dap::protocol::LaunchRequest::new(debug::path_for_the_adapter(&path));
         if let Some(folder) = path.parent() {
             request.cwd = Some(debug::path_for_the_adapter(folder));
         }
@@ -1153,7 +1187,9 @@ impl NativeApplication {
                 .collect();
             for (path, line, count) in counts {
                 let uri = mobius_lsp::protocol::file_uri(std::path::Path::new(&path));
-                self.debug_state.breakpoints.set_hit_count(&uri, line, count);
+                self.debug_state
+                    .breakpoints
+                    .set_hit_count(&uri, line, count);
             }
             (changed, debug.drain_completions())
         };
@@ -1175,7 +1211,9 @@ impl NativeApplication {
         for answer in answers {
             match answer {
                 Ok(names) => {
-                    let current = self.debug_state.console
+                    let current = self
+                        .debug_state
+                        .console
                         .as_ref()
                         .map(|console| console.input().field().text().to_owned());
                     if current.as_deref() == asked.as_deref() {
@@ -1186,7 +1224,9 @@ impl NativeApplication {
                     }
                     // The text is another one now: the names that were asked
                     // for are of no use, and the new text is asked about.
-                    let again = self.debug_state.console
+                    let again = self
+                        .debug_state
+                        .console
                         .as_ref()
                         .and_then(|console| console.what_to_ask());
                     match again {

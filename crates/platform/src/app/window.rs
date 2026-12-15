@@ -15,7 +15,11 @@ impl NativeApplication {
         window: &Window,
         invalidation: app_invalidation::Invalidation,
     ) {
-        if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == window.id()) {
+        if let Some(entry) = self
+            .windows
+            .iter_mut()
+            .find(|entry| entry.id == window.id())
+        {
             entry.invalidation.request(invalidation);
         }
         window.request_redraw();
@@ -209,7 +213,10 @@ impl NativeApplication {
                 self.gpu_gate = gpu_gate::GpuGate::of(renderer.scheduler());
                 self.inline.set_gate(self.gpu_gate.clone());
                 self.renderer = Some(renderer);
-                if let Some(entry) = self.front_window.and_then(|index| self.windows.get_mut(index)) {
+                if let Some(entry) = self
+                    .front_window
+                    .and_then(|index| self.windows.get_mut(index))
+                {
                     entry.title_bar_logo = None;
                 }
                 self.status = Some(if reason.is_empty() {
@@ -240,7 +247,9 @@ impl NativeApplication {
     /// Asks every window to be drawn again.
     pub(crate) fn ask_the_windows_to_be_drawn(&mut self) {
         for entry in &mut self.windows {
-            entry.invalidation.request(app_invalidation::Invalidation::Paint);
+            entry
+                .invalidation
+                .request(app_invalidation::Invalidation::Paint);
             if let Some(handle) = entry.handle.as_ref() {
                 handle.request_redraw();
             }
@@ -285,7 +294,11 @@ impl NativeApplication {
             .with_title(WINDOW_TITLE)
             .with_window_icon(icon)
             .with_inner_size(LogicalSize::new(1280.0, 800.0))
-            .with_fullscreen(self.layout_state.fullscreen.then_some(Fullscreen::Borderless(None)))
+            .with_fullscreen(
+                self.layout_state
+                    .fullscreen
+                    .then_some(Fullscreen::Borderless(None)),
+            )
             .with_min_inner_size(LogicalSize::new(640.0, 480.0))
             // The window is made out of sight and is shown when it has a
             // picture. The GPU takes a moment to start, and a window that is

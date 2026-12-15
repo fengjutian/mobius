@@ -250,7 +250,10 @@ impl Groups {
 
     /// The tabs of a column.
     pub fn tabs_of(&self, column: usize) -> &[usize] {
-        self.leaves.get(column).map(|group| group.tabs()).unwrap_or(&[])
+        self.leaves
+            .get(column)
+            .map(|group| group.tabs())
+            .unwrap_or(&[])
     }
 
     /// Which column shows the tab with that place.
@@ -344,13 +347,16 @@ impl Groups {
     }
 
     pub fn move_tab(&mut self, tab: usize, destination: usize, before: Option<usize>) -> bool {
-        let Some(source) = self.column_of(tab) else { return false; };
+        let Some(source) = self.column_of(tab) else {
+            return false;
+        };
         if destination >= self.leaves.len() || before == Some(tab) {
             return false;
         }
         self.leaves[source].take(tab);
         let group = &mut self.leaves[destination];
-        let position = before.and_then(|other| group.tabs.iter().position(|held| *held == other))
+        let position = before
+            .and_then(|other| group.tabs.iter().position(|held| *held == other))
             .unwrap_or(group.tabs.len());
         group.tabs.insert(position, tab);
         group.front = position;

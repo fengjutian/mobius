@@ -222,7 +222,10 @@ pub fn read(path: &Path) -> (Tasks, Vec<String>) {
 
 /// The task that one entry of the file holds.
 fn the_definition_of(task: &Value) -> Result<TaskDefinition, String> {
-    let Some(label) = task["label"].as_str().map(str::trim).filter(|label| !label.is_empty())
+    let Some(label) = task["label"]
+        .as_str()
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
     else {
         return Err("没有名字".to_owned());
     };
@@ -429,7 +432,9 @@ impl Variables {
         variables.put("workspaceFolder", &root.to_string_lossy());
         if let Some(name) = root.file_name().and_then(|name| name.to_str()) {
             variables.put("workspaceFolderBasename", name);
-            variables.folders.insert(name.to_owned(), root.to_path_buf());
+            variables
+                .folders
+                .insert(name.to_owned(), root.to_path_buf());
         }
         if let Some(file) = file {
             variables.put("file", &file.to_string_lossy());
@@ -598,7 +603,10 @@ mod tests {
         assert_eq!(task.cwd.as_deref(), Some("${workspaceFolder}"));
         assert_eq!(task.group, Some(TaskGroup::Build { is_default: true }));
         assert_eq!(task.depends_on, vec!["deps".to_owned()]);
-        assert_eq!(task.problem_matchers, vec![MatcherSpec::Named("$rustc".to_owned())]);
+        assert_eq!(
+            task.problem_matchers,
+            vec![MatcherSpec::Named("$rustc".to_owned())]
+        );
         assert!(task.is_background, "a task stays alive by default");
     }
 
@@ -614,7 +622,10 @@ mod tests {
         let (tasks, errors) =
             parse(r#"{ "tasks": [{ "label": "x", "command": "x", "group": "test" }] }"#);
         assert!(errors.is_empty(), "got {errors:?}");
-        assert_eq!(tasks.tasks[0].group, Some(TaskGroup::Test { is_default: false }));
+        assert_eq!(
+            tasks.tasks[0].group,
+            Some(TaskGroup::Test { is_default: false })
+        );
     }
 
     #[test]
@@ -635,9 +646,8 @@ mod tests {
 
     #[test]
     fn a_task_without_a_name_is_named_and_the_rest_is_read() {
-        let (tasks, errors) = parse(
-            r#"{ "tasks": [ { "command": "x" }, { "label": "good", "command": "y" } ] }"#,
-        );
+        let (tasks, errors) =
+            parse(r#"{ "tasks": [ { "command": "x" }, { "label": "good", "command": "y" } ] }"#);
         assert_eq!(errors.len(), 1, "got {errors:?}");
         assert!(errors[0].contains("没有名字"), "got {:?}", errors);
         assert_eq!(tasks.tasks.len(), 1);
@@ -646,9 +656,8 @@ mod tests {
 
     #[test]
     fn a_task_without_a_command_is_named_and_the_rest_is_read() {
-        let (tasks, errors) = parse(
-            r#"{ "tasks": [ { "label": "x" }, { "label": "good", "command": "y" } ] }"#,
-        );
+        let (tasks, errors) =
+            parse(r#"{ "tasks": [ { "label": "x" }, { "label": "good", "command": "y" } ] }"#);
         assert_eq!(errors.len(), 1, "got {errors:?}");
         assert!(errors[0].contains("没有命令"), "got {:?}", errors);
         assert_eq!(tasks.tasks.len(), 1);
@@ -710,9 +719,8 @@ mod tests {
 
     #[test]
     fn a_dependency_that_is_not_there_is_named() {
-        let (tasks, _) = parse(
-            r#"{ "tasks": [{ "label": "build", "command": "b", "dependsOn": ["gone"] }] }"#,
-        );
+        let (tasks, _) =
+            parse(r#"{ "tasks": [{ "label": "build", "command": "b", "dependsOn": ["gone"] }] }"#);
         let (_, errors) = the_order_of_the_dependencies(&tasks.tasks, "build");
         assert_eq!(errors.len(), 1, "got {errors:?}");
         assert!(errors[0].contains("gone"), "got {:?}", errors);
@@ -720,9 +728,8 @@ mod tests {
 
     #[test]
     fn a_task_that_depends_on_itself_is_named() {
-        let (tasks, _) = parse(
-            r#"{ "tasks": [{ "label": "build", "command": "b", "dependsOn": ["build"] }] }"#,
-        );
+        let (tasks, _) =
+            parse(r#"{ "tasks": [{ "label": "build", "command": "b", "dependsOn": ["build"] }] }"#);
         let (_, errors) = the_order_of_the_dependencies(&tasks.tasks, "build");
         assert_eq!(errors.len(), 1, "got {errors:?}");
         assert!(errors[0].contains("它自己"), "got {:?}", errors);

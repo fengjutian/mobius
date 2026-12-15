@@ -215,13 +215,26 @@ impl Destination {
     /// kept in the editor until it is closed.
     pub fn for_user() -> Option<Destination> {
         if let Some(base) = std::env::var_os("APPDATA") {
-            return Some(Destination::new(PathBuf::from(base).join("CodeWeaver").join("telemetry.jsonl")));
+            return Some(Destination::new(
+                PathBuf::from(base)
+                    .join("CodeWeaver")
+                    .join("telemetry.jsonl"),
+            ));
         }
         if let Some(base) = std::env::var_os("XDG_CONFIG_HOME") {
-            return Some(Destination::new(PathBuf::from(base).join("CodeWeaver").join("telemetry.jsonl")));
+            return Some(Destination::new(
+                PathBuf::from(base)
+                    .join("CodeWeaver")
+                    .join("telemetry.jsonl"),
+            ));
         }
         std::env::var_os("HOME").map(|home| {
-            Destination::new(PathBuf::from(home).join(".config").join("CodeWeaver").join("telemetry.jsonl"))
+            Destination::new(
+                PathBuf::from(home)
+                    .join(".config")
+                    .join("CodeWeaver")
+                    .join("telemetry.jsonl"),
+            )
         })
     }
 }

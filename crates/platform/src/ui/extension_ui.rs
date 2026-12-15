@@ -775,7 +775,10 @@ pub(crate) mod market_box {
                 an_item_in("two", &["programming"]),
                 an_item_in("three", &["other"]),
             ]);
-            assert_eq!(box_.categories(), vec!["programming", "formatters", "other"]);
+            assert_eq!(
+                box_.categories(),
+                vec!["programming", "formatters", "other"]
+            );
         }
 
         #[test]

@@ -28,10 +28,20 @@ fn is_a_quote(character: char) -> bool {
 /// document on every keystroke, which is what large files cannot afford.
 pub fn enter(editor: &mut Editor) -> Result<String, ApplyError> {
     let line = editor.line_prefix_at_caret();
-    let indent: String = line.chars().take_while(|character| character.is_whitespace()).collect();
-    let opener = line.trim_end().chars().last().filter(|character| matches!(character, '{' | '[' | '('));
+    let indent: String = line
+        .chars()
+        .take_while(|character| character.is_whitespace())
+        .collect();
+    let opener = line
+        .trim_end()
+        .chars()
+        .last()
+        .filter(|character| matches!(character, '{' | '[' | '('));
     let closer = editor.char_after_caret();
-    let matching = matches!((opener, closer), (Some('{'), Some('}')) | (Some('['), Some(']')) | (Some('('), Some(')')));
+    let matching = matches!(
+        (opener, closer),
+        (Some('{'), Some('}')) | (Some('['), Some(']')) | (Some('('), Some(')'))
+    );
     let extra = if opener.is_some() { "    " } else { "" };
     let inserted = if matching {
         format!("\n{indent}{extra}\n{indent}")
@@ -40,7 +50,9 @@ pub fn enter(editor: &mut Editor) -> Result<String, ApplyError> {
     };
     editor.insert(&inserted)?;
     if matching {
-        for _ in 0..indent.chars().count() + 1 { editor.move_left(); }
+        for _ in 0..indent.chars().count() + 1 {
+            editor.move_left();
+        }
     }
     Ok(inserted)
 }
@@ -126,19 +138,26 @@ pub fn type_pair(editor: &mut Editor, text: &str) -> Option<Result<String, Apply
         return None;
     }
     let character = text.chars().next()?;
-    if text.chars().count() != 1 { return None; }
+    if text.chars().count() != 1 {
+        return None;
+    }
     let after = editor.char_after_caret();
     if matches!(character, ')' | ']' | '}') && after == Some(character) {
         editor.move_right();
         return Some(Ok(String::new()));
     }
     let close = match character {
-        '(' => ')', '[' => ']', '{' => '}',
+        '(' => ')',
+        '[' => ']',
+        '{' => '}',
         '"' | '\'' | '`' => character,
         _ => return None,
     };
     if matches!(character, '"' | '\'' | '`') {
-        if editor.char_before_caret().is_some_and(|previous| previous.is_alphanumeric() || previous == '_') {
+        if editor
+            .char_before_caret()
+            .is_some_and(|previous| previous.is_alphanumeric() || previous == '_')
+        {
             return None;
         }
         if after == Some(character) {
@@ -160,7 +179,9 @@ mod tests {
     #[test]
     fn enter_keeps_the_current_indentation() {
         let mut editor = Editor::new("    value".to_owned());
-        for _ in 0..9 { editor.move_right(); }
+        for _ in 0..9 {
+            editor.move_right();
+        }
         let inserted = enter(&mut editor).unwrap();
         assert_eq!(inserted, "\n    ");
         assert_eq!(editor.text(), "    value\n    ");
@@ -203,7 +224,9 @@ mod tests {
     #[test]
     fn a_quote_inside_a_word_is_not_paired() {
         let mut editor = Editor::new("can".to_owned());
-        for _ in 0..3 { editor.move_right(); }
+        for _ in 0..3 {
+            editor.move_right();
+        }
         assert!(type_pair(&mut editor, "'").is_none());
     }
 
@@ -220,7 +243,9 @@ mod tests {
     #[test]
     fn a_pair_before_wide_characters_keeps_the_offsets() {
         let mut editor = Editor::new("中 文".to_owned());
-        for _ in 0..2 { editor.move_right(); }
+        for _ in 0..2 {
+            editor.move_right();
+        }
         type_pair(&mut editor, "\"").unwrap().unwrap();
         assert_eq!(editor.text(), "中 \"\"文");
         assert_eq!(editor.caret().0, 5);

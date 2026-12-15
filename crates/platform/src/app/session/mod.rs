@@ -22,42 +22,47 @@ impl ExplorerLoader {
         let worker_pending = Arc::clone(&pending);
         let (wake, requests) = mpsc::sync_channel(1);
         let worker_wake_ui = wake_ui.clone();
-        std::thread::Builder::new().name("mobius-file-open".into()).spawn(move || {
-            while requests.recv().is_ok() {
-                let request = worker_pending.lock().expect("explorer load slot").take();
-                let Some(request) = request else { continue };
-                let started = std::time::Instant::now();
-                let superseded = || worker_pending.lock().expect("explorer load slot").is_some();
-                let opened = request.workspace.open_cancellable(&request.path, superseded);
-                tracing::debug!(
-                    target: "mobius_perf",
-                    read_us = started.elapsed().as_micros() as u64,
-                    "background document read"
-                );
-                if superseded() {
-                    continue;
-                }
-                let (opened, branch) = match opened {
-                    Ok(Some(document)) => {
-                        let editor = Editor::new(document.saved_text());
-                        if superseded() {
-                            continue;
-                        }
-                        let branch = git::repository_root(&request.path)
-                            .and_then(|root| git::current_branch(&root).ok())
-                            .filter(|name| !name.is_empty());
-                        (Ok((document, Some(editor))), branch)
+        std::thread::Builder::new()
+            .name("mobius-file-open".into())
+            .spawn(move || {
+                while requests.recv().is_ok() {
+                    let request = worker_pending.lock().expect("explorer load slot").take();
+                    let Some(request) = request else { continue };
+                    let started = std::time::Instant::now();
+                    let superseded =
+                        || worker_pending.lock().expect("explorer load slot").is_some();
+                    let opened = request
+                        .workspace
+                        .open_cancellable(&request.path, superseded);
+                    tracing::debug!(
+                        target: "mobius_perf",
+                        read_us = started.elapsed().as_micros() as u64,
+                        "background document read"
+                    );
+                    if superseded() {
+                        continue;
                     }
-                    Ok(None) => continue,
-                    Err(error) => (Err(error), None),
-                };
-                if request.result.send((opened, branch)).is_ok()
-                    && let Some(wake_ui) = worker_wake_ui.as_ref()
-                {
-                    let _ = wake_ui.send_event(AppEvent::BackgroundReady);
+                    let (opened, branch) = match opened {
+                        Ok(Some(document)) => {
+                            let editor = Editor::new(document.saved_text());
+                            if superseded() {
+                                continue;
+                            }
+                            let branch = git::repository_root(&request.path)
+                                .and_then(|root| git::current_branch(&root).ok())
+                                .filter(|name| !name.is_empty());
+                            (Ok((document, Some(editor))), branch)
+                        }
+                        Ok(None) => continue,
+                        Err(error) => (Err(error), None),
+                    };
+                    if request.result.send((opened, branch)).is_ok()
+                        && let Some(wake_ui) = worker_wake_ui.as_ref()
+                    {
+                        let _ = wake_ui.send_event(AppEvent::BackgroundReady);
+                    }
                 }
-            }
-        })?;
+            })?;
         Ok(Self { pending, wake })
     }
 
@@ -92,7 +97,10 @@ fn explorer_loader_keeps_only_the_latest_queued_file() {
         path: PathBuf::from("last.log"),
         result: last,
     });
-    assert_eq!(first_result.try_recv().unwrap_err(), mpsc::TryRecvError::Disconnected);
+    assert_eq!(
+        first_result.try_recv().unwrap_err(),
+        mpsc::TryRecvError::Disconnected
+    );
     assert!(requests.try_recv().is_ok());
     assert_eq!(requests.try_recv(), Err(mpsc::TryRecvError::Empty));
     let pending = loader.pending.lock().unwrap().take().unwrap();
@@ -100,7 +108,9 @@ fn explorer_loader_keeps_only_the_latest_queued_file() {
 }
 
 fn is_supported_image(path: &Path) -> bool {
-    path.extension().and_then(|value| value.to_str()).is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
 }
 
 impl NativeApplication {
@@ -121,7 +131,9 @@ impl NativeApplication {
         if workspace_file::is_workspace_file(path) {
             return self.open_the_workspace(path);
         }
-        if is_supported_image(path) { return self.open_the_image(path, preview); }
+        if is_supported_image(path) {
+            return self.open_the_image(path, preview);
+        }
         self.open_the_text_of_the_file(path, preview)
     }
 
@@ -132,7 +144,12 @@ impl NativeApplication {
         };
         if workspace_file::is_workspace_file(path)
             || is_supported_image(path)
-            || self.tabs_state.tabs.tabs().iter().any(|tab| tab.path.as_deref() == Some(path))
+            || self
+                .tabs_state
+                .tabs
+                .tabs()
+                .iter()
+                .any(|tab| tab.path.as_deref() == Some(path))
         {
             self.open_file_with_preview(path, preview);
             return;
@@ -147,7 +164,13 @@ impl NativeApplication {
                 path: path.to_path_buf(),
                 result: send,
             });
-            self.explorer_open = Some((window.id(), self.panes[front_tab(&self.groups)].tab, path.to_path_buf(), preview, receive));
+            self.explorer_open = Some((
+                window.id(),
+                self.panes[front_tab(&self.groups)].tab,
+                path.to_path_buf(),
+                preview,
+                receive,
+            ));
         } else {
             self.open_file_with_preview(path, preview);
         }
@@ -157,8 +180,14 @@ impl NativeApplication {
         let Some((window, tab, path, preview, receive)) = self.explorer_open.take() else {
             return false;
         };
-        if self.window.as_ref().is_none_or(|current| current.id() != window)
-            || self.panes.get(front_tab(&self.groups)).is_none_or(|pane| pane.tab != tab)
+        if self
+            .window
+            .as_ref()
+            .is_none_or(|current| current.id() != window)
+            || self
+                .panes
+                .get(front_tab(&self.groups))
+                .is_none_or(|pane| pane.tab != tab)
         {
             return false;
         }
@@ -177,15 +206,26 @@ impl NativeApplication {
 
     fn open_the_image(&mut self, path: &Path, preview: bool) -> bool {
         let before = self.tabs_state.tabs.len();
-        let tab = self.tabs_state.tabs.open_image(path.to_path_buf(), shell::title_of(path));
-        let index = self.tabs_state.tabs.index_of(tab).expect("the image tab was just opened");
+        let tab = self
+            .tabs_state
+            .tabs
+            .open_image(path.to_path_buf(), shell::title_of(path));
+        let index = self
+            .tabs_state
+            .tabs
+            .index_of(tab)
+            .expect("the image tab was just opened");
         if self.tabs_state.tabs.len() == before {
-            if !preview { self.tabs_state.preview_tabs.remove(&tab); }
+            if !preview {
+                self.tabs_state.preview_tabs.remove(&tab);
+            }
             self.activate_tab(index);
             self.remember_the_file(path);
             return true;
         }
-        let decoded = std::fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| image::load_from_memory(&bytes).map_err(|error| error.to_string()));
+        let decoded = std::fs::read(path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| image::load_from_memory(&bytes).map_err(|error| error.to_string()));
         let picture = match decoded {
             Ok(picture) => picture.to_rgba8(),
             Err(error) => {
@@ -196,7 +236,11 @@ impl NativeApplication {
         };
         let (width, height) = picture.dimensions();
         let rgba = picture.into_raw();
-        let texture = match self.renderer.as_mut().map(|renderer| renderer.insert_image(width, height, &rgba)) {
+        let texture = match self
+            .renderer
+            .as_mut()
+            .map(|renderer| renderer.insert_image(width, height, &rgba))
+        {
             Some(Ok(texture)) => Some(texture),
             Some(Err(error)) => {
                 self.tabs_state.tabs.close(tab);
@@ -206,16 +250,35 @@ impl NativeApplication {
             None => None,
         };
         let previous = if preview {
-            self.groups.tabs_of(self.groups.active()).iter().copied()
-                .find(|other| self.tabs_state.preview_tabs.contains(&self.panes[*other].tab))
-        } else { None };
-        self.tabs_state.images.insert(tab, OpenImage { path: path.to_path_buf(), width, height, texture });
+            self.groups
+                .tabs_of(self.groups.active())
+                .iter()
+                .copied()
+                .find(|other| {
+                    self.tabs_state
+                        .preview_tabs
+                        .contains(&self.panes[*other].tab)
+                })
+        } else {
+            None
+        };
+        self.tabs_state.images.insert(
+            tab,
+            OpenImage {
+                path: path.to_path_buf(),
+                width,
+                height,
+                texture,
+            },
+        );
         self.panes.push(EditorPane::scratch(tab, None));
         self.groups.add(index);
         self.activate_tab(index);
         if preview {
             self.tabs_state.preview_tabs.insert(tab);
-            if let Some(previous) = previous { self.close_tab(previous); }
+            if let Some(previous) = previous {
+                self.close_tab(previous);
+            }
         }
         self.remember_the_file(path);
         self.save_session();
@@ -223,10 +286,21 @@ impl NativeApplication {
     }
 
     pub(crate) fn upload_pending_images(&mut self) {
-        let Some(renderer) = self.renderer.as_mut() else { return; };
-        for image in self.tabs_state.images.values_mut().filter(|image| image.texture.is_none()) {
-            let Ok(bytes) = std::fs::read(&image.path) else { continue; };
-            let Ok(picture) = image::load_from_memory(&bytes) else { continue; };
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
+        for image in self
+            .tabs_state
+            .images
+            .values_mut()
+            .filter(|image| image.texture.is_none())
+        {
+            let Ok(bytes) = std::fs::read(&image.path) else {
+                continue;
+            };
+            let Ok(picture) = image::load_from_memory(&bytes) else {
+                continue;
+            };
             let rgba = picture.to_rgba8();
             if let Ok(texture) = renderer.insert_image(image.width, image.height, rgba.as_raw()) {
                 image.texture = Some(texture);
@@ -257,16 +331,22 @@ impl NativeApplication {
     ///
     /// The list is kept next to the session, in a file of its own.
     pub(crate) fn save_the_recent(&mut self) {
-        let Some(path) = self.session_state.session_path
+        let Some(path) = self
+            .session_state
+            .session_path
             .as_ref()
             .map(|session| session.with_file_name(recent::FILE_NAME))
         else {
             return;
         };
         let recent = &self.session_state.recent;
-        if self.last_saved_recent.as_ref().is_some_and(|(saved_path, saved)| {
-            saved_path == &path && saved == recent && path.is_file()
-        }) {
+        if self
+            .last_saved_recent
+            .as_ref()
+            .is_some_and(|(saved_path, saved)| {
+                saved_path == &path && saved == recent && path.is_file()
+            })
+        {
             return;
         }
         match recent::write(&path, recent) {
@@ -282,7 +362,9 @@ impl NativeApplication {
     ///
     /// They are kept next to the session, in a file of their own.
     pub(crate) fn save_the_commit_messages(&mut self) {
-        let Some(path) = self.session_state.session_path
+        let Some(path) = self
+            .session_state
+            .session_path
             .as_ref()
             .map(|session| session.with_file_name(commit_messages::FILE_NAME))
         else {
@@ -353,9 +435,12 @@ impl NativeApplication {
             return;
         };
         let session = self.session();
-        let session_is_saved = self.last_saved_session.as_ref().is_some_and(|(saved_path, saved)| {
-            saved_path == &path && saved == &session && path.is_file()
-        });
+        let session_is_saved =
+            self.last_saved_session
+                .as_ref()
+                .is_some_and(|(saved_path, saved)| {
+                    saved_path == &path && saved == &session && path.is_file()
+                });
         if !session_is_saved {
             match session::write(&path, &session) {
                 Ok(()) => {
@@ -380,9 +465,13 @@ impl NativeApplication {
             "splits": self.layout_state.split_ratios, "pinned": self.pinned_paths,
         });
         let layout_path = path.with_file_name("workbench-layout.json");
-        if self.last_saved_workbench_layout.as_ref().is_some_and(|(saved_path, saved)| {
-            saved_path == &layout_path && saved == &layout && layout_path.is_file()
-        }) {
+        if self
+            .last_saved_workbench_layout
+            .as_ref()
+            .is_some_and(|(saved_path, saved)| {
+                saved_path == &layout_path && saved == &layout && layout_path.is_file()
+            })
+        {
             return;
         }
         match std::fs::write(&layout_path, layout.to_string()) {
@@ -404,7 +493,9 @@ impl NativeApplication {
             .as_ref()
             .map(|document| document.path().display().to_string())
             .unwrap_or_else(|| "没有打开的文件".to_owned());
-        let workspace = self.session_state.open_workspace
+        let workspace = self
+            .session_state
+            .open_workspace
             .as_ref()
             .map(|workspace| workspace.name.clone())
             .unwrap_or_else(|| "没有工作区".to_owned());
@@ -567,7 +658,9 @@ impl NativeApplication {
         self.explorer_state.explorer_selection.clear();
         self.explorer_state.explorer_anchor = None;
         self.explorer_state.explorer_focus = false;
-        self.session_state.recent_projects.retain(|recent| recent != &path);
+        self.session_state
+            .recent_projects
+            .retain(|recent| recent != &path);
         self.session_state.recent_projects.insert(0, path.clone());
         self.session_state.recent_projects.truncate(8);
         if let Some(session) = &self.session_state.session_path
@@ -582,7 +675,8 @@ impl NativeApplication {
         // The tasks of the project are read: the file of the tasks belongs to
         // the folder that was opened.
         self.read_the_tasks_of_the_project();
-        if self.layout_state.sidebar.selected() == Some(&Section::Builtin(Activity::SourceControl)) {
+        if self.layout_state.sidebar.selected() == Some(&Section::Builtin(Activity::SourceControl))
+        {
             self.refresh_source_control_sidebar();
         }
         true
@@ -687,8 +781,10 @@ impl NativeApplication {
             Ok(mut document) => match self.workspace.save(&mut document, &text) {
                 Ok(()) => {
                     self.panes[index].document = Some(document);
-                    self.detector
-                        .watch(self.panes[index].document.as_ref().unwrap().path(), self.panes[index].document.as_ref().unwrap().fingerprint());
+                    self.detector.watch(
+                        self.panes[index].document.as_ref().unwrap().path(),
+                        self.panes[index].document.as_ref().unwrap().fingerprint(),
+                    );
                     self.status = Some(format!("已覆盖 {}", path.display()));
                 }
                 Err(error) => {
@@ -730,9 +826,7 @@ impl NativeApplication {
         sorted.sort_by_key(|(range, _)| (range.start, range.end));
         let text_edits = sorted
             .iter()
-            .map(|(range, text)| {
-                mobius_text::TextEdit::new(range.clone(), text.clone())
-            })
+            .map(|(range, text)| mobius_text::TextEdit::new(range.clone(), text.clone()))
             .collect();
         let transaction = mobius_text::Transaction::new(buffer.version(), text_edits);
         buffer
@@ -789,7 +883,12 @@ impl NativeApplication {
             return;
         }
         self.take_the_keyboard_from_the_terminal();
-        let worktree = self.explorer_state.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
+        let worktree = self
+            .explorer_state
+            .tree
+            .as_ref()
+            .map(FileForest::worktree)
+            .unwrap_or_default();
         // The `>` in the box asks for the commands: the picker has the list of
         // the commands from the start, the way VS Code has it.
         let context = self.command_context();
@@ -808,7 +907,8 @@ impl NativeApplication {
             Some(commands),
         ));
         self.status = Some(
-            "输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭；> 找命令，: 跳到行，@ 找文件符号".to_owned(),
+            "输入文件名过滤，↑↓ 或点击选择，Enter 打开，Esc 关闭；> 找命令，: 跳到行，@ 找文件符号"
+                .to_owned(),
         );
     }
 
@@ -873,16 +973,17 @@ impl NativeApplication {
     /// text on the disk would not be the same text, and the person would be
     /// looking at one of them. The write goes through the workspace, so a
     /// file that somebody else changed on the disk is not overwritten.
-    pub(crate) fn write_a_file_for_the_host(&mut self, path: &Path, text: &str) -> Result<(), String> {
+    pub(crate) fn write_a_file_for_the_host(
+        &mut self,
+        path: &Path,
+        text: &str,
+    ) -> Result<(), String> {
         let open = self
             .panes
             .iter()
             .any(|pane| pane.document.as_ref().is_some_and(|d| d.path() == path));
         if open {
-            return Err(format!(
-                "{} 正开着，请用编辑器改它",
-                path.display()
-            ));
+            return Err(format!("{} 正开着，请用编辑器改它", path.display()));
         }
         let mut document = self
             .workspace

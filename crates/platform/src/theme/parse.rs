@@ -28,7 +28,7 @@ use mobius_render::Color;
 use mobius_syntax::HighlightKind;
 use serde_json::Value;
 
-use crate::theme::{scopes, Kind, Palette, Theme, Window};
+use crate::theme::{Kind, Palette, Theme, Window, scopes};
 
 /// One rule of a theme about the text of the document.
 ///
@@ -226,7 +226,9 @@ pub fn token_colors(rules: &[Rule]) -> HashMap<HighlightKind, Color> {
             *entry = (score, rule.color);
         }
     }
-    best.into_iter().map(|(kind, (_, color))| (kind, color)).collect()
+    best.into_iter()
+        .map(|(kind, (_, color))| (kind, color))
+        .collect()
 }
 
 /// Reads a theme file.

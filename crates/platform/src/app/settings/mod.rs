@@ -51,7 +51,12 @@ impl NativeApplication {
             return;
         };
         if self.panes[index].document.is_none() {
-            self.status = Some(self.settings_state.translator.t("status.dirty_tab").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("status.dirty_tab")
+                    .to_owned(),
+            );
             return;
         }
         // The spaces at the end of the lines are taken away before the file is
@@ -60,7 +65,11 @@ impl NativeApplication {
         if self.settings_state.trim_trailing_whitespace
             && let Err(error) = self.panes[index].editor.trim_trailing_whitespace()
         {
-            self.status = Some(self.settings_state.translator.t_with("status.save_failed", &[("error", &error.to_string())]));
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t_with("status.save_failed", &[("error", &error.to_string())]),
+            );
             return;
         }
         // The end of the file is put in the shape the person asked for, the
@@ -70,13 +79,21 @@ impl NativeApplication {
         if self.settings_state.trim_final_newlines
             && let Err(error) = self.panes[index].editor.trim_final_newlines()
         {
-            self.status = Some(self.settings_state.translator.t_with("status.save_failed", &[("error", &error.to_string())]));
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t_with("status.save_failed", &[("error", &error.to_string())]),
+            );
             return;
         }
         if self.settings_state.insert_final_newline
             && let Err(error) = self.panes[index].editor.insert_final_newline()
         {
-            self.status = Some(self.settings_state.translator.t_with("status.save_failed", &[("error", &error.to_string())]));
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t_with("status.save_failed", &[("error", &error.to_string())]),
+            );
             return;
         }
         // The formatting comes before the write, when the server will say how
@@ -92,12 +109,16 @@ impl NativeApplication {
                 // The server follows the document that is in front and not
                 // this one: the file is saved unformatted, and the person is
                 // told why rather than left to wonder.
-                not_formatted_because =
-                    Some("status.format_inactive_tab");
+                not_formatted_because = Some("status.format_inactive_tab");
             }
         }
         let Some(mut document) = self.panes[index].document.take() else {
-            self.status = Some(self.settings_state.translator.t("status.dirty_tab").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("status.dirty_tab")
+                    .to_owned(),
+            );
             return;
         };
         // Which ending the file is written with. A file that mixes two
@@ -121,14 +142,18 @@ impl NativeApplication {
                 let translator = &self.settings_state.translator;
                 let path = document.display_path();
                 self.status = Some(match not_formatted_because {
-                    Some(reason) => translator.t_with("status.saved_with_reason", &[
-                        ("path", &path),
-                        ("reason", translator.t(reason)),
-                    ]),
+                    Some(reason) => translator.t_with(
+                        "status.saved_with_reason",
+                        &[("path", &path), ("reason", translator.t(reason))],
+                    ),
                     None => translator.t_with("status.saved", &[("path", &path)]),
                 });
                 if mixed && self.settings_state.eol != Eol::Auto {
-                    let message = self.settings_state.translator.t("status.mixed_eol").to_owned();
+                    let message = self
+                        .settings_state
+                        .translator
+                        .t("status.mixed_eol")
+                        .to_owned();
                     self.note(&message);
                 }
                 // The file is watched from its new state.
@@ -155,7 +180,10 @@ impl NativeApplication {
                             &[("encoding", encoding.name())],
                         )
                     }
-                    _ => self.settings_state.translator.t_with("status.save_failed", &[("error", &error.to_string())]),
+                    _ => self
+                        .settings_state
+                        .translator
+                        .t_with("status.save_failed", &[("error", &error.to_string())]),
                 });
                 tracing::error!("could not save the document: {error}");
                 // The mistake is written down when the person allows it. The
@@ -238,7 +266,12 @@ impl NativeApplication {
             saved = true;
         }
         if saved {
-            self.status = Some(self.settings_state.translator.t("status.autosave_idle").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("status.autosave_idle")
+                    .to_owned(),
+            );
         }
         saved
     }

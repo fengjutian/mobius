@@ -1,13 +1,11 @@
 use super::*;
 
-
 #[test]
 fn a_key_that_carries_a_character_is_read_from_it() {
     assert_eq!(key_letter(&character("a")), Some('a'));
     assert_eq!(key_letter(&character("1")), Some('1'));
     assert_eq!(key_letter(&named(NamedKey::Enter)), None);
 }
-
 
 #[test]
 fn the_keys_of_the_layout_are_the_characters_they_stand_for() {
@@ -20,7 +18,6 @@ fn the_keys_of_the_layout_are_the_characters_they_stand_for() {
     assert_eq!(key_letter(&unnamed(0xBF)), Some('/'));
 }
 
-
 #[test]
 fn the_keyboard_walks_through_the_activities() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -28,19 +25,27 @@ fn the_keyboard_walks_through_the_activities() {
     // Ctrl+Shift+E gives the keyboard to the activity bar.
     app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
     assert!(app.run_the_command_of_the_key(&character("e")));
-    assert!(app.layout_state.activity_focus, "the activity bar has the keyboard");
+    assert!(
+        app.layout_state.activity_focus,
+        "the activity bar has the keyboard"
+    );
 
     app.modifiers = ModifiersState::default();
     assert!(app.handle_activity_key(&named(NamedKey::ArrowDown)));
-    assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Search));
+    assert_eq!(
+        app.layout_state.sidebar.section,
+        Section::Builtin(Activity::Search)
+    );
     assert!(app.handle_activity_key(&named(NamedKey::ArrowUp)));
-    assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Files));
+    assert_eq!(
+        app.layout_state.sidebar.section,
+        Section::Builtin(Activity::Files)
+    );
 
     // The keyboard goes back to the document.
     assert!(app.handle_activity_key(&named(NamedKey::Escape)));
     assert!(!app.layout_state.activity_focus);
 }
-
 
 #[test]
 fn the_history_keys_are_not_taken_by_another_command() {
@@ -58,18 +63,20 @@ fn the_history_keys_are_not_taken_by_another_command() {
     assert!(registry.by_key(&pressed).is_none());
 }
 
-
 #[test]
 fn a_file_in_shift_jis_opens_too() {
     let directory = scratch_dir("shift-jis-file");
     let file = directory.join("main.txt");
     // The bytes of "こんにちは" in Shift_JIS.
-    fs::write(&file, [0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD]).unwrap();
+    fs::write(
+        &file,
+        [0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD],
+    )
+    .unwrap();
 
     let app = NativeApplication::new(Some(file)).expect("the application starts");
     assert_eq!(app.editor().text(), "こんにちは");
 }
-
 
 #[test]
 fn the_box_that_asks_for_the_name_takes_the_keys() {
@@ -77,7 +84,11 @@ fn the_box_that_asks_for_the_name_takes_the_keys() {
     app.panels_state.rename_box = Some(RenameBox::new("value", 4));
 
     app.handle_rename_box_key(&character("s"), Some("s"));
-    let rename = app.panels_state.rename_box.as_ref().expect("the box is open");
+    let rename = app
+        .panels_state
+        .rename_box
+        .as_ref()
+        .expect("the box is open");
     assert_eq!(rename.text(), "values");
 
     // The box goes away when the name is confirmed.
@@ -92,7 +103,6 @@ fn the_box_that_asks_for_the_name_takes_the_keys() {
     );
 }
 
-
 #[test]
 fn the_list_of_actions_is_picked_with_the_arrow_keys() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -103,13 +113,20 @@ fn the_list_of_actions_is_picked_with_the_arrow_keys() {
     );
 
     app.handle_action_key(&named(NamedKey::ArrowDown));
-    let actions = app.language_state.actions.as_ref().expect("the list is open");
+    let actions = app
+        .language_state
+        .actions
+        .as_ref()
+        .expect("the list is open");
     assert_eq!(actions.selected(), 1);
     app.handle_action_key(&named(NamedKey::ArrowUp));
-    let actions = app.language_state.actions.as_ref().expect("the list is open");
+    let actions = app
+        .language_state
+        .actions
+        .as_ref()
+        .expect("the list is open");
     assert_eq!(actions.selected(), 0);
 }
-
 
 #[test]
 fn the_build_key_is_only_control_and_shift_with_b() {
@@ -140,7 +157,6 @@ fn the_build_key_is_only_control_and_shift_with_b() {
     );
 }
 
-
 #[test]
 fn the_command_box_takes_every_key_while_it_is_open() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -154,7 +170,6 @@ fn the_command_box_takes_every_key_while_it_is_open() {
     assert!(app.panels_state.command_box.is_some(), "the box stays open");
 }
 
-
 #[test]
 fn a_change_of_a_key_without_a_file_to_write_it_in_is_said_out_loud() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -166,7 +181,6 @@ fn a_change_of_a_key_without_a_file_to_write_it_in_is_said_out_loud() {
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("没有写进文件"), "got {said}");
 }
-
 
 #[test]
 fn the_keys_of_the_file_are_in_force_when_the_editor_starts() {
@@ -187,12 +201,13 @@ fn the_keys_of_the_file_are_in_force_when_the_editor_starts() {
         ..commands::PressedKey::default()
     };
     assert_eq!(
-        app.commands.by_key(&pressed).map(|command| command.id.as_str()),
+        app.commands
+            .by_key(&pressed)
+            .map(|command| command.id.as_str()),
         Some("editor.find"),
         "the file of the keys is in force"
     );
 }
-
 
 #[test]
 fn a_file_of_keys_that_names_a_command_that_is_not_there_is_said_out_loud() {
@@ -210,7 +225,6 @@ fn a_file_of_keys_that_names_a_command_that_is_not_there_is_said_out_loud() {
     assert!(said.contains("editor.noSuchCommand"), "got {said}");
 }
 
-
 #[test]
 fn the_editor_loses_the_keyboard_when_a_box_is_open() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -225,7 +239,6 @@ fn the_editor_loses_the_keyboard_when_a_box_is_open() {
         "the keyboard is in the box"
     );
 }
-
 
 #[test]
 fn ctrl_g_asks_for_the_line_to_go_to() {
@@ -244,7 +257,6 @@ fn ctrl_g_asks_for_the_line_to_go_to() {
         .expect("the box of the line is open");
     assert_eq!(panel.mode(), quick_open::Mode::Line);
 }
-
 
 #[test]
 fn the_keys_of_the_second_round_are_the_keys_of_vs_code() {
@@ -279,7 +291,8 @@ fn the_keys_of_the_second_round_are_the_keys_of_vs_code() {
     // The two keys that take a word away.
     app.modifiers = ModifiersState::CONTROL;
     assert_eq!(
-        app.command_of_the_key(&named(NamedKey::Backspace)).as_deref(),
+        app.command_of_the_key(&named(NamedKey::Backspace))
+            .as_deref(),
         Some("editor.deleteWordLeft")
     );
     assert_eq!(
@@ -294,16 +307,18 @@ fn the_keys_of_the_second_round_are_the_keys_of_vs_code() {
     );
 }
 
-
 #[test]
 fn the_folder_that_leaves_the_workspace_has_no_key_of_its_own() {
     let registry = commands::default_registry();
     let remove = registry
         .get("workspace.removeFolder")
         .expect("the command is in the table");
-    assert_eq!(remove.key_text(), None, "the key is the one of the refactoring");
+    assert_eq!(
+        remove.key_text(),
+        None,
+        "the key is the one of the refactoring"
+    );
 }
-
 
 #[test]
 fn the_keys_of_the_tabs_are_the_keys_of_vs_code() {
@@ -321,10 +336,11 @@ fn the_keys_of_the_tabs_are_the_keys_of_vs_code() {
 
     // The zoom is reset from the panel of the commands: VS Code does it with
     // the number pad, and this editor cannot say that key.
-    let zoom = registry.get("view.zoomReset").expect("the command is in the table");
+    let zoom = registry
+        .get("view.zoomReset")
+        .expect("the command is in the table");
     assert_eq!(zoom.key_text(), None, "the reset of the zoom has no key");
 }
-
 
 #[test]
 fn the_keys_of_the_fourth_round_are_the_keys_of_vs_code() {
@@ -344,7 +360,6 @@ fn the_keys_of_the_fourth_round_are_the_keys_of_vs_code() {
     }
 }
 
-
 #[test]
 fn the_key_of_the_recent_files_opens_the_list_of_them() {
     let directory = scratch_dir("recent-files-key");
@@ -357,9 +372,11 @@ fn the_key_of_the_recent_files_opens_the_list_of_them() {
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.run_the_command_of_the_key(&character("r")));
 
-    assert!(app.panels_state.list_box.is_some(), "the list of the files is open");
+    assert!(
+        app.panels_state.list_box.is_some(),
+        "the list of the files is open"
+    );
 }
-
 
 #[test]
 fn the_key_of_the_symbols_opens_the_panel_of_them() {
@@ -371,9 +388,11 @@ fn the_key_of_the_symbols_opens_the_panel_of_them() {
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.run_the_command_of_the_key(&character("t")));
 
-    assert!(app.search_state.symbol_panel.is_some(), "the panel of the symbols is open");
+    assert!(
+        app.search_state.symbol_panel.is_some(),
+        "the panel of the symbols is open"
+    );
 }
-
 
 #[test]
 fn the_keys_of_the_third_round_are_the_keys_of_vs_code() {
@@ -394,10 +413,11 @@ fn the_keys_of_the_third_round_are_the_keys_of_vs_code() {
 
     // The folder that goes into the workspace gives way to the block
     // comment: VS Code's key comes first.
-    let add = registry.get("workspace.addFolder").expect("the command is in the table");
+    let add = registry
+        .get("workspace.addFolder")
+        .expect("the command is in the table");
     assert_eq!(add.key_text().as_deref(), Some("Ctrl+Alt+Shift+A"));
 }
-
 
 #[test]
 fn every_command_of_the_table_has_somebody_to_run_it() {
@@ -420,7 +440,6 @@ fn every_command_of_the_table_has_somebody_to_run_it() {
         );
     }
 }
-
 
 #[test]
 fn every_button_of_the_title_bar_names_a_command_of_the_table() {
@@ -446,19 +465,18 @@ fn every_button_of_the_title_bar_names_a_command_of_the_table() {
     }
 }
 
-
 #[test]
 fn the_three_things_of_the_title_of_the_search_are_commands_of_the_table() {
     // They are run by the buttons of the panel, and they are in the table
     // as well, so they are in the panel of the commands and a key can be
     // bound to them.
     let registry = commands::default_registry();
-    for id in ["search.refresh", "search.clearResults", "search.collapseAll"] {
+    for id in [
+        "search.refresh",
+        "search.clearResults",
+        "search.collapseAll",
+    ] {
         let command = registry.get(id).expect("the command is in the table");
-        assert_eq!(
-            command.key_text(),
-            None,
-            "VS Code gives them no key either"
-        );
+        assert_eq!(command.key_text(), None, "VS Code gives them no key either");
     }
 }

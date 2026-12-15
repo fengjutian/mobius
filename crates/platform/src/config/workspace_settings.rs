@@ -34,8 +34,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::zoom::{Zoom, DEFAULT_FONT_SIZE};
-use mobius_workspace::{Eol, Encoding};
+use crate::zoom::{DEFAULT_FONT_SIZE, Zoom};
+use mobius_workspace::{Encoding, Eol};
 
 /// The name of the setting that says how big the text is.
 pub const FONT_SIZE: &str = "editor.fontSize";
@@ -179,9 +179,7 @@ impl Settings {
     /// A setting that is there but empty says nothing: an empty theme is not
     /// a theme, and an empty mode is not a mode.
     pub fn text(&self, key: &str) -> Option<&str> {
-        self.get(key)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
+        self.get(key).map(str::trim).filter(|text| !text.is_empty())
     }
 
     /// The size of the text this layer asks for.
@@ -284,25 +282,22 @@ pub fn read_the_folder(root: &Path) -> (Option<Settings>, Vec<String>) {
             return (None, Vec::new());
         }
         Err(error) => {
-            return (
-                None,
-                vec![format!("{} 读不出来：{error}", path.display())],
-            );
+            return (None, vec![format!("{} 读不出来：{error}", path.display())]);
         }
     };
     let value: serde_json::Value = match serde_json::from_str(&text) {
         Ok(value) => value,
         Err(error) => {
-            return (
-                None,
-                vec![format!("{} 读不出来：{error}", path.display())],
-            );
+            return (None, vec![format!("{} 读不出来：{error}", path.display())]);
         }
     };
     let serde_json::Value::Object(map) = value else {
         return (
             None,
-            vec![format!("{} 不是一个装着设置的对象，没有用上", path.display())],
+            vec![format!(
+                "{} 不是一个装着设置的对象，没有用上",
+                path.display()
+            )],
         );
     };
     let mut values = BTreeMap::new();
@@ -547,11 +542,7 @@ macro_rules! a_text {
 /// A setting that no layer says is `None` here: the editor keeps the setting
 /// of the person, and only the layer that says something changes what is in
 /// force.
-pub fn resolve(
-    user: Zoom,
-    folder: Option<&Settings>,
-    workspace: Option<&Settings>,
-) -> Resolved {
+pub fn resolve(user: Zoom, folder: Option<&Settings>, workspace: Option<&Settings>) -> Resolved {
     let mut resolved = Resolved {
         zoom: user,
         source: Source::User,
@@ -585,7 +576,12 @@ pub fn resolve(
     // The switches.
     a_switch!(resolved, layers, FORMAT_ON_SAVE, format_on_save);
     a_switch!(resolved, layers, FORMAT_ON_TYPE, format_on_type);
-    a_switch!(resolved, layers, TRIM_TRAILING_WHITESPACE, trim_trailing_whitespace);
+    a_switch!(
+        resolved,
+        layers,
+        TRIM_TRAILING_WHITESPACE,
+        trim_trailing_whitespace
+    );
     a_switch!(resolved, layers, INSERT_SPACES, insert_spaces);
     a_switch!(resolved, layers, DETECT_INDENTATION, detect_indentation);
     a_switch!(resolved, layers, INSERT_FINAL_NEWLINE, insert_final_newline);
@@ -787,7 +783,10 @@ mod tests {
 
     #[test]
     fn the_end_of_the_file_is_read_from_the_layers() {
-        let workspace = settings(&[(INSERT_FINAL_NEWLINE, "true"), (TRIM_FINAL_NEWLINES, "true")]);
+        let workspace = settings(&[
+            (INSERT_FINAL_NEWLINE, "true"),
+            (TRIM_FINAL_NEWLINES, "true"),
+        ]);
         let resolved = resolve(Zoom::default(), None, Some(&workspace));
 
         assert_eq!(resolved.insert_final_newline, Some(true));
@@ -818,7 +817,10 @@ mod tests {
     #[test]
     fn a_layer_that_says_nothing_about_a_switch_leaves_it_alone() {
         let layer = settings(&[(FONT_SIZE, "16")]);
-        assert_eq!(layer.flag(FORMAT_ON_SAVE).expect("the switch is read"), None);
+        assert_eq!(
+            layer.flag(FORMAT_ON_SAVE).expect("the switch is read"),
+            None
+        );
     }
 
     #[test]
@@ -826,7 +828,11 @@ mod tests {
         let user = Zoom::of(120.0);
         let resolved = resolve(user, None, None);
         assert_eq!(resolved.zoom.percent, 120.0);
-        assert_eq!(resolved.source, Source::User, "the user says what the size is");
+        assert_eq!(
+            resolved.source,
+            Source::User,
+            "the user says what the size is"
+        );
         assert!(resolved.errors.is_empty());
         assert!(resolved.unknown.is_empty());
         assert!(
@@ -840,7 +846,11 @@ mod tests {
         let user = Zoom::of(120.0);
         let workspace = settings(&[(FONT_SIZE, "20")]);
         let resolved = resolve(user, None, Some(&workspace));
-        assert_eq!(resolved.zoom.percent, 20.0 / 14.0 * 100.0, "the workspace says what the size is");
+        assert_eq!(
+            resolved.zoom.percent,
+            20.0 / 14.0 * 100.0,
+            "the workspace says what the size is"
+        );
         assert_eq!(resolved.source, Source::Workspace);
         assert!(resolved.errors.is_empty());
     }
@@ -912,7 +922,11 @@ mod tests {
         );
         assert_eq!(resolved.source, Source::Folder);
         assert_eq!(resolved.errors.len(), 1);
-        assert!(resolved.errors[0].contains("editor.fontSize"), "got {:?}", resolved.errors);
+        assert!(
+            resolved.errors[0].contains("editor.fontSize"),
+            "got {:?}",
+            resolved.errors
+        );
     }
 
     #[test]
@@ -922,7 +936,11 @@ mod tests {
         let resolved = resolve(Zoom::of(120.0), Some(&folder), Some(&workspace));
         assert_eq!(resolved.tab_size, Some(4));
         assert_eq!(resolved.errors.len(), 1);
-        assert!(resolved.errors[0].contains("editor.tabSize"), "got {:?}", resolved.errors);
+        assert!(
+            resolved.errors[0].contains("editor.tabSize"),
+            "got {:?}",
+            resolved.errors
+        );
     }
 
     #[test]
@@ -955,7 +973,9 @@ mod tests {
     #[test]
     fn an_encoding_that_is_not_one_of_the_names_is_named() {
         let layer = settings(&[(ENCODING, "gb18030")]);
-        let said = layer.encoding().expect_err("it is not an encoding the editor has");
+        let said = layer
+            .encoding()
+            .expect_err("it is not an encoding the editor has");
         assert!(said.contains("files.encoding"), "got {said}");
         assert!(said.contains("gb18030"), "got {said}");
     }
@@ -995,10 +1015,17 @@ mod tests {
         let user = Zoom::of(120.0);
         let workspace = settings(&[(FONT_SIZE, "big")]);
         let resolved = resolve(user, None, Some(&workspace));
-        assert_eq!(resolved.zoom.percent, 120.0, "the size of the user is in force");
+        assert_eq!(
+            resolved.zoom.percent, 120.0,
+            "the size of the user is in force"
+        );
         assert_eq!(resolved.source, Source::User);
         assert_eq!(resolved.errors.len(), 1);
-        assert!(resolved.errors[0].contains("editor.fontSize"), "got {:?}", resolved.errors);
+        assert!(
+            resolved.errors[0].contains("editor.fontSize"),
+            "got {:?}",
+            resolved.errors
+        );
     }
 
     #[test]
@@ -1029,7 +1056,10 @@ mod tests {
 
         let resolved = resolve(Zoom::of(120.0), None, Some(&workspace));
 
-        assert_eq!(resolved.format_on_save, None, "the setting of the user is in force");
+        assert_eq!(
+            resolved.format_on_save, None,
+            "the setting of the user is in force"
+        );
         assert_eq!(resolved.errors.len(), 1);
         assert!(
             resolved.errors[0].contains("editor.formatOnSave"),

@@ -37,8 +37,11 @@ for (const placeholder of snippet.placeholders) {
 console.log(JSON.stringify([text, placeholders]));
 "#;
     let mut command = Command::new("node");
-    command.arg("-")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -46,10 +49,21 @@ console.log(JSON.stringify([text, placeholders]));
     }
     use anyhow::Context;
     let mut child = command.spawn().context("无法启动 Node.js snippet 解析器")?;
-    let script = format!("const source = {};\n{PARSER}\n{BRIDGE}", serde_json::to_string(source)?);
-    let written = child.stdin.take().expect("piped stdin").write_all(script.as_bytes());
+    let script = format!(
+        "const source = {};\n{PARSER}\n{BRIDGE}",
+        serde_json::to_string(source)?
+    );
+    let written = child
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(script.as_bytes());
     let output = child.wait_with_output()?;
-    anyhow::ensure!(output.status.success(), "Node snippet parser exited with {}", output.status);
+    anyhow::ensure!(
+        output.status.success(),
+        "Node snippet parser exited with {}",
+        output.status
+    );
     written?;
     let (text, placeholders): (String, Vec<(i64, usize, usize)>) =
         serde_json::from_slice(&output.stdout)?;
@@ -110,7 +124,10 @@ impl SnippetSession {
         let mut groups: Vec<Vec<SnippetPlaceholder>> = Vec::new();
         let mut numbers: Vec<i64> = Vec::new();
         for placeholder in placeholders {
-            match numbers.iter().position(|number| *number == placeholder.index) {
+            match numbers
+                .iter()
+                .position(|number| *number == placeholder.index)
+            {
                 Some(step) => groups[step].push(placeholder),
                 None => {
                     numbers.push(placeholder.index);
@@ -159,9 +176,12 @@ impl SnippetSession {
 
     /// The places of the step the caret is in, as the ranges they cover.
     pub fn the_places_now(&self) -> Option<Vec<(usize, usize)>> {
-        self.groups
-            .get(self.current)
-            .map(|places| places.iter().map(|place| (place.start, place.end)).collect())
+        self.groups.get(self.current).map(|places| {
+            places
+                .iter()
+                .map(|place| (place.start, place.end))
+                .collect()
+        })
     }
 
     /// The next step: the caret goes there.
@@ -319,7 +339,9 @@ impl CompletionPopup {
     /// characters end it; when it says nothing, the list says it for all of
     /// its items.
     pub fn ends_with(&self, character: char) -> bool {
-        let own = self.selected_item().filter(|item| item.says_the_commit_characters());
+        let own = self
+            .selected_item()
+            .filter(|item| item.says_the_commit_characters());
         let characters = match own {
             Some(item) => item.commit_characters(),
             None => &self.commit_characters,
@@ -567,7 +589,9 @@ pub fn draw(
 ) {
     let items = popup.items();
     let shown = items.len().min(VISIBLE);
-    let documentation = popup.selected_item().and_then(CompletionItem::documentation_text);
+    let documentation = popup
+        .selected_item()
+        .and_then(CompletionItem::documentation_text);
     let detail_height = documentation.map(|_| 70.0).unwrap_or(0.0);
     let height = shown as f32 * ITEM_HEIGHT + PADDING * 2.0 + detail_height;
     let width = WIDTH.min(body.size.width.max(1.0));
@@ -693,14 +717,20 @@ mod tests {
     fn the_whole_text_about_an_item_goes_into_the_list() {
         let mut popup = CompletionPopup::new(vec![item("alpha"), item("beta")], 0).unwrap();
         assert!(
-            popup.selected_item().and_then(CompletionItem::documentation_text).is_none(),
+            popup
+                .selected_item()
+                .and_then(CompletionItem::documentation_text)
+                .is_none(),
             "the list has no text about the item yet"
         );
         let mut resolved = item("alpha");
         resolved.documentation = Some(serde_json::json!("The whole text about alpha."));
         assert!(popup.resolve("alpha", resolved));
         assert!(
-            popup.selected_item().and_then(CompletionItem::documentation_text).is_some(),
+            popup
+                .selected_item()
+                .and_then(CompletionItem::documentation_text)
+                .is_some(),
             "the text about the item is there now"
         );
         // An item that is not in the list is not put into it.
@@ -708,7 +738,8 @@ mod tests {
     }
 
     #[test]
-    fn only_the_items_that_match_are_kept() {        let items = vec![item("alpha"), item("beta"), item("alphabet")];
+    fn only_the_items_that_match_are_kept() {
+        let items = vec![item("alpha"), item("beta"), item("alphabet")];
         let kept = matching(items, "alph");
         assert_eq!(kept.len(), 2);
         assert_eq!(kept[0].label, "alpha");
@@ -759,8 +790,9 @@ mod tests {
         assert!(!list.ends_with('('));
 
         // An item that says nothing leaves the question to the list.
-        let list = CompletionPopup::with_commit_characters(vec![item("alpha")], 0, vec!["(".to_owned()])
-            .unwrap();
+        let list =
+            CompletionPopup::with_commit_characters(vec![item("alpha")], 0, vec!["(".to_owned()])
+                .unwrap();
         assert!(list.ends_with('('));
         assert!(!list.ends_with('.'));
     }
@@ -783,7 +815,10 @@ mod tests {
         popup.apply(&mut editor).unwrap();
         assert_eq!(editor.text(), "use alpha::Beta;\nlet Beta = 1;\n");
         // The caret stands after the text of the item.
-        assert_eq!(editor.caret().0, 4 + "use alpha::Beta;\n".len() + "Beta".len());
+        assert_eq!(
+            editor.caret().0,
+            4 + "use alpha::Beta;\n".len() + "Beta".len()
+        );
         // One undo takes both changes back: one action of the person is
         // one step of the undo history.
         editor.undo().unwrap();
@@ -876,7 +911,11 @@ mod tests {
         ])
         .expect("a snippet with places in it has a session");
 
-        assert_eq!(session.the_number_of_steps(), 2, "the two `$1` are one step");
+        assert_eq!(
+            session.the_number_of_steps(),
+            2,
+            "the two `$1` are one step"
+        );
         assert_eq!(session.the_places_now(), Some(vec![(4, 7), (20, 23)]));
         // The tab key goes to the next step: the `$2`.
         assert_eq!(session.next(), Some(vec![(10, 13)]));
@@ -978,7 +1017,8 @@ mod tests {
                 "range": {"start": {"line": 0, "character": 1}, "end": {"line": 0, "character": 3}},
                 "newText": "前${1|中,英|} $1$0"
             }
-        })).unwrap();
+        }))
+        .unwrap();
         let mut editor = Editor::new("界sn!");
         editor.set_carets(&[TextOffset(5)]);
         let popup = CompletionPopup::new(vec![item], 3).unwrap();

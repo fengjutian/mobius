@@ -11,7 +11,7 @@ use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
 use mobius_text::Buffer;
 use mobius_ui::{RowKind, TextMeasurer, VisualLine};
 
-use crate::folding::{FoldArrow, arrow_rect, arrow_at};
+use crate::folding::{FoldArrow, arrow_at, arrow_rect};
 use crate::icons::Icon;
 use crate::theme::Palette;
 
@@ -145,11 +145,7 @@ pub fn draw(
             // find it without counting.
             //
             // The color behind the line the caret is on.
-            scene.push_quad(
-                number.rect,
-                theme.window.editor_gutter_background,
-                viewport,
-            );
+            scene.push_quad(number.rect, theme.window.editor_gutter_background, viewport);
         }
         // The band of a line that git knows has changed is on the left of
         // the numbers: it says what happened to the line in one color, and
@@ -250,7 +246,8 @@ mod tests {
     /// The rows of the text that are on screen.
     fn rows(buffer: &Buffer) -> Vec<VisualLine> {
         let mut measurer = MonospaceMeasurer::new(8.0);
-        mobius_ui::TextLayout::build(buffer, 0, 10, 400.0, 16.0, LINE_HEIGHT, &[], &mut measurer).lines
+        mobius_ui::TextLayout::build(buffer, 0, 10, 400.0, 16.0, LINE_HEIGHT, &[], &mut measurer)
+            .lines
     }
     #[test]
     fn every_line_of_the_document_has_a_number() {
@@ -267,8 +264,16 @@ mod tests {
         let buffer = Buffer::new("one two three four five\nend");
         let mut measurer = MonospaceMeasurer::new(8.0);
         let rows = mobius_ui::TextLayout::build(
-            &buffer, 0, 10, 40.0, 16.0, LINE_HEIGHT, &[], &mut measurer,
-        ).lines;
+            &buffer,
+            0,
+            10,
+            40.0,
+            16.0,
+            LINE_HEIGHT,
+            &[],
+            &mut measurer,
+        )
+        .lines;
         let gutter = gutter();
         let git = BTreeMap::from([(1, GitMark::Added)]);
         let numbers = lines_with_git(&buffer, &rows, gutter, 0, LINE_HEIGHT, &[], &git);
@@ -279,8 +284,21 @@ mod tests {
         assert!(!lines(&buffer, &rows[1..], gutter, 0, LINE_HEIGHT, &[])[0].show_number);
 
         let mut scene = FrameScene::default();
-        draw(&mut scene, gutter, gutter, &numbers, FONT_SIZE, LINE_HEIGHT, &mut measurer, &theme());
-        let labels: Vec<_> = scene.glyph_runs.iter().map(|run| run.text.as_str()).collect();
+        draw(
+            &mut scene,
+            gutter,
+            gutter,
+            &numbers,
+            FONT_SIZE,
+            LINE_HEIGHT,
+            &mut measurer,
+            &theme(),
+        );
+        let labels: Vec<_> = scene
+            .glyph_runs
+            .iter()
+            .map(|run| run.text.as_str())
+            .collect();
         assert_eq!(labels, ["1", "2"]);
     }
 
@@ -347,7 +365,11 @@ mod tests {
         assert_eq!(scene.glyph_runs.len(), 2);
         let one = scene.glyph_runs[0].bounds;
         let two = scene.glyph_runs[1].bounds;
-        assert_eq!(one.max_x(), two.max_x(), "the numbers end in the same place");
+        assert_eq!(
+            one.max_x(),
+            two.max_x(),
+            "the numbers end in the same place"
+        );
     }
 
     #[test]

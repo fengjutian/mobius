@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[test]
 fn opens_a_file_into_the_buffer() {
     let path = scratch("open.txt");
@@ -11,7 +10,6 @@ fn opens_a_file_into_the_buffer() {
     assert_eq!(app.editor().caret().0, 0);
 }
 
-
 #[test]
 fn the_status_line_names_the_open_file() {
     let path = scratch("status.txt");
@@ -20,14 +18,12 @@ fn the_status_line_names_the_open_file() {
     assert!(app.status_line().contains(&path.display().to_string()));
 }
 
-
 #[test]
 fn an_application_without_a_file_starts_on_an_empty_document() {
     let app = NativeApplication::new(None).expect("the application starts");
     assert_eq!(app.editor().text(), "");
     assert!(app.status_line().contains("untitled"));
 }
-
 
 #[test]
 fn the_body_never_scrolls_past_the_end_of_the_document() {
@@ -38,14 +34,16 @@ fn the_body_never_scrolls_past_the_end_of_the_document() {
     assert_eq!(app.view().view.first_line, 0);
 }
 
-
 #[test]
 fn an_empty_document_gives_the_gutter_space_back_to_the_body() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     let size = Size::new(1280.0, 800.0);
     let empty = *app.window_layout(size).column(0).unwrap();
     assert_eq!(empty.gutter.size.width, 0.0);
-    assert_eq!(empty.body.origin.x, empty.gutter.origin.x + layout::BODY_INSET);
+    assert_eq!(
+        empty.body.origin.x,
+        empty.gutter.origin.x + layout::BODY_INSET
+    );
 
     app.editor_mut().load_text("text");
     let populated = *app.window_layout(size).column(0).unwrap();
@@ -56,7 +54,6 @@ fn an_empty_document_gives_the_gutter_space_back_to_the_body() {
     assert_eq!(*app.window_layout(size).column(0).unwrap(), empty);
 }
 
-
 #[test]
 fn a_line_is_moved_by_the_command_of_the_editor() {
     let mut app = app_with_body("one\ntwo\n");
@@ -64,7 +61,6 @@ fn a_line_is_moved_by_the_command_of_the_editor() {
     assert!(app.run_named_command("editor.moveLineDown"));
     assert_eq!(app.editor().text(), "two\none\n");
 }
-
 
 #[test]
 fn a_character_that_ends_the_item_takes_the_item_into_the_document() {
@@ -79,7 +75,6 @@ fn a_character_that_ends_the_item_takes_the_item_into_the_document() {
     assert!(app.language_state.completion.is_none(), "the list closes");
 }
 
-
 #[test]
 fn a_character_that_does_not_end_the_item_leaves_the_document_alone() {
     let mut app = app_with_body("let val = 1;\n");
@@ -88,7 +83,6 @@ fn a_character_that_does_not_end_the_item_leaves_the_document_alone() {
     assert!(!app.handle_lsp_key(&character("x")));
     assert_eq!(app.editor().text(), "let val = 1;\n");
 }
-
 
 #[test]
 fn the_buffer_can_be_written_to_another_file() {
@@ -101,10 +95,14 @@ fn the_buffer_can_be_written_to_another_file() {
 
     // The command opens the box that asks for the path.
     app.run_named_command("workbench.saveAs");
-    assert!(app.panels_state.save_as_box.is_some(), "the box asks for the path");
+    assert!(
+        app.panels_state.save_as_box.is_some(),
+        "the box asks for the path"
+    );
 
     // The path is written into the box, and the box writes the file.
-    app.panels_state.save_as_box
+    app.panels_state
+        .save_as_box
         .as_mut()
         .expect("the box is open")
         .set_text(&other.display().to_string());
@@ -119,7 +117,6 @@ fn the_buffer_can_be_written_to_another_file() {
     assert_eq!(document.path(), other.as_path());
 }
 
-
 #[test]
 fn a_file_that_is_already_there_is_not_written_over() {
     let path = scratch("save-as-keep-source.txt");
@@ -130,15 +127,19 @@ fn a_file_that_is_already_there_is_not_written_over() {
     app.editor_mut().load_text("hello world\n");
 
     app.run_named_command("workbench.saveAs");
-    app.panels_state.save_as_box
+    app.panels_state
+        .save_as_box
         .as_mut()
         .expect("the box is open")
         .set_text(&other.display().to_string());
     assert!(app.handle_save_as_box_key(&named(NamedKey::Enter), None));
     assert_eq!(fs::read_to_string(&other).unwrap(), "keep me\n");
-    assert!(app.status.as_deref().is_some_and(|said| said.contains("另存为失败")));
+    assert!(
+        app.status
+            .as_deref()
+            .is_some_and(|said| said.contains("另存为失败"))
+    );
 }
-
 
 #[test]
 fn a_file_that_changed_on_disk_is_asked_about() {
@@ -162,7 +163,6 @@ fn a_file_that_changed_on_disk_is_asked_about() {
     );
 }
 
-
 #[test]
 fn a_file_that_is_asked_about_is_not_asked_about_twice() {
     let directory = scratch_dir("changed-once");
@@ -175,7 +175,6 @@ fn a_file_that_is_asked_about_is_not_asked_about_twice() {
     assert!(app.poll_disk());
     assert!(!app.poll_disk(), "the change was already reported");
 }
-
 
 #[test]
 fn reloading_throws_the_changes_in_the_buffer_away() {
@@ -197,7 +196,6 @@ fn reloading_throws_the_changes_in_the_buffer_away() {
     );
 }
 
-
 #[test]
 fn the_tree_of_a_workspace_does_not_follow_the_file_that_is_opened() {
     let (directory, file) = a_workspace_file("workspace-tree");
@@ -211,7 +209,6 @@ fn the_tree_of_a_workspace_does_not_follow_the_file_that_is_opened() {
 
     assert_eq!(the_names_of_the_tree(&app), before);
 }
-
 
 #[test]
 fn the_workspace_is_written_back_into_its_own_file() {
@@ -228,7 +225,6 @@ fn the_workspace_is_written_back_into_its_own_file() {
     assert_eq!(contents.folders[0].path, "first");
     assert_eq!(contents.folders[1].name.as_deref(), Some("乙"));
 }
-
 
 #[test]
 fn a_degraded_file_can_still_be_edited_and_saved() {
@@ -254,7 +250,6 @@ fn a_degraded_file_can_still_be_edited_and_saved() {
     );
 }
 
-
 #[test]
 fn the_on_type_answer_goes_into_the_buffer() {
     let path = scratch("on-type.rs");
@@ -270,7 +265,10 @@ fn the_on_type_answer_goes_into_the_buffer() {
         new_text: ") {".to_owned(),
     }];
 
-    assert!(app.apply_on_type_formatting(edits, before), "the text changed");
+    assert!(
+        app.apply_on_type_formatting(edits, before),
+        "the text changed"
+    );
     assert_eq!(app.editor().text(), "fn main() {}\n");
     assert_eq!(
         app.editor().version(),
@@ -281,7 +279,6 @@ fn the_on_type_answer_goes_into_the_buffer() {
     app.editor_mut().undo().unwrap();
     assert_eq!(app.editor().text(), "fn main( ){}\n");
 }
-
 
 #[test]
 fn a_condition_that_cannot_be_read_leaves_the_rest_of_the_file_alone() {
@@ -306,12 +303,13 @@ fn a_condition_that_cannot_be_read_leaves_the_rest_of_the_file_alone() {
         ..commands::PressedKey::default()
     };
     assert_eq!(
-        app.commands.by_key(&pressed).map(|command| command.id.as_str()),
+        app.commands
+            .by_key(&pressed)
+            .map(|command| command.id.as_str()),
         Some("editor.find"),
         "the rest of the file is applied"
     );
 }
-
 
 #[test]
 fn a_project_without_a_file_runs_the_one_that_is_open() {
@@ -328,7 +326,6 @@ fn a_project_without_a_file_runs_the_one_that_is_open() {
     );
     assert!(request.args.is_empty());
 }
-
 
 #[test]
 fn a_file_that_is_open_is_not_written_from_the_outside() {
@@ -349,7 +346,6 @@ fn a_file_that_is_open_is_not_written_from_the_outside() {
     assert_eq!(text, "what is in the file\n", "the file was not touched");
 }
 
-
 #[test]
 fn a_file_that_is_not_open_is_written() {
     let directory = scratch_dir("extension-write-closed");
@@ -365,7 +361,6 @@ fn a_file_that_is_not_open_is_written() {
     let text = fs::read_to_string(&file).expect("the file is read");
     assert_eq!(text, "new text", "the file has the new text");
 }
-
 
 #[test]
 fn a_file_that_is_not_there_is_not_written() {
@@ -383,7 +378,6 @@ fn a_file_that_is_not_there_is_not_written() {
     assert!(!file.exists(), "nothing was written");
 }
 
-
 #[test]
 fn a_file_that_is_not_open_is_changed_on_the_disk() {
     let directory = scratch_dir("extension-edit-closed");
@@ -397,11 +391,13 @@ fn a_file_that_is_not_open_is_changed_on_the_disk() {
         .expect("the file is changed");
 
     let text = fs::read_to_string(&file).expect("the file is read");
-    assert_eq!(text, "goodbye world\n", "the file on the disk has the new text");
+    assert_eq!(
+        text, "goodbye world\n",
+        "the file on the disk has the new text"
+    );
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("撤销不回来"), "got {said}");
 }
-
 
 #[test]
 fn a_change_that_is_outside_the_file_is_refused_and_the_reason_is_said() {
@@ -424,9 +420,12 @@ fn a_change_that_is_outside_the_file_is_refused_and_the_reason_is_said() {
         .expect_err("there is no ninth line");
     assert!(said.contains("第 9 行"), "got {said}");
     assert!(said.contains("2 行"), "got {said}");
-    assert_eq!(app.editor().text(), "hello world\n", "the text did not change");
+    assert_eq!(
+        app.editor().text(),
+        "hello world\n",
+        "the text did not change"
+    );
 }
-
 
 #[test]
 fn a_line_starts_at_one() {
@@ -450,7 +449,6 @@ fn a_line_starts_at_one() {
     assert!(said.contains("从 1 起算"), "got {said}");
 }
 
-
 #[test]
 fn a_file_that_cannot_be_read_is_not_changed() {
     let directory = scratch_dir("extension-edit-missing");
@@ -466,7 +464,6 @@ fn a_file_that_cannot_be_read_is_not_changed() {
     assert!(!file.exists(), "nothing was written");
 }
 
-
 #[test]
 fn the_text_of_the_file_that_is_open_is_replaced_and_it_is_dirty_afterwards() {
     let directory = scratch_dir("extension-replace");
@@ -474,7 +471,9 @@ fn the_text_of_the_file_that_is_open_is_replaced_and_it_is_dirty_afterwards() {
     fs::write(&file, "hello world\n").expect("the file is written");
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.open_file(&file);
-    app.pane_mut().editor.select_range(TextOffset(0), TextOffset(5));
+    app.pane_mut()
+        .editor
+        .select_range(TextOffset(0), TextOffset(5));
 
     app.apply_the_change(
         "editor/replaceSelection",
@@ -486,7 +485,6 @@ fn the_text_of_the_file_that_is_open_is_replaced_and_it_is_dirty_afterwards() {
     // The tab says that it has changes that are not on the disk.
     assert!(app.pane_mut().is_dirty(), "the tab is dirty");
 }
-
 
 #[test]
 fn a_file_that_was_opened_is_remembered_and_put_back() {
@@ -517,7 +515,6 @@ fn a_file_that_was_opened_is_remembered_and_put_back() {
     assert_eq!(second.session_state.recent.files, files);
 }
 
-
 #[test]
 fn the_filter_box_shows_only_the_files_that_match() {
     let root = scratch_dir("explorer-filter");
@@ -535,15 +532,20 @@ fn the_filter_box_shows_only_the_files_that_match() {
         );
     }
 
-    let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
-    let names: Vec<String> = app.sidebar_rows(panel).into_iter().map(|row| row.title).collect();
+    let panel = app
+        .window_layout(Size::new(1280.0, 800.0))
+        .sidebar_content();
+    let names: Vec<String> = app
+        .sidebar_rows(panel)
+        .into_iter()
+        .map(|row| row.title)
+        .collect();
     assert_eq!(
         names,
         vec!["src".to_owned(), "main.rs".to_owned()],
         "the tree shows the file that matches and the folder it is in"
     );
 }
-
 
 #[test]
 fn the_material_of_a_file_the_project_keeps_out_may_not_leave() {
@@ -569,7 +571,6 @@ fn the_material_of_a_file_the_project_keeps_out_may_not_leave() {
     );
 }
 
-
 #[test]
 fn the_project_of_the_file_is_the_project_the_editor_searches() {
     let project = scratch_project("semantic-index-same-project");
@@ -585,7 +586,6 @@ fn the_project_of_the_file_is_the_project_the_editor_searches() {
     );
 }
 
-
 #[test]
 fn the_modal_names_the_box_that_is_open() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -596,7 +596,11 @@ fn the_modal_names_the_box_that_is_open() {
     assert_eq!(app.the_modal(), Modal::None, "the page is not a box");
     // The palette is a box: it takes every key.
     app.open_palette();
-    assert_eq!(app.the_modal(), Modal::Palette, "the palette has the keyboard");
+    assert_eq!(
+        app.the_modal(),
+        Modal::Palette,
+        "the palette has the keyboard"
+    );
     assert!(app.a_modal_is_open(), "a box is open");
     assert_eq!(
         app.the_keyboard(),
@@ -604,7 +608,6 @@ fn the_modal_names_the_box_that_is_open() {
         "the keyboard is in the box"
     );
 }
-
 
 #[test]
 fn the_files_that_were_opened_lately_are_listed() {
@@ -620,7 +623,10 @@ fn the_files_that_were_opened_lately_are_listed() {
         .as_ref()
         .expect("the list of the recent files is open");
     assert_eq!(list.items().len(), 1);
-    assert!(list.items()[0].title.contains("recent-file.txt"), "got {list:?}");
+    assert!(
+        list.items()[0].title.contains("recent-file.txt"),
+        "got {list:?}"
+    );
 
     // The file that is picked is opened.
     app.handle_list_box_key(&named(NamedKey::Enter));

@@ -506,8 +506,14 @@ mod tests {
         assert_eq!(find.match_count(), 0);
         let error = find.error().expect("the error is said out loud");
         let status = find.status(&Translator::new(Locale::EnUs));
-        assert!(status.starts_with("Invalid regular expression: "), "got {status}");
-        assert!(status.contains(error), "the status preserves the parser detail");
+        assert!(
+            status.starts_with("Invalid regular expression: "),
+            "got {status}"
+        );
+        assert!(
+            status.contains(error),
+            "the status preserves the parser detail"
+        );
     }
 
     #[test]

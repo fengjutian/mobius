@@ -61,7 +61,9 @@ impl NativeApplication {
         let Some(path) = self.open_proposal() else {
             return;
         };
-        if self.panels_state.pending_diff
+        if self
+            .panels_state
+            .pending_diff
             .as_ref()
             .is_some_and(|pending| pending.path == path)
         {
@@ -69,7 +71,9 @@ impl NativeApplication {
         }
         // The patch is read from the tool call the change came with.
         let patch = self.patch_for(&path);
-        let from_snapshot = self.agent_state.agent
+        let from_snapshot = self
+            .agent_state
+            .agent
             .as_ref()
             .and_then(|session| session.panel().diff_for(&path))
             .is_some_and(|proposal| proposal.from_snapshot);
@@ -163,7 +167,12 @@ impl NativeApplication {
                 self.sync_dirty_flags();
                 format!("已应用 {hunks} 个变更块（+{added} -{removed}）")
             }
-            diff_review::ApplyOutcome::DoesNotFit { line, expected, found, .. } => {
+            diff_review::ApplyOutcome::DoesNotFit {
+                line,
+                expected,
+                found,
+                ..
+            } => {
                 format!("第 {line} 行对不上：期望「{expected}」，实际「{found}」")
             }
             diff_review::ApplyOutcome::Conflict { merge } => {
@@ -181,7 +190,11 @@ impl NativeApplication {
             }
         };
 
-        let session = self.agent_state.agent.as_mut().expect("the session is there");
+        let session = self
+            .agent_state
+            .agent
+            .as_mut()
+            .expect("the session is there");
         session.panel_mut().record_applied(message.clone());
         self.status = Some(message);
     }
@@ -320,23 +333,40 @@ impl NativeApplication {
         let (send, result) = std::sync::mpsc::channel();
         let wake = self.background_wake();
         let (file, folder) = context.clone();
-        match std::thread::Builder::new().name("git-panel-load".to_owned()).spawn(move || {
-            let load = || {
-                let root = file.as_deref().and_then(git::repository_root)
-                    .or_else(|| folder.as_deref().and_then(git::repository_root_from_directory))
-                    .ok_or_else(|| "这个文件不在 git 仓库里".to_owned())?;
-                let status = git::status(&root)?;
-                let branch = git::current_branch(&root).ok().filter(|name| !name.is_empty());
-                let panel = view.map(|view| Self::read_git_panel(&root, view, 0, &status)).transpose()?;
-                Ok((status, branch, panel))
-            };
-            let _ = send.send(load());
-            if let Some(wake) = wake {
-                wake();
-            }
-        }) {
+        match std::thread::Builder::new()
+            .name("git-panel-load".to_owned())
+            .spawn(move || {
+                let load = || {
+                    let root = file
+                        .as_deref()
+                        .and_then(git::repository_root)
+                        .or_else(|| {
+                            folder
+                                .as_deref()
+                                .and_then(git::repository_root_from_directory)
+                        })
+                        .ok_or_else(|| "这个文件不在 git 仓库里".to_owned())?;
+                    let status = git::status(&root)?;
+                    let branch = git::current_branch(&root)
+                        .ok()
+                        .filter(|name| !name.is_empty());
+                    let panel = view
+                        .map(|view| Self::read_git_panel(&root, view, 0, &status))
+                        .transpose()?;
+                    Ok((status, branch, panel))
+                };
+                let _ = send.send(load());
+                if let Some(wake) = wake {
+                    wake();
+                }
+            }) {
             Ok(_) => {
-                self.git_state.panel_load = Some(GitPanelLoad { context, sidebar, view, result });
+                self.git_state.panel_load = Some(GitPanelLoad {
+                    context,
+                    sidebar,
+                    view,
+                    result,
+                });
                 self.status = Some(GIT_PANEL_LOADING.to_owned());
             }
             Err(error) => self.status = Some(format!("无法启动 Git 查询：{error}")),
@@ -344,7 +374,9 @@ impl NativeApplication {
     }
 
     pub(crate) fn pump_git_panel_load(&mut self) -> bool {
-        let Some(load) = self.git_state.panel_load.as_ref() else { return false; };
+        let Some(load) = self.git_state.panel_load.as_ref() else {
+            return false;
+        };
         let result = match load.result.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return false,
@@ -379,7 +411,12 @@ impl NativeApplication {
     }
 
     pub(crate) fn cancel_pending_git_overlay(&mut self) {
-        if self.git_state.panel_load.as_ref().is_some_and(|load| load.view.is_some()) {
+        if self
+            .git_state
+            .panel_load
+            .as_ref()
+            .is_some_and(|load| load.view.is_some())
+        {
             self.git_state.panel_load = None;
             self.clear_git_loading_status();
         }
@@ -394,7 +431,11 @@ impl NativeApplication {
     }
 
     /// Reads what git knows and puts it in the panel.
-    pub(crate) fn load_git_panel(&mut self, root: &Path, view: GitView) -> Result<GitPanel, String> {
+    pub(crate) fn load_git_panel(
+        &mut self,
+        root: &Path,
+        view: GitView,
+    ) -> Result<GitPanel, String> {
         self.load_the_git_panel(root, view, 0)
     }
 
@@ -416,7 +457,12 @@ impl NativeApplication {
         panel
     }
 
-    fn read_git_panel(root: &Path, view: GitView, file: usize, status: &GitStatus) -> Result<GitPanel, String> {
+    fn read_git_panel(
+        root: &Path,
+        view: GitView,
+        file: usize,
+        status: &GitStatus,
+    ) -> Result<GitPanel, String> {
         let mut panel = GitPanel::new(root.to_path_buf(), status.entries.clone());
         panel.view = view;
         panel.selected = file.min(panel.entries.len().saturating_sub(1));
@@ -441,7 +487,9 @@ impl NativeApplication {
 
     /// Refreshes the source-control side bar without covering the editor.
     pub(crate) fn refresh_source_control_sidebar(&mut self) {
-        self.layout_state.sidebar.show(Section::Builtin(Activity::SourceControl));
+        self.layout_state
+            .sidebar
+            .show(Section::Builtin(Activity::SourceControl));
         self.git_state.source_control = None;
         self.start_git_panel_load(None);
     }
@@ -452,9 +500,18 @@ impl NativeApplication {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
         };
-        let paths: Vec<String> = self.git_state.source_control
+        let paths: Vec<String> = self
+            .git_state
+            .source_control
             .as_ref()
-            .map(|status| status.entries.iter().filter(|entry| !entry.staged).map(|entry| entry.path.clone()).collect())
+            .map(|status| {
+                status
+                    .entries
+                    .iter()
+                    .filter(|entry| !entry.staged)
+                    .map(|entry| entry.path.clone())
+                    .collect()
+            })
             .unwrap_or_default();
         for path in &paths {
             if let Err(error) = git::stage(&root, path) {
@@ -502,9 +559,18 @@ impl NativeApplication {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
         };
-        let paths: Vec<String> = self.git_state.source_control
+        let paths: Vec<String> = self
+            .git_state
+            .source_control
             .as_ref()
-            .map(|status| status.entries.iter().filter(|entry| entry.staged).map(|entry| entry.path.clone()).collect())
+            .map(|status| {
+                status
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.staged)
+                    .map(|entry| entry.path.clone())
+                    .collect()
+            })
             .unwrap_or_default();
         for path in &paths {
             if let Err(error) = git::unstage(&root, path) {
@@ -590,7 +656,8 @@ impl NativeApplication {
     /// The panel of the changes knows the repository; without the panel, the
     /// file that is open decides which repository is meant.
     pub(crate) fn the_root_of_the_session(&self) -> Option<PathBuf> {
-        self.git_state.git
+        self.git_state
+            .git
             .as_ref()
             .map(|panel| panel.root.clone())
             .or_else(|| self.the_repository_of_the_open_file())
@@ -600,7 +667,11 @@ impl NativeApplication {
     ///
     /// Ctrl+Shift+G opens the panel. While the panel is open it takes every
     /// key: nothing may happen behind it that the user cannot see.
-    pub(crate) fn handle_git_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_git_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         // The boxes take every key while they are open; the panel that is
         // not open yet is opened here.
         if let Some(taken) = self.route_the_git_key(key, text) {
@@ -615,9 +686,7 @@ impl NativeApplication {
             return true;
         };
         // The diff of the file that is picked is read again.
-        if reread
-            && let Err(error) = Self::load_git_diff(&mut panel)
-        {
+        if reread && let Err(error) = Self::load_git_diff(&mut panel) {
             self.status = Some(format!("差别读不了：{error}"));
         }
         self.git_state.git = Some(panel);
@@ -628,7 +697,11 @@ impl NativeApplication {
     ///
     /// The answer is `None` when the panel of the changes is open: it
     /// takes the key itself.
-    fn route_the_git_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> Option<bool> {
+    fn route_the_git_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> Option<bool> {
         // The box that asks git something takes every key while it is open.
         if self.git_state.git_box.is_some() {
             return Some(self.handle_git_box_key(key, text));
@@ -682,66 +755,66 @@ impl NativeApplication {
         // leaves the block instead of the function, so that the panel is
         // put back and does not close under the hand of the person.
         'keys: {
-        match key {
-            Key::Named(NamedKey::Escape) => {
-                if panel.view() != GitView::Files {
-                    // The commits and the branches are pages of the panel:
-                    // the escape key goes back to the files, and does not
-                    // close the panel.
-                    let were_the_pieces = panel.view() == GitView::Hunks;
-                    panel.view = GitView::Files;
-                    if !were_the_pieces {
-                        panel.selected = 0;
-                    }
-                    self.status = Some("回到改过的文件".to_owned());
-                } else {
-                    self.status = Some("关掉了改动面板".to_owned());
-                    // The panel goes away and is not put back.
-                    return None;
-                }
-            }
-            Key::Named(NamedKey::ArrowDown) => {
-                panel.select_next();
-            }
-            Key::Named(NamedKey::ArrowUp) => {
-                panel.select_previous();
-            }
-            Key::Named(NamedKey::Enter) => {
-                // In the branch view the enter key goes to the branch that
-                // is picked.
-                if panel.view() == GitView::Branches {
-                    self.go_to_the_branch(panel);
-                    reread = false;
-                } else if panel.view() == GitView::Files {
-                    // On the page of the files the enter key opens the pieces
-                    // of the change of the file that is picked: they are the
-                    // things that can be staged one by one.
-                    panel.load_the_hunks();
-                    if panel.hunks.is_empty() {
-                        self.status = Some("这个文件没有能分开的一处改动".to_owned());
+            match key {
+                Key::Named(NamedKey::Escape) => {
+                    if panel.view() != GitView::Files {
+                        // The commits and the branches are pages of the panel:
+                        // the escape key goes back to the files, and does not
+                        // close the panel.
+                        let were_the_pieces = panel.view() == GitView::Hunks;
+                        panel.view = GitView::Files;
+                        if !were_the_pieces {
+                            panel.selected = 0;
+                        }
+                        self.status = Some("回到改过的文件".to_owned());
                     } else {
-                        let count = panel.hunks.len();
-                        panel.hunk_selected = 0;
-                        panel.view = GitView::Hunks;
-                        self.status = Some(format!("{count} 处改动"));
+                        self.status = Some("关掉了改动面板".to_owned());
+                        // The panel goes away and is not put back.
+                        return None;
                     }
                 }
-            }
-            Key::Character(character) if !self.modifiers.control_key() => {
-                let character = character.as_ref();
-                let letter = character
-                    .chars()
-                    .next()
-                    .map(|letter| letter.to_ascii_lowercase());
-                // The page tells what the keys mean: the files are only
-                // touched on their own page.
-                let view = panel.view();
-                if self.handle_the_letter_of_the_panel(letter, view, panel, &mut reread) {
-                    break 'keys;
+                Key::Named(NamedKey::ArrowDown) => {
+                    panel.select_next();
                 }
+                Key::Named(NamedKey::ArrowUp) => {
+                    panel.select_previous();
+                }
+                Key::Named(NamedKey::Enter) => {
+                    // In the branch view the enter key goes to the branch that
+                    // is picked.
+                    if panel.view() == GitView::Branches {
+                        self.go_to_the_branch(panel);
+                        reread = false;
+                    } else if panel.view() == GitView::Files {
+                        // On the page of the files the enter key opens the pieces
+                        // of the change of the file that is picked: they are the
+                        // things that can be staged one by one.
+                        panel.load_the_hunks();
+                        if panel.hunks.is_empty() {
+                            self.status = Some("这个文件没有能分开的一处改动".to_owned());
+                        } else {
+                            let count = panel.hunks.len();
+                            panel.hunk_selected = 0;
+                            panel.view = GitView::Hunks;
+                            self.status = Some(format!("{count} 处改动"));
+                        }
+                    }
+                }
+                Key::Character(character) if !self.modifiers.control_key() => {
+                    let character = character.as_ref();
+                    let letter = character
+                        .chars()
+                        .next()
+                        .map(|letter| letter.to_ascii_lowercase());
+                    // The page tells what the keys mean: the files are only
+                    // touched on their own page.
+                    let view = panel.view();
+                    if self.handle_the_letter_of_the_panel(letter, view, panel, &mut reread) {
+                        break 'keys;
+                    }
+                }
+                _ => {}
             }
-            _ => {}
-        }
         }
         Some(reread)
     }
@@ -814,8 +887,7 @@ impl NativeApplication {
                             self.status = Some(format!("暂存了 {path}"));
                         }
                         Err(error) => {
-                            self.status =
-                                Some(format!("暂存了 {path}，但改动读不了：{error}"));
+                            self.status = Some(format!("暂存了 {path}，但改动读不了：{error}"));
                         }
                     },
                     Err(error) => {
@@ -841,7 +913,8 @@ impl NativeApplication {
                 self.git_state.commit_box = Some(RenameBox::message("改提交说明"));
                 self.leave_the_commit_history();
                 self.git_state.commit_box_is_an_amend = true;
-                self.status = Some("写上一次提交的新说明，回车确认，Esc 取消，↑↓ 翻旧说明".to_owned());
+                self.status =
+                    Some("写上一次提交的新说明，回车确认，Esc 取消，↑↓ 翻旧说明".to_owned());
             }
             _ => {}
         }
@@ -916,8 +989,7 @@ impl NativeApplication {
                             self.status = Some(format!("取消暂存 {path}"));
                         }
                         Err(error) => {
-                            self.status =
-                                Some(format!("取消暂存了 {path}，但改动读不了：{error}"));
+                            self.status = Some(format!("取消暂存了 {path}，但改动读不了：{error}"));
                         }
                     },
                     Err(error) => {
@@ -1025,8 +1097,7 @@ impl NativeApplication {
                     return true;
                 }
                 self.git_state.git_box = Some(GitBox::new_branch());
-                self.status =
-                    Some("写新分支的名字，回车确认，Esc 取消".to_owned());
+                self.status = Some("写新分支的名字，回车确认，Esc 取消".to_owned());
             }
             Some('f') => {
                 // What the remotes have is taken; nothing here
@@ -1357,9 +1428,7 @@ impl NativeApplication {
             return;
         }
         self.git_state.git_box = Some(GitBox::confirm_push(&remote, &branch));
-        self.status = Some(format!(
-            "推到 {remote} 的 {branch}？回车确认，Esc 取消"
-        ));
+        self.status = Some(format!("推到 {remote} 的 {branch}？回车确认，Esc 取消"));
     }
 
     /// Pushes the branch to the remote.
@@ -1385,7 +1454,11 @@ impl NativeApplication {
     ///
     /// The box is a thing of its own: a key that means nothing to it is
     /// swallowed, so that the editor behind it never sees it.
-    pub(crate) fn handle_git_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_git_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut asking) = self.git_state.git_box.take() else {
             return false;
         };
@@ -1414,11 +1487,20 @@ impl NativeApplication {
                         let url = asking.input.text().trim();
                         if git::is_clone_url(url) {
                             asking = GitBox {
-                                asking: GitAsking::CloneDestination { url: url.to_owned() },
-                                input: RenameBox::message(self.settings_state.translator.t("git.clone.destination")),
+                                asking: GitAsking::CloneDestination {
+                                    url: url.to_owned(),
+                                },
+                                input: RenameBox::message(
+                                    self.settings_state.translator.t("git.clone.destination"),
+                                ),
                             };
                         } else {
-                            self.status = Some(self.settings_state.translator.t("git.clone.invalid_url").to_owned());
+                            self.status = Some(
+                                self.settings_state
+                                    .translator
+                                    .t("git.clone.invalid_url")
+                                    .to_owned(),
+                            );
                         }
                         keep = true;
                     }
@@ -1428,7 +1510,12 @@ impl NativeApplication {
                     GitAsking::CloneDestination { url } => {
                         let path = Path::new(asking.input.text().trim());
                         if !path.is_absolute() || path.file_name().is_none() {
-                            self.status = Some(self.settings_state.translator.t("git.clone.invalid_destination").to_owned());
+                            self.status = Some(
+                                self.settings_state
+                                    .translator
+                                    .t("git.clone.invalid_destination")
+                                    .to_owned(),
+                            );
                             keep = true;
                         } else {
                             self.start_repository_clone(url, path.to_path_buf());
@@ -1443,9 +1530,15 @@ impl NativeApplication {
             Key::Named(NamedKey::Home) => asking.input.home(),
             Key::Named(NamedKey::End) => asking.input.end(),
             #[cfg(windows)]
-            Key::Character(character) if self.modifiers.control_key()
-                && character.as_ref().eq_ignore_ascii_case("v")
-                && matches!(asking.asking, GitAsking::RemoteUrl | GitAsking::CloneUrl | GitAsking::CloneDestination { .. }) =>
+            Key::Character(character)
+                if self.modifiers.control_key()
+                    && character.as_ref().eq_ignore_ascii_case("v")
+                    && matches!(
+                        asking.asking,
+                        GitAsking::RemoteUrl
+                            | GitAsking::CloneUrl
+                            | GitAsking::CloneDestination { .. }
+                    ) =>
             {
                 match read_windows_clipboard() {
                     Ok(text) => asking.input.type_text(text.trim()),
@@ -1470,7 +1563,12 @@ impl NativeApplication {
 
     pub(crate) fn ask_repository_clone(&mut self) {
         if self.git_state.git_clone_result.is_some() {
-            self.status = Some(self.settings_state.translator.t("git.clone.running").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("git.clone.running")
+                    .to_owned(),
+            );
             return;
         }
         self.take_the_keyboard_from_the_terminal();
@@ -1484,43 +1582,64 @@ impl NativeApplication {
     pub(crate) fn start_repository_clone(&mut self, url: String, path: PathBuf) {
         let (send, receive) = std::sync::mpsc::channel();
         let wake = self.background_wake();
-        match std::thread::Builder::new().name("repository-clone".to_owned()).spawn(move || {
-            let result = git::clone_repository(&url, &path).map(|()| path);
-            let _ = send.send(result);
-            if let Some(wake) = wake {
-                wake();
-            }
-        }) {
+        match std::thread::Builder::new()
+            .name("repository-clone".to_owned())
+            .spawn(move || {
+                let result = git::clone_repository(&url, &path).map(|()| path);
+                let _ = send.send(result);
+                if let Some(wake) = wake {
+                    wake();
+                }
+            }) {
             Ok(_) => {
                 self.git_state.git_clone_result = Some(receive);
-                self.status = Some(self.settings_state.translator.t("git.clone.running").to_owned());
+                self.status = Some(
+                    self.settings_state
+                        .translator
+                        .t("git.clone.running")
+                        .to_owned(),
+                );
             }
             Err(error) => {
-                self.status = Some(format!("{} {error}", self.settings_state.translator.t("git.clone.failed")));
+                self.status = Some(format!(
+                    "{} {error}",
+                    self.settings_state.translator.t("git.clone.failed")
+                ));
             }
         }
     }
 
     pub(crate) fn pump_repository_clone(&mut self) -> bool {
-        let Some(receiver) = &self.git_state.git_clone_result else { return false; };
+        let Some(receiver) = &self.git_state.git_clone_result else {
+            return false;
+        };
         let result = match receiver.try_recv() {
             Ok(result) => result,
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                Err(self.settings_state.translator.t("git.clone.disconnected").to_owned())
-            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(self
+                .settings_state
+                .translator
+                .t("git.clone.disconnected")
+                .to_owned()),
         };
         self.git_state.git_clone_result = None;
         match result {
             Ok(path) => {
                 if self.session_state.open_workspace.is_some() {
-                    self.status = Some(format!("{} {}", self.settings_state.translator.t("git.clone.completed"), path.display()));
+                    self.status = Some(format!(
+                        "{} {}",
+                        self.settings_state.translator.t("git.clone.completed"),
+                        path.display()
+                    ));
                 } else {
                     self.open_project_folder(&path);
                 }
             }
             Err(error) => {
-                self.status = Some(format!("{} {error}", self.settings_state.translator.t("git.clone.failed")));
+                self.status = Some(format!(
+                    "{} {error}",
+                    self.settings_state.translator.t("git.clone.failed")
+                ));
             }
         }
         true
@@ -1532,7 +1651,11 @@ impl NativeApplication {
             self.status = Some("这个文件不在 git 仓库里".to_owned());
             return;
         };
-        let Some(branch) = self.git_state.current_branch.clone().filter(|name| !name.is_empty())
+        let Some(branch) = self
+            .git_state
+            .current_branch
+            .clone()
+            .filter(|name| !name.is_empty())
         else {
             self.status = Some("还没有分支，推不出去".to_owned());
             return;
@@ -1574,7 +1697,11 @@ impl NativeApplication {
         let remote = git::remotes(&root)
             .ok()
             .and_then(|remotes| remotes.first().map(|remote| remote.name.clone()));
-        let branch = self.git_state.current_branch.clone().filter(|name| !name.is_empty());
+        let branch = self
+            .git_state
+            .current_branch
+            .clone()
+            .filter(|name| !name.is_empty());
         match git::pull(&root, remote.as_deref(), branch.as_deref()) {
             Ok(said) => {
                 let said = said.trim();
@@ -1592,7 +1719,11 @@ impl NativeApplication {
     ///
     /// The box is a thing of its own: a key that means nothing to it is
     /// swallowed, so that the editor behind it never sees it.
-    pub(crate) fn handle_commit_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_commit_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut commit) = self.git_state.commit_box.take() else {
             return false;
         };
@@ -1758,11 +1889,13 @@ impl NativeApplication {
                     format!("提交了：{said}")
                 });
             }
-            Err(error) => self.status = Some(if amending {
-                format!("改不了：{error}")
-            } else {
-                format!("提交没成：{error}")
-            }),
+            Err(error) => {
+                self.status = Some(if amending {
+                    format!("改不了：{error}")
+                } else {
+                    format!("提交没成：{error}")
+                })
+            }
         }
     }
 }

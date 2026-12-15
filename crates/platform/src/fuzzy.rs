@@ -103,7 +103,10 @@ pub fn the_score_of(text: &str, needle: &str) -> Option<i32> {
 ///
 /// A command is found by its name, by its id and by the group it is in: the
 /// best of the three is the score of the command.
-pub fn the_best_score_of<'a>(texts: impl IntoIterator<Item = &'a str>, needle: &str) -> Option<i32> {
+pub fn the_best_score_of<'a>(
+    texts: impl IntoIterator<Item = &'a str>,
+    needle: &str,
+) -> Option<i32> {
     texts
         .into_iter()
         .filter_map(|text| the_score_of(text, needle))

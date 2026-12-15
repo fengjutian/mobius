@@ -386,7 +386,10 @@ mod tests {
         folds.fold(&mut buffer, &regions[0]);
 
         let folded = folds.folded_regions(&buffer);
-        assert_eq!(&TEXT[folded[0].start..], "\n    let x = 1;\n}\n\nfn b() {\n    let y = 2;\n}\n");
+        assert_eq!(
+            &TEXT[folded[0].start..],
+            "\n    let x = 1;\n}\n\nfn b() {\n    let y = 2;\n}\n"
+        );
     }
 
     #[test]

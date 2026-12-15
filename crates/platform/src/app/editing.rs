@@ -340,10 +340,13 @@ impl NativeApplication {
         };
         let pane = &mut self.panes[tab];
         let total = pane.editor.buffer().line_count();
-        let visible = ((place.body.size.height / pane.view.zoom().line_height()).floor() as usize).max(1);
+        let visible =
+            ((place.body.size.height / pane.view.zoom().line_height()).floor() as usize).max(1);
         let first = pane.view.view.first_line;
         let map = pane.view.minimap(pane.editor.buffer());
-        let (top, bottom) = map.geometry(minimap).viewport_edges(minimap, first, visible);
+        let (top, bottom) = map
+            .geometry(minimap)
+            .viewport_edges(minimap, first, visible);
         if point.y >= top && point.y <= bottom {
             self.layout_state.minimap_drag = Some(MinimapDrag {
                 column,
@@ -356,7 +359,9 @@ impl NativeApplication {
         let Some(line) = map.line_at(point.y, minimap) else {
             return;
         };
-        let first = line.saturating_sub(visible / 2).min(total.saturating_sub(visible));
+        let first = line
+            .saturating_sub(visible / 2)
+            .min(total.saturating_sub(visible));
         pane.view.view.first_line = first;
     }
 
@@ -390,7 +395,9 @@ impl NativeApplication {
         };
         let current_version = pane.editor.version();
         let current_text = pane.editor.text();
-        let baseline = self.agent_state.agent
+        let baseline = self
+            .agent_state
+            .agent
             .as_ref()
             .and_then(|session| session.panel().diff_for(&path))
             .and_then(|proposal| {
@@ -442,7 +449,9 @@ impl NativeApplication {
     ///
     /// Ctrl+click adds a caret instead of moving the one that is there.
     pub(crate) fn press_body(&mut self, scale_factor: f64) {
-        if self.search_state.replace_review.is_some() { return; }
+        if self.search_state.replace_review.is_some() {
+            return;
+        }
         let Some(cursor) = self.cursor else {
             return;
         };
@@ -488,7 +497,12 @@ impl NativeApplication {
 
     /// Says that a file of this kind has no preview to switch to.
     fn say_the_file_has_no_preview(&mut self) {
-        self.status = Some(self.settings_state.translator.t("document.unsupported").to_owned());
+        self.status = Some(
+            self.settings_state
+                .translator
+                .t("document.unsupported")
+                .to_owned(),
+        );
     }
 
     /// Handles a press that a picker takes.
@@ -501,12 +515,7 @@ impl NativeApplication {
             let viewport = Rect::new(0.0, 0.0, size.width, size.height);
             if let Some(number) = picker.task_at(cursor, viewport) {
                 self.tasks_state.task_picker = None;
-                let definition = self
-                    .tasks_state
-                    .task_definitions
-                    .tasks
-                    .get(number)
-                    .cloned();
+                let definition = self.tasks_state.task_definitions.tasks.get(number).cloned();
                 if let Some(definition) = definition {
                     self.run_the_task(&definition);
                 }
@@ -548,7 +557,9 @@ impl NativeApplication {
     /// the commands of the menu act on the document that was pointed at and
     /// not on another one.
     pub(crate) fn press_editor_context_menu(&mut self, size: Size) -> bool {
-        let Some(cursor) = self.cursor else { return false; };
+        let Some(cursor) = self.cursor else {
+            return false;
+        };
         let layout = self.window_layout(size);
         let Some(column) = layout.column_at(cursor) else {
             self.panels_state.editor_menu = None;
@@ -592,7 +603,9 @@ impl NativeApplication {
     /// the document behind it is not a key of the menu. The arrows walk the
     /// items, Enter runs the one that is pointed at, and Esc closes the menu.
     pub(crate) fn handle_editor_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut menu) = self.panels_state.editor_menu.take() else { return false; };
+        let Some(mut menu) = self.panels_state.editor_menu.take() else {
+            return false;
+        };
         match key {
             Key::Named(NamedKey::Escape) => {}
             Key::Named(NamedKey::ArrowDown) => {
@@ -699,7 +712,9 @@ impl NativeApplication {
     /// click on one of them belongs to it. Returns true when an edge took the
     /// click.
     fn press_on_the_edges(&mut self, cursor: Point, size: Size, layout: &WindowLayout) -> bool {
-        if !self.a_modal_is_open() && let Some(edge) = panel_edge_at(layout, cursor) {
+        if !self.a_modal_is_open()
+            && let Some(edge) = panel_edge_at(layout, cursor)
+        {
             self.layout_state.resizing_panel = Some(edge);
             if matches!(edge, PanelEdge::Bottom) {
                 self.layout_state.bottom_tab = self.visible_bottom_tab();
@@ -716,8 +731,12 @@ impl NativeApplication {
                 Some(bottom_panel::Action::Select(selected)) => {
                     self.select_bottom_tab(selected);
                     match selected {
-                        BottomTab::Terminal if self.tasks_state.terminals.is_empty() => self.open_terminal(),
-                        BottomTab::DebugConsole if self.debug_state.debug.is_some() => self.open_console(),
+                        BottomTab::Terminal if self.tasks_state.terminals.is_empty() => {
+                            self.open_terminal()
+                        }
+                        BottomTab::DebugConsole if self.debug_state.debug.is_some() => {
+                            self.open_console()
+                        }
                         _ => {}
                     }
                 }
@@ -742,7 +761,13 @@ impl NativeApplication {
                     if let Some(row) = sidebar::hit(&rows, cursor)
                         && let SideBarAction::OpenFileAt { path, line } = &row.action
                     {
-                        self.jump_to_place(NavigationPlace { path: path.clone(), line: *line }, true);
+                        self.jump_to_place(
+                            NavigationPlace {
+                                path: path.clone(),
+                                line: *line,
+                            },
+                            true,
+                        );
                     }
                 }
                 None if tab == BottomTab::DebugConsole => {
@@ -785,7 +810,8 @@ impl NativeApplication {
         }
         if let Some(renderer) = self.renderer.as_mut()
             && let Some(index) = menu_bar::index_at(
-                layout.menu_bar, cursor,
+                layout.menu_bar,
+                cursor,
                 &mut RendererMeasurer::new(renderer, TextFamily::SansSerif),
             )
         {
@@ -801,7 +827,10 @@ impl NativeApplication {
     /// document are inside the window: a click on one of them belongs to it.
     fn press_in_the_content(&mut self, cursor: Point, layout: &WindowLayout, scale_factor: f64) {
         if layout.agent_panel.contains(cursor) {
-            if let Some(permission) = self.agent_state.agent.as_ref()
+            if let Some(permission) = self
+                .agent_state
+                .agent
+                .as_ref()
                 .and_then(|session| session.panel().pending_permission())
                 && let Some((card, allow, deny)) = agent_permission_bounds(layout.agent_panel)
                 && card.contains(cursor)
@@ -813,7 +842,11 @@ impl NativeApplication {
                 }
                 return;
             }
-            let running = self.agent_state.agent.as_ref().is_some_and(AgentSession::is_running);
+            let running = self
+                .agent_state
+                .agent
+                .as_ref()
+                .is_some_and(AgentSession::is_running);
             if let Some((action, _)) = agent_header_actions(layout.agent_panel, running)
                 .find(|(_, bounds)| bounds.contains(cursor))
             {
@@ -914,7 +947,11 @@ impl NativeApplication {
         // turns a rule of the search on and off, and does not move the caret
         // of the document behind it.
         if self.find.is_some()
-            && let Some(rule) = find_rule_at(body, self.find.as_ref().is_some_and(|find| find.replacing()), cursor)
+            && let Some(rule) = find_rule_at(
+                body,
+                self.find.as_ref().is_some_and(|find| find.replacing()),
+                cursor,
+            )
         {
             self.toggle_the_rule_of_the_search(rule);
             return;
@@ -1037,9 +1074,19 @@ impl NativeApplication {
         let has_fix = pane.annotations.iter().any(|annotation| {
             pane.editor.buffer().line_of_offset(annotation.range.start) == caret_line
         });
-        let fix_hit = has_fix && pane.view.y_of_line(pane.editor.buffer(), caret_line).is_some_and(|y| {
-            Rect::new(place.gutter.origin.x + place.gutter.size.width - 20.0, place.body.origin.y + y, 18.0, line_height).contains(cursor)
-        });
+        let fix_hit = has_fix
+            && pane
+                .view
+                .y_of_line(pane.editor.buffer(), caret_line)
+                .is_some_and(|y| {
+                    Rect::new(
+                        place.gutter.origin.x + place.gutter.size.width - 20.0,
+                        place.body.origin.y + y,
+                        18.0,
+                        line_height,
+                    )
+                    .contains(cursor)
+                });
         if fix_hit {
             self.request_code_action();
             return;
@@ -1177,7 +1224,11 @@ impl NativeApplication {
             return;
         }
         let pane = &mut self.panes[front_tab(&self.groups)];
-        let offset = pane.editor.buffer().line_range(line.saturating_sub(1) as usize).start;
+        let offset = pane
+            .editor
+            .buffer()
+            .line_range(line.saturating_sub(1) as usize)
+            .start;
         pane.editor.set_carets(&[offset]);
         // The line of the frame is scrolled into the picture: a place that
         // is not on the screen is not a place.
@@ -1206,9 +1257,14 @@ impl NativeApplication {
                 return;
             }
         }
-        let total_lines = self.panes[front_tab(&self.groups)].editor.buffer().line_count();
+        let total_lines = self.panes[front_tab(&self.groups)]
+            .editor
+            .buffer()
+            .line_count();
         let visible_lines = self.visible_lines(scale_factor);
-        self.panes[front_tab(&self.groups)].view.scroll(delta, total_lines, visible_lines);
+        self.panes[front_tab(&self.groups)]
+            .view
+            .scroll(delta, total_lines, visible_lines);
         self.rebuild_layout(scale_factor);
         let pane = &mut self.panes[front_tab(&self.groups)];
         pane.view.move_vertical(&mut pane.editor, delta);
@@ -1224,7 +1280,11 @@ impl NativeApplication {
         self.wheel_remainder = accumulated - lines;
         if lines != 0.0 {
             let pane = &mut self.panes[front_tab(&self.groups)];
-            pane.view.scroll(-(lines as isize), pane.editor.buffer().line_count(), visible_lines);
+            pane.view.scroll(
+                -(lines as isize),
+                pane.editor.buffer().line_count(),
+                visible_lines,
+            );
         }
     }
 
@@ -1245,8 +1305,12 @@ impl NativeApplication {
         &mut self,
         answer: Result<Vec<mobius_lsp::protocol::DocumentHighlight>, mobius_lsp::LspError>,
     ) -> bool {
-        let Some((uri, word)) = self.language_state.highlight_request.take() else { return false; };
-        let Ok(highlights) = answer else { return false; };
+        let Some((uri, word)) = self.language_state.highlight_request.take() else {
+            return false;
+        };
+        let Ok(highlights) = answer else {
+            return false;
+        };
         let pane = &mut self.panes[front_tab(&self.groups)];
         if pane.document_uri.as_deref() != Some(uri.as_str()) {
             return false;
@@ -1279,7 +1343,9 @@ impl NativeApplication {
             self.status = Some("这个文件没有语言服务器，重命名不了".to_owned());
             return;
         };
-        let supports = self.language_state.server
+        let supports = self
+            .language_state
+            .server
             .as_ref()
             .map(|server| server.supports_prepare_rename())
             .unwrap_or(false);
@@ -1287,7 +1353,9 @@ impl NativeApplication {
             let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
             let position =
                 lsp::position_of(self.panes[front_tab(&self.groups)].editor.buffer(), caret);
-            let outcome = self.language_state.server
+            let outcome = self
+                .language_state
+                .server
                 .as_ref()
                 .map(|server| server.request_prepare_rename(&uri, position));
             match outcome {
@@ -1523,7 +1591,10 @@ impl NativeApplication {
         let caret = pane.editor.caret().0;
         let line = buffer.line_of_offset(caret);
         let start = buffer.line_range(line).start.0;
-        let column = buffer.slice(TextOffset(start)..TextOffset(caret)).chars().count();
+        let column = buffer
+            .slice(TextOffset(start)..TextOffset(caret))
+            .chars()
+            .count();
         (line + 1, column + 1)
     }
 
@@ -1579,7 +1650,11 @@ impl NativeApplication {
     /// The line the caret is on.
     pub(crate) fn the_line_of_the_caret(&self) -> Option<u32> {
         let caret = self.panes[front_tab(&self.groups)].editor.caret().0;
-        let line = self.panes[front_tab(&self.groups)].editor.buffer().line_of_offset(caret) + 1;
+        let line = self.panes[front_tab(&self.groups)]
+            .editor
+            .buffer()
+            .line_of_offset(caret)
+            + 1;
         Some(line as u32)
     }
 
@@ -1591,7 +1666,9 @@ impl NativeApplication {
             return false;
         };
         let moved = {
-            let Self { panes, debug_state, .. } = self;
+            let Self {
+                panes, debug_state, ..
+            } = self;
             let buffer = panes[pane].editor.buffer();
             debug_state.breakpoints.follow(&uri, buffer)
         };
@@ -1694,7 +1771,9 @@ impl NativeApplication {
         if let Some(index) = self.open_pane_for_search_path(path) {
             let pane = &self.panes[index];
             let disk_matches = pane.document.as_ref().is_some_and(|opened| {
-                self.workspace.open(path).is_ok_and(|current| current.fingerprint() == opened.fingerprint())
+                self.workspace
+                    .open(path)
+                    .is_ok_and(|current| current.fingerprint() == opened.fingerprint())
             });
             if pane.editor.text() != original || !disk_matches {
                 return Err("缓冲区或磁盘已改变".to_owned());
@@ -1733,7 +1812,10 @@ impl NativeApplication {
         }
         // The file is not open: the change is worked out on a buffer of its
         // own, and the result is written to the disk.
-        let mut document = self.workspace.open(path).map_err(|error| error.to_string())?;
+        let mut document = self
+            .workspace
+            .open(path)
+            .map_err(|error| error.to_string())?;
         if document.saved_text() != original {
             return Err("磁盘内容已改变".to_owned());
         }
@@ -1747,10 +1829,15 @@ impl NativeApplication {
                 )
             })
             .collect();
-        let forward = workspace_undo::FileEditPlan::new(path, text_edits).transaction(buffer.version());
-        let applied = buffer.apply(forward.clone()).map_err(|error| error.to_string())?;
+        let forward =
+            workspace_undo::FileEditPlan::new(path, text_edits).transaction(buffer.version());
+        let applied = buffer
+            .apply(forward.clone())
+            .map_err(|error| error.to_string())?;
         let after = buffer.text();
-        self.workspace.save(&mut document, &after).map_err(|error| error.to_string())?;
+        self.workspace
+            .save(&mut document, &after)
+            .map_err(|error| error.to_string())?;
         Ok(Some(workspace_undo::DocumentUndo::with_content(
             path,
             applied.inverse,
@@ -1915,7 +2002,12 @@ impl NativeApplication {
         }
         self.take_the_keyboard_from_the_terminal();
         let roots = self.the_roots_to_search();
-        let worktree = self.explorer_state.tree.as_ref().map(FileForest::worktree).unwrap_or_default();
+        let worktree = self
+            .explorer_state
+            .tree
+            .as_ref()
+            .map(FileForest::worktree)
+            .unwrap_or_default();
         let mut panel = QuickOpen::with_worktree_and_recent(
             roots,
             &worktree,
@@ -2051,10 +2143,7 @@ impl NativeApplication {
     ///
     /// 服务器得听见新的文字——它的回答是关于屏幕上的文字的——标签页也得知道
     /// 自己脏了。没有成功的时候，人得知道为什么。
-    fn after_the_edit_was_made(&mut self,
-        result: Result<(), mobius_text::ApplyError>,
-        what: &str,
-    ) {
+    fn after_the_edit_was_made(&mut self, result: Result<(), mobius_text::ApplyError>, what: &str) {
         match result {
             Ok(()) => {
                 self.tell_server_about_the_change();
@@ -2145,7 +2234,9 @@ impl NativeApplication {
         // any rule of the editor: its chain is grown first, and the tree is
         // the answer when the server does not have one.
         if let Some(bigger) = self.the_bigger_part_from_the_server(tab) {
-            self.panes[tab].editor.select_range(TextOffset(bigger.0), TextOffset(bigger.1));
+            self.panes[tab]
+                .editor
+                .select_range(TextOffset(bigger.0), TextOffset(bigger.1));
             return;
         }
         let pane = &mut self.panes[tab];
@@ -2162,7 +2253,9 @@ impl NativeApplication {
     pub(crate) fn shrink_the_selection(&mut self) {
         let tab = front_tab(&self.groups);
         if let Some(smaller) = self.the_smaller_part_from_the_server(tab) {
-            self.panes[tab].editor.select_range(TextOffset(smaller.0), TextOffset(smaller.1));
+            self.panes[tab]
+                .editor
+                .select_range(TextOffset(smaller.0), TextOffset(smaller.1));
             return;
         }
         let pane = &mut self.panes[tab];
@@ -2186,9 +2279,10 @@ impl NativeApplication {
         let (start, end) = (selection.start.0, selection.end.0);
         let mut answer = None;
         for step in &chain {
-            let (Some(step_start), Some(step_end)) =
-                (lsp::offset_of(buffer, step.start), lsp::offset_of(buffer, step.end))
-            else {
+            let (Some(step_start), Some(step_end)) = (
+                lsp::offset_of(buffer, step.start),
+                lsp::offset_of(buffer, step.end),
+            ) else {
                 continue;
             };
             if step_start <= start && step_end >= end && (step_start != start || step_end != end) {
@@ -2211,9 +2305,10 @@ impl NativeApplication {
         // The chain goes from the smallest part to the largest: the last one
         // that is inside the selection and smaller than it is the next one in.
         for step in &chain {
-            let (Some(step_start), Some(step_end)) =
-                (lsp::offset_of(buffer, step.start), lsp::offset_of(buffer, step.end))
-            else {
+            let (Some(step_start), Some(step_end)) = (
+                lsp::offset_of(buffer, step.start),
+                lsp::offset_of(buffer, step.end),
+            ) else {
                 continue;
             };
             if step_start >= start && step_end <= end && (step_start != start || step_end != end) {
@@ -2292,7 +2387,10 @@ impl NativeApplication {
             return;
         }
         let previous_caret = self.panes[front_tab(&self.groups)].editor.caret().0;
-        let previous_version = self.panes[front_tab(&self.groups)].editor.buffer().version();
+        let previous_version = self.panes[front_tab(&self.groups)]
+            .editor
+            .buffer()
+            .version();
         let pane = &mut self.panes[front_tab(&self.groups)];
         if let Err(error) = pane.editor.delete_selections() {
             self.status = Some(format!("剪切不了：{error}"));
@@ -2308,8 +2406,12 @@ impl NativeApplication {
     /// 地方，而不是贴到光标那里。光标先走到指针那儿，文字才贴在那里。
     pub(crate) fn paste_at_the_pointer(&mut self, cursor: Point, size: Size) {
         let layout = self.window_layout(size);
-        let Some(column) = layout.column_at(cursor) else { return; };
-        let Some(place) = layout.columns.get(column) else { return; };
+        let Some(column) = layout.column_at(cursor) else {
+            return;
+        };
+        let Some(place) = layout.columns.get(column) else {
+            return;
+        };
         if !place.body.contains(cursor) {
             return;
         }
@@ -2348,7 +2450,10 @@ impl NativeApplication {
         // writes them; the text of the document uses one line break.
         let text = text.replace("\r\n", "\n");
         let previous_caret = self.panes[front_tab(&self.groups)].editor.caret().0;
-        let previous_version = self.panes[front_tab(&self.groups)].editor.buffer().version();
+        let previous_version = self.panes[front_tab(&self.groups)]
+            .editor
+            .buffer()
+            .version();
         let pane = &mut self.panes[front_tab(&self.groups)];
         if let Err(error) = pane.editor.paste_text(&text) {
             self.status = Some(format!("粘贴不了：{error}"));
@@ -2440,11 +2545,7 @@ impl NativeApplication {
                 // text: its answers are about the text that is on screen.
                 self.sync_dirty_flags();
                 self.tell_server_about_the_change_of(index);
-                self.status = Some(format!(
-                    "扩展改了 {} 的 {} 处",
-                    path.display(),
-                    edits.len()
-                ));
+                self.status = Some(format!("扩展改了 {} 的 {} 处", path.display(), edits.len()));
                 Ok(())
             }
             None => {
@@ -2456,9 +2557,7 @@ impl NativeApplication {
                 let changes = extension_host::edits_of(&buffer, edits)?;
                 let text_edits: Vec<mobius_text::TextEdit> = changes
                     .iter()
-                    .map(|(range, text)| {
-                        mobius_text::TextEdit::new(range.clone(), text.clone())
-                    })
+                    .map(|(range, text)| mobius_text::TextEdit::new(range.clone(), text.clone()))
                     .collect();
                 let transaction = mobius_text::Transaction::new(buffer.version(), text_edits);
                 buffer

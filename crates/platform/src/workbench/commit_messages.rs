@@ -49,7 +49,10 @@ impl CommitMessages {
         if message.is_empty() {
             return;
         }
-        let list = self.by_repository.entry(the_key_of(repository)).or_default();
+        let list = self
+            .by_repository
+            .entry(the_key_of(repository))
+            .or_default();
         list.retain(|kept| kept != message);
         list.insert(0, message.to_owned());
         list.truncate(MAX_PER_REPOSITORY);
@@ -213,7 +216,9 @@ mod tests {
             &["fix: 两个".to_owned()]
         );
         assert!(
-            messages.the_messages_of(Path::new("C:\\work\\three")).is_empty(),
+            messages
+                .the_messages_of(Path::new("C:\\work\\three"))
+                .is_empty(),
             "a repository that has nothing is not in the list"
         );
     }
@@ -225,7 +230,10 @@ mod tests {
         for number in 0..50 {
             messages.remember(repository, &format!("fix: 改 {number}"));
         }
-        assert_eq!(messages.the_messages_of(repository).len(), MAX_PER_REPOSITORY);
+        assert_eq!(
+            messages.the_messages_of(repository).len(),
+            MAX_PER_REPOSITORY
+        );
         assert_eq!(messages.the_messages_of(repository)[0], "fix: 改 49");
     }
 
@@ -233,14 +241,17 @@ mod tests {
     fn an_empty_message_is_not_remembered() {
         let mut messages = CommitMessages::default();
         messages.remember(Path::new("C:\\work\\project"), "   ");
-        assert!(messages.the_messages_of(Path::new("C:\\work\\project")).is_empty());
+        assert!(
+            messages
+                .the_messages_of(Path::new("C:\\work\\project"))
+                .is_empty()
+        );
     }
 
     #[test]
     fn the_messages_are_read_from_the_file() {
-        let (messages, errors) = parse(
-            r#"{ "C:/work/project": ["fix: 修好空指针", "feat: 加了命令面板"] }"#,
-        );
+        let (messages, errors) =
+            parse(r#"{ "C:/work/project": ["fix: 修好空指针", "feat: 加了命令面板"] }"#);
         assert!(errors.is_empty(), "got {errors:?}");
         assert_eq!(
             messages.the_messages_of(Path::new("C:\\work\\project")),
@@ -264,9 +275,8 @@ mod tests {
 
     #[test]
     fn a_repository_that_is_written_wrong_is_named_and_the_rest_is_read() {
-        let (messages, errors) = parse(
-            r#"{ "C:/work/one": "not a list", "C:/work/two": ["fix: 好的"] }"#,
-        );
+        let (messages, errors) =
+            parse(r#"{ "C:/work/one": "not a list", "C:/work/two": ["fix: 好的"] }"#);
         assert_eq!(errors.len(), 1, "got {errors:?}");
         assert_eq!(
             messages.the_messages_of(Path::new("C:\\work\\two")),

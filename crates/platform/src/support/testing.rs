@@ -71,7 +71,10 @@ pub(crate) fn scratch_project(name: &str) -> PathBuf {
 /// instead of starting a build.
 pub(crate) fn scratch_project_without_build(name: &str) -> PathBuf {
     let directory = scratch_dir(name);
-    fs::write(directory.join("pyproject.toml"), "[project]\nname = \"scratch\"\n")
-        .expect("the manifest of the scratch project can be written");
+    fs::write(
+        directory.join("pyproject.toml"),
+        "[project]\nname = \"scratch\"\n",
+    )
+    .expect("the manifest of the scratch project can be written");
     directory
 }

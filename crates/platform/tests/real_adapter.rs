@@ -31,8 +31,8 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mobius_dap::protocol::BreakpointRequest;
 use mobius_dap::AdapterConfig;
+use mobius_dap::protocol::BreakpointRequest;
 use mobius_platform::debug::{DebugState, Debugger};
 
 /// The program that is debugged.
@@ -143,10 +143,7 @@ fn the_program_stops_at_the_breakpoint_of_a_real_adapter() {
         return;
     };
     let program = write_the_program();
-    let config = AdapterConfig::new(
-        python,
-        vec!["-m".to_owned(), "debugpy.adapter".to_owned()],
-    );
+    let config = AdapterConfig::new(python, vec!["-m".to_owned(), "debugpy.adapter".to_owned()]);
     let mut debugger = Debugger::start(&config, &program).expect("the session starts");
 
     // The breakpoints are given as the editor gives them: by the address of
@@ -226,10 +223,7 @@ fn the_program_stops_at_the_third_hit_when_the_breakpoint_says_so() {
         return;
     };
     let program = write_the_loop();
-    let config = AdapterConfig::new(
-        python,
-        vec!["-m".to_owned(), "debugpy.adapter".to_owned()],
-    );
+    let config = AdapterConfig::new(python, vec!["-m".to_owned(), "debugpy.adapter".to_owned()]);
     let mut debugger = Debugger::start(&config, &program).expect("the session starts");
 
     let breakpoints = vec![(
@@ -289,10 +283,7 @@ fn the_names_of_the_frame_are_offered_for_the_console() {
         return;
     };
     let program = write_the_program();
-    let config = AdapterConfig::new(
-        python,
-        vec!["-m".to_owned(), "debugpy.adapter".to_owned()],
-    );
+    let config = AdapterConfig::new(python, vec!["-m".to_owned(), "debugpy.adapter".to_owned()]);
     let mut debugger = Debugger::start(&config, &program).expect("the session starts");
 
     let breakpoints = vec![(
@@ -361,10 +352,7 @@ fn the_hits_of_a_breakpoint_are_counted() {
         return;
     };
     let program = write_the_loop();
-    let config = AdapterConfig::new(
-        python,
-        vec!["-m".to_owned(), "debugpy.adapter".to_owned()],
-    );
+    let config = AdapterConfig::new(python, vec!["-m".to_owned(), "debugpy.adapter".to_owned()]);
     let mut debugger = Debugger::start(&config, &program).expect("the session starts");
 
     let breakpoints = vec![(

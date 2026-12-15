@@ -33,10 +33,10 @@ impl Clicks {
     ///
     /// A click that is too late, or too far away, starts the row over.
     pub fn note(&mut self, at: Point, now: Instant) -> u32 {
-        let in_the_same_place = self
-            .at
-            .is_some_and(|last| (last.x - at.x).abs() <= THE_CLICKS_MAY_BE_APART_BY_THIS_MUCH
-                && (last.y - at.y).abs() <= THE_CLICKS_MAY_BE_APART_BY_THIS_MUCH);
+        let in_the_same_place = self.at.is_some_and(|last| {
+            (last.x - at.x).abs() <= THE_CLICKS_MAY_BE_APART_BY_THIS_MUCH
+                && (last.y - at.y).abs() <= THE_CLICKS_MAY_BE_APART_BY_THIS_MUCH
+        });
         let soon_enough = self
             .when
             .is_some_and(|last| now.duration_since(last) <= THE_CLICKS_MAY_BE_APART_BY);
@@ -78,7 +78,10 @@ mod tests {
         let mut clicks = Clicks::default();
         let now = Instant::now();
         clicks.note(point(10.0, 10.0), now);
-        assert_eq!(clicks.note(point(10.0, 10.0), now + Duration::from_millis(100)), 2);
+        assert_eq!(
+            clicks.note(point(10.0, 10.0), now + Duration::from_millis(100)),
+            2
+        );
         assert_eq!(
             clicks.note(point(10.0, 10.0), now + Duration::from_millis(200)),
             3

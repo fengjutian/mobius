@@ -289,6 +289,9 @@ mod tests {
             .values
             .insert("editor.fontSize".to_owned(), Value::from(16));
         let text = settings.to_text();
-        assert!(text.starts_with("{\n    \"editor.fontSize\": 16\n}\n"), "got {text}");
+        assert!(
+            text.starts_with("{\n    \"editor.fontSize\": 16\n}\n"),
+            "got {text}"
+        );
     }
 }

@@ -58,7 +58,9 @@ pub enum GitView {
 pub enum GitAsking {
     RemoteUrl,
     CloneUrl,
-    CloneDestination { url: String },
+    CloneDestination {
+        url: String,
+    },
     /// The name of the branch to make.
     NewBranch,
     /// The confirmation of a push: where it goes.
@@ -99,7 +101,9 @@ impl GitBox {
                 remote: remote.to_owned(),
                 branch: branch.to_owned(),
             },
-            input: crate::rename::RenameBox::message(format!("推到 {remote} 的 {branch}？回车确认")),
+            input: crate::rename::RenameBox::message(format!(
+                "推到 {remote} 的 {branch}？回车确认"
+            )),
         }
     }
 }
@@ -631,7 +635,13 @@ fn draw_the_branches(
         .selected()
         .saturating_sub(shown.saturating_sub(1))
         .min(panel.branch_items.len().saturating_sub(1));
-    for (index, item) in panel.branch_items.iter().enumerate().skip(first).take(shown) {
+    for (index, item) in panel
+        .branch_items
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(shown)
+    {
         let row = index - first;
         let y = list.origin.y + 26.0 + row as f32 * ROW_HEIGHT;
         if index == panel.selected() {
@@ -773,7 +783,11 @@ fn draw_the_hunks(
         };
         push_a_column(
             scene,
-            if item.staged { "已暂存" } else { "未暂存" },
+            if item.staged {
+                "已暂存"
+            } else {
+                "未暂存"
+            },
             Rect::new(list.origin.x, y + 1.0, HUNK_GROUP_WIDTH, 20.0),
             viewport,
             color,
@@ -1119,7 +1133,10 @@ mod tests {
         panel.load_the_hunks();
 
         assert_eq!(panel.hunks.len(), 2, "there are still two pieces");
-        assert!(!panel.hunks[0].staged, "the piece that is left is not staged");
+        assert!(
+            !panel.hunks[0].staged,
+            "the piece that is left is not staged"
+        );
         assert!(panel.hunks[1].staged, "the piece that was staged is staged");
         assert_eq!(panel.hunks[0].title, "THREE");
         assert_eq!(panel.hunks[1].title, "ONE");
@@ -1146,7 +1163,14 @@ mod tests {
         for view in [GitView::Files, GitView::Commits, GitView::Branches] {
             let mut panel = GitPanel::new(PathBuf::from("C:/there-is-no-repository"), Vec::new());
             panel.view = view;
-            draw_panel(&mut scene, viewport, size, &panel, &mut measurer, &theme.palette);
+            draw_panel(
+                &mut scene,
+                viewport,
+                size,
+                &panel,
+                &mut measurer,
+                &theme.palette,
+            );
         }
     }
 
@@ -1177,13 +1201,22 @@ mod tests {
         ];
         assert_eq!(panel.view(), GitView::Commits);
         assert_eq!(panel.hint(), COMMIT_HINT);
-        assert_eq!(panel.selected_commit().map(|commit| commit.id.as_str()), Some("abc1234"));
+        assert_eq!(
+            panel.selected_commit().map(|commit| commit.id.as_str()),
+            Some("abc1234")
+        );
 
         // The picking walks the commits, not the files.
         panel.select_next();
-        assert_eq!(panel.selected_commit().map(|commit| commit.id.as_str()), Some("def5678"));
+        assert_eq!(
+            panel.selected_commit().map(|commit| commit.id.as_str()),
+            Some("def5678")
+        );
         panel.select_next();
-        assert_eq!(panel.selected_commit().map(|commit| commit.id.as_str()), Some("abc1234"));
+        assert_eq!(
+            panel.selected_commit().map(|commit| commit.id.as_str()),
+            Some("abc1234")
+        );
     }
 
     /// The address of a remote is longer than the column it stands in.
@@ -1210,7 +1243,14 @@ mod tests {
             .by_id_or_first("CodeWeaver Dark")
             .clone();
         let mut measurer = mobius_ui::MonospaceMeasurer::new(10.0);
-        draw_panel(&mut scene, viewport, size, &panel, &mut measurer, &theme.palette);
+        draw_panel(
+            &mut scene,
+            viewport,
+            size,
+            &panel,
+            &mut measurer,
+            &theme.palette,
+        );
 
         let run = scene
             .glyph_runs
@@ -1228,5 +1268,4 @@ mod tests {
         let column_right = 16.0 + REMOTE_NAME_WIDTH + 4.0 + (LIST_WIDTH - REMOTE_NAME_WIDTH - 8.0);
         assert_eq!(run.clip.max_x(), column_right);
     }
-
 }

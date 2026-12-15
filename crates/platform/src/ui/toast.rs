@@ -344,11 +344,7 @@ pub struct ToastBox {
 ///
 /// The drawing and the clicking both go through here: a button that is drawn
 /// in one place and clicked in another is a button that cannot be clicked.
-pub fn the_boxes(
-    area: Rect,
-    toasts: &Toasts,
-    measurer: &mut dyn TextMeasurer,
-) -> Vec<ToastBox> {
+pub fn the_boxes(area: Rect, toasts: &Toasts, measurer: &mut dyn TextMeasurer) -> Vec<ToastBox> {
     let visible = toasts.the_visible();
     if visible.is_empty() {
         return Vec::new();
@@ -445,7 +441,12 @@ pub fn the_center(area: Rect, toasts: &Toasts) -> Center {
         height,
     );
     let clear = Rect::new(rect.origin.x + PADDING, rect.origin.y + 6.0, 84.0, 20.0);
-    let quiet = Rect::new(rect.origin.x + PADDING + 92.0, rect.origin.y + 6.0, 104.0, 20.0);
+    let quiet = Rect::new(
+        rect.origin.x + PADDING + 92.0,
+        rect.origin.y + 6.0,
+        104.0,
+        20.0,
+    );
     let mut rows = Vec::new();
     for (index, _) in history.iter().take(CENTER_VISIBLE).enumerate() {
         let y = rect.origin.y + CENTER_HEADER + index as f32 * CENTER_ROW;
@@ -514,12 +515,7 @@ pub fn draw(
 }
 
 /// Draws one message.
-fn draw_one(
-    scene: &mut FrameScene,
-    viewport: Rect,
-    box_: &ToastBox,
-    theme: &Palette,
-) {
+fn draw_one(scene: &mut FrameScene, viewport: Rect, box_: &ToastBox, theme: &Palette) {
     let color = box_.severity.color(theme);
     // The ground of the message. It is drawn over the text of the window: a
     // message that floats over the document covers the document.
@@ -602,7 +598,11 @@ fn draw_one(
     }
     // The cross that closes the message.
     crate::icons::draw_overlay(
-        scene, viewport, box_.close, crate::icons::Icon::Close, theme.window.text_faint,
+        scene,
+        viewport,
+        box_.close,
+        crate::icons::Icon::Close,
+        theme.window.text_faint,
     );
     // The buttons of the message.
     for (rect, title) in &box_.buttons {
@@ -631,13 +631,7 @@ fn draw_one(
 /// The icons of the editor are drawn in the layer under the text, and a
 /// message floats over the text: its icon has to be drawn in the layer over
 /// it, or the ground of the message covers it.
-fn draw_an_icon(
-    scene: &mut FrameScene,
-    viewport: Rect,
-    rect: Rect,
-    name: &str,
-    color: Color,
-) {
+fn draw_an_icon(scene: &mut FrameScene, viewport: Rect, rect: Rect, name: &str, color: Color) {
     let Some(glyph) = crate::icons::codepoint_of_name(name) else {
         return;
     };
@@ -755,13 +749,7 @@ pub fn draw_center(
 }
 
 /// Draws one small button of the list.
-fn draw_a_button(
-    scene: &mut FrameScene,
-    viewport: Rect,
-    rect: Rect,
-    title: &str,
-    theme: &Palette,
-) {
+fn draw_a_button(scene: &mut FrameScene, viewport: Rect, rect: Rect, title: &str, theme: &Palette) {
     scene.push_overlay_quad(rect, theme.window.button_background, viewport);
     scene.push_overlay_text(
         title.to_owned(),
@@ -905,7 +893,9 @@ mod tests {
     fn a_message_goes_away_when_its_time_is_up() {
         let mut toasts = Toasts::default();
         toasts.say("一会儿就没了", Severity::Info);
-        let until = toasts.the_visible()[0].until.expect("the message has a time");
+        let until = toasts.the_visible()[0]
+            .until
+            .expect("the message has a time");
         assert!(!toasts.expire(until - Duration::from_millis(1)));
         assert!(toasts.expire(until + Duration::from_millis(1)));
         assert!(toasts.the_visible().is_empty());
@@ -1082,7 +1072,10 @@ mod tests {
             "the ground of the message is drawn over the window"
         );
         assert!(
-            scene.overlay_glyph_runs.iter().any(|run| run.text.contains("看得见")),
+            scene
+                .overlay_glyph_runs
+                .iter()
+                .any(|run| run.text.contains("看得见")),
             "the text of the message is written"
         );
     }
@@ -1103,7 +1096,10 @@ mod tests {
             &theme(),
         );
         assert!(
-            scene.overlay_glyph_runs.iter().any(|run| run.text.contains("通知")),
+            scene
+                .overlay_glyph_runs
+                .iter()
+                .any(|run| run.text.contains("通知")),
             "the title of the list is written"
         );
     }

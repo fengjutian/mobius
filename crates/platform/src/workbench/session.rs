@@ -232,10 +232,7 @@ fn workspace_in(
 ///
 /// Every file is read on its own: one that is wrong is named, and the
 /// rest are read still.
-fn files_in(
-    object: &serde_json::Map<String, Value>,
-    errors: &mut Vec<String>,
-) -> Vec<OpenFile> {
+fn files_in(object: &serde_json::Map<String, Value>, errors: &mut Vec<String>) -> Vec<OpenFile> {
     let mut files: Vec<OpenFile> = Vec::new();
     match object.get("files") {
         None => {}
@@ -418,10 +415,7 @@ fn active_in(
 /// Reads the directories that were open in the file panel out of the file.
 ///
 /// A directory that is written twice is named, and kept once.
-fn expanded_in(
-    object: &serde_json::Map<String, Value>,
-    errors: &mut Vec<String>,
-) -> Vec<String> {
+fn expanded_in(object: &serde_json::Map<String, Value>, errors: &mut Vec<String>) -> Vec<String> {
     let mut expanded: Vec<String> = Vec::new();
     match object.get("expanded") {
         None => {}
@@ -437,7 +431,9 @@ fn expanded_in(
                     continue;
                 }
                 if expanded.iter().any(|kept| kept == path) {
-                    errors.push(format!("第 {number} 个展开的目录 {path} 写了两次，只记一次"));
+                    errors.push(format!(
+                        "第 {number} 个展开的目录 {path} 写了两次，只记一次"
+                    ));
                     continue;
                 }
                 expanded.push(path.to_owned());
@@ -447,7 +443,6 @@ fn expanded_in(
     }
     expanded
 }
-
 
 /// Reads the shape of the columns, and counts the columns it says.
 ///
@@ -498,7 +493,11 @@ fn shape_of(value: &Value, leaves: &mut usize, errors: &mut Vec<String>) -> Opti
 fn shape_to_json(shape: &Shape) -> Value {
     match shape {
         Shape::Leaf => json!({ "kind": "leaf" }),
-        Shape::Split { axis, first, second } => json!({
+        Shape::Split {
+            axis,
+            first,
+            second,
+        } => json!({
             "kind": "split",
             "axis": match axis {
                 Axis::Side => "side",
@@ -526,9 +525,7 @@ fn number_in(
         Some(value) => match value.as_u64() {
             Some(value) => Some(value),
             None => {
-                errors.push(format!(
-                    "第 {number} 个文件的 {key} 不是一个数字，没有用上"
-                ));
+                errors.push(format!("第 {number} 个文件的 {key} 不是一个数字，没有用上"));
                 None
             }
         },
@@ -647,7 +644,11 @@ mod tests {
     fn a_file_that_is_not_json_says_so() {
         let loaded = parse("this is not json");
         assert!(loaded.session.is_empty());
-        assert!(loaded.errors[0].contains("读不出来"), "got {:?}", loaded.errors);
+        assert!(
+            loaded.errors[0].contains("读不出来"),
+            "got {:?}",
+            loaded.errors
+        );
     }
 
     #[test]
@@ -669,12 +670,13 @@ mod tests {
 
     #[test]
     fn a_column_that_points_past_the_files_is_named() {
-        let loaded = parse(
-            r#"{ "files": ["a.rs"], "columns": [{ "tabs": [0, 3], "front": 0 }] }"#,
-        );
+        let loaded = parse(r#"{ "files": ["a.rs"], "columns": [{ "tabs": [0, 3], "front": 0 }] }"#);
         assert_eq!(loaded.session.columns[0].tabs, vec![0]);
         assert!(
-            loaded.errors.iter().any(|error| error.contains("不存在的文件")),
+            loaded
+                .errors
+                .iter()
+                .any(|error| error.contains("不存在的文件")),
             "got {:?}",
             loaded.errors
         );
@@ -682,9 +684,8 @@ mod tests {
 
     #[test]
     fn a_front_that_points_past_its_column_is_made_the_first() {
-        let loaded = parse(
-            r#"{ "files": ["a.rs", "b.rs"], "columns": [{ "tabs": [0, 1], "front": 9 }] }"#,
-        );
+        let loaded =
+            parse(r#"{ "files": ["a.rs", "b.rs"], "columns": [{ "tabs": [0, 1], "front": 9 }] }"#);
         assert_eq!(loaded.session.columns[0].front, 0);
         assert!(
             loaded.errors.iter().any(|error| error.contains("front")),
@@ -704,9 +705,7 @@ mod tests {
 
     #[test]
     fn the_active_column_stays_inside_the_columns_that_are_there() {
-        let loaded = parse(
-            r#"{ "files": ["a.rs"], "columns": [{ "tabs": [0] }], "active": 4 }"#,
-        );
+        let loaded = parse(r#"{ "files": ["a.rs"], "columns": [{ "tabs": [0] }], "active": 4 }"#);
         assert_eq!(loaded.session.active, 0);
         assert!(
             loaded.errors.iter().any(|error| error.contains("active")),
@@ -740,9 +739,7 @@ mod tests {
 
     #[test]
     fn the_place_inside_a_file_is_read_when_it_is_there() {
-        let loaded = parse(
-            r#"{ "files": [{ "path": "a.rs", "caret": 42, "scroll": 7 }] }"#,
-        );
+        let loaded = parse(r#"{ "files": [{ "path": "a.rs", "caret": 42, "scroll": 7 }] }"#);
         assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
         assert_eq!(loaded.session.files[0].caret, Some(42));
         assert_eq!(loaded.session.files[0].scroll, Some(7));
@@ -750,9 +747,7 @@ mod tests {
 
     #[test]
     fn a_place_that_is_not_a_number_is_named_and_left_out() {
-        let loaded = parse(
-            r#"{ "files": [{ "path": "a.rs", "caret": "here" }] }"#,
-        );
+        let loaded = parse(r#"{ "files": [{ "path": "a.rs", "caret": "here" }] }"#);
         assert_eq!(loaded.session.files[0].caret, None);
         assert_eq!(loaded.session.files[0].scroll, None);
         assert!(
@@ -848,7 +843,9 @@ mod tests {
 
     #[test]
     fn a_session_that_says_nothing_about_the_shape_is_read_as_a_row() {
-        let loaded = parse(r#"{ "files": ["a.rs", "b.rs"], "columns": [{ "tabs": [0] }, { "tabs": [1] }] }"#);
+        let loaded = parse(
+            r#"{ "files": ["a.rs", "b.rs"], "columns": [{ "tabs": [0] }, { "tabs": [1] }] }"#,
+        );
         assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
         assert!(loaded.session.shape.is_none(), "there is no shape to use");
     }

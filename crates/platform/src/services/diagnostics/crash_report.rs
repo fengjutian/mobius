@@ -31,7 +31,9 @@ pub fn set_state(state: impl Into<String>) {
     let Some(shared) = STATE.get() else {
         return;
     };
-    *shared.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = state.into();
+    *shared
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = state.into();
 }
 
 /// The state that was remembered.
@@ -39,7 +41,7 @@ fn state_of() -> String {
     let Some(shared) = STATE.get() else {
         return String::new();
     };
-    
+
     shared
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())

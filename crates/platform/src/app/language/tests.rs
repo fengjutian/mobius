@@ -1,6 +1,5 @@
 use super::*;
 
-
 /// A problem the server found, in the words of the protocol.
 ///
 /// The place is a line and two columns in it, the way the server says it.
@@ -18,7 +17,6 @@ fn a_problem(line: u32, from: u32, to: u32) -> mobius_lsp::protocol::Diagnostic 
         related_information: None,
     }
 }
-
 
 #[test]
 fn the_model_of_the_line_completion_is_named_in_the_status_line_when_it_changes() {
@@ -39,7 +37,6 @@ fn the_model_of_the_line_completion_is_named_in_the_status_line_when_it_changes(
     );
 }
 
-
 #[test]
 fn a_definition_answer_opens_its_file_at_the_reported_line() {
     let root = scratch_dir("definition-navigation");
@@ -59,31 +56,52 @@ fn a_definition_answer_opens_its_file_at_the_reported_line() {
         }]),
     );
 
-    assert_eq!(app.panes[front_tab(&app.groups)].document.as_ref().unwrap().path(), path);
+    assert_eq!(
+        app.panes[front_tab(&app.groups)]
+            .document
+            .as_ref()
+            .unwrap()
+            .path(),
+        path
+    );
     assert_eq!(app.caret_position().0, 2);
 }
-
 
 #[test]
 fn the_panel_of_the_symbols_shows_only_the_symbols_that_match_the_name() {
     let mut app = app_with_symbols("symbol-app-filter");
     wait_for_the_symbols(&mut app);
     {
-        let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
-        assert_eq!(panel.shown().len(), 2, "the two symbols of the file are there");
+        let panel = app
+            .search_state
+            .symbol_panel
+            .as_ref()
+            .expect("the panel is open");
+        assert_eq!(
+            panel.shown().len(),
+            2,
+            "the two symbols of the file are there"
+        );
     }
     for letter in ["s", "e", "c", "o", "n", "d"] {
         assert!(app.handle_symbol_panel_key(&character(letter), Some(letter)));
     }
-    let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
+    let panel = app
+        .search_state
+        .symbol_panel
+        .as_ref()
+        .expect("the panel is open");
     assert_eq!(
         panel.shown().len(),
         1,
         "only the symbol whose name has the text in it is left"
     );
-    assert_eq!(panel.shown()[0].name, "second", "the symbol that is left is the one that matches");
+    assert_eq!(
+        panel.shown()[0].name,
+        "second",
+        "the symbol that is left is the one that matches"
+    );
 }
-
 
 #[test]
 fn a_name_that_is_written_before_the_index_comes_keeps_the_symbols() {
@@ -92,22 +110,31 @@ fn a_name_that_is_written_before_the_index_comes_keeps_the_symbols() {
         assert!(app.handle_symbol_panel_key(&character(letter), Some(letter)));
     }
     wait_for_the_symbols(&mut app);
-    let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
+    let panel = app
+        .search_state
+        .symbol_panel
+        .as_ref()
+        .expect("the panel is open");
     assert_eq!(
         panel.shown().len(),
         1,
         "the index that comes later does not take the symbols away"
     );
-    assert_eq!(panel.shown()[0].name, "second", "the symbol that is left is the one that matches");
+    assert_eq!(
+        panel.shown()[0].name,
+        "second",
+        "the symbol that is left is the one that matches"
+    );
 }
-
 
 #[test]
 fn the_symbol_key_opens_the_panel() {
     let app = app_with_symbols("symbol-app-key");
-    assert!(app.search_state.symbol_panel.is_some(), "the panel of the symbols is open");
+    assert!(
+        app.search_state.symbol_panel.is_some(),
+        "the panel of the symbols is open"
+    );
 }
-
 
 #[test]
 fn the_command_of_the_symbols_opens_the_panel() {
@@ -116,9 +143,11 @@ fn the_command_of_the_symbols_opens_the_panel() {
     fs::write(&file, "fn first() {}\n").unwrap();
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
     app.run_named_command("workspace.gotoSymbol");
-    assert!(app.search_state.symbol_panel.is_some(), "the panel of the symbols is open");
+    assert!(
+        app.search_state.symbol_panel.is_some(),
+        "the panel of the symbols is open"
+    );
 }
-
 
 #[test]
 fn the_symbol_is_opened_where_it_is_defined() {
@@ -135,7 +164,6 @@ fn the_symbol_is_opened_where_it_is_defined() {
         "the caret is on the line the symbol is defined on"
     );
 }
-
 
 #[test]
 fn the_row_above_the_text_says_which_symbol_the_caret_is_in() {
@@ -173,7 +201,11 @@ fn the_row_above_the_text_says_which_symbol_the_caret_is_in() {
     // The symbols are in the pane, and the row says where the caret is: the
     // caret is on the first line, which is inside the module and outside the
     // function.
-    let labels: Vec<String> = app.panes[0].crumbs.iter().map(|crumb| crumb.label.clone()).collect();
+    let labels: Vec<String> = app.panes[0]
+        .crumbs
+        .iter()
+        .map(|crumb| crumb.label.clone())
+        .collect();
     assert!(labels.contains(&"a".to_owned()), "got {labels:?}");
     assert!(
         !labels.contains(&"run".to_owned()),
@@ -190,7 +222,6 @@ fn the_row_above_the_text_says_which_symbol_the_caret_is_in() {
         "the function the caret is in is in the row"
     );
 }
-
 
 #[test]
 fn a_symbol_in_the_row_takes_the_caret_to_its_line() {
@@ -233,7 +264,6 @@ fn a_symbol_in_the_row_takes_the_caret_to_its_line() {
     assert_eq!(line, 1, "the caret is on the line of the symbol");
 }
 
-
 #[test]
 fn the_symbols_of_the_document_are_the_outline() {
     let directory = scratch_project("outline-of-the-document");
@@ -264,15 +294,21 @@ fn the_symbols_of_the_document_are_the_outline() {
     };
     assert!(app.receive_the_document_symbols(Ok(vec![outer])));
 
-    let panel = app.search_state.symbol_panel.as_ref().expect("the outline is open");
+    let panel = app
+        .search_state
+        .symbol_panel
+        .as_ref()
+        .expect("the outline is open");
     let shown = panel.shown();
     assert_eq!(shown.len(), 2, "the symbol and the one inside it");
     assert_eq!(shown[0].name, "first");
     assert_eq!(shown[0].depth, 0);
     assert_eq!(shown[1].name, "inner");
-    assert_eq!(shown[1].depth, 1, "the inner symbol is inside the other one");
+    assert_eq!(
+        shown[1].depth, 1,
+        "the inner symbol is inside the other one"
+    );
 }
-
 
 #[test]
 fn the_places_the_server_lit_up_light_up_the_word() {
@@ -298,7 +334,6 @@ fn the_places_the_server_lit_up_light_up_the_word() {
     assert_eq!(pane.occurrences, vec![4..9], "the word is lit up");
 }
 
-
 #[test]
 fn the_symbols_of_the_workspace_go_into_the_panel() {
     let directory = scratch_project("symbols-of-the-workspace");
@@ -320,33 +355,49 @@ fn the_symbols_of_the_workspace_go_into_the_panel() {
     }]);
     assert!(app.receive_the_workspace_symbols(answer));
 
-    let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
+    let panel = app
+        .search_state
+        .symbol_panel
+        .as_ref()
+        .expect("the panel is open");
     let shown = panel.shown();
     assert_eq!(shown.len(), 1, "the symbol the server found");
     assert_eq!(shown[0].name, "first");
     assert_eq!(shown[0].line, 1);
 }
 
-
 #[test]
 fn the_symbols_of_a_workspace_are_all_in_the_panel() {
     let (directory, file) = a_workspace_file("symbol-in-a-workspace");
     fs::write(directory.join("first").join("one.rs"), "fn from_one() {}\n").unwrap();
-    fs::write(directory.join("second").join("two.rs"), "fn from_two() {}\n").unwrap();
+    fs::write(
+        directory.join("second").join("two.rs"),
+        "fn from_two() {}\n",
+    )
+    .unwrap();
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
     app.run_named_command("workspace.gotoSymbol");
     wait_for_the_symbols(&mut app);
-    let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
+    let panel = app
+        .search_state
+        .symbol_panel
+        .as_ref()
+        .expect("the panel is open");
     let names: Vec<&str> = panel
         .shown()
         .iter()
         .map(|entry| entry.name.as_str())
         .collect();
-    assert!(names.contains(&"from_one"), "the first root is in it: {names:?}");
-    assert!(names.contains(&"from_two"), "the second root is in it: {names:?}");
+    assert!(
+        names.contains(&"from_one"),
+        "the first root is in it: {names:?}"
+    );
+    assert!(
+        names.contains(&"from_two"),
+        "the second root is in it: {names:?}"
+    );
 }
-
 
 #[test]
 fn a_file_that_the_server_says_is_already_formatted_is_not_formatted_again() {
@@ -364,7 +415,6 @@ fn a_file_that_the_server_says_is_already_formatted_is_not_formatted_again() {
     );
 }
 
-
 #[test]
 fn a_file_without_a_server_is_not_asked_to_format_on_type() {
     let path = scratch("on-type-no-server.rs");
@@ -379,9 +429,12 @@ fn a_file_without_a_server_is_not_asked_to_format_on_type() {
         app.language_state.on_type_formatting.is_none(),
         "no request may be on its way"
     );
-    assert_eq!(app.editor().text(), "fn main() {}\n", "the text is untouched");
+    assert_eq!(
+        app.editor().text(),
+        "fn main() {}\n",
+        "the text is untouched"
+    );
 }
-
 
 #[test]
 fn a_server_that_cannot_format_on_type_is_not_asked_again() {
@@ -400,7 +453,6 @@ fn a_server_that_cannot_format_on_type_is_not_asked_again() {
         "no request may be on its way"
     );
 }
-
 
 #[test]
 fn the_file_the_server_says_is_the_file_that_is_open() {
@@ -432,7 +484,6 @@ fn the_file_the_server_says_is_the_file_that_is_open() {
         );
     }
 }
-
 
 #[test]
 fn a_rename_waits_for_the_user_to_say_yes() {
@@ -473,7 +524,6 @@ fn a_rename_waits_for_the_user_to_say_yes() {
     assert_eq!(app.editor().text(), "fn main() {}\n");
 }
 
-
 #[test]
 fn the_editor_says_what_a_rename_is_about_to_change() {
     let path = scratch("rename-says.txt");
@@ -498,7 +548,6 @@ fn the_editor_says_what_a_rename_is_about_to_change() {
     assert!(said.contains("Esc 取消"), "got {said}");
 }
 
-
 #[test]
 fn a_rename_that_is_cancelled_changes_nothing() {
     let path = scratch("rename-cancelled.txt");
@@ -516,14 +565,19 @@ fn a_rename_that_is_cancelled_changes_nothing() {
         old_name: "main".to_owned(),
     };
     app.apply_rename(rename_edit(&uri, "run"), &request);
-    assert!(app.language_state.rename_preview.is_some(), "the renaming waits");
+    assert!(
+        app.language_state.rename_preview.is_some(),
+        "the renaming waits"
+    );
 
     app.handle_rename_preview_key(&named(NamedKey::Escape));
-    assert!(app.language_state.rename_preview.is_none(), "the renaming is over");
+    assert!(
+        app.language_state.rename_preview.is_none(),
+        "the renaming is over"
+    );
     assert_eq!(app.editor().text(), "fn main() {}\n", "nothing was changed");
     assert_eq!(app.editor().version(), before, "the text is untouched");
 }
-
 
 #[test]
 fn a_rename_that_waits_takes_every_key() {
@@ -542,7 +596,10 @@ fn a_rename_that_waits_takes_every_key() {
 
     // Nothing may happen behind the renaming that the user cannot see.
     assert!(app.handle_rename_preview_key(&character("x")));
-    assert!(app.language_state.rename_preview.is_some(), "the renaming still waits");
+    assert!(
+        app.language_state.rename_preview.is_some(),
+        "the renaming still waits"
+    );
     assert!(
         app.status
             .as_ref()
@@ -551,7 +608,6 @@ fn a_rename_that_waits_takes_every_key() {
         "the editor has to say how the renaming is confirmed"
     );
 }
-
 
 #[test]
 fn a_rename_that_waits_is_a_modal_box() {
@@ -574,7 +630,6 @@ fn a_rename_that_waits_is_a_modal_box() {
     );
 }
 
-
 #[test]
 fn the_reason_the_server_could_not_be_asked_is_said() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -583,12 +638,14 @@ fn the_reason_the_server_could_not_be_asked_is_said() {
 
     // The editor is doing this by itself, and the reason why is said.
     app.open_the_rename_box_at_the_caret(Some("问服务器失败；按本地判断"));
-    assert!(app.panels_state.rename_box.is_some(), "the box is still open");
+    assert!(
+        app.panels_state.rename_box.is_some(),
+        "the box is still open"
+    );
     let said = app.status.clone().expect("the editor said something");
     assert!(said.contains("问服务器失败"), "got {said}");
     assert!(said.contains("回车确认"), "got {said}");
 }
-
 
 #[test]
 fn a_rename_answer_for_another_text_is_not_put_in() {
@@ -618,7 +675,6 @@ fn a_rename_answer_for_another_text_is_not_put_in() {
     );
 }
 
-
 #[test]
 fn a_rename_of_a_file_that_is_not_open_goes_to_the_disk() {
     let directory = scratch_dir("rename-other");
@@ -636,7 +692,8 @@ fn a_rename_of_a_file_that_is_not_open_goes_to_the_disk() {
     // The renaming reaches the file that is open and the file that is
     // not open in the editor.
     let mut edit = rename_edit(&main_uri, "run");
-    edit.changes.insert(other_uri.clone(), edit.changes[&main_uri].clone());
+    edit.changes
+        .insert(other_uri.clone(), edit.changes[&main_uri].clone());
 
     let request = RenameRequest {
         uri: main_uri.clone(),
@@ -658,7 +715,6 @@ fn a_rename_of_a_file_that_is_not_open_goes_to_the_disk() {
         "the file that is not open in the editor was written to the disk"
     );
 }
-
 
 #[test]
 fn a_rename_that_does_not_fit_the_file_is_not_put_in() {
@@ -709,7 +765,6 @@ fn a_rename_that_does_not_fit_the_file_is_not_put_in() {
     );
 }
 
-
 #[test]
 fn the_rename_key_says_when_there_is_no_server() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -731,14 +786,12 @@ fn the_rename_key_says_when_there_is_no_server() {
     );
 }
 
-
 #[test]
 fn the_rename_key_is_only_the_f2_key() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     assert!(!app.run_the_command_of_the_key(&character("f")));
     assert!(!app.run_the_command_of_the_key(&named(NamedKey::Enter)));
 }
-
 
 #[test]
 fn a_name_that_is_not_changed_is_not_sent_to_the_server() {
@@ -754,7 +807,6 @@ fn a_name_that_is_not_changed_is_not_sent_to_the_server() {
         "the editor has to say that nothing was renamed"
     );
 }
-
 
 #[test]
 fn the_edits_of_a_code_action_go_into_the_buffer() {
@@ -784,7 +836,6 @@ fn the_edits_of_a_code_action_go_into_the_buffer() {
     );
 }
 
-
 #[test]
 fn a_code_action_that_only_runs_a_command_says_so() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -800,7 +851,6 @@ fn a_code_action_that_only_runs_a_command_says_so() {
         "the editor has to say why the command did not run"
     );
 }
-
 
 #[test]
 fn a_code_action_the_server_kept_to_itself_is_asked_for_again() {
@@ -818,7 +868,6 @@ fn a_code_action_the_server_kept_to_itself_is_asked_for_again() {
     );
 }
 
-
 #[test]
 fn a_code_action_the_server_cannot_do_is_not_done() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -834,7 +883,6 @@ fn a_code_action_the_server_cannot_do_is_not_done() {
         "the editor has to say why the thing cannot be done"
     );
 }
-
 
 #[test]
 fn the_edits_of_a_code_action_go_into_the_file_they_were_asked_about() {
@@ -869,7 +917,6 @@ fn the_edits_of_a_code_action_go_into_the_file_they_were_asked_about() {
     );
 }
 
-
 #[test]
 fn the_code_action_key_says_when_there_is_no_server() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -885,7 +932,6 @@ fn the_code_action_key_says_when_there_is_no_server() {
     );
 }
 
-
 #[test]
 fn the_code_action_key_is_only_alt_and_enter() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -893,7 +939,6 @@ fn the_code_action_key_is_only_alt_and_enter() {
     app.modifiers = ModifiersState::ALT;
     assert!(!app.handle_action_key(&character("a")));
 }
-
 
 #[test]
 fn the_key_that_writes_the_approved_blocks_is_not_the_key_of_the_code_actions() {
@@ -916,7 +961,6 @@ fn the_key_that_writes_the_approved_blocks_is_not_the_key_of_the_code_actions() 
         "Ctrl+Alt+Enter is not the key of the code actions"
     );
 }
-
 
 #[test]
 fn the_code_of_a_file_the_project_keeps_out_is_not_sent_to_a_remote_completion() {
@@ -948,7 +992,6 @@ fn the_code_of_a_file_the_project_keeps_out_is_not_sent_to_a_remote_completion()
     );
 }
 
-
 #[test]
 fn the_index_of_the_symbols_is_in_the_cache_of_the_project() {
     let directory = scratch_dir("symbol-index-path");
@@ -970,7 +1013,6 @@ fn the_index_of_the_symbols_is_in_the_cache_of_the_project() {
     );
 }
 
-
 #[test]
 fn there_is_no_index_of_the_symbols_on_the_first_run() {
     let directory = scratch_dir("symbol-index-first-run");
@@ -982,7 +1024,6 @@ fn there_is_no_index_of_the_symbols_on_the_first_run() {
 
     assert!(index.is_none(), "there is nothing to read");
 }
-
 
 #[test]
 fn an_index_of_the_symbols_that_is_damaged_is_said_out_loud() {
@@ -998,7 +1039,6 @@ fn an_index_of_the_symbols_that_is_damaged_is_said_out_loud() {
 
     assert!(problem.contains("读不出来"), "got {problem}");
 }
-
 
 #[test]
 fn the_index_of_the_symbols_is_written_down_and_read_back() {
@@ -1118,27 +1158,31 @@ fn the_keys_of_vs_code_are_the_keys_of_this_editor() {
     );
 }
 
-
 #[test]
 fn a_file_without_problems_has_no_next_problem() {
     let path = scratch("problems-none.rs");
     fs::write(&path, "fn main() {}\n").unwrap();
     let mut app = NativeApplication::new(Some(path)).expect("the application starts");
 
-    assert!(!app.goto_the_next_problem(), "there is no problem to jump to");
+    assert!(
+        !app.goto_the_next_problem(),
+        "there is no problem to jump to"
+    );
     let said = app.status.clone().expect("the editor said something");
     assert!(
         said.contains("没有下一个问题"),
         "the editor has to say that there is no problem to jump to, got {said}"
     );
-    assert!(!app.goto_the_previous_problem(), "there is no problem to jump to");
+    assert!(
+        !app.goto_the_previous_problem(),
+        "there is no problem to jump to"
+    );
     let said = app.status.clone().expect("the editor said something");
     assert!(
         said.contains("没有上一个问题"),
         "the editor has to say that there is no problem to jump to, got {said}"
     );
 }
-
 
 #[test]
 fn the_next_problem_is_the_one_the_server_said_about() {
@@ -1151,13 +1195,19 @@ fn the_next_problem_is_the_one_the_server_said_about() {
         .diagnostics
         .insert(uri, vec![a_problem(1, 3, 9)]);
 
-    assert!(app.goto_the_next_problem(), "the problem is there to jump to");
+    assert!(
+        app.goto_the_next_problem(),
+        "the problem is there to jump to"
+    );
 
     // The range of the problem is the one that is picked: the text the
     // server talked about is the text that is selected.
     let selection = app.editor().selection().range(app.editor().buffer());
     let picked = app.editor().buffer().slice(selection.clone());
-    assert_eq!(picked, "second", "the part the server talked about is selected");
+    assert_eq!(
+        picked, "second",
+        "the part the server talked about is selected"
+    );
     let caret = app.editor().caret().0;
     assert!(
         caret >= selection.start.0 && caret <= selection.end.0,
@@ -1169,7 +1219,6 @@ fn the_next_problem_is_the_one_the_server_said_about() {
         "the editor says which line it jumped to, got {said}"
     );
 }
-
 
 #[test]
 fn the_previous_problem_is_the_one_before_the_caret() {
@@ -1204,12 +1253,8 @@ fn the_previous_problem_is_the_one_before_the_caret() {
     );
     let selection = app.editor().selection().range(app.editor().buffer());
     let picked = app.editor().buffer().slice(selection.clone());
-    assert_eq!(
-        picked, "first",
-        "the way back goes to the earlier problem"
-    );
+    assert_eq!(picked, "first", "the way back goes to the earlier problem");
 }
-
 
 #[test]
 fn the_quick_fix_and_the_refactoring_are_asked_for_apart() {

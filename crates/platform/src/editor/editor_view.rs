@@ -313,7 +313,10 @@ impl EditorView {
     ) {
         let line_height = self.zoom.line_height();
         let lines = ((height / line_height).floor() as usize).max(1);
-        self.view.first_line = self.view.first_line.min(buffer.line_count().saturating_sub(lines));
+        self.view.first_line = self
+            .view
+            .first_line
+            .min(buffer.line_count().saturating_sub(lines));
         let built = Built {
             hints_revision: self.hints_revision,
             lenses_revision: self.lenses_revision,
@@ -327,13 +330,19 @@ impl EditorView {
         if built == self.built {
             return;
         }
-        if built.version != self.built.version || built.width != self.built.width
-            || built.zoom != self.built.zoom || built.folded != self.built.folded
+        if built.version != self.built.version
+            || built.width != self.built.width
+            || built.zoom != self.built.zoom
+            || built.folded != self.built.folded
             || built.hints_revision != self.built.hints_revision
         {
             self.caret_positions.clear();
         }
-        let hints = if self.hints_version == Some(buffer.version()) { self.inline_hints.as_slice() } else { &[] };
+        let hints = if self.hints_version == Some(buffer.version()) {
+            self.inline_hints.as_slice()
+        } else {
+            &[]
+        };
         // The lenses of the server take rows of their own, above the lines
         // they belong to.
         let decorations = self.decorations_of(buffer);
@@ -358,7 +367,9 @@ impl EditorView {
     /// on the text. The mouse asks this: the pointer says what it is on, and
     /// that is what the server is asked about.
     pub fn offset_at(&self, x: f32, y: f32) -> Option<usize> {
-        self.layout.hit_position(x, y).map(|position| position.offset)
+        self.layout
+            .hit_position(x, y)
+            .map(|position| position.offset)
     }
 
     /// Places the caret at a point and starts a drag from there.
@@ -394,7 +405,8 @@ impl EditorView {
             return;
         };
         if let Some(selection) = editor.selections().get(index) {
-            self.caret_positions.remove(&selection.head(editor.buffer()).0);
+            self.caret_positions
+                .remove(&selection.head(editor.buffer()).0);
         }
         self.remember_position(position, None);
         editor.select_range_at(index, TextOffset(anchor), TextOffset(position.offset));
@@ -441,7 +453,10 @@ impl EditorView {
         if offsets.is_empty() {
             return false;
         }
-        let targets: Vec<_> = offsets.iter().map(|(position, _)| TextOffset(position.offset)).collect();
+        let targets: Vec<_> = offsets
+            .iter()
+            .map(|(position, _)| TextOffset(position.offset))
+            .collect();
         editor.add_cursors(&targets);
         for (position, x) in offsets {
             self.remember_position(position, Some(x));
@@ -455,12 +470,18 @@ impl EditorView {
     }
 
     fn move_heads(&mut self, editor: &mut Editor, delta: isize, extend: bool) -> bool {
-        let Some(positions) = editor.selections().iter()
+        let Some(positions) = editor
+            .selections()
+            .iter()
             .map(|selection| self.adjacent_position(selection.head(editor.buffer()).0, delta))
-            .collect::<Option<Vec<_>>>() else {
-                return false;
-            };
-        let targets: Vec<_> = positions.iter().map(|(position, _)| TextOffset(position.offset)).collect();
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        let targets: Vec<_> = positions
+            .iter()
+            .map(|(position, _)| TextOffset(position.offset))
+            .collect();
         if extend {
             editor.set_selection_heads(&targets);
         } else {
@@ -476,12 +497,16 @@ impl EditorView {
     fn position(&self, offset: usize) -> VisualPosition {
         VisualPosition {
             offset,
-            affinity: self.caret_positions.get(&offset).map_or(WrapAffinity::Upstream, |state| state.0),
+            affinity: self
+                .caret_positions
+                .get(&offset)
+                .map_or(WrapAffinity::Upstream, |state| state.0),
         }
     }
 
     fn remember_position(&mut self, position: VisualPosition, x: Option<f32>) {
-        self.caret_positions.insert(position.offset, (position.affinity, x));
+        self.caret_positions
+            .insert(position.offset, (position.affinity, x));
     }
 
     pub fn reset_caret_positions(&mut self) {
@@ -490,7 +515,10 @@ impl EditorView {
 
     fn adjacent_position(&self, offset: usize, delta: isize) -> Option<(VisualPosition, f32)> {
         let position = self.position(offset);
-        let x = self.caret_positions.get(&offset).and_then(|state| state.1)
+        let x = self
+            .caret_positions
+            .get(&offset)
+            .and_then(|state| state.1)
             .or_else(|| self.layout.point_of(position).map(|point| point.0))?;
         Some((self.layout.position_on_adjacent_row(position, delta, x)?, x))
     }
@@ -646,7 +674,17 @@ impl EditorView {
         self.push_indent_guides(scene, body, clip, line_height, measurer, theme);
 
         self.push_text_lines(
-            scene, preedit, body, clip, find, &overlay, semantic, caret_row, caret, line_height, measurer,
+            scene,
+            preedit,
+            body,
+            clip,
+            find,
+            &overlay,
+            semantic,
+            caret_row,
+            caret,
+            line_height,
+            measurer,
             theme,
         );
 
@@ -834,7 +872,12 @@ impl EditorView {
                 let mut raised = false;
                 while x < end {
                     scene.push_quad(
-                        Rect::new(x, body.origin.y + rect.y + rect.height - if raised { 3.0 } else { 1.5 }, 3.0_f32.min(end - x), 1.5),
+                        Rect::new(
+                            x,
+                            body.origin.y + rect.y + rect.height - if raised { 3.0 } else { 1.5 },
+                            3.0_f32.min(end - x),
+                            1.5,
+                        ),
                         mark_color(mark.severity, theme),
                         clip,
                     );
@@ -860,10 +903,17 @@ impl EditorView {
         for annotation in overlay.annotations {
             let line = editor.buffer().line_of_offset(annotation.range.start);
             let end = editor.buffer().line_range(line).end.0;
-            let Some((x, y)) = self.point_of(end) else { continue; };
+            let Some((x, y)) = self.point_of(end) else {
+                continue;
+            };
             scene.push_text(
                 format!("  {}", annotation.message.replace('\n', " ")),
-                Rect::new(body.origin.x + x, body.origin.y + y, (body.size.width - x).max(1.0), line_height),
+                Rect::new(
+                    body.origin.x + x,
+                    body.origin.y + y,
+                    (body.size.width - x).max(1.0),
+                    line_height,
+                ),
                 TextStyle {
                     clip,
                     color: mark_color(annotation.severity, theme),
@@ -977,7 +1027,12 @@ impl EditorView {
         // code below it down, so that a long lens never has to sit on top of
         // the code of the person.
         let lens_font_size = (self.zoom.font_size() - 1.0).max(9.0);
-        for row in self.layout.lines.iter().filter(|row| row.kind == RowKind::Decoration) {
+        for row in self
+            .layout
+            .lines
+            .iter()
+            .filter(|row| row.kind == RowKind::Decoration)
+        {
             let width = measurer.measure(&row.text, lens_font_size).width;
             if width <= 0.0 {
                 continue;
@@ -1126,9 +1181,22 @@ impl EditorView {
             );
         }
         for hint in &line.hints {
-            let composition = if split.is_some_and(|at| at <= hint.offset) { width } else { 0.0 };
-            push_text(scene, &hint.text, body.origin.x + hint.x + composition, y, body, clip,
-                theme.window.text_dim, font_size, line_height);
+            let composition = if split.is_some_and(|at| at <= hint.offset) {
+                width
+            } else {
+                0.0
+            };
+            push_text(
+                scene,
+                &hint.text,
+                body.origin.x + hint.x + composition,
+                y,
+                body,
+                clip,
+                theme.window.text_dim,
+                font_size,
+                line_height,
+            );
         }
         if let Some(split) = split {
             push_text(
@@ -1246,7 +1314,12 @@ fn pieces_of(line: &VisualLine, highlights: &[Highlight], split: Option<usize>) 
     if split.is_none() && line.hints.is_empty() {
         return pieces;
     }
-    let mut splits: Vec<_> = line.hints.iter().map(|hint| hint.offset).chain(split).collect();
+    let mut splits: Vec<_> = line
+        .hints
+        .iter()
+        .map(|hint| hint.offset)
+        .chain(split)
+        .collect();
     splits.sort_unstable();
     splits.dedup();
     let mut split_pieces: Vec<Piece> = Vec::with_capacity(pieces.len() + 1);
@@ -1287,14 +1360,25 @@ fn push_piece(
 ) {
     let text = &line.text[piece.start - line.range.start..piece.end - line.range.start];
     let color_of = |kind: Option<HighlightKind>| {
-        kind.map(|kind| theme.text.of_kind(kind)).unwrap_or(theme.window.editor_foreground)
+        kind.map(|kind| theme.text.of_kind(kind))
+            .unwrap_or(theme.window.editor_foreground)
     };
     let covering: Vec<&SemanticToken> = semantic
         .iter()
         .filter(|token| token.range.start < piece.end && token.range.end > piece.start)
         .collect();
     if covering.is_empty() {
-        push_text(scene, text, x, y, body, clip, color_of(piece.kind), font_size, line_height);
+        push_text(
+            scene,
+            text,
+            x,
+            y,
+            body,
+            clip,
+            color_of(piece.kind),
+            font_size,
+            line_height,
+        );
         return;
     }
     let mut edges = vec![piece.start, piece.end];
@@ -1373,7 +1457,9 @@ impl<'a> RendererMeasurer<'a> {
     }
 
     pub fn monospace_cell_width(&mut self, font_size: f32) -> f32 {
-        self.renderer.measure_text("M", font_size, TextFamily::Monospace).width
+        self.renderer
+            .measure_text("M", font_size, TextFamily::Monospace)
+            .width
     }
 }
 
@@ -1476,11 +1562,7 @@ mod tests {
     #[test]
     fn a_lens_takes_a_row_above_the_line_it_belongs_to() {
         let (view, editor) = view_with_a_lens();
-        let kinds: Vec<RowKind> = view
-            .visual_lines()
-            .iter()
-            .map(|row| row.kind)
-            .collect();
+        let kinds: Vec<RowKind> = view.visual_lines().iter().map(|row| row.kind).collect();
         assert_eq!(
             kinds,
             vec![
@@ -1634,7 +1716,10 @@ mod tests {
             .filter(|quad| quad.color == theme().window.editor_line_highlight_background)
             .collect();
         assert_eq!(lit.len(), 1, "one line is lit, not two");
-        assert_eq!(lit[0].bounds.origin.y, 20.0, "the second line is the lit one");
+        assert_eq!(
+            lit[0].bounds.origin.y, 20.0,
+            "the second line is the lit one"
+        );
     }
 
     #[test]
@@ -1869,7 +1954,11 @@ mod tests {
             .iter()
             .filter(|quad| quad.color == caret)
             .collect();
-        assert_eq!(carets.len(), 1, "the caret is drawn once, and not on every line");
+        assert_eq!(
+            carets.len(),
+            1,
+            "the caret is drawn once, and not on every line"
+        );
         assert!(
             carets[0].bounds.size.height <= 30.0,
             "the caret is as high as a line of the text, and not as high as the body: {:?}",
@@ -1899,7 +1988,10 @@ mod tests {
         );
 
         assert!(
-            scene.quads.iter().any(|quad| quad.color == theme().window.editor_bracket_match_background),
+            scene
+                .quads
+                .iter()
+                .any(|quad| quad.color == theme().window.editor_bracket_match_background),
             "the bracket that goes with the one next to the caret is drawn"
         );
     }
@@ -1920,7 +2012,10 @@ mod tests {
         );
 
         assert!(
-            !scene.quads.iter().any(|quad| quad.color == theme().window.editor_bracket_match_background),
+            !scene
+                .quads
+                .iter()
+                .any(|quad| quad.color == theme().window.editor_bracket_match_background),
             "no bracket is drawn when there is none"
         );
     }
@@ -1949,7 +2044,11 @@ mod tests {
             &theme(),
         );
 
-        let texts: Vec<&str> = scene.glyph_runs.iter().map(|run| run.text.as_str()).collect();
+        let texts: Vec<&str> = scene
+            .glyph_runs
+            .iter()
+            .map(|run| run.text.as_str())
+            .collect();
         assert_eq!(
             texts,
             vec!["fn main() {", "…"],

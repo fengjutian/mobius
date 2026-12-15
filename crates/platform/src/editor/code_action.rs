@@ -225,9 +225,8 @@ pub fn draw(
     theme: &Palette,
 ) {
     let rows = popup.the_visible_rows();
-    let row_layout = mobius_ui::variable_list::VariableListLayout::new(
-        rows.iter().map(|row| row.height()),
-    );
+    let row_layout =
+        mobius_ui::variable_list::VariableListLayout::new(rows.iter().map(|row| row.height()));
     let height = row_layout.content_height() + PADDING * 2.0;
     let width = WIDTH.min(body.size.width.max(1.0));
 
@@ -368,7 +367,10 @@ mod tests {
         let popup = ActionPopup::new(vec![action("one"), action("two")]).expect("there is a list");
         assert_eq!(popup.len(), 2);
         assert_eq!(popup.selected(), 0);
-        assert_eq!(popup.selected_action().map(|action| action.title.as_str()), Some("one"));
+        assert_eq!(
+            popup.selected_action().map(|action| action.title.as_str()),
+            Some("one")
+        );
     }
 
     #[test]
@@ -378,7 +380,8 @@ mod tests {
 
     #[test]
     fn the_picked_action_goes_round_the_list() {
-        let mut popup = ActionPopup::new(vec![action("one"), action("two")]).expect("there is a list");
+        let mut popup =
+            ActionPopup::new(vec![action("one"), action("two")]).expect("there is a list");
         popup.select_next();
         assert_eq!(popup.selected(), 1);
         popup.select_next();
@@ -401,7 +404,10 @@ mod tests {
 
     #[test]
     fn the_group_of_a_thing_is_the_part_of_its_kind_before_the_dot() {
-        assert_eq!(group_of(&action_of_kind("a", "quickfix.something")), "quickfix");
+        assert_eq!(
+            group_of(&action_of_kind("a", "quickfix.something")),
+            "quickfix"
+        );
         assert_eq!(group_of(&action_of_kind("a", "refactor")), "refactor");
         assert_eq!(group_of(&action("a")), "");
     }
@@ -437,7 +443,11 @@ mod tests {
         // The first thing cannot be done, so the second one is picked.
         assert_eq!(popup.selected(), 1);
         popup.select_next();
-        assert_eq!(popup.selected(), 1, "the one that cannot be done is stepped over");
+        assert_eq!(
+            popup.selected(),
+            1,
+            "the one that cannot be done is stepped over"
+        );
     }
 
     #[test]

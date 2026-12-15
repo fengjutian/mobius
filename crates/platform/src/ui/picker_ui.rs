@@ -2,11 +2,18 @@ pub(crate) mod picker_layout {
     use mobius_render::Rect;
     use mobius_ui::picker::PickerLayout;
 
-    pub(crate) use mobius_ui::picker::{HEADER_HEIGHT, ITEM_HEIGHT, MAX_VISIBLE_ROWS as VISIBLE, PADDING};
+    pub(crate) use mobius_ui::picker::{
+        HEADER_HEIGHT, ITEM_HEIGHT, MAX_VISIBLE_ROWS as VISIBLE, PADDING,
+    };
 
     pub(crate) fn layout(viewport: Rect, preferred_width: f32, rows: usize) -> PickerLayout {
         PickerLayout::new(
-            [viewport.origin.x, viewport.origin.y, viewport.size.width, viewport.size.height],
+            [
+                viewport.origin.x,
+                viewport.origin.y,
+                viewport.size.width,
+                viewport.size.height,
+            ],
             preferred_width,
             rows,
         )
@@ -55,14 +62,8 @@ pub(crate) mod folder_picker {
         /// `parent` is the handle of the window the dialog belongs to, as
         /// Windows knows it. The dialog then stays above that window, and it is
         /// closed together with it.
-        pub fn start(
-            parent: Option<isize>,
-            wake: Option<Arc<dyn Fn() + Send + Sync>>,
-        ) -> Self {
-            let answers = start_on_a_thread_of_its_own(
-                move || open_the_dialog_for(parent),
-                wake,
-            );
+        pub fn start(parent: Option<isize>, wake: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
+            let answers = start_on_a_thread_of_its_own(move || open_the_dialog_for(parent), wake);
             Self { answers }
         }
 
@@ -123,12 +124,8 @@ pub(crate) mod folder_picker {
         // The shell talks through COM, and COM has to be started on the thread
         // that uses it. The shell shows the dialog on the thread that opens it,
         // so that thread has to be a single-threaded apartment.
-        let started = unsafe {
-            CoInitializeEx(
-                None,
-                COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
-            )
-        };
+        let started =
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
         if started.is_err() {
             return Answer::Failed(format!("COM 没有启动起来：{}", started.message()));
         }
@@ -154,9 +151,9 @@ pub(crate) mod folder_picker {
             Ok(dialog) => dialog,
             Err(error) => return Answer::Failed(format!("文件夹选择器没有打开：{error}")),
         };
-        if let Err(error) = unsafe {
-            dialog.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
-        } {
+        if let Err(error) =
+            unsafe { dialog.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST) }
+        {
             return Answer::Failed(format!("文件夹选择器不能用：{error}"));
         }
         let mut title: Vec<u16> = "打开文件夹".encode_utf16().collect();
@@ -418,7 +415,10 @@ pub(crate) mod list_box {
         fn a_new_list_picks_the_first_thing() {
             let list = a_list();
             assert_eq!(list.selected(), 0);
-            assert_eq!(list.selected_item().map(|item| item.title.as_str()), Some("main.rs"));
+            assert_eq!(
+                list.selected_item().map(|item| item.title.as_str()),
+                Some("main.rs")
+            );
             assert_eq!(list.title(), "打开最近");
         }
 
@@ -426,9 +426,15 @@ pub(crate) mod list_box {
         fn the_arrows_walk_the_list() {
             let mut list = a_list();
             list.select_next();
-            assert_eq!(list.selected_item().map(|item| item.title.as_str()), Some("lib.rs"));
+            assert_eq!(
+                list.selected_item().map(|item| item.title.as_str()),
+                Some("lib.rs")
+            );
             list.select_previous();
-            assert_eq!(list.selected_item().map(|item| item.title.as_str()), Some("main.rs"));
+            assert_eq!(
+                list.selected_item().map(|item| item.title.as_str()),
+                Some("main.rs")
+            );
         }
 
         #[test]
@@ -439,7 +445,11 @@ pub(crate) mod list_box {
             assert_eq!(list.selected(), 1, "there is nothing after the last thing");
             list.select_previous();
             list.select_previous();
-            assert_eq!(list.selected(), 0, "there is nothing before the first thing");
+            assert_eq!(
+                list.selected(),
+                0,
+                "there is nothing before the first thing"
+            );
         }
 
         #[test]
@@ -544,14 +554,20 @@ pub(crate) mod workspace_box {
         fn a_new_box_picks_the_first_folder() {
             let box_ = a_box();
             assert_eq!(box_.selected(), 0);
-            assert_eq!(box_.selected_root().map(|root| root.name.as_str()), Some("editor"));
+            assert_eq!(
+                box_.selected_root().map(|root| root.name.as_str()),
+                Some("editor")
+            );
         }
 
         #[test]
         fn the_folder_after_the_one_that_is_picked_is_picked() {
             let mut box_ = a_box();
             box_.select_next();
-            assert_eq!(box_.selected_root().map(|root| root.name.as_str()), Some("console"));
+            assert_eq!(
+                box_.selected_root().map(|root| root.name.as_str()),
+                Some("console")
+            );
         }
 
         #[test]
@@ -559,7 +575,10 @@ pub(crate) mod workspace_box {
             let mut box_ = a_box();
             box_.select_next();
             box_.select_previous();
-            assert_eq!(box_.selected_root().map(|root| root.name.as_str()), Some("editor"));
+            assert_eq!(
+                box_.selected_root().map(|root| root.name.as_str()),
+                Some("editor")
+            );
         }
 
         #[test]
@@ -570,7 +589,11 @@ pub(crate) mod workspace_box {
             assert_eq!(box_.selected(), 1, "there is no folder after the last one");
             box_.select_previous();
             box_.select_previous();
-            assert_eq!(box_.selected(), 0, "there is no folder before the first one");
+            assert_eq!(
+                box_.selected(),
+                0,
+                "there is no folder before the first one"
+            );
         }
 
         #[test]

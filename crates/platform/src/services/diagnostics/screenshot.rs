@@ -172,7 +172,10 @@ mod tests {
     #[test]
     fn the_picture_is_named_after_the_project_and_a_number() {
         let path = the_path_of_the_next_picture("editor").expect("the folder is there");
-        let name = path.file_name().expect("the file has a name").to_string_lossy();
+        let name = path
+            .file_name()
+            .expect("the file has a name")
+            .to_string_lossy();
         assert!(name.starts_with("editor-"), "got {name}");
         assert!(name.ends_with(".png"), "got {name}");
     }
@@ -180,7 +183,10 @@ mod tests {
     #[test]
     fn a_project_without_a_name_gets_the_name_of_the_window() {
         let path = the_path_of_the_next_picture("  ").expect("the folder is there");
-        let name = path.file_name().expect("the file has a name").to_string_lossy();
+        let name = path
+            .file_name()
+            .expect("the file has a name")
+            .to_string_lossy();
         assert!(name.starts_with("window-"), "got {name}");
     }
 }

@@ -3,6 +3,10 @@
 mod accessibility;
 #[path = "ui/element.rs"]
 mod ui_element;
+#[path = "ui/event.rs"]
+mod ui_event;
+#[path = "ui/runtime.rs"]
+mod ui_runtime;
 #[path = "ui/workbench_chrome.rs"]
 mod workbench_chrome;
 use workbench_chrome::activity_bar;
@@ -13,9 +17,12 @@ use services::{
     screenshot, secrets, telemetry, terminal_services,
 };
 pub use services::{crash_report, debug, index_process, workspace_undo};
-#[path = "config/auto_save.rs"] mod auto_save;
-#[path = "editor/breadcrumbs.rs"] mod breadcrumbs;
-#[path = "editor/code_action.rs"] mod code_action;
+#[path = "config/auto_save.rs"]
+mod auto_save;
+#[path = "editor/breadcrumbs.rs"]
+mod breadcrumbs;
+#[path = "editor/code_action.rs"]
+mod code_action;
 use language_services::code_lens;
 #[path = "ui/command_ui.rs"]
 mod command_ui;
@@ -24,101 +31,138 @@ use command_ui::command_palette;
 #[path = "ui/bottom_panel_ui.rs"]
 mod bottom_panel_ui;
 use bottom_panel_ui::bottom_panel;
-#[path = "workbench/commands.rs"] mod commands;
-#[path = "editor/completion.rs"] mod completion;
+#[path = "workbench/commands.rs"]
+mod commands;
+#[path = "editor/completion.rs"]
+mod completion;
 use bottom_panel_ui::console;
 use bottom_panel_ui::developer;
 pub use logging_services::devlog;
 #[path = "ui/comparison_ui.rs"]
 mod comparison_ui;
 use comparison_ui::diff_review;
-#[path = "editor/editor_view.rs"] pub mod editor_view;
+#[path = "editor/editor_view.rs"]
+pub mod editor_view;
 #[path = "ui/extension_ui.rs"]
 mod extension_ui;
+use bottom_panel_ui::problem_filter;
 use extension_ui::extension_box;
 use extension_ui::market_box;
-use bottom_panel_ui::problem_filter;
 #[path = "ui/menu_ui.rs"]
 mod menu_ui;
-use menu_ui::explorer_menu;
-pub use extension_services::extension_host;
+use ai_services::ai_ask;
+use ai_services::ai_endpoints;
 use extension_services::extension_contrib;
+pub use extension_services::extension_host;
 use extension_services::extension_icons;
 use extension_services::extension_net;
 use extension_services::extension_process;
-use ai_services::ai_ask;
-use ai_services::ai_endpoints;
+use menu_ui::explorer_menu;
 #[path = "ui/icon_ui.rs"]
 mod icon_ui;
 pub use icon_ui::file_icons;
-#[path = "editor/find.rs"] pub mod find;
-#[path = "fuzzy.rs"] mod fuzzy;
-#[path = "editor/clicks.rs"] mod clicks;
+#[path = "editor/clicks.rs"]
+mod clicks;
+#[path = "editor/find.rs"]
+pub mod find;
+#[path = "fuzzy.rs"]
+mod fuzzy;
 #[path = "ui/picker_ui.rs"]
 mod picker_ui;
-use picker_ui::folder_picker;
 use command_ui::goto_line;
-#[path = "editor/folding.rs"] mod folding;
-#[path = "workbench/groups.rs"] mod groups;
-#[path = "editor/gutter.rs"] mod gutter;
-#[path = "config/hot_exit.rs"] mod hot_exit;
+use picker_ui::folder_picker;
+#[path = "editor/folding.rs"]
+mod folding;
+#[path = "workbench/groups.rs"]
+mod groups;
+#[path = "editor/gutter.rs"]
+mod gutter;
+#[path = "config/hot_exit.rs"]
+mod hot_exit;
 use icon_ui::icons;
-#[path = "i18n.rs"] pub mod i18n;
-#[path = "workbench/input.rs"] mod input;
-#[path = "config/keybindings.rs"] mod keybindings;
-#[path = "config/when.rs"] pub mod when;
-#[path = "config/tasks_json.rs"] mod tasks_json;
-#[path = "config/terminal_profiles.rs"] mod terminal_profiles;
-#[path = "workbench/layout.rs"] mod layout;
-pub use logging_services::logging;
+#[path = "i18n.rs"]
+pub mod i18n;
+#[path = "workbench/input.rs"]
+mod input;
+#[path = "config/keybindings.rs"]
+mod keybindings;
+#[path = "workbench/layout.rs"]
+mod layout;
+#[path = "config/tasks_json.rs"]
+mod tasks_json;
+#[path = "config/terminal_profiles.rs"]
+mod terminal_profiles;
+#[path = "config/when.rs"]
+pub mod when;
 use language_services::lsp;
 use language_services::semantic_tokens;
 use language_services::signature_help;
-#[path = "editor/minimap.rs"] mod minimap;
-#[path = "ui/document_preview.rs"] mod document_preview;
-use menu_ui::menu_bar;
-use command_ui::quick_open;
-use bottom_panel_ui::task_picker;
+pub use logging_services::logging;
+#[path = "ui/document_preview.rs"]
+mod document_preview;
+#[path = "editor/minimap.rs"]
+mod minimap;
 use bottom_panel_ui::profile_picker;
-use picker_ui::picker_layout;
+use bottom_panel_ui::task_picker;
+use command_ui::quick_open;
+use menu_ui::menu_bar;
 use menu_ui::popup_menu_layout;
-#[path = "editor/multicursor.rs"] mod multicursor;
-#[path = "editor/pane.rs"] mod pane;
-#[path = "workbench/panes.rs"] mod panes;
-#[path = "editor/rename.rs"] mod rename;
-#[path = "ui/search.rs"] mod search;
-#[path = "workbench/session.rs"] mod session;
-#[path = "workbench/recent.rs"] mod recent;
-#[path = "workbench/commit_messages.rs"] mod commit_messages;
-#[path = "workbench/agent_history.rs"] mod agent_history;
+use picker_ui::picker_layout;
+#[path = "workbench/agent_history.rs"]
+mod agent_history;
+#[path = "workbench/commit_messages.rs"]
+mod commit_messages;
+#[path = "editor/multicursor.rs"]
+mod multicursor;
+#[path = "editor/pane.rs"]
+mod pane;
+#[path = "workbench/panes.rs"]
+mod panes;
+#[path = "workbench/recent.rs"]
+mod recent;
+#[path = "editor/rename.rs"]
+mod rename;
+#[path = "ui/search.rs"]
+mod search;
+#[path = "workbench/session.rs"]
+mod session;
 #[path = "ui/settings_ui.rs"]
 mod settings_ui;
 use settings_ui::settings;
 use settings_ui::shortcuts;
-#[path = "editor/smart_edit.rs"] mod smart_edit;
+#[path = "editor/smart_edit.rs"]
+mod smart_edit;
 use terminal_services::shell;
 use workbench_chrome::sidebar;
 use workbench_chrome::status_bar;
-#[path = "ui/toast.rs"] mod toast;
-#[path = "ui/symbol_panel.rs"] mod symbol_panel;
-use terminal_services::task;
-use terminal_services::problem_matcher;
-use terminal_services::terminal;
-use terminal_services::shell_integration;
-use menu_ui::tab_menu;
+#[path = "ui/symbol_panel.rs"]
+mod symbol_panel;
+#[path = "ui/toast.rs"]
+mod toast;
 use menu_ui::editor_menu;
+use menu_ui::tab_menu;
 use picker_ui::list_box;
-mod theme;
+use terminal_services::problem_matcher;
+use terminal_services::shell_integration;
+use terminal_services::task;
+use terminal_services::terminal;
 mod fault;
 #[cfg(test)]
-#[path = "support/testing.rs"] mod testing;
-#[path = "config/user_settings.rs"] mod user_settings;
-use picker_ui::workspace_box;
+#[path = "support/testing.rs"]
+mod testing;
+mod theme;
+#[path = "config/user_settings.rs"]
+mod user_settings;
 use comparison_ui::compare;
-#[path = "ui/welcome.rs"] mod welcome;
-#[path = "config/workspace_file.rs"] pub mod workspace_file;
-#[path = "config/workspace_settings.rs"] pub mod workspace_settings;
-#[path = "config/zoom.rs"] pub mod zoom;
+use picker_ui::workspace_box;
+#[path = "ui/welcome.rs"]
+mod welcome;
+#[path = "config/workspace_file.rs"]
+pub mod workspace_file;
+#[path = "config/workspace_settings.rs"]
+pub mod workspace_settings;
+#[path = "config/zoom.rs"]
+pub mod zoom;
 
 mod frame;
 use frame::*;
@@ -126,58 +170,58 @@ use frame::*;
 #[path = "app/tests/mod.rs"]
 mod tests;
 
-#[path = "app/tabs.rs"]
-mod app_tabs;
+#[path = "app/accessibility.rs"]
+mod app_accessibility;
+#[path = "app/action.rs"]
+mod app_action;
+#[path = "app/agent/mod.rs"]
+mod app_agent;
+#[path = "app/chrome.rs"]
+mod app_chrome;
+#[path = "app/commands.rs"]
+mod app_commands;
+#[path = "app/core/mod.rs"]
+mod app_core;
+#[path = "app/debug/mod.rs"]
+mod app_debug;
 #[path = "app/dev.rs"]
 mod app_dev;
-#[path = "app/panels.rs"]
-mod app_panels;
+#[path = "app/editing.rs"]
+mod app_editing;
+#[path = "app/explorer/mod.rs"]
+mod app_explorer;
+#[path = "app/extension_languages.rs"]
+mod app_extension_languages;
+#[path = "app/extensions/mod.rs"]
+mod app_extensions;
+#[path = "app/git/mod.rs"]
+mod app_git;
+#[path = "app/handler.rs"]
+mod app_handler;
+#[path = "app/invalidation.rs"]
+mod app_invalidation;
+#[path = "app/language/mod.rs"]
+mod app_language;
 #[path = "app/layout/mod.rs"]
 mod app_layout;
+#[path = "app/modal.rs"]
+mod app_modal;
+#[path = "app/panels.rs"]
+mod app_panels;
+#[path = "app/search/mod.rs"]
+mod app_search;
 #[path = "app/session/mod.rs"]
 mod app_session;
 #[path = "app/settings/mod.rs"]
 mod app_settings;
-#[path = "app/extensions/mod.rs"]
-mod app_extensions;
-#[path = "app/extension_languages.rs"]
-mod app_extension_languages;
+#[path = "app/tabs.rs"]
+mod app_tabs;
 #[path = "app/tasks/mod.rs"]
 mod app_tasks;
-#[path = "app/language/mod.rs"]
-mod app_language;
-#[path = "app/search/mod.rs"]
-mod app_search;
-#[path = "app/debug/mod.rs"]
-mod app_debug;
-#[path = "app/git/mod.rs"]
-mod app_git;
-#[path = "app/explorer/mod.rs"]
-mod app_explorer;
-#[path = "app/agent/mod.rs"]
-mod app_agent;
-#[path = "app/editing.rs"]
-mod app_editing;
 #[path = "app/window.rs"]
 mod app_window;
-#[path = "app/invalidation.rs"]
-mod app_invalidation;
-#[path = "app/action.rs"]
-mod app_action;
-#[path = "app/commands.rs"]
-mod app_commands;
-#[path = "app/chrome.rs"]
-mod app_chrome;
-#[path = "app/core/mod.rs"]
-mod app_core;
-#[path = "app/modal.rs"]
-mod app_modal;
-#[path = "app/handler.rs"]
-mod app_handler;
 #[path = "app/window_events.rs"]
 mod app_window_events;
-#[path = "app/accessibility.rs"]
-mod app_accessibility;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -190,62 +234,59 @@ use std::{
     time::{Duration, Instant},
 };
 
+use activity_bar::{Activity, Badges, Section, SideBar};
 use anyhow::{Context, Result};
+use bottom_panel::Tab as BottomTab;
+use clicks::Clicks;
+use code_action::{ActionPopup, THE_KINDS, THE_QUICK_FIX_KINDS, THE_REFACTOR_KINDS};
+use command::CommandBox;
+use command_palette::{CommandPalette, PaletteCommand};
+use commands::{CommandRegistry, Context as CommandContext, Keybinding, When};
+use completion::CompletionPopup;
+use console::{Console, ConsoleCommand};
+use debug::{BreakpointMark, Breakpoints, DebugPanel, DebugState, DebugStep, Debugger};
+use developer::{DeveloperCommand, DeveloperPanel, Line as DeveloperLine};
+use devlog::DevLog;
+use editor_menu::{Action as EditorMenuAction, EditorMenu};
+use editor_view::{BodyOverlay, EditorView, FindOverlay, MarkSeverity, RendererMeasurer};
+use explorer_menu::{Action as ExplorerMenuAction, ExplorerMenu};
+use extension_box::ExtensionBox;
+use find::{FindBar, FindField};
+use git::{GitAsking, GitBox, GitPanel, GitStatus, GitView};
+use groups::Groups;
+use input::TextInputState;
+use layout::{ColumnLayout, WindowLayout};
+use list_box::{ListBox, ListItem, Payload as ListPayload};
+use market_box::{MarketBox, MarketItem, MarketState};
+use menu_bar::MenuState;
 use mobius_agent_acp::ToolStatus;
 use mobius_agent_ui::{ContextItem, HunkDecision};
 use mobius_dap::protocol::CompletionItem;
 use mobius_dap::{AdapterConfig, DapError};
 use mobius_editor_core::Editor;
 use mobius_editor_core::indent::{self, Indent};
+use mobius_extensions as extensions;
 use mobius_lsp::{
     Client as LspClient, LspEvent, ServerConfig,
     protocol::{CodeAction, TextEdit, WorkspaceEdit},
 };
 use mobius_render::{
-    Color, FrameScene, GpuContext, ImageId, Point, Rect, Renderer, RendererError, Size, TextFamily, TextStyle,
+    Color, FrameScene, GpuContext, ImageId, Point, Rect, Renderer, RendererError, Size, TextFamily,
+    TextStyle,
 };
-use mobius_extensions as extensions;
 use mobius_syntax::{Foldable, Language, LanguageId, Syntax, registry};
 use mobius_text::{Bias, BufferVersion, TextOffset};
 use mobius_ui::TextMeasurer;
+use mobius_workbench::{CloseDecision, Tab, TabBar, TabId, TabKind, close_decision};
 use mobius_workspace::{
-    ChangeDetector, Document, Eol, Encoding, ExternalChange, FileForest, SearchHit, SymbolEntry,
-    Workspace, files,
-    index::SymbolIndex,
-    trash,
+    ChangeDetector, Document, Encoding, Eol, ExternalChange, FileForest, SearchHit, SymbolEntry,
+    Workspace, files, index::SymbolIndex, trash,
 };
-use mobius_workbench::{close_decision, CloseDecision, Tab, TabBar, TabId, TabKind};
-use code_action::{ActionPopup, THE_KINDS, THE_QUICK_FIX_KINDS, THE_REFACTOR_KINDS};
-use command::CommandBox;
-use command_palette::{CommandPalette, PaletteCommand};
-use commands::{CommandRegistry, Keybinding, Context as CommandContext, When};
-use completion::CompletionPopup;
-use console::{Console, ConsoleCommand};
-use bottom_panel::Tab as BottomTab;
-use debug::{BreakpointMark, Breakpoints, DebugPanel, DebugState, DebugStep, Debugger};
-use developer::{DeveloperCommand, DeveloperPanel, Line as DeveloperLine};
-use devlog::DevLog;
-use editor_view::{
-    BodyOverlay, EditorView, FindOverlay, MarkSeverity, RendererMeasurer,
-};
-use extension_box::ExtensionBox;
-use market_box::{MarketBox, MarketItem, MarketState};
-use explorer_menu::{Action as ExplorerMenuAction, ExplorerMenu};
-use editor_menu::{Action as EditorMenuAction, EditorMenu};
-use list_box::{ListBox, ListItem, Payload as ListPayload};
-use activity_bar::{Activity, Badges, Section, SideBar};
-use find::{FindBar, FindField};
-use clicks::Clicks;
-use git::{GitAsking, GitBox, GitPanel, GitStatus, GitView};
-use groups::Groups;
-use input::TextInputState;
-use layout::{ColumnLayout, WindowLayout};
-use menu_bar::MenuState;
 use pane::EditorPane;
 use panes::Axis;
+use quick_open::{Command as QuickOpenCommand, QuickOpen};
 use rename::RenameBox;
 use search::{SearchCommand, SearchPanel};
-use quick_open::{Command as QuickOpenCommand, QuickOpen};
 use task_picker::TaskPicker;
 
 /// One path that was deleted, and what is known about where it went.
@@ -313,22 +354,24 @@ struct NavigationPlace {
 use session::Session;
 use settings::{Page as SettingsPage, Scope as SettingScope, Value as SettingValue};
 use shortcuts::Page as ShortcutsPage;
-use user_settings::UserSettings;
 use sidebar::{Action as SideBarAction, Row as SideBarRow};
 use status_bar::StatusBar;
 use symbol_panel::{PlaceStyle, Source, SymbolCommand, SymbolPanel};
-use task::{Task, TaskOutput, TaskPanel, TaskState};
 use tab_menu::{Action as TabMenuAction, TabMenu};
-use workspace_box::{RootBox, RootItem};
-use zoom::Zoom;
+use task::{Task, TaskOutput, TaskPanel, TaskState};
+use user_settings::UserSettings;
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
     event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key, ModifiersState, NamedKey, NativeKey},
-    window::{CursorIcon, Fullscreen, ImePurpose, ResizeDirection, Window, WindowAttributes, WindowId},
+    window::{
+        CursorIcon, Fullscreen, ImePurpose, ResizeDirection, Window, WindowAttributes, WindowId,
+    },
 };
+use workspace_box::{RootBox, RootItem};
+use zoom::Zoom;
 
 use agent::AgentSession;
 pub use agent::EndpointSettings;
@@ -433,20 +476,24 @@ impl workspace_undo::UndoApplier for WorkspaceApplier<'_> {
     fn apply(&mut self, step: &workspace_undo::DocumentStep<'_>) -> Result<(), String> {
         let path = step.path;
         let content = step.entry.content.as_ref();
-        let index = self
-            .panes
-            .iter()
-            .position(|pane| pane.document.as_ref().is_some_and(|document| document.path() == path));
+        let index = self.panes.iter().position(|pane| {
+            pane.document
+                .as_ref()
+                .is_some_and(|document| document.path() == path)
+        });
         if let Some(index) = index {
             let pane = &mut self.panes[index];
             if let Some(content) = content {
-                let expected = if step.undoing { &content.after } else { &content.before };
+                let expected = if step.undoing {
+                    &content.after
+                } else {
+                    &content.before
+                };
                 if pane.editor.text() != *expected {
                     return Err(format!("{} 的内容已经变了", path.display()));
                 }
             }
-            pane
-                .editor
+            pane.editor
                 .undo_external(step.transaction.clone(), step.carets)
                 .map_err(|error| error.to_string())?;
             return Ok(());
@@ -455,14 +502,27 @@ impl workspace_undo::UndoApplier for WorkspaceApplier<'_> {
         let Some(content) = content else {
             return Err(format!("{} 已经不在编辑器里了", path.display()));
         };
-        let mut document = self.workspace.open(path).map_err(|error| error.to_string())?;
+        let mut document = self
+            .workspace
+            .open(path)
+            .map_err(|error| error.to_string())?;
         let current = document.saved_text();
-        let expected = if step.undoing { &content.after } else { &content.before };
+        let expected = if step.undoing {
+            &content.after
+        } else {
+            &content.before
+        };
         if current != *expected {
             return Err(format!("{} 的内容已经变了", path.display()));
         }
-        let text = if step.undoing { &content.before } else { &content.after };
-        self.workspace.save(&mut document, text).map_err(|error| error.to_string())?;
+        let text = if step.undoing {
+            &content.before
+        } else {
+            &content.after
+        };
+        self.workspace
+            .save(&mut document, text)
+            .map_err(|error| error.to_string())?;
         Ok(())
     }
 }
@@ -484,14 +544,26 @@ fn panel_edge_at(layout: &WindowLayout, point: Point) -> Option<PanelEdge> {
     {
         return Some(PanelEdge::Bottom);
     }
-    layout.separators.iter().copied().enumerate().find_map(|(index, line)| {
-        let axis = layout.split_bounds[index].1;
-        let [x, y, width, height] = mobius_ui::split_pane::divider_hit_bounds(
-            [line.origin.x, line.origin.y, line.size.width, line.size.height],
-            3.0,
-        );
-        Rect::new(x, y, width, height).contains(point).then_some(PanelEdge::Split(index, axis))
-    })
+    layout
+        .separators
+        .iter()
+        .copied()
+        .enumerate()
+        .find_map(|(index, line)| {
+            let axis = layout.split_bounds[index].1;
+            let [x, y, width, height] = mobius_ui::split_pane::divider_hit_bounds(
+                [
+                    line.origin.x,
+                    line.origin.y,
+                    line.size.width,
+                    line.size.height,
+                ],
+                3.0,
+            );
+            Rect::new(x, y, width, height)
+                .contains(point)
+                .then_some(PanelEdge::Split(index, axis))
+        })
 }
 
 /// The question that was asked of the agent, and when it went out.
@@ -581,6 +653,8 @@ struct LoadingMarket {
 /// The fields are the same ones the application has: the state is what the
 /// application holds while that window is in front.
 struct WindowState {
+    /// Shared focus, overlays, and notification state for this window.
+    ui: ui_runtime::WindowUiState,
     /// The documents that are open.
     panes: Vec<EditorPane>,
     /// The columns of the window.
@@ -612,6 +686,7 @@ impl Default for WindowState {
     /// it yet.
     fn default() -> Self {
         Self {
+            ui: ui_runtime::WindowUiState::default(),
             panes: Vec::new(),
             groups: Groups::default(),
             tabs: TabBar::default(),
@@ -1241,7 +1316,7 @@ pub struct ExtensionsState {
     /// The colour is the one the picture was uploaded with: a mask takes the
     /// colour of the bar it is drawn on, and the bar changes with the theme.
     extension_picture_ids:
-    std::collections::BTreeMap<String, (mobius_render::ImageId, (u8, u8, u8))>,
+        std::collections::BTreeMap<String, (mobius_render::ImageId, (u8, u8, u8))>,
     /// The rows of every view, by the id of the view.
     ///
     /// The rows are what the extension last put in the view: they stay until
@@ -1651,9 +1726,15 @@ pub struct TabsState {
     close_the_window_is_wanted: bool,
 }
 
-struct OpenImage { path: PathBuf, width: u32, height: u32, texture: Option<ImageId> }
+struct OpenImage {
+    path: PathBuf,
+    width: u32,
+    height: u32,
+    texture: Option<ImageId>,
+}
 
-type LoadedText = Result<(mobius_workspace::Document, Option<Editor>), mobius_workspace::WorkspaceError>;
+type LoadedText =
+    Result<(mobius_workspace::Document, Option<Editor>), mobius_workspace::WorkspaceError>;
 
 /// A file the explorer is opening in the background.
 ///
@@ -1678,6 +1759,8 @@ enum AppEvent {
 }
 
 pub struct NativeApplication {
+    /// Shared focus, overlays, and notification state of the front window.
+    ui: ui_runtime::WindowUiState,
     /// 标签页：标签栏、固定与预览、关闭与拖动，以及标签与窗口的菜单。
     tabs_state: TabsState,
     /// 开发模式：日志、开发面板与导出窗口图片。
@@ -1893,9 +1976,7 @@ impl BreakpointQuestion {
     /// What the box says about what to write in it.
     fn says(self) -> &'static str {
         match self {
-            BreakpointQuestion::Condition => {
-                "写条件，回车记住；空的表示每次都停；Esc 取消"
-            }
+            BreakpointQuestion::Condition => "写条件，回车记住；空的表示每次都停；Esc 取消",
             BreakpointQuestion::HitCondition => {
                 "写第几次命中才停（比如 3），回车记住；空的表示每次都停；Esc 取消"
             }
@@ -2004,10 +2085,7 @@ pub fn user_keybindings_path() -> Option<PathBuf> {
     keybindings::user_path()
 }
 
-impl NativeApplication {
-
-}
-
+impl NativeApplication {}
 
 /// The matchers that read the problems out of what a task says.
 ///
@@ -2038,7 +2116,9 @@ fn the_program_is_there(path: &str) -> bool {
     if place.components().count() > 1 {
         return place.is_file();
     }
-    let Some(folders) = std::env::var_os("PATH") else { return false; };
+    let Some(folders) = std::env::var_os("PATH") else {
+        return false;
+    };
     std::env::split_paths(&folders).any(|folder| folder.join(path).is_file())
 }
 
@@ -2069,7 +2149,11 @@ fn hover_text(value: &serde_json::Value) -> Option<String> {
     match value {
         serde_json::Value::String(text) => Some(text.clone()),
         serde_json::Value::Array(parts) => {
-            let text = parts.iter().filter_map(hover_text).collect::<Vec<_>>().join("\n");
+            let text = parts
+                .iter()
+                .filter_map(hover_text)
+                .collect::<Vec<_>>()
+                .join("\n");
             (!text.is_empty()).then_some(text)
         }
         serde_json::Value::Object(object) => object
@@ -2306,7 +2390,10 @@ fn reveal_in_the_file_manager(path: &Path) -> Result<(), String> {
             command.arg(format!("/select,{}", path.display()));
         }
         command.creation_flags(0x0800_0000);
-        command.spawn().map(|_| ()).map_err(|error| error.to_string())
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
     }
     #[cfg(target_os = "macos")]
     {
@@ -2347,7 +2434,10 @@ fn open_with_the_default_program(path: &Path) -> Result<(), String> {
         let mut command = std::process::Command::new("cmd");
         command.args(["/c", "start", ""]).arg(path);
         command.creation_flags(0x0800_0000);
-        command.spawn().map(|_| ()).map_err(|error| error.to_string())
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
     }
     #[cfg(target_os = "macos")]
     {
@@ -2408,7 +2498,8 @@ fn wanted_caret(buffer: &mobius_text::Buffer, caret: usize) -> Option<usize> {
 fn validate_explorer_name(name: &str) -> Result<(), String> {
     let mut components = Path::new(name).components();
     if matches!(components.next(), Some(std::path::Component::Normal(part)) if part == name)
-        && components.next().is_none() && !name.contains(['/', '\\', ':'])
+        && components.next().is_none()
+        && !name.contains(['/', '\\', ':'])
     {
         Ok(())
     } else {
@@ -2426,7 +2517,8 @@ fn read_windows_clipboard() -> Result<String, String> {
         .output()
         .map_err(|error| format!("Could not read the clipboard: {error}"))?;
     if output.status.success() {
-        String::from_utf8(output.stdout).map_err(|_| "Clipboard text is not valid UTF-8.".to_owned())
+        String::from_utf8(output.stdout)
+            .map_err(|_| "Clipboard text is not valid UTF-8.".to_owned())
     } else {
         Err("Could not read the clipboard.".to_owned())
     }
@@ -2434,16 +2526,28 @@ fn read_windows_clipboard() -> Result<String, String> {
 
 #[cfg(windows)]
 fn write_windows_clipboard(value: &str) -> Result<(), String> {
-    use std::{io::Write, os::windows::process::CommandExt, process::{Command, Stdio}};
+    use std::{
+        io::Write,
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
     let mut child = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-STA", "-Command",
             "$ErrorActionPreference = 'Stop'; [Console]::InputEncoding = [Text.UTF8Encoding]::new($false); Set-Clipboard -Value ([Console]::In.ReadToEnd())"])
         .creation_flags(0x0800_0000).stdin(Stdio::piped()).spawn()
         .map_err(|error| error.to_string())?;
-    child.stdin.take().ok_or("剪贴板进程没有输入管道")?.write_all(value.as_bytes())
+    child
+        .stdin
+        .take()
+        .ok_or("剪贴板进程没有输入管道")?
+        .write_all(value.as_bytes())
         .map_err(|error| error.to_string())?;
     let status = child.wait().map_err(|error| error.to_string())?;
-    if status.success() { Ok(()) } else { Err(status.to_string()) }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(status.to_string())
+    }
 }
 
 /// The index of the symbols that was written down, if it is there.
@@ -2556,10 +2660,10 @@ fn fill_the_window_with_the_color_of_the_editor(
     window: &winit::window::Window,
     color: mobius_render::Color,
 ) {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::{COLORREF, HWND};
     use windows::Win32::Graphics::Gdi::CreateSolidBrush;
     use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetClassLongPtrW};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     let Ok(handle) = window.window_handle() else {
         return;
@@ -2581,7 +2685,6 @@ fn fill_the_window_with_the_color_of_the_editor(
         let _ = SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush.0 as isize);
     }
 }
-
 
 /// Does nothing: the window of a system that has no brush is painted in the
 /// color of the system.

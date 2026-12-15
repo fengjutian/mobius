@@ -257,7 +257,10 @@ mod tests {
     fn the_name_of_a_backup_is_the_same_every_time() {
         let path = PathBuf::from("C:\\work\\main.rs");
         assert_eq!(file_name_of(&path), file_name_of(&path));
-        assert_ne!(file_name_of(&path), file_name_of(&PathBuf::from("C:\\work\\other.rs")));
+        assert_ne!(
+            file_name_of(&path),
+            file_name_of(&PathBuf::from("C:\\work\\other.rs"))
+        );
         assert!(file_name_of(&path).ends_with(".json"));
     }
 
@@ -302,7 +305,10 @@ mod tests {
 
         remove(&folder, &path).expect("the backup is thrown away");
 
-        assert!(read_all(&folder).is_empty(), "the work is not in the way any more");
+        assert!(
+            read_all(&folder).is_empty(),
+            "the work is not in the way any more"
+        );
         // Throwing away a backup that is not there is not a mistake.
         remove(&folder, &path).expect("nothing to throw away");
         let _ = fs::remove_dir_all(&folder);
@@ -314,7 +320,10 @@ mod tests {
         fs::write(folder.join("not-a-backup.json"), "{ not a file").expect("the file is written");
         fs::write(folder.join("something.txt"), "text").expect("the file is written");
 
-        assert!(read_all(&folder).is_empty(), "a broken file is not a backup");
+        assert!(
+            read_all(&folder).is_empty(),
+            "a broken file is not a backup"
+        );
         let _ = fs::remove_dir_all(&folder);
     }
 
@@ -327,7 +336,11 @@ mod tests {
     fn the_mode_is_read_from_the_name_the_settings_file_uses() {
         assert_eq!(Mode::parse(Some("onExit")), Mode::OnExit);
         assert_eq!(Mode::parse(Some("off")), Mode::Off);
-        assert_eq!(Mode::parse(None), Mode::OnExit, "the work is kept by default");
+        assert_eq!(
+            Mode::parse(None),
+            Mode::OnExit,
+            "the work is kept by default"
+        );
         assert_eq!(
             Mode::parse(Some("onTypeChange")),
             Mode::OnExit,
@@ -338,7 +351,11 @@ mod tests {
     #[test]
     fn every_mode_has_a_name_in_the_settings_file_and_a_name_on_the_page() {
         for mode in Mode::all() {
-            assert_eq!(Mode::parse(Some(mode.id())), mode, "the name of {mode:?} is read back");
+            assert_eq!(
+                Mode::parse(Some(mode.id())),
+                mode,
+                "the name of {mode:?} is read back"
+            );
             assert!(!mode.title().is_empty(), "the page has a name for {mode:?}");
         }
     }

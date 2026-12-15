@@ -141,7 +141,10 @@ mod tests {
     fn a_scope_names_the_kind_of_the_text_it_stands_for() {
         assert_eq!(kind_of("keyword"), Some(HighlightKind::Keyword));
         assert_eq!(kind_of("keyword.control"), Some(HighlightKind::Keyword));
-        assert_eq!(kind_of("entity.name.function"), Some(HighlightKind::Function));
+        assert_eq!(
+            kind_of("entity.name.function"),
+            Some(HighlightKind::Function)
+        );
         assert_eq!(kind_of("string.quoted.double"), Some(HighlightKind::String));
         assert_eq!(kind_of("comment.line"), Some(HighlightKind::Comment));
         assert_eq!(kind_of("constant.numeric"), Some(HighlightKind::Number));
@@ -149,8 +152,14 @@ mod tests {
 
     #[test]
     fn the_more_specific_scope_wins() {
-        assert_eq!(kind_of("entity.name.type.class"), Some(HighlightKind::Constructor));
-        assert_eq!(kind_of("entity.name.class"), Some(HighlightKind::Constructor));
+        assert_eq!(
+            kind_of("entity.name.type.class"),
+            Some(HighlightKind::Constructor)
+        );
+        assert_eq!(
+            kind_of("entity.name.class"),
+            Some(HighlightKind::Constructor)
+        );
         assert_eq!(kind_of("entity.name.type"), Some(HighlightKind::Type));
     }
 

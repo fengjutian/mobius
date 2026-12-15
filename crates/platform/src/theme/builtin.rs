@@ -12,7 +12,7 @@
 //! The files of VS Code are in `vendor/vscode-themes/`, with the license of
 //! VS Code next to them.
 
-use crate::theme::{parse::parse as read_theme, Kind, Registry, Theme};
+use crate::theme::{Kind, Registry, Theme, parse::parse as read_theme};
 
 /// The theme the editor has always had.
 const CODEWEAVER_DARK: &str = include_str!("../themes/codeweaver-dark.json");
@@ -93,7 +93,8 @@ mod tests {
     fn the_theme_of_the_editor_is_the_first_one() {
         let registry = registry();
         assert_eq!(
-            registry.default_theme().id, "Dark 2026",
+            registry.default_theme().id,
+            "Dark 2026",
             "the default theme keeps its settings identifier"
         );
     }
@@ -109,7 +110,9 @@ mod tests {
     #[test]
     fn codeweaver_dark_keeps_the_colors_the_editor_has_always_had() {
         let registry = registry();
-        let theme = registry.by_id("CodeWeaver Dark").expect("the theme is there");
+        let theme = registry
+            .by_id("CodeWeaver Dark")
+            .expect("the theme is there");
         // The ground of the document is the near black the editor has always
         // had: #030304.
         assert_eq!(
@@ -126,7 +129,9 @@ mod tests {
     #[test]
     fn the_theme_of_vs_code_has_the_colors_of_vs_code() {
         let registry = registry();
-        let theme = registry.by_id("Default Dark Modern").expect("the theme is there");
+        let theme = registry
+            .by_id("Default Dark Modern")
+            .expect("the theme is there");
         // `editor.background` of Dark Modern is #1F1F1F.
         assert_eq!(
             theme.palette.window.editor_background,
@@ -165,7 +170,9 @@ mod tests {
     #[test]
     fn a_light_theme_has_a_light_ground() {
         let registry = registry();
-        let theme = registry.by_id("Default Light Modern").expect("the theme is there");
+        let theme = registry
+            .by_id("Default Light Modern")
+            .expect("the theme is there");
         assert_eq!(theme.kind, Kind::Light);
         assert_eq!(
             theme.palette.window.editor_background,
@@ -177,11 +184,17 @@ mod tests {
     #[test]
     fn the_text_of_the_document_takes_the_colors_of_the_scopes() {
         let registry = registry();
-        let theme = registry.by_id("Default Dark Modern").expect("the theme is there");
+        let theme = registry
+            .by_id("Default Dark Modern")
+            .expect("the theme is there");
         // The keywords of Dark Modern are the blue of VS Code: #569CD6.
         assert_eq!(
             theme.palette.text.keyword,
-            Color::rgb(0x56 as f32 / 255.0, 0x9C as f32 / 255.0, 0xD6 as f32 / 255.0)
+            Color::rgb(
+                0x56 as f32 / 255.0,
+                0x9C as f32 / 255.0,
+                0xD6 as f32 / 255.0
+            )
         );
     }
 

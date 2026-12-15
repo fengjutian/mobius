@@ -51,7 +51,9 @@ impl NativeApplication {
     /// text, and not to open the workspace again.
     pub(crate) fn open_the_text_of_the_file(&mut self, path: &Path, preview: bool) -> bool {
         let workspace = self.workspace.clone();
-        self.open_loaded_text(path, preview, None, || workspace.open(path).map(|document| (document, None)))
+        self.open_loaded_text(path, preview, None, || {
+            workspace.open(path).map(|document| (document, None))
+        })
     }
 
     pub(crate) fn open_loaded_text(
@@ -66,7 +68,10 @@ impl NativeApplication {
         // the text of that file, not the page of another one.
         self.language_state.document_preview = None;
         let before = self.tabs_state.tabs.len();
-        let tab = self.tabs_state.tabs.open(path.to_path_buf(), shell::title_of(path));
+        let tab = self
+            .tabs_state
+            .tabs
+            .open(path.to_path_buf(), shell::title_of(path));
         if self.pinned_paths.contains(path) {
             self.tabs_state.pinned_tabs.insert(tab);
         }
@@ -83,7 +88,9 @@ impl NativeApplication {
                     .to_owned(),
             ),
         );
-        let index = self.tabs_state.tabs
+        let index = self
+            .tabs_state
+            .tabs
             .index_of(tab)
             .expect("the tab was just opened, so it is in the list");
         if self.tabs_state.tabs.len() == before {
@@ -101,9 +108,13 @@ impl NativeApplication {
         let (opened, editor) = match load() {
             Ok(document) => document,
             Err(error) => {
-                self.status = Some(self.settings_state.translator.t_with("tabs.open_failed", &[
-                    ("path", &path.display().to_string()), ("error", &error.to_string()),
-                ]));
+                self.status = Some(self.settings_state.translator.t_with(
+                    "tabs.open_failed",
+                    &[
+                        ("path", &path.display().to_string()),
+                        ("error", &error.to_string()),
+                    ],
+                ));
                 self.tabs_state.tabs.close(tab);
                 return false;
             }
@@ -133,8 +144,15 @@ impl NativeApplication {
             pane.editor.buffer().len().0 as u64,
             pane.editor.buffer().line_count(),
         );
-        pane.read_only = self.settings_state.large_file_policy.is_read_only(&classification);
-        if !self.settings_state.large_file_policy.allows_language_server(&classification) {
+        pane.read_only = self
+            .settings_state
+            .large_file_policy
+            .is_read_only(&classification);
+        if !self
+            .settings_state
+            .large_file_policy
+            .allows_language_server(&classification)
+        {
             self.status = Some(format!(
                 "{} 太大，只读打开：语言服务器没有接管它",
                 path.display()
@@ -159,8 +177,15 @@ impl NativeApplication {
         // the other.
         self.groups.add(index);
         let previous = if preview {
-            self.groups.tabs_of(self.groups.active()).iter().copied()
-                .find(|other| self.tabs_state.preview_tabs.contains(&self.panes[*other].tab))
+            self.groups
+                .tabs_of(self.groups.active())
+                .iter()
+                .copied()
+                .find(|other| {
+                    self.tabs_state
+                        .preview_tabs
+                        .contains(&self.panes[*other].tab)
+                })
         } else {
             None
         };
@@ -192,7 +217,9 @@ impl NativeApplication {
                 if !self.panes[previous].is_dirty() {
                     self.close_tab_without_saving(previous);
                 } else {
-                    self.tabs_state.preview_tabs.remove(&self.panes[previous].tab);
+                    self.tabs_state
+                        .preview_tabs
+                        .remove(&self.panes[previous].tab);
                 }
             }
         }
@@ -318,7 +345,10 @@ impl NativeApplication {
             self.status = Some(if forwards {
                 self.settings_state.translator.t("tabs.no_next").to_owned()
             } else {
-                self.settings_state.translator.t("tabs.no_previous").to_owned()
+                self.settings_state
+                    .translator
+                    .t("tabs.no_previous")
+                    .to_owned()
             });
             return;
         };
@@ -422,7 +452,12 @@ impl NativeApplication {
         };
         let count = self.groups.len();
         if count < 2 {
-            self.status = Some(self.settings_state.translator.t("tabs.single_group").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("tabs.single_group")
+                    .to_owned(),
+            );
             return;
         }
         let destination = if to_the_right {
@@ -431,9 +466,11 @@ impl NativeApplication {
             (source + count - 1) % count
         };
         if self.groups.move_tab(tab, destination, None) {
-            self.status = Some(self.settings_state.translator.t_with(
-                "tabs.moved", &[("group", &(destination + 1).to_string())],
-            ));
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t_with("tabs.moved", &[("group", &(destination + 1).to_string())]),
+            );
             self.save_session();
         }
     }
@@ -455,8 +492,14 @@ impl NativeApplication {
         // The file that is opened is drawn at the size the window has.
         self.apply_the_zoom();
         self.status = Some(match axis {
-            Axis::Side => self.settings_state.translator.t_with("tabs.split_side", &[("count", &self.groups.len().to_string())]),
-            Axis::Stacked => self.settings_state.translator.t_with("tabs.split_stacked", &[("count", &self.groups.len().to_string())]),
+            Axis::Side => self.settings_state.translator.t_with(
+                "tabs.split_side",
+                &[("count", &self.groups.len().to_string())],
+            ),
+            Axis::Stacked => self.settings_state.translator.t_with(
+                "tabs.split_stacked",
+                &[("count", &self.groups.len().to_string())],
+            ),
         });
         self.save_session();
     }
@@ -518,7 +561,9 @@ impl NativeApplication {
             columns.push(session::Column { tabs, front });
         }
         let shape = self.groups.shape().pruned(&kept);
-        let workspace = self.session_state.open_workspace
+        let workspace = self
+            .session_state
+            .open_workspace
             .as_ref()
             .map(|workspace| workspace.path.to_string_lossy().to_string());
         Session {
@@ -547,11 +592,7 @@ impl NativeApplication {
         let mut notes = Vec::new();
         // The folders that were open are put back with the tree. The tree is
         // made when the workspace is opened, which happens below.
-        self.explorer_state.expanded_paths = session
-            .expanded
-            .iter()
-            .map(PathBuf::from)
-            .collect();
+        self.explorer_state.expanded_paths = session.expanded.iter().map(PathBuf::from).collect();
         if let Some(path) = &session.workspace {
             let path = PathBuf::from(path);
             if path.is_file() {
@@ -580,7 +621,9 @@ impl NativeApplication {
             if self.tabs_state.tabs.len() == before {
                 // The file was already open before the session asked for it:
                 // its place is the tab that is already there.
-                let place = self.tabs_state.tabs
+                let place = self
+                    .tabs_state
+                    .tabs
                     .tabs()
                     .iter()
                     .position(|tab| tab.path.as_deref() == Some(path.as_path()));
@@ -682,12 +725,18 @@ impl NativeApplication {
         self.tabs_state.recent_tabs.retain(|old| *old != tab);
         let preview = self.tabs_state.preview_tabs.remove(&tab);
         if let Some(image) = self.tabs_state.images.remove(&tab) {
-            if !preview { self.tabs_state.closed_tabs.push(image.path); }
-            if let (Some(renderer), Some(texture)) = (self.renderer.as_mut(), image.texture) { renderer.textures_mut().remove(texture); }
+            if !preview {
+                self.tabs_state.closed_tabs.push(image.path);
+            }
+            if let (Some(renderer), Some(texture)) = (self.renderer.as_mut(), image.texture) {
+                renderer.textures_mut().remove(texture);
+            }
         }
         if let Some(document) = self.panes[index].document.as_ref() {
             if !preview {
-                self.tabs_state.closed_tabs.push(document.path().to_path_buf());
+                self.tabs_state
+                    .closed_tabs
+                    .push(document.path().to_path_buf());
             }
             if self.tabs_state.closed_tabs.len() > 32 {
                 self.tabs_state.closed_tabs.remove(0);
@@ -737,28 +786,59 @@ impl NativeApplication {
                 self.tabs_state.closed_tabs.push(path);
             }
         } else {
-            self.status = Some(self.settings_state.translator.t("tabs.no_restore").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("tabs.no_restore")
+                    .to_owned(),
+            );
         }
     }
 
     pub(crate) fn save_all_tabs(&mut self) {
         self.sync_dirty_flags();
-        let dirty: Vec<_> = self.tabs_state.tabs.tabs().iter().filter(|tab| tab.dirty).map(|tab| tab.id).collect();
+        let dirty: Vec<_> = self
+            .tabs_state
+            .tabs
+            .tabs()
+            .iter()
+            .filter(|tab| tab.dirty)
+            .map(|tab| tab.id)
+            .collect();
         for tab in dirty {
             self.save_tab(tab);
-            if self.tabs_state.tabs.index_of(tab).is_some_and(|index| self.panes[index].is_dirty()) {
+            if self
+                .tabs_state
+                .tabs
+                .index_of(tab)
+                .is_some_and(|index| self.panes[index].is_dirty())
+            {
                 return;
             }
         }
-        self.status = Some(self.settings_state.translator.t("status.all_saved").to_owned());
+        self.status = Some(
+            self.settings_state
+                .translator
+                .t("status.all_saved")
+                .to_owned(),
+        );
     }
 
     pub(crate) fn close_tabs_in_bulk(&mut self, saved_only: bool) {
         self.sync_dirty_flags();
-        let clean: Vec<_> = self.tabs_state.tabs.tabs().iter()
-            .filter(|tab| !tab.dirty && (!saved_only || !self.tabs_state.pinned_tabs.contains(&tab.id)))
-            .map(|tab| tab.id).collect();
-        if !saved_only && let Some(index) = self.tabs_state.tabs.tabs().iter().position(|tab| tab.dirty) {
+        let clean: Vec<_> = self
+            .tabs_state
+            .tabs
+            .tabs()
+            .iter()
+            .filter(|tab| {
+                !tab.dirty && (!saved_only || !self.tabs_state.pinned_tabs.contains(&tab.id))
+            })
+            .map(|tab| tab.id)
+            .collect();
+        if !saved_only
+            && let Some(index) = self.tabs_state.tabs.tabs().iter().position(|tab| tab.dirty)
+        {
             self.tabs_state.closing_all_tabs = true;
             self.request_close(index);
             return;
@@ -771,15 +851,12 @@ impl NativeApplication {
 
     /// The first tab whose changes are not on disk.
     pub(crate) fn the_first_dirty_tab(&self) -> Option<TabId> {
-        self.tabs_state.tabs
+        self.tabs_state
+            .tabs
             .tabs()
             .iter()
             .enumerate()
-            .find(|(index, _)| {
-                self.panes
-                    .get(*index)
-                    .is_some_and(|pane| pane.is_dirty())
-            })
+            .find(|(index, _)| self.panes.get(*index).is_some_and(|pane| pane.is_dirty()))
             .map(|(_, tab)| tab.id)
     }
 
@@ -808,7 +885,9 @@ impl NativeApplication {
     /// person is asked about it instead.
     pub(crate) fn save_the_dirty_ones(&mut self, reason_key: &str) -> bool {
         self.sync_dirty_flags();
-        let dirty: Vec<_> = self.tabs_state.tabs
+        let dirty: Vec<_> = self
+            .tabs_state
+            .tabs
             .tabs()
             .iter()
             .filter(|tab| tab.dirty)
@@ -834,17 +913,21 @@ impl NativeApplication {
         }
         if saved > 0 {
             let translator = &self.settings_state.translator;
-            self.status = Some(translator.t_with("status.autosaved", &[
-                ("reason", translator.t(reason_key)),
-                ("count", &saved.to_string()),
-            ]));
+            self.status = Some(translator.t_with(
+                "status.autosaved",
+                &[
+                    ("reason", translator.t(reason_key)),
+                    ("count", &saved.to_string()),
+                ],
+            ));
         }
         saved > 0
     }
 
     /// The place of a file that is open, if it is open.
     pub(crate) fn index_of_the_file(&self, path: &Path) -> Option<usize> {
-        self.tabs_state.tabs
+        self.tabs_state
+            .tabs
             .tabs()
             .iter()
             .position(|tab| tab.path.as_ref().is_some_and(|open| open == path))
@@ -888,7 +971,11 @@ impl NativeApplication {
 
     /// The place of the page of that kind, if it is open.
     pub(crate) fn page_tab(&self, kind: TabKind) -> Option<usize> {
-        self.tabs_state.tabs.tabs().iter().position(|tab| tab.kind == kind)
+        self.tabs_state
+            .tabs
+            .tabs()
+            .iter()
+            .position(|tab| tab.kind == kind)
     }
 
     /// The kind of page the tab in front is, when it is a page.
@@ -903,7 +990,9 @@ impl NativeApplication {
     /// tabs, and the one that is clicked comes to the front of its own
     /// column. That column becomes the one that has the keyboard.
     pub(crate) fn press_tab_bar(&mut self, point: Point, column: usize, layout: &WindowLayout) {
-        let Some(strip) = self.tab_strip(column, layout) else { return; };
+        let Some(strip) = self.tab_strip(column, layout) else {
+            return;
+        };
         self.tabs_state.tab_drag = if strip.hit_close(point).is_none() {
             strip.hit(point).map(|tab| (tab, point))
         } else {
@@ -916,33 +1005,59 @@ impl NativeApplication {
         let mut tabs = tabs_of_a_column(&self.tabs_state.tabs, &self.groups, column);
         for (tab, _) in &mut tabs {
             if self.tabs_state.pinned_tabs.contains(&tab.id) {
-                tab.title.insert_str(0, self.settings_state.translator.t("tabs.pinned_prefix"));
+                tab.title
+                    .insert_str(0, self.settings_state.translator.t("tabs.pinned_prefix"));
             } else if self.tabs_state.preview_tabs.contains(&tab.id) {
-                tab.title.insert_str(0, self.settings_state.translator.t("tabs.preview_prefix"));
+                tab.title
+                    .insert_str(0, self.settings_state.translator.t("tabs.preview_prefix"));
             }
         }
         tabs
     }
 
-    pub(crate) fn tab_strip(&mut self, column: usize, layout: &WindowLayout) -> Option<shell::TabStrip> {
+    pub(crate) fn tab_strip(
+        &mut self,
+        column: usize,
+        layout: &WindowLayout,
+    ) -> Option<shell::TabStrip> {
         let place = layout.columns.get(column)?;
         let tabs = self.display_tabs(column);
         let renderer = self.renderer.as_mut()?;
         let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
         let active = front_of_a_column(&self.groups, column);
-        Some(shell::TabStrip::layout(&tabs, active, place.tab_bar, &mut measurer))
+        Some(shell::TabStrip::layout(
+            &tabs,
+            active,
+            place.tab_bar,
+            &mut measurer,
+        ))
     }
 
     pub(crate) fn finish_tab_drag(&mut self, scale_factor: f64) {
-        let Some((tab, start)) = self.tabs_state.tab_drag.take() else { return; };
-        let Some(point) = self.cursor else { return; };
+        let Some((tab, start)) = self.tabs_state.tab_drag.take() else {
+            return;
+        };
+        let Some(point) = self.cursor else {
+            return;
+        };
         if (point.x - start.x).hypot(point.y - start.y) < 5.0 {
             return;
         }
         let layout = self.window_layout(self.window_size(scale_factor));
-        let Some(column) = layout.columns.iter().position(|place| place.tab_bar.contains(point)) else { return; };
-        let Some(strip) = self.tab_strip(column, &layout) else { return; };
-        let before = strip.items.iter().find(|item| point.x < item.rect.origin.x + item.rect.size.width * 0.5)
+        let Some(column) = layout
+            .columns
+            .iter()
+            .position(|place| place.tab_bar.contains(point))
+        else {
+            return;
+        };
+        let Some(strip) = self.tab_strip(column, &layout) else {
+            return;
+        };
+        let before = strip
+            .items
+            .iter()
+            .find(|item| point.x < item.rect.origin.x + item.rect.size.width * 0.5)
             .and_then(|item| self.tabs_state.tabs.index_of(item.id));
         let columns = self.groups.len();
         if let Some(index) = self.tabs_state.tabs.index_of(tab)
@@ -1017,7 +1132,11 @@ impl NativeApplication {
     ///
     /// A click in a column is a click in that column: the keyboard goes
     /// there, because that is what the person means.
-    pub(crate) fn column_of_the_click(&mut self, cursor: Point, layout: &WindowLayout) -> Option<usize> {
+    pub(crate) fn column_of_the_click(
+        &mut self,
+        cursor: Point,
+        layout: &WindowLayout,
+    ) -> Option<usize> {
         let column = layout.column_at(cursor)?;
         self.groups.activate(column);
         Some(column)
@@ -1025,28 +1144,45 @@ impl NativeApplication {
 
     /// Opens a context menu when the pointer is over an editor tab.
     pub(crate) fn press_tab_context_menu(&mut self, scale_factor: f64) -> bool {
-        let Some(cursor) = self.cursor else { return false; };
+        let Some(cursor) = self.cursor else {
+            return false;
+        };
         let size = self.window_size(scale_factor);
         let layout = self.window_layout(size);
-        let Some(column) = layout.columns.iter().position(|place| place.tab_bar.contains(cursor)) else {
+        let Some(column) = layout
+            .columns
+            .iter()
+            .position(|place| place.tab_bar.contains(cursor))
+        else {
             self.tabs_state.tab_menu = None;
             return false;
         };
-        let Some(strip) = self.tab_strip(column, &layout) else { return false; };
-        let Some(tab) = strip.hit(cursor) else { return false; };
+        let Some(strip) = self.tab_strip(column, &layout) else {
+            return false;
+        };
+        let Some(tab) = strip.hit(cursor) else {
+            return false;
+        };
         self.tabs_state.tab_menu = Some(TabMenu::new(tab, column, cursor));
         self.explorer_state.explorer_menu = None;
         true
     }
 
     pub(crate) fn run_tab_menu_action(&mut self, menu: &TabMenu, action: TabMenuAction) {
-        let Some(target) = self.tabs_state.tabs.index_of(menu.tab) else { return; };
+        let Some(target) = self.tabs_state.tabs.index_of(menu.tab) else {
+            return;
+        };
         if action == TabMenuAction::TogglePinned {
             self.tabs_state.preview_tabs.remove(&menu.tab);
             if !self.tabs_state.pinned_tabs.remove(&menu.tab) {
                 self.tabs_state.pinned_tabs.insert(menu.tab);
             }
-            if let Some(path) = self.tabs_state.tabs.tab(menu.tab).and_then(|tab| tab.path.clone()) {
+            if let Some(path) = self
+                .tabs_state
+                .tabs
+                .tab(menu.tab)
+                .and_then(|tab| tab.path.clone())
+            {
                 if self.tabs_state.pinned_tabs.contains(&menu.tab) {
                     self.pinned_paths.insert(path);
                 } else {
@@ -1065,31 +1201,52 @@ impl NativeApplication {
             return;
         }
         let held = self.groups.tabs_of(menu.column);
-        let Some(place) = held.iter().position(|index| *index == target) else { return; };
-        let candidates: Vec<TabId> = held.iter().enumerate().filter_map(|(index, tab)| {
-            let close = match action {
-                TabMenuAction::CloseOthers => index != place,
-                TabMenuAction::CloseRight => index > place,
-                _ => false,
-            };
-            let id = self.tabs_state.tabs.tabs().get(*tab)?.id;
-            (close && !self.tabs_state.pinned_tabs.contains(&id)).then_some(id)
-        }).collect();
+        let Some(place) = held.iter().position(|index| *index == target) else {
+            return;
+        };
+        let candidates: Vec<TabId> = held
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tab)| {
+                let close = match action {
+                    TabMenuAction::CloseOthers => index != place,
+                    TabMenuAction::CloseRight => index > place,
+                    _ => false,
+                };
+                let id = self.tabs_state.tabs.tabs().get(*tab)?.id;
+                (close && !self.tabs_state.pinned_tabs.contains(&id)).then_some(id)
+            })
+            .collect();
         self.sync_dirty_flags();
-        if let Some(dirty) = candidates.iter().find(|id| self.tabs_state.tabs.tab(**id).is_some_and(|tab| tab.dirty)) {
+        if let Some(dirty) = candidates
+            .iter()
+            .find(|id| self.tabs_state.tabs.tab(**id).is_some_and(|tab| tab.dirty))
+        {
             self.status = Some(self.settings_state.translator.t("tabs.unsaved").to_owned());
-            if let Some(index) = self.tabs_state.tabs.index_of(*dirty) { self.request_close(index); }
+            if let Some(index) = self.tabs_state.tabs.index_of(*dirty) {
+                self.request_close(index);
+            }
             return;
         }
-        for tab in candidates { self.close_tab_by_id(tab); }
+        for tab in candidates {
+            self.close_tab_by_id(tab);
+        }
     }
 
     pub(crate) fn handle_tab_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        let Some(mut menu) = self.tabs_state.tab_menu.take() else { return false; };
+        let Some(mut menu) = self.tabs_state.tab_menu.take() else {
+            return false;
+        };
         match key {
             Key::Named(NamedKey::Escape) => {}
-            Key::Named(NamedKey::ArrowDown) => { menu.select_next(); self.tabs_state.tab_menu = Some(menu); }
-            Key::Named(NamedKey::ArrowUp) => { menu.select_previous(); self.tabs_state.tab_menu = Some(menu); }
+            Key::Named(NamedKey::ArrowDown) => {
+                menu.select_next();
+                self.tabs_state.tab_menu = Some(menu);
+            }
+            Key::Named(NamedKey::ArrowUp) => {
+                menu.select_previous();
+                self.tabs_state.tab_menu = Some(menu);
+            }
             Key::Named(NamedKey::Enter) => {
                 let action = menu.selected();
                 self.run_tab_menu_action(&menu, action);
@@ -1104,7 +1261,12 @@ impl NativeApplication {
     /// It is the name of a language of the editor, or the name an extension
     /// gave the language it brought.
     pub(crate) fn language_of_the_open_file(&self) -> String {
-        let plain_text = || self.settings_state.translator.t("status.plain_text").to_owned();
+        let plain_text = || {
+            self.settings_state
+                .translator
+                .t("status.plain_text")
+                .to_owned()
+        };
         let pane = &self.panes[front_tab(&self.groups)];
         let Some(path) = pane.document.as_ref().map(|document| document.path()) else {
             return plain_text();
@@ -1135,8 +1297,11 @@ impl NativeApplication {
     /// Resolves the current file first and falls back to a single project folder.
     pub(crate) fn the_repository_of_the_open_file(&self) -> Option<PathBuf> {
         let (file, folder) = self.git_repository_context();
-        file.as_deref().and_then(git::repository_root)
-            .or_else(|| folder.as_deref().and_then(git::repository_root_from_directory))
+        file.as_deref().and_then(git::repository_root).or_else(|| {
+            folder
+                .as_deref()
+                .and_then(git::repository_root_from_directory)
+        })
     }
 
     pub(crate) fn git_repository_context(&self) -> (Option<PathBuf>, Option<PathBuf>) {
@@ -1152,7 +1317,8 @@ impl NativeApplication {
     }
 
     /// The address of the file that is on screen.
-    pub(crate) fn uri_of_the_open_file(&self) -> Option<String> {        self.uri_of_a_pane(front_tab(&self.groups))
+    pub(crate) fn uri_of_the_open_file(&self) -> Option<String> {
+        self.uri_of_a_pane(front_tab(&self.groups))
     }
 
     /// Handles a click while a menu of the bar is open.
@@ -1166,7 +1332,9 @@ impl NativeApplication {
             return;
         };
         let mut fallback = mobius_ui::MonospaceMeasurer::new(8.0);
-        let mut shaped = self.renderer.as_mut()
+        let mut shaped = self
+            .renderer
+            .as_mut()
             .map(|renderer| RendererMeasurer::new(renderer, TextFamily::SansSerif));
         let measurer: &mut dyn mobius_ui::TextMeasurer = match shaped.as_mut() {
             Some(shaped) => shaped,
@@ -1184,12 +1352,10 @@ impl NativeApplication {
                 }
             }
             menu_bar::Hit::Separator => {}
-            menu_bar::Hit::Outside => {
-                match menu_bar::index_at(layout.menu_bar, cursor, measurer) {
-                    Some(index) => self.open_app_menu(index),
-                    None => self.tabs_state.app_menu = None,
-                }
-            }
+            menu_bar::Hit::Outside => match menu_bar::index_at(layout.menu_bar, cursor, measurer) {
+                Some(index) => self.open_app_menu(index),
+                None => self.tabs_state.app_menu = None,
+            },
         }
     }
 
@@ -1199,7 +1365,9 @@ impl NativeApplication {
     /// thing is the key that runs it, and a thing that cannot be used now is
     /// written dim. Clicking the title of the menu that is open closes it.
     pub(crate) fn open_app_menu(&mut self, menu: usize) {
-        if self.tabs_state.app_menu
+        if self
+            .tabs_state
+            .app_menu
             .as_ref()
             .is_some_and(|state| state.index() == menu)
         {
@@ -1211,7 +1379,12 @@ impl NativeApplication {
         self.search_state.palette = None;
         self.take_the_keyboard_from_the_terminal();
         let context = self.command_context();
-        let state = MenuState::open(menu, &self.commands, &context, &self.settings_state.translator);
+        let state = MenuState::open(
+            menu,
+            &self.commands,
+            &context,
+            &self.settings_state.translator,
+        );
         self.tabs_state.app_menu = Some(state);
     }
 
@@ -1253,16 +1426,25 @@ impl NativeApplication {
     pub(crate) fn toggle_the_block_comment(&mut self) {
         let pane = &self.panes[front_tab(&self.groups)];
         let Some(path) = pane.document.as_ref().map(|document| document.path()) else {
-            self.status = Some(self.settings_state.translator.t("status.dirty_tab").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("status.dirty_tab")
+                    .to_owned(),
+            );
             return;
         };
         let Some(language) = self.the_language_id_of(path) else {
             self.status = Some("这个文件没有语言，编辑器不知道它的注释怎么写".to_owned());
             return;
         };
-        let Some((start, end)) = registry::info_of(&language).and_then(|info| info.block_comment.clone())
+        let Some((start, end)) =
+            registry::info_of(&language).and_then(|info| info.block_comment.clone())
         else {
-            self.status = Some(format!("{} 没有块注释", self.the_label_of_the_language(&language)));
+            self.status = Some(format!(
+                "{} 没有块注释",
+                self.the_label_of_the_language(&language)
+            ));
             return;
         };
         let tab = front_tab(&self.groups);

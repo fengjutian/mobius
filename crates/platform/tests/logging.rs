@@ -24,7 +24,10 @@ fn everything_that_is_said_lands_in_the_log_of_the_run() {
     const CHILD: &str = "MOBIUS_LOGGING_TEST_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let output = Command::new(std::env::current_exe().expect("the test executable has a path"))
-            .args(["--exact", "everything_that_is_said_lands_in_the_log_of_the_run"])
+            .args([
+                "--exact",
+                "everything_that_is_said_lands_in_the_log_of_the_run",
+            ])
             .env(CHILD, "1")
             .env("RUST_LOG", "info")
             .output()

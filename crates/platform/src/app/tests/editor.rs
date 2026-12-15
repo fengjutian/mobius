@@ -42,7 +42,6 @@ fn saving_writes_the_buffer_back_to_the_file() {
     assert!(app.status_line().contains(&expected));
 }
 
-
 #[test]
 fn saving_refuses_to_overwrite_a_file_that_changed_on_disk() {
     let path = scratch("changed.txt");
@@ -66,7 +65,6 @@ fn saving_refuses_to_overwrite_a_file_that_changed_on_disk() {
     assert!(app.status_line().contains("Save failed:"));
 }
 
-
 #[test]
 fn the_caret_moves_a_visual_line_at_a_time() {
     let mut app = app_with_body("first\nsecond\n");
@@ -78,18 +76,17 @@ fn the_caret_moves_a_visual_line_at_a_time() {
     assert_eq!(app.editor().caret().0, 3);
 }
 
-
 #[test]
 fn the_caret_stays_on_screen_when_it_leaves_the_view() {
     let mut app = app_with_body(&"line\n".repeat(20));
-    app.editor_mut().select_range(TextOffset(99), TextOffset(99));
+    app.editor_mut()
+        .select_range(TextOffset(99), TextOffset(99));
     app.keep_caret_visible(1.0);
     assert!(
         app.view().view.first_line > 0,
         "the view must follow the caret"
     );
 }
-
 
 #[test]
 fn a_system_key_does_not_pull_a_scrolled_view_back_to_the_caret() {
@@ -106,7 +103,6 @@ fn a_system_key_does_not_pull_a_scrolled_view_back_to_the_caret() {
     assert_eq!(app.view().view.first_line, 30);
 }
 
-
 #[test]
 fn adding_a_caret_below_gives_every_caret_a_neighbour() {
     let mut app = app_with_body("one\ntwo\nthree\n");
@@ -119,7 +115,6 @@ fn adding_a_caret_below_gives_every_caret_a_neighbour() {
     assert_eq!(pane.editor.carets(), vec![TextOffset(1), TextOffset(5)]);
 }
 
-
 #[test]
 fn adding_a_caret_at_the_edge_of_the_document_does_nothing() {
     let mut app = app_with_body("one\ntwo\n");
@@ -130,7 +125,6 @@ fn adding_a_caret_at_the_edge_of_the_document_does_nothing() {
     assert_eq!(pane.editor.cursor_count(), 1);
 }
 
-
 #[test]
 fn typing_writes_at_every_caret() {
     let mut app = app_with_body("one\ntwo\n");
@@ -140,7 +134,6 @@ fn typing_writes_at_every_caret() {
     pane.editor.insert("X").unwrap();
     assert_eq!(pane.editor.text(), "oXne\ntXwo\n");
 }
-
 
 #[test]
 fn holding_shift_extends_the_selection_to_the_line_below() {
@@ -154,12 +147,13 @@ fn holding_shift_extends_the_selection_to_the_line_below() {
     );
 }
 
-
 #[test]
 fn the_copy_key_puts_the_selection_into_the_clipboard() {
     let _guard = the_clipboard_of_the_machine();
     let mut app = app_with_body("one two three");
-    app.pane_mut().editor.select_range(TextOffset(4), TextOffset(7));
+    app.pane_mut()
+        .editor
+        .select_range(TextOffset(4), TextOffset(7));
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.run_the_command_of_the_key(&character("c")));
     assert_eq!(
@@ -170,11 +164,12 @@ fn the_copy_key_puts_the_selection_into_the_clipboard() {
     assert_eq!(app.editor().text(), "one two three");
 }
 
-
 #[test]
 fn the_undo_command_takes_the_change_back_and_the_redo_command_makes_it_again() {
     let mut app = app_with_body("one");
-    app.editor_mut().insert(" two").expect("the text is written");
+    app.editor_mut()
+        .insert(" two")
+        .expect("the text is written");
     assert_eq!(app.editor().text(), " twoone");
 
     // Ctrl+Z is the key of the command `editor.undo`.
@@ -190,7 +185,6 @@ fn the_undo_command_takes_the_change_back_and_the_redo_command_makes_it_again() 
     assert_eq!(app.editor().text(), " twoone");
 }
 
-
 #[test]
 fn the_comment_of_a_line_is_turned_on_and_off() {
     let directory = scratch_dir("comment-toggle");
@@ -198,14 +192,12 @@ fn the_comment_of_a_line_is_turned_on_and_off() {
     fs::write(&file, "let x = 1;\n").unwrap();
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
 
-    app.editor_mut()
-        .select_range(TextOffset(0), TextOffset(10));
+    app.editor_mut().select_range(TextOffset(0), TextOffset(10));
     app.toggle_the_comment();
     assert_eq!(app.editor().text(), "// let x = 1;\n");
     app.toggle_the_comment();
     assert_eq!(app.editor().text(), "let x = 1;\n");
 }
-
 
 #[test]
 fn the_key_of_the_whole_text_selects_the_whole_text() {
@@ -219,9 +211,12 @@ fn the_key_of_the_whole_text_selects_the_whole_text() {
     assert!(app.run_the_command_of_the_key(&character("a")));
 
     let range = app.editor().selection().range(app.editor().buffer());
-    assert_eq!(range, TextOffset(0)..TextOffset(8), "the whole text is selected");
+    assert_eq!(
+        range,
+        TextOffset(0)..TextOffset(8),
+        "the whole text is selected"
+    );
 }
-
 
 #[test]
 fn the_key_of_the_whole_line_selects_the_whole_line() {
@@ -238,9 +233,12 @@ fn the_key_of_the_whole_line_selects_the_whole_line() {
     // the line below it, so that typing over it leaves the document with
     // the same number of lines.
     let range = app.editor().selection().range(app.editor().buffer());
-    assert_eq!(range, TextOffset(0)..TextOffset(4), "the whole line is selected");
+    assert_eq!(
+        range,
+        TextOffset(0)..TextOffset(4),
+        "the whole line is selected"
+    );
 }
-
 
 #[test]
 fn the_block_comment_is_turned_on_with_the_key_of_vs_code() {
@@ -254,7 +252,6 @@ fn the_block_comment_is_turned_on_with_the_key_of_vs_code() {
     assert!(app.run_the_command_of_the_key(&character("a")));
     assert_eq!(app.editor().text(), "/*let x = 1;*/\n");
 }
-
 
 #[test]
 fn the_key_of_a_new_file_opens_a_new_document() {
@@ -275,7 +272,6 @@ fn the_key_of_a_new_file_opens_a_new_document() {
     );
 }
 
-
 #[test]
 fn the_copy_key_without_a_selection_says_so() {
     let mut app = app_with_body("one two");
@@ -290,7 +286,6 @@ fn the_copy_key_without_a_selection_says_so() {
     );
 }
 
-
 #[test]
 fn the_paste_key_puts_the_text_of_the_clipboard_into_the_document() {
     let _guard = the_clipboard_of_the_machine();
@@ -302,7 +297,6 @@ fn the_paste_key_puts_the_text_of_the_clipboard_into_the_document() {
     assert_eq!(app.editor().text(), "one pasted");
 }
 
-
 #[test]
 fn the_paste_key_with_an_empty_clipboard_leaves_the_document_alone() {
     let _guard = the_clipboard_of_the_machine();
@@ -313,12 +307,13 @@ fn the_paste_key_with_an_empty_clipboard_leaves_the_document_alone() {
     assert_eq!(app.editor().text(), "one ");
 }
 
-
 #[test]
 fn the_cut_key_takes_the_text_out_and_keeps_it_in_the_clipboard() {
     let _guard = the_clipboard_of_the_machine();
     let mut app = app_with_body("one two");
-    app.pane_mut().editor.select_range(TextOffset(4), TextOffset(7));
+    app.pane_mut()
+        .editor
+        .select_range(TextOffset(4), TextOffset(7));
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.run_the_command_of_the_key(&character("x")));
     assert_eq!(app.editor().text(), "one ");
@@ -331,7 +326,6 @@ fn the_cut_key_takes_the_text_out_and_keeps_it_in_the_clipboard() {
     assert_eq!(app.editor().text(), "one two");
 }
 
-
 #[test]
 fn the_clipboard_keys_need_the_control_key() {
     let mut app = app_with_body("one two");
@@ -339,7 +333,6 @@ fn the_clipboard_keys_need_the_control_key() {
     assert!(!app.run_the_command_of_the_key(&character("v")));
     assert!(!app.run_the_command_of_the_key(&character("x")));
 }
-
 
 #[test]
 fn selecting_every_match_gives_every_match_a_caret() {
@@ -350,13 +343,11 @@ fn selecting_every_match_gives_every_match_a_caret() {
     assert_eq!(app.editor().cursor_count(), 3);
 }
 
-
 #[test]
 fn the_selection_grows_from_the_word_to_the_line() {
     let mut app = app_with_body("fn main() {\n    let x = 1;\n}\n");
     // The caret is in the word `main`.
-    app.editor_mut()
-        .select_range(TextOffset(5), TextOffset(5));
+    app.editor_mut().select_range(TextOffset(5), TextOffset(5));
     // The first step picks the word the caret is in.
     assert!(app.run_named_command("editor.expandSelection"));
     {
@@ -371,26 +362,22 @@ fn the_selection_grows_from_the_word_to_the_line() {
     assert_eq!(range, TextOffset(0)..TextOffset(12));
 }
 
-
 #[test]
 fn the_selection_shrinks_back_to_the_word() {
     let mut app = app_with_body("fn main() {\n    let x = 1;\n}\n");
-    app.editor_mut()
-        .select_range(TextOffset(0), TextOffset(12));
+    app.editor_mut().select_range(TextOffset(0), TextOffset(12));
     assert!(app.run_named_command("editor.shrinkSelection"));
     let editor = app.editor();
     let range = editor.selection().range(editor.buffer());
     assert_eq!(range, TextOffset(0)..TextOffset(2));
 }
 
-
 #[test]
 fn a_double_click_picks_the_word_and_a_triple_click_picks_the_line() {
     let mut app = app_with_body("let value = 1;\n");
     let tab = front_tab(&app.groups);
     // The pointer is on the word `value`.
-    app.editor_mut()
-        .select_range(TextOffset(5), TextOffset(5));
+    app.editor_mut().select_range(TextOffset(5), TextOffset(5));
     app.pick_the_word_or_the_line(tab, 2);
     let editor = app.editor();
     let range = editor.selection().range(editor.buffer());
@@ -403,7 +390,6 @@ fn a_double_click_picks_the_word_and_a_triple_click_picks_the_line() {
     assert_eq!(range, TextOffset(0)..TextOffset(15));
 }
 
-
 #[test]
 fn hover_answers_accept_markup_content_and_escape_closes_them() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -413,23 +399,27 @@ fn hover_answers_accept_markup_content_and_escape_closes_them() {
         "contents": { "kind": "markdown", "value": "```rust\nfn answer() -> i32\n```" }
     }));
 
-    assert!(app.language_state.hover.as_deref().is_some_and(|text| text.contains("fn answer")));
+    assert!(
+        app.language_state
+            .hover
+            .as_deref()
+            .is_some_and(|text| text.contains("fn answer"))
+    );
     assert!(app.handle_lsp_key(&named(NamedKey::Escape)));
     assert!(app.language_state.hover.is_none());
 }
-
 
 #[test]
 fn hover_text_accepts_the_legacy_array_shape() {
     let text = hover_text(&serde_json::json!([
         { "language": "rust", "value": "fn run()" },
         "Runs the task"
-    ])).expect("the hover has text");
+    ]))
+    .expect("the hover has text");
 
     assert!(text.contains("fn run()"));
     assert!(text.contains("Runs the task"));
 }
-
 
 #[test]
 fn the_color_under_the_caret_is_said_once() {
@@ -458,12 +448,19 @@ fn the_color_under_the_caret_is_said_once() {
     assert!(!app.pump_the_color_under_the_caret());
 }
 
-
 #[test]
 fn the_word_at_the_caret_is_the_word_around_it() {
     let buffer = mobius_text::Buffer::new("let alpha = alpha;\n");
-    assert_eq!(lsp::the_word_at(&buffer, 0), Some(0..3), "the word at the start");
-    assert_eq!(lsp::the_word_at(&buffer, 5), Some(4..9), "the word after it");
+    assert_eq!(
+        lsp::the_word_at(&buffer, 0),
+        Some(0..3),
+        "the word at the start"
+    );
+    assert_eq!(
+        lsp::the_word_at(&buffer, 5),
+        Some(4..9),
+        "the word after it"
+    );
     assert_eq!(
         lsp::the_word_at(&buffer, 6),
         Some(4..9),
@@ -476,7 +473,6 @@ fn the_word_at_the_caret_is_the_word_around_it() {
     );
 }
 
-
 #[test]
 fn the_caret_is_at_the_start_of_a_file_that_is_opened() {
     let mut app = app_with_the_same_word("word-cursor-caret");
@@ -486,7 +482,6 @@ fn the_caret_is_at_the_start_of_a_file_that_is_opened() {
         "the caret is at the start of the document"
     );
 }
-
 
 #[test]
 fn the_word_cursor_takes_the_word_under_the_caret_of_a_file_that_is_opened() {
@@ -498,7 +493,6 @@ fn the_word_cursor_takes_the_word_under_the_caret_of_a_file_that_is_opened() {
         "the first word of the first line is selected"
     );
 }
-
 
 #[test]
 fn the_word_cursor_of_a_file_that_is_opened_reaches_the_third_line() {
@@ -512,7 +506,6 @@ fn the_word_cursor_of_a_file_that_is_opened_reaches_the_third_line() {
         "the word of the third line is one of them: {ranges:?}"
     );
 }
-
 
 #[test]
 fn nothing_is_written_when_the_automatic_save_is_off() {
@@ -537,7 +530,6 @@ fn nothing_is_written_when_the_automatic_save_is_off() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "original\n");
 }
 
-
 #[test]
 fn the_automatic_save_is_changed_in_the_page_and_remembered() {
     let directory = scratch_dir("auto-save-page");
@@ -547,7 +539,11 @@ fn the_automatic_save_is_changed_in_the_page_and_remembered() {
     app.settings_state.settings_path = Some(directory.join("settings.json"));
 
     app.open_settings();
-    let page = app.settings_state.settings_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_mut()
+        .expect("the page is open");
     let index = page
         .settings()
         .iter()
@@ -574,7 +570,6 @@ fn the_automatic_save_is_changed_in_the_page_and_remembered() {
     );
 }
 
-
 #[test]
 fn saving_over_a_change_writes_the_buffer_to_the_file() {
     let directory = scratch_dir("changed-save");
@@ -594,7 +589,6 @@ fn saving_over_a_change_writes_the_buffer_to_the_file() {
         "the user was asked and said so"
     );
 }
-
 
 #[test]
 fn the_bracket_next_to_the_caret_is_found() {
@@ -618,7 +612,6 @@ fn the_bracket_next_to_the_caret_is_found() {
     );
 }
 
-
 #[test]
 fn the_bracket_next_to_a_caret_that_moved_is_found() {
     let directory = scratch_dir("bracket-moved");
@@ -641,10 +634,12 @@ fn the_bracket_next_to_a_caret_that_moved_is_found() {
     let start_of_the_line = TextOffset(text.find("    let value").unwrap());
     app.editor_mut().set_carets(&[start_of_the_line]);
     app.pump_syntax();
-    let end_of_the_line = TextOffset(text.find("second_argument);").unwrap() + "second_argument);".len());
+    let end_of_the_line =
+        TextOffset(text.find("second_argument);").unwrap() + "second_argument);".len());
     app.editor_mut().set_carets(&[end_of_the_line]);
     app.pump_syntax();
-    let after_the_bracket = TextOffset(text.find("second_argument)").unwrap() + "second_argument)".len());
+    let after_the_bracket =
+        TextOffset(text.find("second_argument)").unwrap() + "second_argument)".len());
     app.editor_mut().set_carets(&[after_the_bracket]);
 
     // The answer is waited for in a way that does not depend on the caret
@@ -665,7 +660,6 @@ fn the_bracket_next_to_a_caret_that_moved_is_found() {
         "the bracket that goes with the one next to the caret is found"
     );
 }
-
 
 #[test]
 fn a_caret_that_is_not_next_to_a_bracket_finds_none() {
@@ -688,7 +682,6 @@ fn a_caret_that_is_not_next_to_a_bracket_finds_none() {
     );
 }
 
-
 #[test]
 fn the_command_that_folds_everything_folds_the_region_of_the_file() {
     let mut app = app_with_a_foldable_region("folding-all");
@@ -698,7 +691,6 @@ fn the_command_that_folds_everything_folds_the_region_of_the_file() {
     let pane = &app.panes[front_tab(&app.groups)];
     assert_eq!(pane.folds.len(), 1, "the function is folded");
 }
-
 
 #[test]
 fn the_command_that_folds_the_region_of_the_caret_folds_it_and_opens_it_again() {
@@ -713,7 +705,6 @@ fn the_command_that_folds_the_region_of_the_caret_folds_it_and_opens_it_again() 
     assert!(app.panes[front_tab(&app.groups)].folds.is_empty());
 }
 
-
 #[test]
 fn the_name_under_the_caret_is_used_when_the_server_cannot_be_asked() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -721,11 +712,14 @@ fn the_name_under_the_caret_is_used_when_the_server_cannot_be_asked() {
     app.pane_mut().editor.set_carets(&[TextOffset(5)]);
 
     app.open_the_rename_box_at_the_caret(None);
-    let rename = app.panels_state.rename_box.as_ref().expect("the box is open");
+    let rename = app
+        .panels_state
+        .rename_box
+        .as_ref()
+        .expect("the box is open");
     assert_eq!(rename.text(), "value");
     assert_eq!(rename.start(), 4);
 }
-
 
 #[test]
 fn the_command_puts_the_caret_back_where_it_was() {
@@ -738,7 +732,6 @@ fn the_command_puts_the_caret_back_where_it_was() {
     assert!(app.run_named_command("editor.cursorUndo"));
     assert_eq!(app.editor().caret(), TextOffset(1));
 }
-
 
 #[test]
 fn the_places_of_a_snippet_that_share_a_number_are_filled_in_together() {
@@ -774,7 +767,6 @@ fn the_places_of_a_snippet_that_share_a_number_are_filled_in_together() {
     assert!(status.contains("1/1"), "got {status}");
 }
 
-
 #[test]
 fn the_word_cursor_takes_the_next_place_of_the_same_word() {
     let mut app = app_with_body("one two one");
@@ -791,7 +783,11 @@ fn the_word_cursor_takes_the_next_place_of_the_same_word() {
 
     // The second press adds the next place of that word.
     assert!(app.run_the_command_of_the_key(&character("d")));
-    assert_eq!(app.editor().cursor_count(), 2, "the next place has a caret too");
+    assert_eq!(
+        app.editor().cursor_count(),
+        2,
+        "the next place has a caret too"
+    );
     let buffer = app.editor().buffer();
     let places: Vec<_> = app
         .editor()
@@ -803,7 +799,6 @@ fn the_word_cursor_takes_the_next_place_of_the_same_word() {
     assert_eq!(places[1], TextOffset(8)..TextOffset(11));
 }
 
-
 #[test]
 fn the_word_on_the_left_of_the_caret_goes_away_with_the_control_key_and_the_backspace() {
     let mut app = app_with_body("one two");
@@ -812,9 +807,12 @@ fn the_word_on_the_left_of_the_caret_goes_away_with_the_control_key_and_the_back
     app.modifiers = ModifiersState::CONTROL;
 
     assert!(app.run_the_command_of_the_key(&named(NamedKey::Backspace)));
-    assert_eq!(app.editor().text(), "two", "the word and the space are gone");
+    assert_eq!(
+        app.editor().text(),
+        "two",
+        "the word and the space are gone"
+    );
 }
-
 
 #[test]
 fn two_spaces_before_the_caret_are_the_ones_that_go_away() {
@@ -829,7 +827,6 @@ fn two_spaces_before_the_caret_are_the_ones_that_go_away() {
     assert_eq!(app.editor().text(), "onetwo", "only the spaces are gone");
 }
 
-
 #[test]
 fn the_word_on_the_right_of_the_caret_goes_away_with_the_control_key_and_the_delete() {
     let mut app = app_with_body("one two");
@@ -839,7 +836,6 @@ fn the_word_on_the_right_of_the_caret_goes_away_with_the_control_key_and_the_del
     assert!(app.run_the_command_of_the_key(&named(NamedKey::Delete)));
     assert_eq!(app.editor().text(), " two", "the word is gone");
 }
-
 
 #[test]
 fn every_place_of_the_word_is_picked_at_once() {
@@ -862,7 +858,6 @@ fn every_place_of_the_word_is_picked_at_once() {
     assert_eq!(places[1], TextOffset(12)..TextOffset(15));
 }
 
-
 #[test]
 fn the_word_cursor_says_when_there_is_no_next_one() {
     let mut app = app_with_body("one two");
@@ -879,7 +874,6 @@ fn the_word_cursor_says_when_there_is_no_next_one() {
         "the editor has to say that there is no next one"
     );
 }
-
 
 #[test]
 fn resuming_puts_the_caret_and_the_scroll_back() {
@@ -911,9 +905,11 @@ fn resuming_puts_the_caret_and_the_scroll_back() {
     assert!(notes.is_empty(), "got {notes:?}");
     assert_eq!(app.panes[0].editor.caret().0, caret, "the caret is back");
     assert_eq!(app.panes[0].view.view.first_line, 9, "the scroll is back");
-    assert!(!app.panes[0].is_dirty(), "putting the caret back is not an edit");
+    assert!(
+        !app.panes[0].is_dirty(),
+        "putting the caret back is not an edit"
+    );
 }
-
 
 #[test]
 fn a_caret_inside_a_character_is_moved_back_to_its_start() {
@@ -943,7 +939,6 @@ fn a_caret_inside_a_character_is_moved_back_to_its_start() {
     assert_eq!(app.panes[0].editor.caret().0, 0);
 }
 
-
 #[test]
 fn the_session_says_where_the_caret_and_the_scroll_are() {
     let directory = scratch_dir("session-place-write");
@@ -966,7 +961,6 @@ fn the_session_says_where_the_caret_and_the_scroll_are() {
     assert_eq!(session.files[0].scroll, Some(2));
 }
 
-
 #[test]
 fn the_change_of_another_file_is_one_undo() {
     let directory = scratch_dir("extension-edit-undo");
@@ -982,14 +976,15 @@ fn the_change_of_another_file_is_one_undo() {
     assert_eq!(app.editor().text(), "goodbye world\n");
 
     // One undo takes the whole change back.
-    app.editor_mut().undo().expect("the change can be taken back");
+    app.editor_mut()
+        .undo()
+        .expect("the change can be taken back");
     assert_eq!(
         app.editor().text(),
         "hello world\n",
         "the whole change went back with one undo"
     );
 }
-
 
 #[test]
 fn the_caret_is_moved_where_the_host_says() {
@@ -1007,7 +1002,6 @@ fn the_caret_is_moved_where_the_host_says() {
     assert_eq!(app.pane_mut().editor.caret().0, 8, "after 'sec'");
 }
 
-
 #[test]
 fn closing_all_never_discards_a_file_when_saving_fails() {
     let directory = scratch_dir("close-all-save-conflict");
@@ -1021,12 +1015,18 @@ fn closing_all_never_discards_a_file_when_saving_fails() {
 
     app.close_tabs_in_bulk(false);
     assert!(app.handle_prompt_key(&character("s")));
-    let index = app.tabs_state.tabs.index_of(file).expect("the dirty tab remains open");
+    let index = app
+        .tabs_state
+        .tabs
+        .index_of(file)
+        .expect("the dirty tab remains open");
     assert!(app.panes[index].is_dirty());
-    assert!(matches!(app.panels_state.prompt, Some(Prompt::ChangedOnDisk { .. })));
+    assert!(matches!(
+        app.panels_state.prompt,
+        Some(Prompt::ChangedOnDisk { .. })
+    ));
     assert_eq!(fs::read_to_string(path).unwrap(), "different on disk");
 }
-
 
 #[test]
 fn the_composer_puts_the_composition_where_the_caret_is() {
@@ -1048,16 +1048,18 @@ fn the_composer_puts_the_composition_where_the_caret_is() {
     assert_eq!(caret, 0);
 }
 
-
 #[test]
 fn a_file_that_is_dragged_with_the_copy_key_held_is_copied() {
-    let root = std::path::absolute(scratch_dir("explorer-drag-copy")).expect("the path is absolute");
+    let root =
+        std::path::absolute(scratch_dir("explorer-drag-copy")).expect("the path is absolute");
     fs::create_dir_all(root.join("dest")).expect("the folder is there");
     fs::write(root.join("note.txt"), "note\n").expect("the file is written");
     let mut app = NativeApplication::new(None).expect("the application starts");
     assert!(app.open_project_folder(&root));
 
-    let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
+    let panel = app
+        .window_layout(Size::new(1280.0, 800.0))
+        .sidebar_content();
     let rows = app.sidebar_rows(panel);
     let source = rows
         .iter()
@@ -1076,13 +1078,15 @@ fn a_file_that_is_dragged_with_the_copy_key_held_is_copied() {
     app.modifiers = ModifiersState::CONTROL;
     app.finish_explorer_drag(panel);
 
-    assert!(root.join("note.txt").is_file(), "the file is still where it was");
+    assert!(
+        root.join("note.txt").is_file(),
+        "the file is still where it was"
+    );
     assert!(
         root.join("dest").join("note.txt").is_file(),
         "the file is copied into the folder"
     );
 }
-
 
 #[test]
 fn the_selection_is_explained_with_the_code_that_was_asked_about() {
@@ -1096,13 +1100,15 @@ fn the_selection_is_explained_with_the_code_that_was_asked_about() {
 
     app.ask_about_the_selection();
 
-    assert!(app.agent_state.agent_panel_open, "the panel of the agent opens itself");
+    assert!(
+        app.agent_state.agent_panel_open,
+        "the panel of the agent opens itself"
+    );
     let material = the_material(&app);
     assert_eq!(material.len(), 1, "the question carries one piece");
     assert_eq!(material[0].kind, mobius_context::PieceKind::Material);
     assert_eq!(material[0].text.trim(), "println!(\"hi\");");
 }
-
 
 #[test]
 fn the_line_under_the_caret_is_explained_when_nothing_is_selected() {
@@ -1125,7 +1131,6 @@ fn the_line_under_the_caret_is_explained_when_nothing_is_selected() {
     );
 }
 
-
 #[test]
 fn ctrl_enter_opens_a_line_under_the_caret() {
     let path = scratch("insert-line-below.txt");
@@ -1140,7 +1145,6 @@ fn ctrl_enter_opens_a_line_under_the_caret() {
     assert_eq!(app.editor().text(), "one\n\ntwo\n");
     assert_eq!(app.editor().caret().0, 4);
 }
-
 
 #[test]
 fn ctrl_shift_enter_opens_a_line_above_the_caret() {

@@ -166,11 +166,7 @@ pub mod extension_host {
         }
         // The column is a place between the characters: the first column is
         // before the first character, the last one is after the last.
-        let bytes: usize = text
-            .chars()
-            .take(column - 1)
-            .map(char::len_utf8)
-            .sum();
+        let bytes: usize = text.chars().take(column - 1).map(char::len_utf8).sum();
         Ok(TextOffset(range.start.0 + bytes))
     }
 
@@ -856,7 +852,10 @@ pub mod extension_host {
     /// Whether one of them may be taken away is decided **here**: only an
     /// extension that is in the extensions folder of the user may go. The one of
     /// the project is the person's own source — it stays, and the box says so.
-    pub fn removable_of(extensions: &[Installed], user_folder: Option<&Path>) -> Vec<ExtensionItem> {
+    pub fn removable_of(
+        extensions: &[Installed],
+        user_folder: Option<&Path>,
+    ) -> Vec<ExtensionItem> {
         extensions
             .iter()
             .map(|installed| ExtensionItem {
@@ -1089,7 +1088,11 @@ pub mod extension_host {
                 } ] }"#,
             )];
             let debuggers = debuggers_of(&extensions);
-            assert!(debuggers.refusals.is_empty(), "got {:?}", debuggers.refusals);
+            assert!(
+                debuggers.refusals.is_empty(),
+                "got {:?}",
+                debuggers.refusals
+            );
             assert_eq!(debuggers.debuggers.len(), 1);
             assert_eq!(debuggers.debuggers[0].kind, "one");
             // The adapter is the program of the extension, run by the program the
@@ -1399,8 +1402,14 @@ pub mod extension_host {
         #[test]
         fn a_line_or_a_column_of_zero_is_refused() {
             let editor = an_editor("abc\n");
-            assert!(offset_of(editor.buffer(), 0, 1).is_err(), "the lines start at one");
-            assert!(offset_of(editor.buffer(), 1, 0).is_err(), "the columns start at one");
+            assert!(
+                offset_of(editor.buffer(), 0, 1).is_err(),
+                "the lines start at one"
+            );
+            assert!(
+                offset_of(editor.buffer(), 1, 0).is_err(),
+                "the columns start at one"
+            );
         }
 
         #[test]
@@ -1429,18 +1438,30 @@ pub mod extension_host {
             set_selection(&mut editor, 3, 2).expect("the caret moves");
             // The third line starts at thirteen: "first\n" is six bytes and
             // "second\n" is seven.
-            assert_eq!(editor.caret().0, 14, "the second character of the third line");
+            assert_eq!(
+                editor.caret().0,
+                14,
+                "the second character of the third line"
+            );
         }
 
         #[test]
         fn the_caret_is_not_moved_when_the_place_is_not_there() {
             let mut editor = an_editor("first\nsecond\n");
-            assert!(set_selection(&mut editor, 9, 1).is_err(), "there is no ninth line");
+            assert!(
+                set_selection(&mut editor, 9, 1).is_err(),
+                "there is no ninth line"
+            );
             assert_eq!(editor.caret().0, 0, "the caret stayed where it was");
         }
 
         /// A change of the text of a file, as an extension says it.
-        fn a_change(start_line: usize, start_column: usize, end_line: usize, end_column: usize) -> TextEdit {
+        fn a_change(
+            start_line: usize,
+            start_column: usize,
+            end_line: usize,
+            end_column: usize,
+        ) -> TextEdit {
             TextEdit {
                 start_line,
                 start_column,
@@ -1600,7 +1621,10 @@ pub mod extension_host {
             )]);
             assert!(views.views.is_empty());
             assert!(
-                views.refusals.iter().any(|refusal| refusal.contains("one.panel")),
+                views
+                    .refusals
+                    .iter()
+                    .any(|refusal| refusal.contains("one.panel")),
                 "got {:?}",
                 views.refusals
             );
@@ -1615,7 +1639,10 @@ pub mod extension_host {
             assert_eq!(views.views.len(), 1);
             assert_eq!(views.views[0].name, "第一个");
             assert!(
-                views.refusals.iter().any(|refusal| refusal.contains("same.panel")),
+                views
+                    .refusals
+                    .iter()
+                    .any(|refusal| refusal.contains("same.panel")),
                 "got {:?}",
                 views.refusals
             );
@@ -1646,7 +1673,8 @@ pub mod extension_host {
 
         #[test]
         fn a_row_without_a_title_is_refused_with_the_reason() {
-            let params = serde_json::json!({ "view": "one.panel", "items": [{ "detail": "说明" }] });
+            let params =
+                serde_json::json!({ "view": "one.panel", "items": [{ "detail": "说明" }] });
             let said = view_items_from(&params).expect_err("a row without a title is refused");
             assert!(said.contains("第 1 行"), "got {said}");
             assert!(said.contains("title"), "got {said}");
@@ -2216,7 +2244,11 @@ pub(crate) mod extension_contrib {
     /// The file is a file of snippets of the shape VS Code uses: a table of
     /// **name → snippet**. A snippet says the words that bring it out (`prefix`),
     /// the text of it (`body`), and what it is for (`description`).
-    fn read_snippets(extension: &str, language: &str, path: &Path) -> Result<Vec<SnippetOf>, String> {
+    fn read_snippets(
+        extension: &str,
+        language: &str,
+        path: &Path,
+    ) -> Result<Vec<SnippetOf>, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|error| format!("扩展 {extension} 的片段读不出来：{error}"))?;
         let value: serde_json::Value = serde_json::from_str(&text)
@@ -2473,7 +2505,12 @@ pub(crate) mod extension_contrib {
                 ),
             );
             let contributions = Contributions::of(&[installed]);
-            assert_eq!(contributions.servers.len(), 1, "got {:?}", contributions.servers);
+            assert_eq!(
+                contributions.servers.len(),
+                1,
+                "got {:?}",
+                contributions.servers
+            );
             let server = &contributions.servers[0];
             assert_eq!(server.id, "one.server");
             assert_eq!(server.languages, vec!["mylang".to_owned()]);

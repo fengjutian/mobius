@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[test]
 fn clicking_a_folder_of_the_path_makes_the_file_tree_look_at_it() {
     let project = scratch_project("breadcrumbs-click");
@@ -12,7 +11,11 @@ fn clicking_a_folder_of_the_path_makes_the_file_tree_look_at_it() {
     let layout = WindowLayout::of(Size::new(1280.0, 800.0), 0.0, true, &Shape::leaf());
 
     let mut measurer = MonospaceMeasurer::new(8.0);
-    let strip = breadcrumbs::strip(layout.column(0).expect("there is a column").breadcrumbs, &app.panes[0].crumbs, &mut measurer);
+    let strip = breadcrumbs::strip(
+        layout.column(0).expect("there is a column").breadcrumbs,
+        &app.panes[0].crumbs,
+        &mut measurer,
+    );
     let index = strip
         .crumbs
         .iter()
@@ -27,7 +30,9 @@ fn clicking_a_folder_of_the_path_makes_the_file_tree_look_at_it() {
         },
     );
 
-    let root = app.explorer_state.tree
+    let root = app
+        .explorer_state
+        .tree
         .as_ref()
         .expect("the tree of files is there")
         .roots()
@@ -35,9 +40,11 @@ fn clicking_a_folder_of_the_path_makes_the_file_tree_look_at_it() {
         .expect("the tree looks at one folder")
         .to_path_buf();
     assert_eq!(root, folder, "the tree looks at the folder of the path");
-    assert!(app.layout_state.sidebar.is_open(), "the side bar shows the files");
+    assert!(
+        app.layout_state.sidebar.is_open(),
+        "the side bar shows the files"
+    );
 }
-
 
 #[test]
 fn clicking_a_folder_of_the_path_keeps_the_folders_above_it() {
@@ -47,12 +54,15 @@ fn clicking_a_folder_of_the_path_keeps_the_folders_above_it() {
     let file = folder.join("main.rs");
     fs::write(&file, "one\ntwo\n").unwrap();
     fs::write(project.join("README.md"), "#\n").unwrap();
-    let mut app = NativeApplication::new(Some(project.join("README.md")))
-        .expect("the application starts");
+    let mut app =
+        NativeApplication::new(Some(project.join("README.md"))).expect("the application starts");
     // The file of the deeper folder is opened from the tree: the tree
     // keeps the folder of the first file as its root.
     assert!(app.open_file(&file));
-    assert_eq!(app.explorer_state.tree.as_ref().unwrap().roots()[0], project);
+    assert_eq!(
+        app.explorer_state.tree.as_ref().unwrap().roots()[0],
+        project
+    );
 
     let front = front_tab(&app.groups);
     let layout = WindowLayout::of(Size::new(1280.0, 800.0), 0.0, true, &Shape::leaf());
@@ -81,14 +91,16 @@ fn clicking_a_folder_of_the_path_keeps_the_folders_above_it() {
         project,
         "the tree keeps its root; it does not move onto the folder of the path"
     );
-    let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
+    let panel = app
+        .window_layout(Size::new(1280.0, 800.0))
+        .sidebar_content();
     let rows = app.sidebar_rows(panel);
     assert!(
-        rows.iter().any(|row| row.action == SideBarAction::ToggleDirectory(folder.clone())),
+        rows.iter()
+            .any(|row| row.action == SideBarAction::ToggleDirectory(folder.clone())),
         "the folder of the path is a row of the tree, with the folder above it still there"
     );
 }
-
 
 #[test]
 fn a_file_that_another_program_makes_shows_up_in_the_tree() {
@@ -114,7 +126,6 @@ fn a_file_that_another_program_makes_shows_up_in_the_tree() {
     assert!(said.contains("new.rs"), "got {said}");
 }
 
-
 #[test]
 fn a_file_that_another_program_throws_away_leaves_the_tree() {
     let project = scratch_project("directory-watch-gone");
@@ -138,7 +149,6 @@ fn a_file_that_another_program_throws_away_leaves_the_tree() {
     );
 }
 
-
 #[test]
 fn the_file_tree_shows_the_folder_of_the_open_file() {
     let directory = scratch_dir("tree");
@@ -146,10 +156,13 @@ fn the_file_tree_shows_the_folder_of_the_open_file() {
     fs::write(&file, "one\n").unwrap();
 
     let app = NativeApplication::new(Some(file)).expect("the application starts");
-    let tree = app.explorer_state.tree.as_ref().expect("the tree of files is there");
+    let tree = app
+        .explorer_state
+        .tree
+        .as_ref()
+        .expect("the tree of files is there");
     assert_eq!(tree.roots(), vec![directory.as_path()]);
 }
-
 
 #[test]
 fn the_file_tree_lists_the_files_of_the_folder() {
@@ -159,14 +172,17 @@ fn the_file_tree_lists_the_files_of_the_folder() {
     let file = directory.join("one.txt");
 
     let app = NativeApplication::new(Some(file)).expect("the application starts");
-    let tree = app.explorer_state.tree.as_ref().expect("the tree of files is there");
+    let tree = app
+        .explorer_state
+        .tree
+        .as_ref()
+        .expect("the tree of files is there");
     let names: Vec<&str> = tree.nodes().iter().map(|node| node.name.as_str()).collect();
     assert!(
         names.contains(&"one.txt") && names.contains(&"two.txt"),
         "the tree shows the files of the folder, got {names:?}"
     );
 }
-
 
 #[test]
 fn the_key_of_everything_selects_every_file_of_the_tree() {
@@ -189,7 +205,6 @@ fn the_key_of_everything_selects_every_file_of_the_tree() {
     );
 }
 
-
 #[test]
 fn a_workspace_file_that_is_opened_names_the_folders_of_the_project() {
     let (_, file) = a_workspace_file("workspace-open");
@@ -206,7 +221,6 @@ fn a_workspace_file_that_is_opened_names_the_folders_of_the_project() {
     assert!(said.contains("2 个文件夹"), "got {said}");
 }
 
-
 #[test]
 fn a_folder_of_the_workspace_that_is_not_there_is_said_to_be_missing() {
     let directory = scratch_dir("workspace-missing-folder");
@@ -221,7 +235,6 @@ fn a_folder_of_the_workspace_that_is_not_there_is_said_to_be_missing() {
     assert!(said.contains("不在了"), "got {said}");
 }
 
-
 #[test]
 fn a_folder_can_be_added_to_the_workspace() {
     let (directory, file) = a_workspace_file("workspace-add");
@@ -233,7 +246,10 @@ fn a_folder_can_be_added_to_the_workspace() {
 
     // The command asks for the path of the folder.
     assert!(app.run_named_command("workspace.addFolder"));
-    assert!(app.panels_state.add_folder_box.is_some(), "the box asks for the path");
+    assert!(
+        app.panels_state.add_folder_box.is_some(),
+        "the box asks for the path"
+    );
     for letter in "third".chars() {
         let typed = letter.to_string();
         app.handle_workspace_box_key(&character(&typed), Some(&typed));
@@ -250,7 +266,6 @@ fn a_folder_can_be_added_to_the_workspace() {
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("third"), "got {said}");
 }
-
 
 #[test]
 fn a_folder_that_is_not_there_is_not_added_to_the_workspace() {
@@ -270,9 +285,11 @@ fn a_folder_that_is_not_there_is_not_added_to_the_workspace() {
     let contents = workspace_file::read(&file).expect("the file is read");
     assert_eq!(contents.folders.len(), 2, "the folder was not added");
     // The box stays open: the path can be written again.
-    assert!(app.panels_state.add_folder_box.is_some(), "the box is still open");
+    assert!(
+        app.panels_state.add_folder_box.is_some(),
+        "the box is still open"
+    );
 }
-
 
 #[test]
 fn a_folder_can_be_taken_out_of_the_workspace() {
@@ -282,9 +299,16 @@ fn a_folder_can_be_taken_out_of_the_workspace() {
 
     // The command lists the roots of the workspace.
     assert!(app.run_named_command("workspace.removeFolder"));
-    let box_ = app.panels_state.remove_root_box.as_ref().expect("the box lists the roots");
+    let box_ = app
+        .panels_state
+        .remove_root_box
+        .as_ref()
+        .expect("the box lists the roots");
     assert_eq!(box_.roots().len(), 2);
-    assert_eq!(box_.selected_root().map(|root| root.name.as_str()), Some("first"));
+    assert_eq!(
+        box_.selected_root().map(|root| root.name.as_str()),
+        Some("first")
+    );
 
     // The second root is picked and taken out.
     app.handle_workspace_box_key(&named(NamedKey::ArrowDown), None);
@@ -298,7 +322,6 @@ fn a_folder_can_be_taken_out_of_the_workspace() {
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("乙"), "got {said}");
 }
-
 
 #[test]
 fn the_workspace_wins_over_the_folder() {
@@ -322,7 +345,6 @@ fn the_workspace_wins_over_the_folder() {
     );
 }
 
-
 #[test]
 fn a_setting_of_the_folder_scope_is_written_into_the_folder() {
     let (directory, file) = a_workspace_file_with_settings("folder-write", "{}");
@@ -330,7 +352,11 @@ fn a_setting_of_the_folder_scope_is_written_into_the_folder() {
     app.open_file(&file);
     app.open_settings();
 
-    let page = app.settings_state.settings_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_mut()
+        .expect("the page is open");
     page.set_scope(SettingScope::Folder);
     app.write_the_setting(settings::TAB_SIZE, &SettingValue::Number(8.0))
         .expect("the setting is written");
@@ -343,7 +369,6 @@ fn a_setting_of_the_folder_scope_is_written_into_the_folder() {
     assert!(text.contains("editor.tabSize"), "got {text}");
     assert!(text.contains("8"), "got {text}");
 }
-
 
 #[test]
 fn recent_projects_are_restored_for_the_empty_explorer() {
@@ -360,18 +385,25 @@ fn recent_projects_are_restored_for_the_empty_explorer() {
     second.set_session_path(session);
     assert_eq!(second.session_state.recent_projects, vec![selected.clone()]);
     let rows = second.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 300.0));
-    assert!(rows.iter().any(|row| row.action == SideBarAction::OpenFolder(selected.clone())));
+    assert!(
+        rows.iter()
+            .any(|row| row.action == SideBarAction::OpenFolder(selected.clone()))
+    );
 }
-
 
 #[test]
 fn the_empty_explorer_opens_a_folder_and_keeps_its_root() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     let panel = Rect::new(0.0, 0.0, 220.0, 300.0);
     let rows = app.sidebar_rows(panel);
-    let button = rows.iter().find(|row| matches!(
-        &row.action, SideBarAction::RunCommand(id) if id == "workspace.openFolder"
-    )).expect("the empty explorer offers a folder button");
+    let button = rows
+        .iter()
+        .find(|row| {
+            matches!(
+                &row.action, SideBarAction::RunCommand(id) if id == "workspace.openFolder"
+            )
+        })
+        .expect("the empty explorer offers a folder button");
     app.press_the_side_bar(button.rect.origin, panel, &[]);
     assert!(app.panels_state.add_folder_box.is_some());
     let root = scratch_dir("explorer-open-folder");
@@ -383,7 +415,6 @@ fn the_empty_explorer_opens_a_folder_and_keeps_its_root() {
     app.show_tree_of(&root.join("nested").join("notes.txt"));
     assert_eq!(app.explorer_state.tree.as_ref().unwrap().roots()[0], root);
 }
-
 
 #[test]
 fn the_name_of_a_new_folder_is_typed_where_the_folder_will_stand() {
@@ -401,7 +432,12 @@ fn the_name_of_a_new_folder_is_typed_where_the_folder_will_stand() {
     app.explorer_state.explorer_selection = vec![root.join("internal")];
     app.open_explorer_edit("newFolder");
     assert!(app.explorer_state.explorer_edit.is_some());
-    app.explorer_state.explorer_edit.as_mut().expect("the box is open").1.set_text("sqls");
+    app.explorer_state
+        .explorer_edit
+        .as_mut()
+        .expect("the box is open")
+        .1
+        .set_text("sqls");
 
     let rows = app.sidebar_rows(panel);
     let index = rows
@@ -422,7 +458,6 @@ fn the_name_of_a_new_folder_is_typed_where_the_folder_will_stand() {
     );
 }
 
-
 #[test]
 fn the_name_of_a_new_file_goes_to_the_top_of_the_tree_when_nothing_is_selected() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -432,7 +467,12 @@ fn the_name_of_a_new_file_goes_to_the_top_of_the_tree_when_nothing_is_selected()
     app.explorer_state.explorer_selection.clear();
     app.open_explorer_edit("newFile");
     assert!(app.explorer_state.explorer_edit.is_some());
-    app.explorer_state.explorer_edit.as_mut().expect("the box is open").1.set_text("notes.txt");
+    app.explorer_state
+        .explorer_edit
+        .as_mut()
+        .expect("the box is open")
+        .1
+        .set_text("notes.txt");
 
     let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 300.0));
     assert_eq!(rows[0].title, "notes.txt");
@@ -440,7 +480,6 @@ fn the_name_of_a_new_file_goes_to_the_top_of_the_tree_when_nothing_is_selected()
     assert!(matches!(rows[0].action, SideBarAction::Editing(_)));
     assert_eq!(rows[0].depth, 0);
 }
-
 
 #[test]
 fn the_tree_and_the_text_take_the_same_key_by_turns() {
@@ -470,7 +509,6 @@ fn the_tree_and_the_text_take_the_same_key_by_turns() {
     );
 }
 
-
 #[test]
 fn the_tree_walks_with_the_arrow_keys() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -494,7 +532,6 @@ fn the_tree_walks_with_the_arrow_keys() {
     assert!(!app.handle_explorer_key(&named(NamedKey::ArrowDown)));
 }
 
-
 #[test]
 fn ctrl_click_picks_more_than_one_row() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -508,11 +545,13 @@ fn ctrl_click_picks_more_than_one_row() {
 
     app.explorer_pick(&first);
     app.explorer_pick_more(&second);
-    assert_eq!(app.explorer_state.explorer_selection, vec![first.clone(), second.clone()]);
+    assert_eq!(
+        app.explorer_state.explorer_selection,
+        vec![first.clone(), second.clone()]
+    );
     app.explorer_pick_more(&first);
     assert_eq!(app.explorer_state.explorer_selection, vec![second.clone()]);
 }
-
 
 #[test]
 #[cfg(windows)]
@@ -546,7 +585,6 @@ fn a_deleted_file_can_be_put_back() {
     assert!(app.explorer_state.explorer_deleted.is_empty());
 }
 
-
 #[test]
 fn a_double_click_does_not_immediately_close_an_explorer_directory() {
     let root = scratch_dir("explorer-directory-double-click");
@@ -560,10 +598,17 @@ fn a_double_click_does_not_immediately_close_an_explorer_directory() {
     app.toggle_explorer_directory(&source);
 
     let tree = app.explorer_state.tree.as_ref().unwrap();
-    assert!(tree.nodes().iter().any(|node| node.path == source && node.expanded));
-    assert!(tree.nodes().iter().any(|node| node.path == source.join("main.rs")));
+    assert!(
+        tree.nodes()
+            .iter()
+            .any(|node| node.path == source && node.expanded)
+    );
+    assert!(
+        tree.nodes()
+            .iter()
+            .any(|node| node.path == source.join("main.rs"))
+    );
 }
-
 
 #[test]
 fn a_subdirectory_that_is_clicked_open_stays_open() {
@@ -576,7 +621,9 @@ fn a_subdirectory_that_is_clicked_open_stays_open() {
     fs::write(root.join("README.md"), "#").unwrap();
     let mut app = NativeApplication::new(None).unwrap();
     assert!(app.open_project_folder(&root));
-    let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
+    let panel = app
+        .window_layout(Size::new(1280.0, 800.0))
+        .sidebar_content();
 
     fn press_row(app: &mut NativeApplication, panel: Rect, path: &Path) {
         let rows = app.sidebar_rows(panel);
@@ -594,15 +641,25 @@ fn a_subdirectory_that_is_clicked_open_stays_open() {
     press_row(&mut app, panel, &tools);
     let rows = app.sidebar_rows(panel);
     assert!(
-        rows.iter().any(|row| row.action == SideBarAction::ToggleDirectory(fixtures.clone())),
+        rows.iter()
+            .any(|row| row.action == SideBarAction::ToggleDirectory(fixtures.clone())),
         "the child directory is shown once its parent is open"
     );
 
     press_row(&mut app, panel, &fixtures);
-    assert!(app.explorer_state.tree.as_ref().unwrap().nodes().iter().any(|node| node.path == fixtures && node.expanded));
+    assert!(
+        app.explorer_state
+            .tree
+            .as_ref()
+            .unwrap()
+            .nodes()
+            .iter()
+            .any(|node| node.path == fixtures && node.expanded)
+    );
     let rows = app.sidebar_rows(panel);
     assert!(
-        rows.iter().any(|row| row.action == SideBarAction::OpenFile(fixtures.join("alpha.txt"))),
+        rows.iter()
+            .any(|row| row.action == SideBarAction::OpenFile(fixtures.join("alpha.txt"))),
         "the files of the child directory are shown"
     );
 
@@ -611,21 +668,26 @@ fn a_subdirectory_that_is_clicked_open_stays_open() {
     app.explorer_state.explorer_refresh_at = None;
     app.poll_explorer_tree();
     assert!(
-        app.explorer_state.tree.as_ref().unwrap().nodes().iter().any(|node| node.path == fixtures && node.expanded),
+        app.explorer_state
+            .tree
+            .as_ref()
+            .unwrap()
+            .nodes()
+            .iter()
+            .any(|node| node.path == fixtures && node.expanded),
         "the directory stays open after the explorer refreshes itself"
     );
 }
-
 
 #[test]
 fn the_folders_that_were_open_are_open_again_in_the_next_window() {
     // The editor makes the path of a project absolute before it opens it,
     // and Windows writes that path with its own separator. The path of the
     // check is made absolute the same way, so the two can be compared.
-    let root = std::path::absolute(scratch_dir("explorer-open-folders")).expect("the path is absolute");
+    let root =
+        std::path::absolute(scratch_dir("explorer-open-folders")).expect("the path is absolute");
     fs::create_dir_all(root.join("src")).expect("the folder is there");
-    fs::write(root.join("src").join("main.rs"), "fn main() {}\n")
-        .expect("the file is written");
+    fs::write(root.join("src").join("main.rs"), "fn main() {}\n").expect("the file is written");
     let session_path = scratch_dir("explorer-open-folders-session").join("session.json");
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.set_session_path(session_path.clone());
@@ -648,11 +710,7 @@ fn the_folders_that_were_open_are_open_again_in_the_next_window() {
     // The next window finds the folder open.
     let mut next = NativeApplication::new(None).expect("the application starts");
     assert!(next.open_project_folder(&root));
-    next.explorer_state.expanded_paths = session
-        .expanded
-        .iter()
-        .map(PathBuf::from)
-        .collect();
+    next.explorer_state.expanded_paths = session.expanded.iter().map(PathBuf::from).collect();
     next.open_the_folders_that_were_open();
 
     assert!(
@@ -667,10 +725,10 @@ fn the_folders_that_were_open_are_open_again_in_the_next_window() {
     );
 }
 
-
 #[test]
 fn a_folder_that_was_closed_is_closed_in_the_next_window() {
-    let root = std::path::absolute(scratch_dir("explorer-closed-folders")).expect("the path is absolute");
+    let root =
+        std::path::absolute(scratch_dir("explorer-closed-folders")).expect("the path is absolute");
     fs::create_dir_all(root.join("src")).expect("the folder is there");
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.set_session_path(scratch_dir("explorer-closed-folders-session").join("session.json"));
@@ -693,12 +751,14 @@ fn a_folder_that_was_closed_is_closed_in_the_next_window() {
     );
 }
 
-
 #[test]
 fn the_filter_box_is_closed_by_escape() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.toggle_the_filter_of_the_tree();
-    assert!(app.explorer_state.explorer_filter.is_some(), "the box is open");
+    assert!(
+        app.explorer_state.explorer_filter.is_some(),
+        "the box is open"
+    );
 
     assert!(app.handle_the_filter_of_the_tree(&named(NamedKey::Escape), None));
     assert!(
@@ -706,7 +766,6 @@ fn the_filter_box_is_closed_by_escape() {
         "the escape key closes the box"
     );
 }
-
 
 #[test]
 fn the_command_of_the_filter_opens_the_box() {
@@ -722,7 +781,6 @@ fn the_command_of_the_filter_opens_the_box() {
         "the command closes the box again"
     );
 }
-
 
 #[test]
 fn a_letter_typed_in_the_tree_goes_into_the_filter() {
@@ -745,16 +803,18 @@ fn a_letter_typed_in_the_tree_goes_into_the_filter() {
     );
 }
 
-
 #[test]
 fn the_row_under_the_pointer_is_the_place_the_file_would_land_in() {
-    let root = std::path::absolute(scratch_dir("explorer-drop-target")).expect("the path is absolute");
+    let root =
+        std::path::absolute(scratch_dir("explorer-drop-target")).expect("the path is absolute");
     fs::create_dir_all(root.join("dest")).expect("the folder is there");
     fs::write(root.join("note.txt"), "note\n").expect("the file is written");
     let mut app = NativeApplication::new(None).expect("the application starts");
     assert!(app.open_project_folder(&root));
 
-    let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
+    let panel = app
+        .window_layout(Size::new(1280.0, 800.0))
+        .sidebar_content();
     let rows = app.sidebar_rows(panel);
     let source = rows
         .iter()
@@ -782,7 +842,6 @@ fn the_row_under_the_pointer_is_the_place_the_file_would_land_in() {
     );
 }
 
-
 #[test]
 fn opening_a_file_inside_the_tree_keeps_the_folders_above_it() {
     let root = scratch_dir("explorer-open-inside-tree");
@@ -795,7 +854,9 @@ fn opening_a_file_inside_the_tree_keeps_the_folders_above_it() {
     let mut app = NativeApplication::new(None).unwrap();
     assert!(app.open_file(&root.join("README.md")));
     assert_eq!(app.explorer_state.tree.as_ref().unwrap().roots()[0], root);
-    let panel = app.window_layout(Size::new(1280.0, 800.0)).sidebar_content();
+    let panel = app
+        .window_layout(Size::new(1280.0, 800.0))
+        .sidebar_content();
 
     // The person clicks down the tree to the file: the folders they
     // opened to get there stay in the tree.
@@ -811,15 +872,16 @@ fn opening_a_file_inside_the_tree_keeps_the_folders_above_it() {
     );
     let rows = app.sidebar_rows(panel);
     assert!(
-        rows.iter().any(|row| row.action == SideBarAction::ToggleDirectory(vendor.clone())),
+        rows.iter()
+            .any(|row| row.action == SideBarAction::ToggleDirectory(vendor.clone())),
         "the folder that was opened to reach the file is still a row"
     );
     assert!(
-        rows.iter().any(|row| row.action == SideBarAction::ToggleDirectory(fuzzy.clone())),
+        rows.iter()
+            .any(|row| row.action == SideBarAction::ToggleDirectory(fuzzy.clone())),
         "the folder of the file is still a row"
     );
 }
-
 
 #[test]
 fn explorer_copy_move_and_refresh_preserve_open_dirty_files() {
@@ -833,7 +895,10 @@ fn explorer_copy_move_and_refresh_preserve_open_dirty_files() {
     assert!(app.open_file(&source));
     assert!(app.transfer_explorer_entry(&source, &dest, false));
     assert!(!app.transfer_explorer_entry(&source, &dest, false));
-    assert_eq!(fs::read_to_string(dest.join("from.txt")).unwrap(), "original");
+    assert_eq!(
+        fs::read_to_string(dest.join("from.txt")).unwrap(),
+        "original"
+    );
     let moving = root.join("movable.txt");
     fs::write(&moving, "disk").unwrap();
     assert!(app.open_file(&moving));
@@ -844,12 +909,17 @@ fn explorer_copy_move_and_refresh_preserve_open_dirty_files() {
     fs::write(&external, "new from outside").unwrap();
     app.explorer_state.explorer_refresh_at = None;
     assert!(app.poll_explorer_tree());
-    assert!(app.explorer_state.tree.as_ref().unwrap().contains(&external));
+    assert!(
+        app.explorer_state
+            .tree
+            .as_ref()
+            .unwrap()
+            .contains(&external)
+    );
     assert!(app.transfer_explorer_entry(&external, &dest, true));
     assert!(!external.exists());
     assert!(dest.join("external.txt").exists());
 }
-
 
 #[test]
 fn explorer_file_operations_create_rename_and_delete_inside_the_project() {
@@ -874,7 +944,6 @@ fn explorer_file_operations_create_rename_and_delete_inside_the_project() {
     assert!(!renamed.exists());
 }
 
-
 #[test]
 fn explorer_creates_a_folder_and_refuses_to_overwrite_it() {
     let root = scratch_dir("explorer-folder-operations");
@@ -887,11 +956,11 @@ fn explorer_creates_a_folder_and_refuses_to_overwrite_it() {
         .expect("the created path is returned");
     assert!(folder.is_dir());
     assert!(
-        app.finish_explorer_edit(ExplorerEdit::NewFolder(root), "src").is_err(),
+        app.finish_explorer_edit(ExplorerEdit::NewFolder(root), "src")
+            .is_err(),
         "an existing folder is not overwritten"
     );
 }
-
 
 /// The file the index of the meaning is written to.
 #[test]
@@ -914,7 +983,6 @@ fn the_cache_of_a_project_is_in_a_folder_of_its_own() {
         "every project has a cache of its own, next to the settings of the person"
     );
 }
-
 
 #[test]
 fn the_project_of_a_workspace_file_is_the_folders_it_names() {
@@ -939,7 +1007,6 @@ fn the_project_of_a_workspace_file_is_the_folders_it_names() {
     );
 }
 
-
 #[test]
 fn the_two_indexes_of_a_project_are_in_one_folder() {
     let directory = scratch_dir("symbol-index-and-semantic");
@@ -962,7 +1029,6 @@ fn the_two_indexes_of_a_project_are_in_one_folder() {
         "the caches of one project are in one folder"
     );
 }
-
 
 #[test]
 fn the_tree_of_the_files_takes_the_focus_but_not_the_text() {

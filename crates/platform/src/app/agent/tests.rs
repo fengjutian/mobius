@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[test]
 fn the_context_keys_say_where_the_keyboard_is() {
     let app = app_with_file("context-keys-focus");
@@ -29,7 +28,6 @@ fn the_context_keys_say_where_the_keyboard_is() {
     }
 }
 
-
 #[test]
 fn the_context_keys_say_what_the_file_is() {
     let directory = scratch_dir("context-keys-file");
@@ -45,24 +43,22 @@ fn the_context_keys_say_what_the_file_is() {
     assert_eq!(text("resourceLangId").as_deref(), Some("rust"));
     assert_eq!(text("editorLangId").as_deref(), Some("rust"));
     assert!(
-        text("resourcePath")
-            .is_some_and(|path| path.ends_with("/notes.rs")),
+        text("resourcePath").is_some_and(|path| path.ends_with("/notes.rs")),
         "the path is written with slashes"
     );
     assert!(
-        text("resourceDirname")
-            .is_some_and(|folder| folder.contains("context-keys-file")),
+        text("resourceDirname").is_some_and(|folder| folder.contains("context-keys-file")),
         "the folder of the file is named"
     );
 }
-
 
 #[test]
 fn the_context_keys_say_that_the_file_has_changes() {
     let mut app = app_with_file("context-keys-dirty");
     let keys = app.command_context_keys(&app.command_context());
     assert!(
-        !keys.get("editorIsDirty")
+        !keys
+            .get("editorIsDirty")
             .is_some_and(when::ContextValue::is_truthy),
         "the file is as it was on the disk"
     );
@@ -77,7 +73,6 @@ fn the_context_keys_say_that_the_file_has_changes() {
         "the file has changes that are not on the disk"
     );
 }
-
 
 #[test]
 fn the_context_keys_say_how_many_folders_the_workspace_has() {
@@ -113,7 +108,6 @@ fn the_context_keys_say_how_many_folders_the_workspace_has() {
     );
 }
 
-
 #[test]
 fn the_agent_panel_is_closed_until_it_is_opened() {
     let app = NativeApplication::new(None).expect("the application starts");
@@ -123,7 +117,6 @@ fn the_agent_panel_is_closed_until_it_is_opened() {
         "a panel that says 'not configured' is not worth a third of the window"
     );
 }
-
 
 #[test]
 fn the_agent_panel_is_opened_and_closed_with_its_key() {
@@ -138,9 +131,11 @@ fn the_agent_panel_is_opened_and_closed_with_its_key() {
 
     assert!(app.run_the_command_of_the_key(&character("y")));
     let layout = app.window_layout(Size::new(1280.0, 800.0));
-    assert_eq!(layout.agent_panel.size.width, 0.0, "the panel is closed again");
+    assert_eq!(
+        layout.agent_panel.size.width, 0.0,
+        "the panel is closed again"
+    );
 }
-
 
 #[test]
 fn opening_the_agent_panel_gives_its_input_the_keyboard() {
@@ -151,7 +146,6 @@ fn opening_the_agent_panel_gives_its_input_the_keyboard() {
     assert!(app.agent_state.agent_panel_open);
     assert!(app.agent_state.agent_input_focused);
 }
-
 
 #[test]
 fn the_agent_input_edits_text_and_escape_returns_the_keyboard() {
@@ -166,7 +160,6 @@ fn the_agent_input_edits_text_and_escape_returns_the_keyboard() {
     assert!(!app.agent_state.agent_input_focused);
 }
 
-
 #[test]
 fn an_empty_agent_question_is_not_sent() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -175,9 +168,11 @@ fn an_empty_agent_question_is_not_sent() {
     assert!(app.handle_agent_input_key(&named(NamedKey::Enter), None));
 
     assert!(app.agent_state.agent.is_none());
-    assert_eq!(app.agent_state.agent_error.as_deref(), Some("请输入问题后再发送"));
+    assert_eq!(
+        app.agent_state.agent_error.as_deref(),
+        Some("请输入问题后再发送")
+    );
 }
-
 
 #[test]
 fn the_window_does_not_wait_for_the_agent_endpoint() {
@@ -205,7 +200,10 @@ fn the_window_does_not_wait_for_the_agent_endpoint() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    assert!(app.agent_state.starting_agent.is_none(), "the attempt is over");
+    assert!(
+        app.agent_state.starting_agent.is_none(),
+        "the attempt is over"
+    );
     assert!(app.agent_state.agent.is_none(), "no session was opened");
     assert!(
         app.agent_state.agent_error.is_some(),
@@ -213,21 +211,29 @@ fn the_window_does_not_wait_for_the_agent_endpoint() {
     );
 }
 
-
 #[test]
 fn acp_snapshot_updates_can_be_approved_in_the_editor() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
         .unwrap();
-    let endpoint = root.parent().unwrap().join("codeweaver-hermes-lab/dist/acp/server.js");
+    let endpoint = root
+        .parent()
+        .unwrap()
+        .join("codeweaver-hermes-lab/dist/acp/server.js");
     if !endpoint.is_file() {
-        eprintln!("Skipping ACP integration test: {} is unavailable", endpoint.display());
+        eprintln!(
+            "Skipping ACP integration test: {} is unavailable",
+            endpoint.display()
+        );
         return;
     }
     let node = std::env::var("CODEWEAVER_TEST_NODE").unwrap_or_else(|_| "node".into());
     if let Err(error) = std::process::Command::new(&node).arg("--version").output() {
-        assert!(std::env::var_os("CODEWEAVER_TEST_NODE").is_none(), "could not start configured Node.js: {error}");
+        assert!(
+            std::env::var_os("CODEWEAVER_TEST_NODE").is_none(),
+            "could not start configured Node.js: {error}"
+        );
         eprintln!("Skipping ACP integration test: could not start Node.js: {error}");
         return;
     }
@@ -241,7 +247,10 @@ fn acp_snapshot_updates_can_be_approved_in_the_editor() {
     app.put_the_setting(agent::COMMAND, &SettingValue::Text(node));
     let args = serde_json::to_string(&[fixture.to_string_lossy().as_ref(), "snapshot"]).unwrap();
     app.put_the_setting(agent::ARGS, &SettingValue::Text(args));
-    app.put_the_setting(agent::CWD, &SettingValue::Text(directory.to_string_lossy().into_owned()));
+    app.put_the_setting(
+        agent::CWD,
+        &SettingValue::Text(directory.to_string_lossy().into_owned()),
+    );
     app.start_agent_turn_with_prompt("Propose a change".to_owned());
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -249,22 +258,33 @@ fn acp_snapshot_updates_can_be_approved_in_the_editor() {
         app.pump_agent_start();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert!(app.agent_state.agent.is_some(), "{:?}", app.agent_state.agent_error);
-    while app.agent_state.agent.as_ref().unwrap().is_running() && std::time::Instant::now() < deadline {
+    assert!(
+        app.agent_state.agent.is_some(),
+        "{:?}",
+        app.agent_state.agent_error
+    );
+    while app.agent_state.agent.as_ref().unwrap().is_running()
+        && std::time::Instant::now() < deadline
+    {
         app.pump_agent();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let panel = app.agent_state.agent.as_ref().unwrap().panel();
-    assert_eq!(panel.last_stop_reason, Some(mobius_agent_acp::StopReason::EndTurn));
+    assert_eq!(
+        panel.last_stop_reason,
+        Some(mobius_agent_acp::StopReason::EndTurn)
+    );
     assert!(panel.diff_previews.is_empty());
     assert_eq!(panel.diff_for("fixture.txt").unwrap().hunks.len(), 2);
     assert!(app.decide_hunk(0, HunkDecision::Rejected));
     assert!(app.decide_hunk(1, HunkDecision::Approved));
     app.apply_pending_diff();
-    assert_eq!(app.panes[front_tab(&app.groups)].editor.text(), "first\nkeep\nLAST\n");
+    assert_eq!(
+        app.panes[front_tab(&app.groups)].editor.text(),
+        "first\nkeep\nLAST\n"
+    );
     assert_eq!(std::fs::read_to_string(path).unwrap(), original);
 }
-
 
 #[test]
 fn the_context_that_is_offered_is_the_bounded_snapshot() {
@@ -272,14 +292,23 @@ fn the_context_that_is_offered_is_the_bounded_snapshot() {
         .ancestors()
         .nth(2)
         .unwrap();
-    let endpoint = root.parent().unwrap().join("codeweaver-hermes-lab/dist/acp/server.js");
+    let endpoint = root
+        .parent()
+        .unwrap()
+        .join("codeweaver-hermes-lab/dist/acp/server.js");
     if !endpoint.is_file() {
-        eprintln!("Skipping ACP integration test: {} is unavailable", endpoint.display());
+        eprintln!(
+            "Skipping ACP integration test: {} is unavailable",
+            endpoint.display()
+        );
         return;
     }
     let node = std::env::var("CODEWEAVER_TEST_NODE").unwrap_or_else(|_| "node".into());
     if let Err(error) = std::process::Command::new(&node).arg("--version").output() {
-        assert!(std::env::var_os("CODEWEAVER_TEST_NODE").is_none(), "could not start configured Node.js: {error}");
+        assert!(
+            std::env::var_os("CODEWEAVER_TEST_NODE").is_none(),
+            "could not start configured Node.js: {error}"
+        );
         eprintln!("Skipping ACP integration test: could not start Node.js: {error}");
         return;
     }
@@ -302,7 +331,8 @@ fn the_context_that_is_offered_is_the_bounded_snapshot() {
         program: node,
         args: vec![fixture.to_string_lossy().into_owned(), "context".into()],
         cwd: directory,
-    }).unwrap();
+    })
+    .unwrap();
     app.agent_state.agent = Some(session);
     app.refresh_agent_context();
 
@@ -333,11 +363,17 @@ fn the_context_that_is_offered_is_the_bounded_snapshot() {
         text.len()
     );
     // The prefix is the part that does not move while the person types.
-    let snapshot = app.agent_state.agent.as_ref().unwrap().panel().snapshot.as_ref();
+    let snapshot = app
+        .agent_state
+        .agent
+        .as_ref()
+        .unwrap()
+        .panel()
+        .snapshot
+        .as_ref();
     assert!(snapshot.is_some(), "the snapshot is kept");
     assert!(!snapshot.unwrap().prefix_id.is_empty());
 }
-
 
 #[test]
 fn the_approved_blocks_reach_the_buffer_through_the_keys() {
@@ -345,14 +381,23 @@ fn the_approved_blocks_reach_the_buffer_through_the_keys() {
         .ancestors()
         .nth(2)
         .unwrap();
-    let endpoint = root.parent().unwrap().join("codeweaver-hermes-lab/dist/acp/server.js");
+    let endpoint = root
+        .parent()
+        .unwrap()
+        .join("codeweaver-hermes-lab/dist/acp/server.js");
     if !endpoint.is_file() {
-        eprintln!("Skipping ACP integration test: {} is unavailable", endpoint.display());
+        eprintln!(
+            "Skipping ACP integration test: {} is unavailable",
+            endpoint.display()
+        );
         return;
     }
     let node = std::env::var("CODEWEAVER_TEST_NODE").unwrap_or_else(|_| "node".into());
     if let Err(error) = std::process::Command::new(&node).arg("--version").output() {
-        assert!(std::env::var_os("CODEWEAVER_TEST_NODE").is_none(), "could not start configured Node.js: {error}");
+        assert!(
+            std::env::var_os("CODEWEAVER_TEST_NODE").is_none(),
+            "could not start configured Node.js: {error}"
+        );
         eprintln!("Skipping ACP integration test: could not start Node.js: {error}");
         return;
     }
@@ -366,17 +411,30 @@ fn the_approved_blocks_reach_the_buffer_through_the_keys() {
         program: node,
         args: vec![fixture.to_string_lossy().into_owned(), "snapshot".into()],
         cwd: directory,
-    }).unwrap();
-    session.start_prompt_with_context("Propose a change", &[]).unwrap();
+    })
+    .unwrap();
+    session
+        .start_prompt_with_context("Propose a change", &[])
+        .unwrap();
     app.agent_state.agent = Some(session);
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while app.agent_state.agent.as_ref().unwrap().is_running() && std::time::Instant::now() < deadline {
+    while app.agent_state.agent.as_ref().unwrap().is_running()
+        && std::time::Instant::now() < deadline
+    {
         app.pump_agent();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(
-        app.agent_state.agent.as_ref().unwrap().panel().diff_for("fixture.txt").unwrap().hunks.len(),
+        app.agent_state
+            .agent
+            .as_ref()
+            .unwrap()
+            .panel()
+            .diff_for("fixture.txt")
+            .unwrap()
+            .hunks
+            .len(),
         2
     );
 
@@ -400,7 +458,14 @@ fn the_approved_blocks_reach_the_buffer_through_the_keys() {
         "Ctrl+Alt+Enter writes the approved blocks"
     );
 
-    let proposal = app.agent_state.agent.as_ref().unwrap().panel().diff_for("fixture.txt").unwrap();
+    let proposal = app
+        .agent_state
+        .agent
+        .as_ref()
+        .unwrap()
+        .panel()
+        .diff_for("fixture.txt")
+        .unwrap();
     assert_eq!(proposal.approved_count(), 1, "one block is approved");
     assert_eq!(
         app.panes[front_tab(&app.groups)].editor.text(),
@@ -413,7 +478,6 @@ fn the_approved_blocks_reach_the_buffer_through_the_keys() {
         "the file on disk is not written yet"
     );
 }
-
 
 #[test]
 fn a_submitted_agent_question_is_kept_when_the_endpoint_cannot_start() {
@@ -444,7 +508,6 @@ fn a_submitted_agent_question_is_kept_when_the_endpoint_cannot_start() {
     assert_eq!(app.agent_state.agent_input.text(), "explain this code");
 }
 
-
 #[test]
 fn acp_endpoint_uses_saved_user_settings() {
     let (mut app, path) = an_editor_with_its_own_settings("acp-user-settings");
@@ -459,7 +522,6 @@ fn acp_endpoint_uses_saved_user_settings() {
     assert_eq!(endpoint.cwd, PathBuf::from("D:/My Agents"));
     assert_eq!(UserSettings::read(Some(path)).text(agent::ARGS), Some(args));
 }
-
 
 #[test]
 fn the_material_of_a_question_does_not_carry_the_value_of_a_secret() {
@@ -491,7 +553,6 @@ fn the_material_of_a_question_does_not_carry_the_value_of_a_secret() {
         material[0].text
     );
 }
-
 
 #[test]
 fn the_context_of_a_request_does_not_carry_the_value_of_a_secret() {
@@ -534,7 +595,6 @@ fn the_context_of_a_request_does_not_carry_the_value_of_a_secret() {
     assert!(text.contains("{github.token}"), "got {text}");
 }
 
-
 #[test]
 fn a_context_that_is_not_marked_may_leave() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -545,7 +605,6 @@ fn a_context_that_is_not_marked_may_leave() {
         "a context that is not marked goes where the agent is"
     );
 }
-
 
 #[test]
 fn a_context_marked_local_only_does_not_go_to_an_endpoint_that_is_not_local() {
@@ -560,7 +619,6 @@ fn a_context_marked_local_only_does_not_go_to_an_endpoint_that_is_not_local() {
     assert!(status.contains("仅本机"), "got {status}");
     assert!(status.contains("没有发出去"), "got {status}");
 }
-
 
 #[test]
 fn a_context_marked_local_only_goes_to_an_endpoint_that_is_local() {
@@ -578,14 +636,12 @@ fn a_context_marked_local_only_goes_to_an_endpoint_that_is_local() {
     );
 }
 
-
 #[test]
 fn the_context_keys_follow_the_box_that_is_open() {
     let mut app = app_with_file("the-context-keys-follow-the-box");
     let keys = app.command_context_keys(&app.command_context());
     assert!(
-        keys.get("editorFocus")
-            .is_some_and(ContextValue::is_truthy),
+        keys.get("editorFocus").is_some_and(ContextValue::is_truthy),
         "the editor has the focus"
     );
     assert!(
@@ -598,12 +654,12 @@ fn the_context_keys_follow_the_box_that_is_open() {
     app.open_palette();
     let keys = app.command_context_keys(&app.command_context());
     assert!(
-        !keys.get("editorFocus")
-            .is_some_and(ContextValue::is_truthy),
+        !keys.get("editorFocus").is_some_and(ContextValue::is_truthy),
         "the editor does not have the focus"
     );
     assert!(
-        !keys.get("editorTextFocus")
+        !keys
+            .get("editorTextFocus")
             .is_some_and(ContextValue::is_truthy),
         "the text does not have the focus"
     );
@@ -613,8 +669,7 @@ fn the_context_keys_follow_the_box_that_is_open() {
         "the box takes the text input"
     );
     assert!(
-        keys.get("inputFocus")
-            .is_some_and(ContextValue::is_truthy),
+        keys.get("inputFocus").is_some_and(ContextValue::is_truthy),
         "the box takes the input"
     );
 }

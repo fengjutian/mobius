@@ -476,7 +476,8 @@ impl Breakpoints {
         if next_hit_conditions.is_empty() {
             self.hit_conditions.remove(uri);
         } else {
-            self.hit_conditions.insert(uri.to_owned(), next_hit_conditions);
+            self.hit_conditions
+                .insert(uri.to_owned(), next_hit_conditions);
         }
         if counts.is_empty() {
             self.hit_counts.remove(uri);
@@ -1158,11 +1159,7 @@ impl Debugger {
     ///
     /// The adapter is given the path of the file: it reads the file from
     /// the disk, and an address of the editor is of no use to it.
-    pub fn tell_about_the_breakpoints(
-        &mut self,
-        uri: &str,
-        breakpoints: &[BreakpointRequest],
-    ) {
+    pub fn tell_about_the_breakpoints(&mut self, uri: &str, breakpoints: &[BreakpointRequest]) {
         let Some(path) = mobius_lsp::protocol::uri_to_path(uri) else {
             self.push_output(&format!("{uri} 不是编辑器能写的文件，断点放不了"));
             return;
@@ -1765,12 +1762,7 @@ fn draw_the_stack(
             // The frame that is picked is marked: the person has to see
             // which frame the variables on the right belong to.
             scene.push_quad(
-                Rect::new(
-                    rect.origin.x + STACK_LEFT,
-                    y + 2.0,
-                    3.0,
-                    ROW_HEIGHT - 4.0,
-                ),
+                Rect::new(rect.origin.x + STACK_LEFT, y + 2.0, 3.0, ROW_HEIGHT - 4.0),
                 theme.window.focus_border,
                 viewport,
             );
@@ -1940,7 +1932,9 @@ fn draw_the_output(
 
     // What the adapter has said, the newest at the bottom.
     let y = rect.origin.y + ROW_TOP + rows as f32 * ROW_HEIGHT;
-    let room = ((rect.origin.y + rect.size.height - 8.0 - y) / ROW_HEIGHT).floor().max(0.0) as usize;
+    let room = ((rect.origin.y + rect.size.height - 8.0 - y) / ROW_HEIGHT)
+        .floor()
+        .max(0.0) as usize;
     let shown = panel.output.len().min(room);
     let first = panel.output.len() - shown;
     for (index, line) in panel.output.iter().skip(first).enumerate() {
@@ -2155,7 +2149,10 @@ mod tests {
         assert_eq!(breakpoints.lines_of("file:///main.rs"), vec![7]);
         assert_eq!(breakpoints.len(), 1);
 
-        assert!(!breakpoints.toggle("file:///main.rs", 7), "there is none now");
+        assert!(
+            !breakpoints.toggle("file:///main.rs", 7),
+            "there is none now"
+        );
         assert!(breakpoints.lines_of("file:///main.rs").is_empty());
         assert!(breakpoints.is_empty());
     }
@@ -2283,8 +2280,14 @@ mod tests {
 
         // They are two different things: what has to be true, and which
         // time it stops.
-        assert_eq!(breakpoints.condition_of("file:///main.rs", 7), Some("count > 3"));
-        assert_eq!(breakpoints.hit_condition_of("file:///main.rs", 7), Some("3"));
+        assert_eq!(
+            breakpoints.condition_of("file:///main.rs", 7),
+            Some("count > 3")
+        );
+        assert_eq!(
+            breakpoints.hit_condition_of("file:///main.rs", 7),
+            Some("3")
+        );
 
         // And taking one away does not take the other one.
         breakpoints.set_hit_condition("file:///main.rs", 7, None);
@@ -2535,14 +2538,34 @@ mod tests {
         // on the first row of the column of the stack.
         let top = size.height - crate::layout::STATUS_BAR_HEIGHT - DEBUG_PANEL_HEIGHT + ROW_TOP;
 
-        assert_eq!(frame_at(mobius_render::Point { x: 40.0, y: top + 2.0 }, size, 3), Some(0));
         assert_eq!(
-            frame_at(mobius_render::Point { x: 40.0, y: top + ROW_HEIGHT + 2.0 }, size, 3),
+            frame_at(
+                mobius_render::Point {
+                    x: 40.0,
+                    y: top + 2.0
+                },
+                size,
+                3
+            ),
+            Some(0)
+        );
+        assert_eq!(
+            frame_at(
+                mobius_render::Point {
+                    x: 40.0,
+                    y: top + ROW_HEIGHT + 2.0
+                },
+                size,
+                3
+            ),
             Some(1)
         );
         assert_eq!(
             frame_at(
-                mobius_render::Point { x: 40.0, y: top + ROW_HEIGHT * 2.0 + 2.0 },
+                mobius_render::Point {
+                    x: 40.0,
+                    y: top + ROW_HEIGHT * 2.0 + 2.0
+                },
                 size,
                 3
             ),
@@ -2558,7 +2581,10 @@ mod tests {
         // The column of the variables is not the column of the stack.
         assert_eq!(
             frame_at(
-                mobius_render::Point { x: VARIABLE_LEFT + 10.0, y: top + 2.0 },
+                mobius_render::Point {
+                    x: VARIABLE_LEFT + 10.0,
+                    y: top + 2.0
+                },
                 size,
                 3
             ),
@@ -2572,7 +2598,10 @@ mod tests {
         // A frame that is not on the screen cannot be picked.
         assert_eq!(
             frame_at(
-                mobius_render::Point { x: 40.0, y: top + ROW_HEIGHT * 4.0 },
+                mobius_render::Point {
+                    x: 40.0,
+                    y: top + ROW_HEIGHT * 4.0
+                },
                 size,
                 3
             ),

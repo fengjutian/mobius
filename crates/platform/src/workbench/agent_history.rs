@@ -212,8 +212,14 @@ fn execution_to_json(execution: &Execution) -> Value {
 
 /// One execution, as the file says it.
 fn execution_from_json(value: &Value) -> Option<Execution> {
-    let prompt = value.get("prompt").and_then(Value::as_str).unwrap_or_default();
-    let answer = value.get("answer").and_then(Value::as_str).unwrap_or_default();
+    let prompt = value
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let answer = value
+        .get("answer")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     // An execution without a question is not an execution: the file is
     // written by the editor, so this only happens when someone edited it.
     if prompt.is_empty() && answer.is_empty() {

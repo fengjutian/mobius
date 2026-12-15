@@ -1,18 +1,20 @@
 use super::*;
 
-
 #[test]
 fn the_picker_lists_the_files_of_the_project() {
     let mut app = app_with_a_folder("quick-open-app-list");
     app.open_quick_open();
-    let panel = app.search_state.quick_open.as_ref().expect("the picker is open");
+    let panel = app
+        .search_state
+        .quick_open
+        .as_ref()
+        .expect("the picker is open");
     let names: Vec<_> = panel
         .shown()
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names, vec!["alpha.txt", "beta.txt"]);
 }
-
 
 #[test]
 fn the_colon_in_the_picker_moves_the_caret_to_that_line() {
@@ -35,7 +37,6 @@ fn the_colon_in_the_picker_moves_the_caret_to_that_line() {
     );
 }
 
-
 #[test]
 fn the_greater_than_sign_in_the_picker_lists_the_commands() {
     let mut app = app_with_a_folder("quick-open-app-commands");
@@ -43,7 +44,11 @@ fn the_greater_than_sign_in_the_picker_lists_the_commands() {
 
     app.handle_quick_open_key(&character(">"), Some(">"));
 
-    let panel = app.search_state.quick_open.as_ref().expect("the picker is open");
+    let panel = app
+        .search_state
+        .quick_open
+        .as_ref()
+        .expect("the picker is open");
     assert_eq!(panel.mode(), quick_open::Mode::Commands);
     assert!(
         !panel.is_empty(),
@@ -51,9 +56,9 @@ fn the_greater_than_sign_in_the_picker_lists_the_commands() {
     );
 }
 
-
 #[test]
-fn clicking_a_row_of_the_picker_opens_that_file() {        let mut app = app_with_a_folder("quick-open-app-click");
+fn clicking_a_row_of_the_picker_opens_that_file() {
+    let mut app = app_with_a_folder("quick-open-app-click");
     app.open_quick_open();
     let size = Size::new(1280.0, 800.0);
     let viewport = Rect::new(0.0, 0.0, size.width, size.height);
@@ -63,17 +68,30 @@ fn clicking_a_row_of_the_picker_opens_that_file() {        let mut app = app_wit
         .get(app.groups.active())
         .map(|column| column.body)
         .expect("the column has a body");
-    let panel = app.search_state.quick_open.as_ref().expect("the picker is open");
+    let panel = app
+        .search_state
+        .quick_open
+        .as_ref()
+        .expect("the picker is open");
     let rect = quick_open::panel_bounds(viewport, body, panel);
     // The first row, under the text that is written in.
-    let point = Point { x: rect.origin.x + 20.0, y: rect.origin.y + 52.0 };
+    let point = Point {
+        x: rect.origin.x + 20.0,
+        y: rect.origin.y + 52.0,
+    };
 
     app.press_quick_open(point, size);
 
-    assert!(app.search_state.quick_open.is_none(), "the picker is closed");
-    assert_eq!(app.editor().text(), "alpha\n", "the file of the first row is open");
+    assert!(
+        app.search_state.quick_open.is_none(),
+        "the picker is closed"
+    );
+    assert_eq!(
+        app.editor().text(),
+        "alpha\n",
+        "the file of the first row is open"
+    );
 }
-
 
 #[test]
 fn a_click_away_from_the_picker_closes_it_without_touching_the_document() {
@@ -83,10 +101,16 @@ fn a_click_away_from_the_picker_closes_it_without_touching_the_document() {
 
     app.press_quick_open(Point { x: 4.0, y: 4.0 }, size);
 
-    assert!(app.search_state.quick_open.is_none(), "the picker is closed");
-    assert_eq!(app.editor().text(), "", "the click did not go into the text");
+    assert!(
+        app.search_state.quick_open.is_none(),
+        "the picker is closed"
+    );
+    assert_eq!(
+        app.editor().text(),
+        "",
+        "the click did not go into the text"
+    );
 }
-
 
 #[test]
 fn the_find_key_opens_the_find_bar() {
@@ -100,7 +124,6 @@ fn the_find_key_opens_the_find_bar() {
     assert!(app.find.as_ref().expect("the find bar is open").replacing());
 }
 
-
 #[test]
 fn the_find_bar_takes_the_keys_while_it_is_open() {
     let mut app = app_with_find("one two one");
@@ -112,14 +135,12 @@ fn the_find_bar_takes_the_keys_while_it_is_open() {
     assert_eq!(find.match_count(), 3);
 }
 
-
 #[test]
 fn escape_closes_the_find_bar() {
     let mut app = app_with_find("one two one");
     assert!(app.handle_find_bar_key(&named(NamedKey::Escape), None));
     assert!(app.find.is_none());
 }
-
 
 #[test]
 fn the_find_bar_has_the_same_rules_as_the_search_panel() {
@@ -139,7 +160,6 @@ fn the_find_bar_has_the_same_rules_as_the_search_panel() {
     assert!(find.whole_word());
     assert_eq!(find.match_count(), 2);
 }
-
 
 #[test]
 fn the_query_of_the_find_bar_can_be_a_regular_expression() {
@@ -162,18 +182,19 @@ fn the_query_of_the_find_bar_can_be_a_regular_expression() {
     assert_eq!(find.match_count(), 1);
 }
 
-
 #[test]
 fn the_search_key_opens_the_panel() {
     let app = app_with_search("search-key-opens");
-    assert!(app.search_state.search.is_some(), "the panel of the search is open");
+    assert!(
+        app.search_state.search.is_some(),
+        "the panel of the search is open"
+    );
     assert_eq!(
         app.layout_state.sidebar.selected(),
         Some(&Section::Builtin(Activity::Search)),
         "search lives in the side bar"
     );
 }
-
 
 #[test]
 fn search_results_are_grouped_by_file() {
@@ -206,7 +227,6 @@ fn search_results_are_grouped_by_file() {
     assert_eq!(rows[2].title, "second needle");
 }
 
-
 #[test]
 fn reference_answers_become_clickable_search_results() {
     let first = PathBuf::from("C:/project/src/one.rs");
@@ -237,9 +257,11 @@ fn reference_answers_become_clickable_search_results() {
     assert_eq!(app.search_state.search_hits.len(), 2);
     assert_eq!(app.search_state.search_hits[0].line, 3);
     assert_eq!(app.search_state.search_hits[1].line, 8);
-    assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Search));
+    assert_eq!(
+        app.layout_state.sidebar.section,
+        Section::Builtin(Activity::Search)
+    );
 }
-
 
 #[test]
 fn the_panel_of_the_search_takes_the_keys_while_it_is_open() {
@@ -254,14 +276,12 @@ fn the_panel_of_the_search_takes_the_keys_while_it_is_open() {
     );
 }
 
-
 #[test]
 fn the_escape_key_closes_the_panel_of_the_search() {
     let mut app = app_with_search("search-escape");
     assert!(app.handle_search_key(&named(NamedKey::Escape), None));
     assert!(app.search_state.search.is_none());
 }
-
 
 #[test]
 fn the_search_opens_the_place_that_is_picked() {
@@ -299,17 +319,28 @@ fn the_search_opens_the_place_that_is_picked() {
     );
 }
 
-
 #[test]
 fn a_search_in_a_workspace_looks_in_every_root() {
     let (directory, file) = a_workspace_file("search-in-a-workspace");
-    fs::write(directory.join("first").join("one.txt"), "the needle is here\n").unwrap();
-    fs::write(directory.join("second").join("two.txt"), "the needle is there\n").unwrap();
+    fs::write(
+        directory.join("first").join("one.txt"),
+        "the needle is here\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.join("second").join("two.txt"),
+        "the needle is there\n",
+    )
+    .unwrap();
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
     app.search_state.search_needle = "needle".to_owned();
     app.open_search_panel(false);
-    let panel = app.search_state.search.as_mut().expect("the panel of the search is open");
+    let panel = app
+        .search_state
+        .search
+        .as_mut()
+        .expect("the panel of the search is open");
     panel.start_search();
 
     // The answer comes in on the thread of the search.
@@ -332,7 +363,6 @@ fn a_search_in_a_workspace_looks_in_every_root() {
     assert!(names.contains(&"two.txt"), "the second root is searched");
 }
 
-
 #[test]
 fn a_search_without_a_workspace_looks_in_the_project_of_the_open_file() {
     let project = scratch_project("search-without-a-workspace");
@@ -345,7 +375,11 @@ fn a_search_without_a_workspace_looks_in_the_project_of_the_open_file() {
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
     app.search_state.search_needle = "needle".to_owned();
     app.open_search_panel(false);
-    let panel = app.search_state.search.as_mut().expect("the panel of the search is open");
+    let panel = app
+        .search_state
+        .search
+        .as_mut()
+        .expect("the panel of the search is open");
     panel.start_search();
     for _ in 0..200 {
         if app.pump_search() {
@@ -361,7 +395,6 @@ fn a_search_without_a_workspace_looks_in_the_project_of_the_open_file() {
         "the whole project is searched, not one folder"
     );
 }
-
 
 #[test]
 fn a_bulk_edit_can_be_made_again_after_it_was_taken_back() {
@@ -380,7 +413,9 @@ fn a_bulk_edit_can_be_made_again_after_it_was_taken_back() {
     }
     app.handle_search_key(&named(NamedKey::Enter), None);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while app.search_state.search
+    while app
+        .search_state
+        .search
         .as_ref()
         .is_some_and(|panel| panel.is_running())
     {
@@ -404,9 +439,11 @@ fn a_bulk_edit_can_be_made_again_after_it_was_taken_back() {
     assert_eq!(app.editor().text(), "the pin is here\n");
 
     // The change goes back, and it is made again.
-    app.undo_the_last_change().expect("the change can be taken back");
+    app.undo_the_last_change()
+        .expect("the change can be taken back");
     assert_eq!(app.editor().text(), "the needle is here\n");
-    app.redo_the_last_change().expect("the change can be made again");
+    app.redo_the_last_change()
+        .expect("the change can be made again");
     assert_eq!(
         app.editor().text(),
         "the pin is here\n",
@@ -418,7 +455,6 @@ fn a_bulk_edit_can_be_made_again_after_it_was_taken_back() {
         "the file on disk was changed again"
     );
 }
-
 
 #[test]
 fn the_text_is_replaced_in_the_files_that_were_found() {
@@ -440,7 +476,9 @@ fn the_text_is_replaced_in_the_files_that_were_found() {
 
     // The search runs on a thread of its own: the answer comes later.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while app.search_state.search
+    while app
+        .search_state
+        .search
         .as_ref()
         .is_some_and(|panel| panel.is_running())
     {
@@ -451,7 +489,9 @@ fn the_text_is_replaced_in_the_files_that_were_found() {
         app.pump_search();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let hits = app.search_state.search
+    let hits = app
+        .search_state
+        .search
         .as_ref()
         .expect("the panel is open")
         .hits()
@@ -490,15 +530,18 @@ fn the_text_is_replaced_in_the_files_that_were_found() {
     // One undo takes the whole change back: the file that is open and
     // the file on the disk. The change of both files is one change of
     // the workspace.
-    app.undo_the_last_change().expect("the change can be taken back");
-    assert_eq!(app.editor().text(), "the needle is here\nand the needle is there\n");
+    app.undo_the_last_change()
+        .expect("the change can be taken back");
+    assert_eq!(
+        app.editor().text(),
+        "the needle is here\nand the needle is there\n"
+    );
     assert_eq!(
         fs::read_to_string(&other).unwrap(),
         "a needle here\n",
         "the file on disk was taken back as well"
     );
 }
-
 
 #[test]
 fn a_change_that_is_made_after_the_bulk_edit_is_taken_back_first() {
@@ -515,7 +558,9 @@ fn a_change_that_is_made_after_the_bulk_edit_is_taken_back_first() {
     }
     app.handle_search_key(&named(NamedKey::Enter), None);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while app.search_state.search
+    while app
+        .search_state
+        .search
         .as_ref()
         .is_some_and(|panel| panel.is_running())
     {
@@ -542,7 +587,8 @@ fn a_change_that_is_made_after_the_bulk_edit_is_taken_back_first() {
     // is newer, so it is the one that goes back.
     app.editor_mut().insert("!").expect("the text goes in");
     assert_eq!(app.editor().text(), "!the pin is here\n");
-    app.undo_the_last_change().expect("the change can be taken back");
+    app.undo_the_last_change()
+        .expect("the change can be taken back");
     assert_eq!(
         app.editor().text(),
         "the pin is here\n",
@@ -550,14 +596,14 @@ fn a_change_that_is_made_after_the_bulk_edit_is_taken_back_first() {
     );
 
     // The bulk edit is the newest one now: it goes back as a whole.
-    app.undo_the_last_change().expect("the change can be taken back");
+    app.undo_the_last_change()
+        .expect("the change can be taken back");
     assert_eq!(
         app.editor().text(),
         "the needle is here\n",
         "the bulk edit went back as one change"
     );
 }
-
 
 #[test]
 fn only_the_files_of_the_kinds_that_are_wanted_are_replaced() {
@@ -577,7 +623,9 @@ fn only_the_files_of_the_kinds_that_are_wanted_are_replaced() {
     }
     app.handle_search_key(&named(NamedKey::Enter), None);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while app.search_state.search
+    while app
+        .search_state
+        .search
         .as_ref()
         .is_some_and(|panel| panel.is_running())
     {
@@ -588,7 +636,9 @@ fn only_the_files_of_the_kinds_that_are_wanted_are_replaced() {
         app.pump_search();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let hits = app.search_state.search
+    let hits = app
+        .search_state
+        .search
         .as_ref()
         .expect("the panel is open")
         .hits()
@@ -603,7 +653,9 @@ fn only_the_files_of_the_kinds_that_are_wanted_are_replaced() {
     for letter in ["r", "s"] {
         app.handle_search_key(&character(letter), Some(letter));
     }
-    let hits = app.search_state.search
+    let hits = app
+        .search_state
+        .search
         .as_ref()
         .expect("the panel is open")
         .hits()
@@ -620,7 +672,10 @@ fn only_the_files_of_the_kinds_that_are_wanted_are_replaced() {
         app.handle_search_key(&character(letter), Some(letter));
     }
     app.handle_search_key(&named(NamedKey::Enter), None);
-    assert!(app.search_state.replace_review.is_some(), "the replacement is shown first");
+    assert!(
+        app.search_state.replace_review.is_some(),
+        "the replacement is shown first"
+    );
     for _ in 0..4 {
         app.handle_search_key(&named(NamedKey::Enter), None);
     }
@@ -636,7 +691,6 @@ fn only_the_files_of_the_kinds_that_are_wanted_are_replaced() {
         "the file of another kind is left alone"
     );
 }
-
 
 #[test]
 fn a_file_that_does_not_hold_the_text_any_more_is_not_changed() {
@@ -654,7 +708,9 @@ fn a_file_that_does_not_hold_the_text_any_more_is_not_changed() {
     }
     app.handle_search_key(&named(NamedKey::Enter), None);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while app.search_state.search
+    while app
+        .search_state
+        .search
         .as_ref()
         .is_some_and(|panel| panel.is_running())
     {
@@ -675,10 +731,13 @@ fn a_file_that_does_not_hold_the_text_any_more_is_not_changed() {
     app.editor_mut().load_text("something else\n");
     app.handle_replace_review(&named(NamedKey::Enter));
     app.handle_replace_review(&named(NamedKey::Enter));
-    assert!(app.status.as_deref().is_some_and(|status| status.contains("跳过 1")));
+    assert!(
+        app.status
+            .as_deref()
+            .is_some_and(|status| status.contains("跳过 1"))
+    );
     assert_eq!(app.editor().text(), "something else\n");
 }
-
 
 #[test]
 fn the_command_box_asks_for_a_command_and_remembers_it() {
@@ -686,13 +745,18 @@ fn the_command_box_asks_for_a_command_and_remembers_it() {
     // The box is opened by the command: the key it had, Ctrl+Shift+U, belongs
     // to the output panel now, the way it does in VS Code.
     assert!(app.run_named_command("terminal.runCommand"));
-    assert!(app.panels_state.command_box.is_some(), "the box asks for a command");
+    assert!(
+        app.panels_state.command_box.is_some(),
+        "the box asks for a command"
+    );
     app.modifiers = ModifiersState::default();
 
     for letter in ["c", "a", "t"] {
         app.handle_command_key(&character(letter), None);
     }
-    let typed = app.panels_state.command_box
+    let typed = app
+        .panels_state
+        .command_box
         .as_ref()
         .expect("the box is open")
         .text()
@@ -712,14 +776,15 @@ fn the_command_box_asks_for_a_command_and_remembers_it() {
     assert!(app.run_named_command("terminal.runCommand"));
     app.modifiers = ModifiersState::default();
     app.handle_command_key(&named(NamedKey::ArrowUp), None);
-    let typed = app.panels_state.command_box
+    let typed = app
+        .panels_state
+        .command_box
         .as_ref()
         .expect("the box is open")
         .text()
         .to_owned();
     assert_eq!(typed, "cat");
 }
-
 
 #[test]
 fn a_command_that_is_not_written_is_not_run() {
@@ -728,34 +793,43 @@ fn a_command_that_is_not_written_is_not_run() {
     app.modifiers = ModifiersState::default();
 
     app.handle_command_key(&named(NamedKey::Enter), None);
-    assert!(app.search_state.command_history.is_empty(), "nothing was run");
+    assert!(
+        app.search_state.command_history.is_empty(),
+        "nothing was run"
+    );
     let status = app.status.clone().unwrap_or_default();
     assert!(status.contains("不能是空的"), "got {status}");
 }
-
 
 #[test]
 fn the_palette_key_opens_the_panel_of_the_commands() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
     assert!(app.handle_palette_key(&character("p"), None));
-    let palette = app.search_state.palette.as_ref().expect("the panel is open");
+    let palette = app
+        .search_state
+        .palette
+        .as_ref()
+        .expect("the panel is open");
     assert!(!palette.is_empty(), "the editor has commands to show");
 
     // The keys go to the panel while it is open.
     app.modifiers = ModifiersState::default();
     assert!(app.handle_palette_key(&character("x"), Some("x")));
-    let palette = app.search_state.palette.as_ref().expect("the panel is open");
+    let palette = app
+        .search_state
+        .palette
+        .as_ref()
+        .expect("the panel is open");
     assert_eq!(palette.input().text(), "x");
 }
-
 
 #[test]
 fn the_picker_lists_the_configurations_and_starts_the_one_that_is_picked() {
     let (_, file) = a_project_with_launch(
         "launch-pick",
         Some(
-                r#"{ "configurations": [
+            r#"{ "configurations": [
                     { "name": "one", "program": "${file}" },
                     { "name": "two", "program": "${file}", "args": ["--two"] }
                 ] }"#,
@@ -765,10 +839,16 @@ fn the_picker_lists_the_configurations_and_starts_the_one_that_is_picked() {
     app.open_file(&file);
 
     assert!(app.run_named_command("debug.pick"));
-    let picker = app.debug_state.launch_picker.as_ref().expect("the picker is open");
+    let picker = app
+        .debug_state
+        .launch_picker
+        .as_ref()
+        .expect("the picker is open");
     assert_eq!(picker.configurations().len(), 2);
     assert_eq!(
-        picker.selected().map(|configuration| configuration.name.as_str()),
+        picker
+            .selected()
+            .map(|configuration| configuration.name.as_str()),
         Some("one"),
         "the first configuration is picked"
     );
@@ -776,17 +856,25 @@ fn the_picker_lists_the_configurations_and_starts_the_one_that_is_picked() {
     // The arrows move the pick, and Enter starts the one that is picked;
     // without an adapter the editor says so, which is where it ends.
     assert!(app.handle_launch_key(&named(NamedKey::ArrowDown)));
-    let picker = app.debug_state.launch_picker.as_ref().expect("the picker is still open");
+    let picker = app
+        .debug_state
+        .launch_picker
+        .as_ref()
+        .expect("the picker is still open");
     assert_eq!(
-        picker.selected().map(|configuration| configuration.name.as_str()),
+        picker
+            .selected()
+            .map(|configuration| configuration.name.as_str()),
         Some("two")
     );
     assert!(app.handle_launch_key(&named(NamedKey::Enter)));
-    assert!(app.debug_state.launch_picker.is_none(), "the picker is closed");
+    assert!(
+        app.debug_state.launch_picker.is_none(),
+        "the picker is closed"
+    );
     let said = app.status.clone().unwrap_or_default();
     assert!(said.contains("没有调试适配器"), "got {said}");
 }
-
 
 #[test]
 fn the_picker_can_be_closed_without_starting_anything() {
@@ -799,25 +887,30 @@ fn the_picker_can_be_closed_without_starting_anything() {
 
     assert!(app.run_named_command("debug.pick"));
     assert!(app.handle_launch_key(&named(NamedKey::Escape)));
-    assert!(app.debug_state.launch_picker.is_none(), "the picker is closed");
+    assert!(
+        app.debug_state.launch_picker.is_none(),
+        "the picker is closed"
+    );
     assert!(app.debug_state.debug.is_none(), "nothing was started");
 }
-
 
 #[test]
 fn there_is_no_text_to_replace_when_no_file_is_open() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     let said = app
-        .apply_the_change("editor/replaceSelection", &serde_json::json!({ "text": "x" }))
+        .apply_the_change(
+            "editor/replaceSelection",
+            &serde_json::json!({ "text": "x" }),
+        )
         .expect_err("there is no file open");
     assert!(said.contains("没有打开的文件"), "got {said}");
 }
 
-
 #[test]
 fn the_reason_the_index_of_the_meaning_was_not_written_is_said_out_loud() {
     let mut app = NativeApplication::new(None).expect("the application starts");
-    app.search_state.semantic_index
+    app.search_state
+        .semantic_index
         .say_the_problem(Some("语义索引没有写下来：没有地方了".to_owned()));
 
     app.pump_search();

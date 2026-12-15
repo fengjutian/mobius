@@ -6,7 +6,11 @@ use super::*;
 
 pub(crate) type BackgroundWake = Option<Arc<dyn Fn() + Send + Sync>>;
 
-pub(crate) fn send_and_wake<T>(sender: &std::sync::mpsc::Sender<T>, value: T, wake: &BackgroundWake) {
+pub(crate) fn send_and_wake<T>(
+    sender: &std::sync::mpsc::Sender<T>,
+    value: T,
+    wake: &BackgroundWake,
+) {
     let _ = sender.send(value);
     if let Some(wake) = wake {
         wake();
@@ -63,7 +67,9 @@ impl NativeApplication {
                     if is_wasm {
                         wasm_started += 1;
                     }
-                    self.extensions_state.extension_hosts.insert(spec.id.clone(), session);
+                    self.extensions_state
+                        .extension_hosts
+                        .insert(spec.id.clone(), session);
                     started += 1;
                 }
                 Err(error) => {
@@ -108,9 +114,11 @@ impl NativeApplication {
                 _ => defaults.cpu_budget,
             },
             memory_bytes: match memory {
-                Some(value) if value >= 1.0 => ((value as u64)
-                    .saturating_mul(1024 * 1024)
-                    .min(defaults.memory_bytes as u64)) as usize,
+                Some(value) if value >= 1.0 => {
+                    ((value as u64)
+                        .saturating_mul(1024 * 1024)
+                        .min(defaults.memory_bytes as u64)) as usize
+                }
                 _ => defaults.memory_bytes,
             },
         }
@@ -139,7 +147,10 @@ impl NativeApplication {
     /// checks of this crate write in a folder of their own, and they must not
     /// touch the extensions of the person who runs them.
     pub(crate) fn the_extension_folder(&self) -> Option<PathBuf> {
-        self.extensions_state.extension_folder.clone().or_else(extensions::user_folder)
+        self.extensions_state
+            .extension_folder
+            .clone()
+            .or_else(extensions::user_folder)
     }
 
     /// Reads the extensions of the folders that are given.
@@ -147,7 +158,9 @@ impl NativeApplication {
     /// The switches are read first: an extension is on unless the file says
     /// it is off.
     pub(crate) fn load_extensions_from(&mut self, folders: Vec<PathBuf>) {
-        let path = self.extensions_state.extension_store_path
+        let path = self
+            .extensions_state
+            .extension_store_path
             .clone()
             .or_else(extensions::user_path);
         let mut errors = Vec::new();
@@ -157,7 +170,8 @@ impl NativeApplication {
             errors.extend(loaded.errors);
             self.extensions_state.extension_store_path = Some(path);
         }
-        let discovery = extensions::discover(&folders, &self.extensions_state.extension_store.disabled);
+        let discovery =
+            extensions::discover(&folders, &self.extensions_state.extension_store.disabled);
         self.extensions_state.extensions = discovery.extensions;
         errors.extend(discovery.errors);
         self.extensions_state.extension_errors = errors;
@@ -174,13 +188,15 @@ impl NativeApplication {
     /// What could not be read is **said out loud**: a theme that cannot be
     /// used is a theme the person asked for and did not get.
     pub(crate) fn refresh_extension_contributions(&mut self) {
-        self.extensions_state.extension_contrib = extension_contrib::Contributions::of(&self.extensions_state.extensions);
+        self.extensions_state.extension_contrib =
+            extension_contrib::Contributions::of(&self.extensions_state.extensions);
         // The languages the extensions bring are put into the registry of
         // the languages: that is where a file is recognized by its
         // extension.
         self.register_the_languages_of_the_extensions();
         self.extensions_state.theme_registry = theme::builtin::registry().extended(
-            self.extensions_state.extension_contrib
+            self.extensions_state
+                .extension_contrib
                 .themes
                 .iter()
                 .map(|theme| theme.theme.clone())
@@ -189,7 +205,11 @@ impl NativeApplication {
         // The theme in force is looked up again: the theme that is in force
         // may be one of the extension's, and the extension may be gone.
         let id = self.settings_state.settings_in_force.color_theme.clone();
-        self.theme = self.extensions_state.theme_registry.by_id_or_first(id.as_deref().unwrap_or("")).clone();
+        self.theme = self
+            .extensions_state
+            .theme_registry
+            .by_id_or_first(id.as_deref().unwrap_or(""))
+            .clone();
         for refusal in self.extensions_state.extension_contrib.refusals.clone() {
             self.note(&refusal);
         }
@@ -205,7 +225,8 @@ impl NativeApplication {
     /// What the editor knows comes first: an extension adds files, it does
     /// not take the files of the editor away.
     pub(crate) fn the_language_of(&self, path: &Path) -> Option<Language> {
-        Language::from_path(path).or_else(|| self.extensions_state.extension_contrib.language_of(path))
+        Language::from_path(path)
+            .or_else(|| self.extensions_state.extension_contrib.language_of(path))
     }
 
     /// The queries the extensions add to a language.
@@ -214,7 +235,10 @@ impl NativeApplication {
     /// brought, and the queries are named after the language as it is known.
     pub(crate) fn the_queries_of(&self, language: Option<&LanguageId>) -> Vec<String> {
         match language {
-            Some(language) => self.extensions_state.extension_contrib.queries_of(language.name()),
+            Some(language) => self
+                .extensions_state
+                .extension_contrib
+                .queries_of(language.name()),
             None => Vec::new(),
         }
     }
@@ -322,7 +346,8 @@ impl NativeApplication {
     /// is a view the person cannot get to.
     pub(crate) fn refresh_extension_views(&mut self) {
         let views = extension_host::views_of(&self.extensions_state.extensions);
-        self.extensions_state.extension_view_items
+        self.extensions_state
+            .extension_view_items
             .retain(|id, _| views.views.iter().any(|view| &view.id == id));
         self.extensions_state.extension_views = views.views;
         if let Some(refusal) = views.refusals.first() {
@@ -348,7 +373,8 @@ impl NativeApplication {
 
     /// The views the extensions added, as sections of the side bar.
     pub(crate) fn the_view_sections(&self) -> Vec<Section> {
-        self.extensions_state.extension_views
+        self.extensions_state
+            .extension_views
             .iter()
             .map(|view| Section::View {
                 id: view.id.clone(),
@@ -358,7 +384,11 @@ impl NativeApplication {
                 icon: view.icon.clone(),
                 // The picture the extension brings is drawn in the place of
                 // the glyph, when it brought one.
-                picture: self.extensions_state.extension_picture_ids.get(&view.id).map(|(id, _)| *id),
+                picture: self
+                    .extensions_state
+                    .extension_picture_ids
+                    .get(&view.id)
+                    .map(|(id, _)| *id),
             })
             .collect()
     }
@@ -377,7 +407,9 @@ impl NativeApplication {
         // The size of the picture on the GPU. It is bigger than the icon on
         // the screen, so that the screen may have a scale factor of its own.
         const SIZE: u32 = 64;
-        let wanted: Vec<(String, PathBuf)> = self.extensions_state.extension_views
+        let wanted: Vec<(String, PathBuf)> = self
+            .extensions_state
+            .extension_views
             .iter()
             .filter_map(|view| {
                 let picture = view.picture.clone()?;
@@ -385,7 +417,9 @@ impl NativeApplication {
             })
             .collect();
         // A view that is gone takes its picture with it.
-        let gone: Vec<String> = self.extensions_state.extension_picture_ids
+        let gone: Vec<String> = self
+            .extensions_state
+            .extension_picture_ids
             .keys()
             .filter(|id| !wanted.iter().any(|(one, _)| one == *id))
             .cloned()
@@ -404,7 +438,9 @@ impl NativeApplication {
             if !self.extensions_state.extension_pictures.contains_key(&id) {
                 match extension_icons::read_a_picture(&path, SIZE) {
                     Ok(picture) => {
-                        self.extensions_state.extension_pictures.insert(id.clone(), picture);
+                        self.extensions_state
+                            .extension_pictures
+                            .insert(id.clone(), picture);
                     }
                     Err(reason) => {
                         self.note(&format!("扩展的图标读不出来：{reason}"));
@@ -415,7 +451,9 @@ impl NativeApplication {
             let Some(picture) = self.extensions_state.extension_pictures.get(&id).cloned() else {
                 continue;
             };
-            let already = self.extensions_state.extension_picture_ids
+            let already = self
+                .extensions_state
+                .extension_picture_ids
                 .get(&id)
                 .map(|(_, color)| *color);
             if already == Some(wanted_color) {
@@ -427,7 +465,9 @@ impl NativeApplication {
             let rgba = picture.in_the_colour_of(wanted_color.0, wanted_color.1, wanted_color.2);
             match renderer.insert_image(picture.width, picture.height, &rgba) {
                 Ok(image) => {
-                    self.extensions_state.extension_picture_ids.insert(id, (image, wanted_color));
+                    self.extensions_state
+                        .extension_picture_ids
+                        .insert(id, (image, wanted_color));
                 }
                 Err(error) => {
                     self.note(&format!("扩展的图标上不了屏幕：{error:?}"));
@@ -441,7 +481,9 @@ impl NativeApplication {
     /// The switch is written at once: a switch that is only in the memory is
     /// a switch the next start forgets, and the person has no way to know.
     pub(crate) fn toggle_extension(&mut self, id: &str) {
-        let Some(installed) = self.extensions_state.extensions
+        let Some(installed) = self
+            .extensions_state
+            .extensions
             .iter_mut()
             .find(|installed| installed.manifest.id() == id)
         else {
@@ -454,10 +496,15 @@ impl NativeApplication {
             self.extensions_state.extension_store.enable(id);
         }
         installed.enabled = !installed.enabled;
-        let now = if installed.enabled { "启用了" } else { "停用了" };
+        let now = if installed.enabled {
+            "启用了"
+        } else {
+            "停用了"
+        };
         let name = installed.manifest.display_name.clone();
         if let Some(path) = self.extensions_state.extension_store_path.clone()
-            && let Err(said) = extensions::write_store(&path, &self.extensions_state.extension_store)
+            && let Err(said) =
+                extensions::write_store(&path, &self.extensions_state.extension_store)
         {
             self.status = Some(format!("{now} {name}，但没有记住：{said}"));
             return;
@@ -498,10 +545,10 @@ impl NativeApplication {
     /// have to take it apart by hand.
     pub(crate) fn open_the_install_extension_box(&mut self) {
         self.take_over_the_keyboard();
-        self.extensions_state.extension_box = Some(RenameBox::message("扩展的路径（文件夹或 zip 包）"));
+        self.extensions_state.extension_box =
+            Some(RenameBox::message("扩展的路径（文件夹或 zip 包）"));
         self.status = Some(
-            "写扩展的文件夹路径、zip 包的路径，或者市场里的扩展 id，回车确认，Esc 取消"
-                .to_owned(),
+            "写扩展的文件夹路径、zip 包的路径，或者市场里的扩展 id，回车确认，Esc 取消".to_owned(),
         );
     }
 
@@ -562,7 +609,10 @@ impl NativeApplication {
     /// network, and a window that waits for a download is a window that does
     /// not answer.
     pub(crate) fn install_the_extension_from_a_market(&mut self, id: &str) -> bool {
-        let markets = self.settings_state.user_settings.texts(EXTENSION_MARKETPLACES);
+        let markets = self
+            .settings_state
+            .user_settings
+            .texts(EXTENSION_MARKETPLACES);
         if markets.is_empty() {
             self.status = Some(format!(
                 "没有配市场：在设置的 {EXTENSION_MARKETPLACES} 里写一个市场地址"
@@ -573,7 +623,11 @@ impl NativeApplication {
             self.status = Some("找不到你的扩展目录，装不了扩展".to_owned());
             return false;
         };
-        let Some(store_path) = self.extensions_state.extension_store_path.clone().or_else(extensions::user_path)
+        let Some(store_path) = self
+            .extensions_state
+            .extension_store_path
+            .clone()
+            .or_else(extensions::user_path)
         else {
             self.status = Some("找不到扩展的开关文件，装不了扩展".to_owned());
             return false;
@@ -586,15 +640,13 @@ impl NativeApplication {
         std::thread::spawn(move || {
             let mut said = format!("市场里没有扩展 {id}");
             for market in &markets {
-                match extensions::install_from_registry(
-                    market,
-                    &id,
-                    &folder,
-                    &known,
-                    &store_path,
-                ) {
+                match extensions::install_from_registry(market, &id, &folder, &known, &store_path) {
                     Ok(installed) => {
-                        send_and_wake(&sender, Ok((market.clone(), installed.folder.display().to_string())), &wake);
+                        send_and_wake(
+                            &sender,
+                            Ok((market.clone(), installed.folder.display().to_string())),
+                            &wake,
+                        );
                         return;
                     }
                     Err(reason) => said = reason,
@@ -620,7 +672,11 @@ impl NativeApplication {
         };
         match installing.result.try_recv() {
             Ok(result) => {
-                let installing = self.extensions_state.installing_extension.take().expect("the install was checked");
+                let installing = self
+                    .extensions_state
+                    .installing_extension
+                    .take()
+                    .expect("the install was checked");
                 match result {
                     Ok((market, place)) => {
                         self.reload_the_extensions();
@@ -714,7 +770,11 @@ impl NativeApplication {
             self.status = Some("找不到你的扩展目录，装不了扩展".to_owned());
             return false;
         };
-        let Some(store_path) = self.extensions_state.extension_store_path.clone().or_else(extensions::user_path)
+        let Some(store_path) = self
+            .extensions_state
+            .extension_store_path
+            .clone()
+            .or_else(extensions::user_path)
         else {
             self.status = Some("找不到扩展的开关文件，装不了扩展".to_owned());
             return false;
@@ -727,15 +787,19 @@ impl NativeApplication {
         let (sender, result) = std::sync::mpsc::channel();
         let wake = self.background_wake();
         std::thread::spawn(move || {
-            let said = match extensions::install_from_registry(
-                &market, &id, &folder, &known, &store_path,
-            ) {
-                Ok(installed) => {
-                    send_and_wake(&sender, Ok((market.clone(), installed.folder.display().to_string())), &wake);
-                    return;
-                }
-                Err(reason) => reason,
-            };
+            let said =
+                match extensions::install_from_registry(&market, &id, &folder, &known, &store_path)
+                {
+                    Ok(installed) => {
+                        send_and_wake(
+                            &sender,
+                            Ok((market.clone(), installed.folder.display().to_string())),
+                            &wake,
+                        );
+                        return;
+                    }
+                    Err(reason) => reason,
+                };
             send_and_wake(&sender, Err(said), &wake);
         });
         self.extensions_state.installing_extension = Some(InstallingExtension {
@@ -767,12 +831,18 @@ impl NativeApplication {
             self.status = Some("找不到你的扩展目录，升不了扩展".to_owned());
             return false;
         };
-        let Some(store_path) = self.extensions_state.extension_store_path.clone().or_else(extensions::user_path)
+        let Some(store_path) = self
+            .extensions_state
+            .extension_store_path
+            .clone()
+            .or_else(extensions::user_path)
         else {
             self.status = Some("找不到扩展的开关文件，升不了扩展".to_owned());
             return false;
         };
-        let Some(installed) = self.extensions_state.extensions
+        let Some(installed) = self
+            .extensions_state
+            .extensions
             .iter()
             .find(|one| one.manifest.id() == id)
             .cloned()
@@ -795,7 +865,11 @@ impl NativeApplication {
                 &store_path,
             ) {
                 Ok(installed) => {
-                    send_and_wake(&sender, Ok((market.clone(), installed.folder.display().to_string())), &wake);
+                    send_and_wake(
+                        &sender,
+                        Ok((market.clone(), installed.folder.display().to_string())),
+                        &wake,
+                    );
                     return;
                 }
                 Err(reason) => reason,
@@ -832,12 +906,18 @@ impl NativeApplication {
             self.status = Some("找不到你的扩展目录，降不了扩展".to_owned());
             return false;
         };
-        let Some(store_path) = self.extensions_state.extension_store_path.clone().or_else(extensions::user_path)
+        let Some(store_path) = self
+            .extensions_state
+            .extension_store_path
+            .clone()
+            .or_else(extensions::user_path)
         else {
             self.status = Some("找不到扩展的开关文件，降不了扩展".to_owned());
             return false;
         };
-        let Some(installed) = self.extensions_state.extensions
+        let Some(installed) = self
+            .extensions_state
+            .extensions
             .iter()
             .find(|one| one.manifest.id() == id)
             .cloned()
@@ -868,7 +948,11 @@ impl NativeApplication {
                 &store_path,
             ) {
                 Ok(installed) => {
-                    send_and_wake(&sender, Ok((market.clone(), installed.folder.display().to_string())), &wake);
+                    send_and_wake(
+                        &sender,
+                        Ok((market.clone(), installed.folder.display().to_string())),
+                        &wake,
+                    );
                     return;
                 }
                 Err(reason) => reason,
@@ -900,7 +984,10 @@ impl NativeApplication {
     /// network, and a window that waits for an index is a window that does
     /// not answer.
     pub(crate) fn open_the_market_box(&mut self) -> bool {
-        let markets = self.settings_state.user_settings.texts(EXTENSION_MARKETPLACES);
+        let markets = self
+            .settings_state
+            .user_settings
+            .texts(EXTENSION_MARKETPLACES);
         if markets.is_empty() {
             self.status = Some(format!(
                 "没有配市场：在设置的 {EXTENSION_MARKETPLACES} 里写一个市场地址"
@@ -968,11 +1055,12 @@ impl NativeApplication {
                         // The version that is installed already, when there is
                         // one: it is what the version of the market is
                         // compared with.
-                        let installed = self.extensions_state.extensions
+                        let installed = self
+                            .extensions_state
+                            .extensions
                             .iter()
                             .find(|one| one.manifest.id() == entry.id);
-                        item.installed_version =
-                            installed.map(|one| one.manifest.version.clone());
+                        item.installed_version = installed.map(|one| one.manifest.version.clone());
                         item.state = match &item.installed_version {
                             None => MarketState::NotInstalled,
                             Some(version) => {
@@ -1029,7 +1117,8 @@ impl NativeApplication {
             return;
         }
         let folder = self.the_extension_folder();
-        let items = extension_host::removable_of(&self.extensions_state.extensions, folder.as_deref());
+        let items =
+            extension_host::removable_of(&self.extensions_state.extensions, folder.as_deref());
         self.take_over_the_keyboard();
         self.extensions_state.extension_pick_box = Some(ExtensionBox::new(items));
         self.status = Some("挑一个要卸的扩展，回车确认，Esc 取消".to_owned());
@@ -1037,7 +1126,9 @@ impl NativeApplication {
 
     /// Takes an extension away.
     pub(crate) fn remove_the_extension(&mut self, id: &str) {
-        let Some(index) = self.extensions_state.extensions
+        let Some(index) = self
+            .extensions_state
+            .extensions
             .iter()
             .position(|one| one.manifest.id() == id)
         else {
@@ -1190,7 +1281,10 @@ impl NativeApplication {
     }
 
     /// Gives a key to the box that asks which extension is taken away.
-    pub(crate) fn handle_uninstall_extension_box_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    pub(crate) fn handle_uninstall_extension_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+    ) -> bool {
         let Some(mut box_) = self.extensions_state.extension_pick_box.take() else {
             return false;
         };
@@ -1336,18 +1430,26 @@ impl NativeApplication {
     /// A view is filled by the extension itself: until it is loaded, the view
     /// has nothing in it.
     pub(crate) fn load_the_extension_of_the_view(&mut self, view_id: &str) {
-        let Some(view) = self.extensions_state.extension_views
+        let Some(view) = self
+            .extensions_state
+            .extension_views
             .iter()
             .find(|view| view.id == view_id)
             .cloned()
         else {
             return;
         };
-        let Some(extension) = extension_host::loaded_of(&self.extensions_state.extensions, &view.extension_id) else {
+        let Some(extension) =
+            extension_host::loaded_of(&self.extensions_state.extensions, &view.extension_id)
+        else {
             self.status = Some(format!("视图 {view_id} 没有程序，放不出东西来"));
             return;
         };
-        let Some(session) = self.extensions_state.extension_hosts.get_mut(&view.extension_id) else {
+        let Some(session) = self
+            .extensions_state
+            .extension_hosts
+            .get_mut(&view.extension_id)
+        else {
             self.status = Some(format!("视图 {view_id} 没有宿主，放不出东西来"));
             return;
         };
@@ -1370,7 +1472,9 @@ impl NativeApplication {
         let Some(items) = items.filter(|items| !items.is_empty()) else {
             // The view says **whose** view it is: a view of an extension that
             // has not filled it yet is not a broken panel.
-            let owner = self.extensions_state.extension_views
+            let owner = self
+                .extensions_state
+                .extension_views
                 .iter()
                 .find(|one| one.id == id)
                 .map(|one| one.extension.clone())
@@ -1425,7 +1529,9 @@ impl NativeApplication {
         id: &str,
         arguments: serde_json::Value,
     ) -> bool {
-        let Some(command) = self.extensions_state.extension_commands
+        let Some(command) = self
+            .extensions_state
+            .extension_commands
             .iter()
             .find(|command| command.id == id)
             .cloned()
@@ -1439,20 +1545,37 @@ impl NativeApplication {
             ));
             return true;
         }
-        let Some(session) = self.extensions_state.extension_hosts.get_mut(&command.extension_id) else {
-            let reason = self.extensions_state.extension_host_problem
+        let Some(session) = self
+            .extensions_state
+            .extension_hosts
+            .get_mut(&command.extension_id)
+        else {
+            let reason = self
+                .extensions_state
+                .extension_host_problem
                 .clone()
                 .unwrap_or_else(|| "没有指定扩展宿主".to_owned());
-            self.status = Some(format!("扩展宿主没有起来，命令 {} 跑不了：{reason}", command.id));
+            self.status = Some(format!(
+                "扩展宿主没有起来，命令 {} 跑不了：{reason}",
+                command.id
+            ));
             return true;
         };
-        let Some(extension) = extension_host::loaded_of(&self.extensions_state.extensions, &command.extension_id) else {
-            self.status = Some(format!("扩展 {} 不见了，命令 {} 跑不了", command.extension, command.id));
+        let Some(extension) =
+            extension_host::loaded_of(&self.extensions_state.extensions, &command.extension_id)
+        else {
+            self.status = Some(format!(
+                "扩展 {} 不见了，命令 {} 跑不了",
+                command.extension, command.id
+            ));
             return true;
         };
         match session.run_command(&command.id, &extension, arguments) {
             Ok(()) => {
-                self.status = Some(format!("扩展 {} 正在跑 {}", command.extension, command.title));
+                self.status = Some(format!(
+                    "扩展 {} 正在跑 {}",
+                    command.extension, command.title
+                ));
             }
             Err(said) => {
                 self.status = Some(said);
@@ -1472,7 +1595,12 @@ impl NativeApplication {
         // extension**, so the editor has to hear from all of them — and it
         // has to know which one each word came from: the permission of an
         // extension is what the editor holds it to.
-        let names: Vec<String> = self.extensions_state.extension_hosts.keys().cloned().collect();
+        let names: Vec<String> = self
+            .extensions_state
+            .extension_hosts
+            .keys()
+            .cloned()
+            .collect();
         let mut changed = false;
         for name in names {
             let events = match self.extensions_state.extension_hosts.get_mut(&name) {
@@ -1536,11 +1664,7 @@ impl NativeApplication {
                         self.status = Some("扩展宿主退出了".to_owned());
                         self.note("扩展宿主退出了");
                     }
-                    extension_host::HostEvent::Asked {
-                        id,
-                        method,
-                        params,
-                    } => {
+                    extension_host::HostEvent::Asked { id, method, params } => {
                         self.answer_the_host(&name, id, &method, &params);
                     }
                 }
@@ -1676,9 +1800,7 @@ impl NativeApplication {
             .trim()
             .to_owned();
         if url.is_empty() {
-            return TheAnswer::Ready(Err(
-                "要访问网络，得说清去哪里：url 不是地址".to_owned(),
-            ));
+            return TheAnswer::Ready(Err("要访问网络，得说清去哪里：url 不是地址".to_owned()));
         }
         let body = params
             .get("body")
@@ -1688,19 +1810,22 @@ impl NativeApplication {
         let wake = self.background_wake();
         let extension = extension.to_owned();
         std::thread::spawn(move || {
-            let answer =
-                match mobius_extensions::net::fetch(&method, &url, body.as_deref()) {
-                    Ok(answer) => Ok(serde_json::json!({
-                        "status": answer.status,
-                        "body": answer.body,
-                    })),
-                    Err(reason) => Err(reason),
-                };
-            send_and_wake(&sender, extension_net::Answered {
-                extension,
-                id,
-                answer,
-            }, &wake);
+            let answer = match mobius_extensions::net::fetch(&method, &url, body.as_deref()) {
+                Ok(answer) => Ok(serde_json::json!({
+                    "status": answer.status,
+                    "body": answer.body,
+                })),
+                Err(reason) => Err(reason),
+            };
+            send_and_wake(
+                &sender,
+                extension_net::Answered {
+                    extension,
+                    id,
+                    answer,
+                },
+                &wake,
+            );
         });
         TheAnswer::Later
     }
@@ -1718,7 +1843,11 @@ impl NativeApplication {
     ) -> Vec<extension_net::Answered> {
         let answered = self.extensions_state.extension_net.drain();
         for one in &answered {
-            let Some(session) = self.extensions_state.extension_hosts.get_mut(&one.extension) else {
+            let Some(session) = self
+                .extensions_state
+                .extension_hosts
+                .get_mut(&one.extension)
+            else {
                 continue;
             };
             let said = match &one.answer {
@@ -1738,7 +1867,8 @@ impl NativeApplication {
     /// an extension only the permissions it really has, and a permission the
     /// editor does not have is said out loud when the manifest is read.
     pub(crate) fn extension_asks_for(&self, extension: &str, permission: &str) -> bool {
-        self.extensions_state.extensions
+        self.extensions_state
+            .extensions
             .iter()
             .find(|installed| installed.manifest.id() == extension)
             .is_some_and(|installed| {
@@ -1762,12 +1892,19 @@ impl NativeApplication {
         params: &serde_json::Value,
     ) -> Result<(), String> {
         let view = extension_host::view_id_from(params)?;
-        if !self.extensions_state.extension_views.iter().any(|one| one.id == view) {
+        if !self
+            .extensions_state
+            .extension_views
+            .iter()
+            .any(|one| one.id == view)
+        {
             return Err(format!("没有这个视图：{view}"));
         }
         let items = extension_host::view_items_from(params)?;
         let count = items.len();
-        self.extensions_state.extension_view_items.insert(view.clone(), items);
+        self.extensions_state
+            .extension_view_items
+            .insert(view.clone(), items);
         self.status = Some(format!("视图 {view} 放了 {count} 行"));
         Ok(())
     }

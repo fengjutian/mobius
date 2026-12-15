@@ -11,7 +11,8 @@ pub(crate) mod lsp {
     use mobius_lsp::{
         ServerConfig, positions,
         protocol::{
-            Diagnostic, DiagnosticSeverity, DocumentHighlight, Position, Range, TextChange, TextEdit,
+            Diagnostic, DiagnosticSeverity, DocumentHighlight, Position, Range, TextChange,
+            TextEdit,
         },
     };
     use mobius_syntax::{LanguageId, SymbolKind, registry};
@@ -44,8 +45,11 @@ pub(crate) mod lsp {
 
     impl InlayHints {
         pub(crate) fn poll(
-            &mut self, server: Option<&mobius_lsp::Client>, uri: Option<&str>,
-            buffer: &Buffer, view: &mut crate::editor_view::EditorView,
+            &mut self,
+            server: Option<&mobius_lsp::Client>,
+            uri: Option<&str>,
+            buffer: &Buffer,
+            view: &mut crate::editor_view::EditorView,
         ) -> bool {
             let supported = server.filter(|server| {
                 server.is_running() && server.is_ready() && server.supports_inlay_hints()
@@ -56,13 +60,16 @@ pub(crate) mod lsp {
                 return view.set_inline_hints(buffer.version(), Vec::new());
             };
             let current = HintRequest {
-                uri: uri.to_owned(), version: buffer.version(), first_line: view.view.first_line / 64 * 64,
+                uri: uri.to_owned(),
+                version: buffer.version(),
+                first_line: view.view.first_line / 64 * 64,
             };
             let mut changed = false;
             if let Some(pending) = &self.pending {
                 match pending.try_recv() {
                     Ok(Ok(value)) if self.last_request.as_ref() == Some(&current) => {
-                        changed = view.set_inline_hints(current.version, parse_inlay_hints(buffer, &value));
+                        changed = view
+                            .set_inline_hints(current.version, parse_inlay_hints(buffer, &value));
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => return false,
                     _ => {}
@@ -73,7 +80,10 @@ pub(crate) mod lsp {
                 let start = buffer.line_range(current.first_line).start.0;
                 let last_line = (current.first_line + 256).min(buffer.line_count() - 1);
                 let end = buffer.line_range(last_line).end.0;
-                let range = Range { start: positions::position_at(buffer, start), end: positions::position_at(buffer, end) };
+                let range = Range {
+                    start: positions::position_at(buffer, start),
+                    end: positions::position_at(buffer, end),
+                };
                 self.pending = server.request_inlay_hints(uri, range).ok();
                 self.last_request = Some(current);
             }
@@ -81,23 +91,51 @@ pub(crate) mod lsp {
         }
     }
 
-    fn parse_inlay_hints(buffer: &Buffer, answer: &serde_json::Value) -> Vec<mobius_ui::InlineHint> {
-        let Some(items) = answer.as_array() else { return Vec::new() };
+    fn parse_inlay_hints(
+        buffer: &Buffer,
+        answer: &serde_json::Value,
+    ) -> Vec<mobius_ui::InlineHint> {
+        let Some(items) = answer.as_array() else {
+            return Vec::new();
+        };
         let mut hints = Vec::new();
         for item in items.iter().take(4096) {
-            let Some(position) = item.get("position").and_then(|value| serde_json::from_value::<Position>(value.clone()).ok()) else { continue };
-            if position.line as usize >= buffer.line_count() { continue; }
-            let Some(offset) = positions::offset_at(buffer, position) else { continue };
-            let Some(label) = item.get("label") else { continue };
+            let Some(position) = item
+                .get("position")
+                .and_then(|value| serde_json::from_value::<Position>(value.clone()).ok())
+            else {
+                continue;
+            };
+            if position.line as usize >= buffer.line_count() {
+                continue;
+            }
+            let Some(offset) = positions::offset_at(buffer, position) else {
+                continue;
+            };
+            let Some(label) = item.get("label") else {
+                continue;
+            };
             let mut text: String = if let Some(label) = label.as_str() {
                 label.chars().take(160).collect()
             } else if let Some(parts) = label.as_array() {
-                parts.iter().filter_map(|part| part.get("value").and_then(|value| value.as_str()))
-                    .flat_map(str::chars).take(160).collect()
-            } else { continue };
-            if text.trim().is_empty() || text.contains(['\n', '\r']) { continue; }
-            if item["paddingLeft"].as_bool() == Some(true) { text.insert(0, ' '); }
-            if item["paddingRight"].as_bool() == Some(true) { text.push(' '); }
+                parts
+                    .iter()
+                    .filter_map(|part| part.get("value").and_then(|value| value.as_str()))
+                    .flat_map(str::chars)
+                    .take(160)
+                    .collect()
+            } else {
+                continue;
+            };
+            if text.trim().is_empty() || text.contains(['\n', '\r']) {
+                continue;
+            }
+            if item["paddingLeft"].as_bool() == Some(true) {
+                text.insert(0, ' ');
+            }
+            if item["paddingRight"].as_bool() == Some(true) {
+                text.push(' ');
+            }
             hints.push(mobius_ui::InlineHint { offset, text });
         }
         hints.sort_by_key(|hint| hint.offset);
@@ -239,16 +277,22 @@ pub(crate) mod lsp {
             .collect()
     }
 
-    pub fn annotations_for(buffer: &Buffer, diagnostics: &[Diagnostic]) -> Vec<DiagnosticAnnotation> {
-        diagnostics.iter().filter_map(|diagnostic| {
-            let start = positions::offset_at(buffer, diagnostic.range.start)?;
-            let end = positions::offset_at(buffer, diagnostic.range.end)?;
-            Some(DiagnosticAnnotation {
-                range: start..end,
-                severity: severity_of(diagnostic.severity),
-                message: diagnostic.message.clone(),
+    pub fn annotations_for(
+        buffer: &Buffer,
+        diagnostics: &[Diagnostic],
+    ) -> Vec<DiagnosticAnnotation> {
+        diagnostics
+            .iter()
+            .filter_map(|diagnostic| {
+                let start = positions::offset_at(buffer, diagnostic.range.start)?;
+                let end = positions::offset_at(buffer, diagnostic.range.end)?;
+                Some(DiagnosticAnnotation {
+                    range: start..end,
+                    severity: severity_of(diagnostic.severity),
+                    message: diagnostic.message.clone(),
+                })
             })
-        }).collect()
+            .collect()
     }
 
     /// The places the server lit up, as ranges of the buffer.
@@ -256,7 +300,10 @@ pub(crate) mod lsp {
     /// The places the server gives are in its own units, so they are worked out
     /// against the text that is there now. A place that is not in the document
     /// is left out: the answer is about another text.
-    pub fn highlights_for(buffer: &Buffer, highlights: &[DocumentHighlight]) -> Vec<TextRange<usize>> {
+    pub fn highlights_for(
+        buffer: &Buffer,
+        highlights: &[DocumentHighlight],
+    ) -> Vec<TextRange<usize>> {
         highlights
             .iter()
             .filter_map(|highlight| {
@@ -513,7 +560,10 @@ pub(crate) mod lsp {
         fn a_diagnostic_becomes_an_inline_annotation() {
             let buffer = Buffer::new("let value = missing;\n");
             let diagnostic = Diagnostic {
-                range: Range { start: Position::new(0, 12), end: Position::new(0, 19) },
+                range: Range {
+                    start: Position::new(0, 12),
+                    end: Position::new(0, 19),
+                },
                 severity: Some(DiagnosticSeverity::Error),
                 message: "cannot find value".to_owned(),
                 source: Some("test".to_owned()),
@@ -625,7 +675,9 @@ pub(crate) mod code_lens {
             let mut changed = false;
             if let Some(server) = server {
                 for answer in server.drain_code_lenses() {
-                    let Some(asked) = self.asked.clone() else { continue };
+                    let Some(asked) = self.asked.clone() else {
+                        continue;
+                    };
                     // The answer is about a file that is not the one on screen.
                     if Some(asked.uri.as_str()) != uri {
                         continue;
@@ -637,7 +689,10 @@ pub(crate) mod code_lens {
                                     .iter()
                                     .filter_map(|lens| {
                                         let command = lens.command.as_ref()?;
-                                        Some((lens.range.start.line as usize, command.title.clone()))
+                                        Some((
+                                            lens.range.start.line as usize,
+                                            command.title.clone(),
+                                        ))
                                     })
                                     .collect(),
                             );
@@ -659,7 +714,10 @@ pub(crate) mod code_lens {
                 self.asked = None;
                 return view.set_code_lenses(buffer.version(), Vec::new()) || changed;
             };
-            let current = Request { uri: uri.to_owned(), version: buffer.version() };
+            let current = Request {
+                uri: uri.to_owned(),
+                version: buffer.version(),
+            };
             if self.asked.as_ref() != Some(&current) {
                 match server.request_code_lens(uri) {
                     Ok(_) => self.asked = Some(current),
@@ -792,7 +850,11 @@ pub(crate) mod signature_help {
 
     impl SignatureHelp {
         pub(crate) fn new() -> Self {
-            Self { place: None, pending: false, text: None }
+            Self {
+                place: None,
+                pending: false,
+                text: None,
+            }
         }
 
         /// The text of the tip, if there is one.
@@ -824,7 +886,11 @@ pub(crate) mod signature_help {
             let position = mobius_lsp::positions::position_at(buffer, caret);
             match server.request_signature_help(uri, position) {
                 Ok(_) => {
-                    self.place = Some(Place { uri: uri.to_owned(), position, version: buffer.version() });
+                    self.place = Some(Place {
+                        uri: uri.to_owned(),
+                        position,
+                        version: buffer.version(),
+                    });
                     self.pending = true;
                 }
                 Err(error) => {
@@ -850,7 +916,9 @@ pub(crate) mod signature_help {
             let mut changed = false;
             if let Some(server) = server {
                 for answer in server.drain_signature_helps() {
-                    let Some(place) = self.place.clone() else { continue };
+                    let Some(place) = self.place.clone() else {
+                        continue;
+                    };
                     // The answer is about another file, or about another place in
                     // this one: the person kept typing.
                     if Some(place.uri.as_str()) != uri || place.version != buffer.version() {
@@ -879,8 +947,10 @@ pub(crate) mod signature_help {
                                 help.active_signature.map(|index| index as usize),
                             )
                             .map(|signature| {
-                                let parameter =
-                                    parameter_of(signature, help.active_parameter.map(|index| index as usize));
+                                let parameter = parameter_of(
+                                    signature,
+                                    help.active_parameter.map(|index| index as usize),
+                                );
                                 tip(signature, parameter)
                             });
                             self.pending = false;
@@ -925,8 +995,14 @@ pub(crate) mod signature_help {
             Signature {
                 label: "fn add(a: i32, b: i32) -> i32".to_owned(),
                 parameters: vec![
-                    Parameter { label: "a: i32".to_owned(), documentation: None },
-                    Parameter { label: "b: i32".to_owned(), documentation: Some("the second one".to_owned()) },
+                    Parameter {
+                        label: "a: i32".to_owned(),
+                        documentation: None,
+                    },
+                    Parameter {
+                        label: "b: i32".to_owned(),
+                        documentation: Some("the second one".to_owned()),
+                    },
                 ],
                 documentation: Some("adds two numbers".to_owned()),
             }
@@ -934,12 +1010,27 @@ pub(crate) mod signature_help {
 
         #[test]
         fn the_signature_the_server_points_at_is_the_one_that_is_shown() {
-            let signatures = vec![signature(), Signature { label: "other".to_owned(), ..signature() }];
-            assert_eq!(choose(&signatures, Some(1)).map(|one| one.label.as_str()), Some("other"));
-            assert_eq!(choose(&signatures, None).map(|one| one.label.as_str()), Some(signatures[0].label.as_str()));
+            let signatures = vec![
+                signature(),
+                Signature {
+                    label: "other".to_owned(),
+                    ..signature()
+                },
+            ];
+            assert_eq!(
+                choose(&signatures, Some(1)).map(|one| one.label.as_str()),
+                Some("other")
+            );
+            assert_eq!(
+                choose(&signatures, None).map(|one| one.label.as_str()),
+                Some(signatures[0].label.as_str())
+            );
             // A server that points at a signature that is not there falls back to
             // the first one.
-            assert_eq!(choose(&signatures, Some(9)).map(|one| one.label.as_str()), Some(signatures[0].label.as_str()));
+            assert_eq!(
+                choose(&signatures, Some(9)).map(|one| one.label.as_str()),
+                Some(signatures[0].label.as_str())
+            );
         }
 
         #[test]
@@ -957,7 +1048,10 @@ pub(crate) mod signature_help {
         fn the_tip_says_the_signature_and_the_parameter() {
             let signature = signature();
             let text = tip(&signature, parameter_of(&signature, Some(1)));
-            assert_eq!(text, "fn add(a: i32, b: i32) -> i32\nb: i32\nthe second one");
+            assert_eq!(
+                text,
+                "fn add(a: i32, b: i32) -> i32\nb: i32\nthe second one"
+            );
         }
 
         #[test]
@@ -1014,7 +1108,9 @@ pub(crate) mod semantic_tokens {
     pub fn kind_of(token_type: &str) -> Option<HighlightKind> {
         Some(match token_type {
             "namespace" | "module" => HighlightKind::Module,
-            "type" | "class" | "enum" | "interface" | "struct" | "typeParameter" => HighlightKind::Type,
+            "type" | "class" | "enum" | "interface" | "struct" | "typeParameter" => {
+                HighlightKind::Type
+            }
             "parameter" | "variable" | "self" | "symbol" => HighlightKind::Variable,
             "property" => HighlightKind::Property,
             "enumMember" => HighlightKind::Constant,
@@ -1077,7 +1173,8 @@ pub(crate) mod semantic_tokens {
         let mut line = 0u32;
         let mut character = 0u32;
         for group in data.chunks_exact(5) {
-            let (delta_line, delta_start, length, token_type) = (group[0], group[1], group[2], group[3]);
+            let (delta_line, delta_start, length, token_type) =
+                (group[0], group[1], group[2], group[3]);
             line += delta_line;
             // The place of a token is relative to the token before it: to the
             // start of the line when the token is on another line, and to the end
@@ -1097,7 +1194,10 @@ pub(crate) mod semantic_tokens {
                 break;
             }
             let start = positions::offset_at(buffer, Position::new(line, character));
-            let end = positions::offset_at(buffer, Position::new(line, character.saturating_add(length)));
+            let end = positions::offset_at(
+                buffer,
+                Position::new(line, character.saturating_add(length)),
+            );
             let (Some(start), Some(end)) = (start, end) else {
                 continue;
             };
@@ -1150,7 +1250,9 @@ pub(crate) mod semantic_tokens {
             let mut changed = false;
             if let Some(server) = server {
                 for answer in server.drain_semantic_tokens() {
-                    let Some(asked) = self.asked.clone() else { continue };
+                    let Some(asked) = self.asked.clone() else {
+                        continue;
+                    };
                     // The answer is about a file that is not the one on screen.
                     if Some(asked.uri.as_str()) != uri {
                         continue;
@@ -1184,7 +1286,10 @@ pub(crate) mod semantic_tokens {
                 self.asked = None;
                 return view.set_semantic_tokens(buffer.version(), Vec::new()) || changed;
             };
-            let current = Request { uri: uri.to_owned(), version: buffer.version() };
+            let current = Request {
+                uri: uri.to_owned(),
+                version: buffer.version(),
+            };
             if self.asked.as_ref() != Some(&current) {
                 match server.request_semantic_tokens(uri) {
                     Ok(_) => self.asked = Some(current),

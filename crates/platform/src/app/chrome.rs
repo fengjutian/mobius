@@ -659,7 +659,11 @@ impl NativeApplication {
                         if panel.size.width < 245.0 { 72.0 } else { 54.0 },
                         10.0,
                     ),
-                    (command("command.workspace.openFolder", "workspace.openFolder"), 26.0, 10.0),
+                    (
+                        command("command.workspace.openFolder", "workspace.openFolder"),
+                        26.0,
+                        10.0,
+                    ),
                     (command("command.git.clone", "git.clone"), 26.0, 0.0),
                 ],
             ),
@@ -804,12 +808,27 @@ impl NativeApplication {
         if rows.is_empty() {
             let mut run = sidebar::Row::text(translator.t("panel.activity.debug"), "");
             run.action = SideBarAction::RunCommand("debug.start".to_owned());
-            return sidebar::empty_state_rows(panel, [
-                (sidebar::Row::text(translator.t("panel.sidebar.debug_run"), ""), 24.0, 10.0),
-                (sidebar::Row::text(translator.t("panel.sidebar.debug_intro"), ""), 38.0, 8.0),
-                (run, 26.0, 12.0),
-                (sidebar::Row::text(translator.t("panel.sidebar.debug_setup"), ""), 72.0, 0.0),
-            ]);
+            return sidebar::empty_state_rows(
+                panel,
+                [
+                    (
+                        sidebar::Row::text(translator.t("panel.sidebar.debug_run"), ""),
+                        24.0,
+                        10.0,
+                    ),
+                    (
+                        sidebar::Row::text(translator.t("panel.sidebar.debug_intro"), ""),
+                        38.0,
+                        8.0,
+                    ),
+                    (run, 26.0, 12.0),
+                    (
+                        sidebar::Row::text(translator.t("panel.sidebar.debug_setup"), ""),
+                        72.0,
+                        0.0,
+                    ),
+                ],
+            );
         }
         if self.debug_state.debug.is_none() {
             // A breakpoint belongs to the person and not to the session that is
@@ -849,9 +868,7 @@ impl NativeApplication {
             {
                 detail.push("有条件".to_owned());
             }
-            if let Some(hit_condition) =
-                self.debug_state.breakpoints.hit_condition_of(&uri, line)
-            {
+            if let Some(hit_condition) = self.debug_state.breakpoints.hit_condition_of(&uri, line) {
                 detail.push(format!("第 {hit_condition} 次才停"));
             }
             // A breakpoint with a message is a log point: the

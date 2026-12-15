@@ -19,17 +19,31 @@ impl NativeApplication {
             self.layout_state.sidebar_width = value["sidebarWidth"]
                 .as_f64()
                 .unwrap_or(layout::SIDEBAR_WIDTH as f64)
-                .clamp(layout::SIDEBAR_MIN_WIDTH as f64, layout::SIDEBAR_MAX_WIDTH as f64) as f32;
-            self.layout_state.agent_width = value["agentWidth"].as_f64().map(|width| width.clamp(140.0, 2000.0) as f32);
-            self.layout_state.split_ratios = value["splits"].as_array().into_iter().flatten().take(32)
-                .map(|ratio| ratio.as_f64().map(|ratio| ratio.clamp(0.15, 0.85) as f32)).collect();
+                .clamp(
+                    layout::SIDEBAR_MIN_WIDTH as f64,
+                    layout::SIDEBAR_MAX_WIDTH as f64,
+                ) as f32;
+            self.layout_state.agent_width = value["agentWidth"]
+                .as_f64()
+                .map(|width| width.clamp(140.0, 2000.0) as f32);
+            self.layout_state.split_ratios = value["splits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(32)
+                .map(|ratio| ratio.as_f64().map(|ratio| ratio.clamp(0.15, 0.85) as f32))
+                .collect();
             self.pinned_paths = serde_json::from_value(value["pinned"].clone()).unwrap_or_default();
             if value["sidebarOpen"].as_bool() == Some(false) {
                 self.layout_state.sidebar.hide();
             }
             self.agent_state.agent_panel_open = value["agentOpen"].as_bool().unwrap_or(false);
             for tab in self.tabs_state.tabs.tabs() {
-                if tab.path.as_ref().is_some_and(|path| self.pinned_paths.contains(path)) {
+                if tab
+                    .path
+                    .as_ref()
+                    .is_some_and(|path| self.pinned_paths.contains(path))
+                {
                     self.tabs_state.pinned_tabs.insert(tab.id);
                 }
             }
@@ -121,7 +135,10 @@ impl NativeApplication {
         }
         let had_symbols = pane.crumbs.iter().any(|crumb| crumb.line.is_some());
         self.refresh_crumbs_of(index);
-        let has_symbols = self.panes[index].crumbs.iter().any(|crumb| crumb.line.is_some());
+        let has_symbols = self.panes[index]
+            .crumbs
+            .iter()
+            .any(|crumb| crumb.line.is_some());
         had_symbols || has_symbols
     }
 
@@ -159,7 +176,9 @@ impl NativeApplication {
         if section == Section::Builtin(Activity::Search) && self.layout_state.sidebar.is_open() {
             self.open_search_panel(false);
         }
-        if section == Section::Builtin(Activity::SourceControl) && self.layout_state.sidebar.is_open() {
+        if section == Section::Builtin(Activity::SourceControl)
+            && self.layout_state.sidebar.is_open()
+        {
             self.refresh_source_control_sidebar();
         }
         if let Section::View { id, .. } = section {
@@ -184,7 +203,8 @@ impl NativeApplication {
             return;
         }
         let pane = &mut self.panes[drag.tab];
-        let visible = ((place.body.size.height / pane.view.zoom().line_height()).floor() as usize).max(1);
+        let visible =
+            ((place.body.size.height / pane.view.zoom().line_height()).floor() as usize).max(1);
         let map = pane.view.minimap(pane.editor.buffer());
         let delta = ((y - drag.start_y) / map.geometry(strip).line_height).round() as isize;
         let last = map.len().saturating_sub(visible);
@@ -243,29 +263,41 @@ impl NativeApplication {
         if self.drag_a_column_box(self.window_size(scale_factor)) {
             return;
         }
-        if self.layout_state.minimap_drag.is_some() && let Some(cursor) = self.cursor {
+        if self.layout_state.minimap_drag.is_some()
+            && let Some(cursor) = self.cursor
+        {
             let layout = self.window_layout(self.window_size(scale_factor));
             self.drag_minimap(cursor.y, &layout);
             return;
         }
-        if let Some(edge) = self.layout_state.resizing_panel && let Some(cursor) = self.cursor {
+        if let Some(edge) = self.layout_state.resizing_panel
+            && let Some(cursor) = self.cursor
+        {
             let size = self.window_size(scale_factor);
             let layout_now = self.window_layout(size);
             match edge {
                 PanelEdge::Split(index, axis) => {
                     if let Some((area, _)) = layout_now.split_bounds.get(index) {
                         let ratio = mobius_ui::split_pane::SplitAxis::from(axis).drag_fraction(
-                            [area.origin.x, area.origin.y, area.size.width, area.size.height],
+                            [
+                                area.origin.x,
+                                area.origin.y,
+                                area.size.width,
+                                area.size.height,
+                            ],
                             [cursor.x, cursor.y],
                             0.15..=0.85,
                         );
-                        self.layout_state.split_ratios.resize(self.layout_state.split_ratios.len().max(index + 1), None);
+                        self.layout_state
+                            .split_ratios
+                            .resize(self.layout_state.split_ratios.len().max(index + 1), None);
                         self.layout_state.split_ratios[index] = Some(ratio);
                     }
                 }
                 PanelEdge::Agent => {
                     let maximum = (size.width * 0.45).max(140.0);
-                    self.layout_state.agent_width = Some((size.width - cursor.x).clamp(140.0, maximum));
+                    self.layout_state.agent_width =
+                        Some((size.width - cursor.x).clamp(140.0, maximum));
                 }
                 PanelEdge::Sidebar => {
                     let activity_width = layout_now.activity_bar.size.width;
@@ -274,7 +306,8 @@ impl NativeApplication {
                         size.width,
                         activity_width,
                         layout_now.agent_panel.size.width,
-                    ).max(layout::SIDEBAR_MIN_WIDTH);
+                    )
+                    .max(layout::SIDEBAR_MIN_WIDTH);
                 }
                 PanelEdge::Bottom => {
                     let maximum = (size.height - layout::STATUS_BAR_HEIGHT - 80.0).max(100.0);
@@ -373,7 +406,9 @@ impl NativeApplication {
     /// Gives the keyboard to the activity bar.
     pub(crate) fn focus_the_activity_bar(&mut self) {
         self.layout_state.activity_focus = true;
-        self.layout_state.sidebar.show(Section::Builtin(Activity::Files));
+        self.layout_state
+            .sidebar
+            .show(Section::Builtin(Activity::Files));
         self.status = Some("活动栏：↑↓ 换分区，Enter 选中，Esc 回到正文".to_owned());
     }
 
@@ -383,7 +418,9 @@ impl NativeApplication {
     /// 先得开着，而且得是文件那一栏——人按这个键是为了在文件之间走。
     pub(crate) fn focus_the_sidebar(&mut self) {
         self.layout_state.activity_focus = false;
-        self.layout_state.sidebar.show(Section::Builtin(Activity::Files));
+        self.layout_state
+            .sidebar
+            .show(Section::Builtin(Activity::Files));
         self.explorer_state.explorer_focus = true;
         self.status = Some("侧栏：↑↓ 走文件，Enter 打开，Esc 回到正文".to_owned());
     }
@@ -393,7 +430,9 @@ impl NativeApplication {
             return None;
         }
         self.layout_state.bottom_tab.or_else(|| {
-            if self.debug_state.console.is_some() || (self.debug_state.debug.is_some() && !self.tasks_state.task_panel) {
+            if self.debug_state.console.is_some()
+                || (self.debug_state.debug.is_some() && !self.tasks_state.task_panel)
+            {
                 Some(BottomTab::DebugConsole)
             } else if !self.tasks_state.terminals.is_empty() {
                 Some(BottomTab::Terminal)
@@ -406,11 +445,24 @@ impl NativeApplication {
     }
 
     pub(crate) fn save_bottom_panel(&mut self) {
-        let (Some(session), Some(tab)) = (&self.session_state.session_path, self.layout_state.bottom_tab) else { return; };
-        let preferences = bottom_panel::Preferences { tab, hidden: self.layout_state.bottom_hidden, height: self.layout_state.bottom_height };
+        let (Some(session), Some(tab)) = (
+            &self.session_state.session_path,
+            self.layout_state.bottom_tab,
+        ) else {
+            return;
+        };
+        let preferences = bottom_panel::Preferences {
+            tab,
+            hidden: self.layout_state.bottom_hidden,
+            height: self.layout_state.bottom_height,
+        };
         if let Some(parent) = session.parent()
-            && let Err(error) = std::fs::create_dir_all(parent)
-                .and_then(|()| std::fs::write(session.with_file_name("bottom-panel.json"), preferences.to_json()))
+            && let Err(error) = std::fs::create_dir_all(parent).and_then(|()| {
+                std::fs::write(
+                    session.with_file_name("bottom-panel.json"),
+                    preferences.to_json(),
+                )
+            })
         {
             self.note(&format!("无法保存底部面板布局：{error}"));
         }
@@ -421,8 +473,10 @@ impl NativeApplication {
         self.layout_state.bottom_hidden = false;
         self.agent_state.agent_input_focused = false;
         self.layout_state.activity_focus = false;
-        self.tasks_state.terminal_has_focus = tab == BottomTab::Terminal && !self.tasks_state.terminals.is_empty();
-        self.layout_state.console_has_focus = tab == BottomTab::DebugConsole && self.debug_state.console.is_some();
+        self.tasks_state.terminal_has_focus =
+            tab == BottomTab::Terminal && !self.tasks_state.terminals.is_empty();
+        self.layout_state.console_has_focus =
+            tab == BottomTab::DebugConsole && self.debug_state.console.is_some();
         self.save_bottom_panel();
     }
 
@@ -473,7 +527,14 @@ impl NativeApplication {
                 .and_then(|tab| self.tabs_state.tabs.tabs().get(tab))
                 .map(|tab| tab.kind)
                 .unwrap_or(TabKind::File);
-            let image = tab.and_then(|place| self.panes.get(place)).and_then(|pane| self.tabs_state.images.get(&pane.tab)).and_then(|image| image.texture.map(|texture| (texture, image.width, image.height)));
+            let image = tab
+                .and_then(|place| self.panes.get(place))
+                .and_then(|pane| self.tabs_state.images.get(&pane.tab))
+                .and_then(|image| {
+                    image
+                        .texture
+                        .map(|texture| (texture, image.width, image.height))
+                });
             columns.push(ColumnData {
                 tab,
                 tabs,
@@ -492,9 +553,16 @@ impl NativeApplication {
     /// drawn in one place and clicked in another is a tab that cannot be
     /// clicked.
     pub(crate) fn window_layout(&self, size: Size) -> WindowLayout {
-        let natural_height = if self.layout_state.zen_mode { 0.0 } else { self.bottom_panel_height() };
+        let natural_height = if self.layout_state.zen_mode {
+            0.0
+        } else {
+            self.bottom_panel_height()
+        };
         let bottom = if natural_height > 0.0 {
-            self.layout_state.bottom_height.unwrap_or(natural_height).min((size.height - layout::STATUS_BAR_HEIGHT - 80.0).max(0.0))
+            self.layout_state
+                .bottom_height
+                .unwrap_or(natural_height)
+                .min((size.height - layout::STATUS_BAR_HEIGHT - 80.0).max(0.0))
         } else {
             0.0
         };
@@ -511,7 +579,10 @@ impl NativeApplication {
             self.layout_state.centered_layout,
         );
         for (index, column) in layout.columns.iter_mut().enumerate() {
-            let pane = self.groups.front_of(index).and_then(|tab| self.panes.get(tab));
+            let pane = self
+                .groups
+                .front_of(index)
+                .and_then(|tab| self.panes.get(tab));
             if pane.is_none_or(|pane| pane.editor.buffer().is_empty()) {
                 column.hide_gutter();
             }
@@ -519,7 +590,9 @@ impl NativeApplication {
             if policy.disable_heavy_features
                 && pane.is_some_and(|pane| {
                     let buffer = pane.editor.buffer();
-                    policy.classify_file(buffer.len().0 as u64, buffer.line_count()).is_large()
+                    policy
+                        .classify_file(buffer.len().0 as u64, buffer.line_count())
+                        .is_large()
                 })
             {
                 column.hide_minimap();
@@ -587,7 +660,10 @@ impl NativeApplication {
     /// open: then the title is the name of the workspace, so that the person
     /// sees which project the files belong to.
     pub(crate) fn sidebar_title(&self) -> String {
-        match (self.session_state.open_workspace.as_ref(), &self.layout_state.sidebar.section) {
+        match (
+            self.session_state.open_workspace.as_ref(),
+            &self.layout_state.sidebar.section,
+        ) {
             (Some(workspace), Section::Builtin(Activity::Files)) => workspace.name.clone(),
             (_, Section::Builtin(activity)) => {
                 let key = match activity {
@@ -608,7 +684,10 @@ impl NativeApplication {
     pub(crate) fn bottom_problem_rows(&self, panel: Rect) -> Vec<SideBarRow> {
         let rows = self.diagnostic_rows();
         let visible = (panel.size.height / sidebar::ROW_HEIGHT).floor() as usize;
-        let offset = self.layout_state.problem_scroll.min(rows.len().saturating_sub(visible.max(1)));
+        let offset = self
+            .layout_state
+            .problem_scroll
+            .min(rows.len().saturating_sub(visible.max(1)));
         sidebar::list_rows(panel, rows.into_iter().skip(offset).collect())
     }
 
@@ -617,7 +696,11 @@ impl NativeApplication {
     /// The filter takes the keyboard only while it is being written in: a
     /// filter that took the keys of the editor would make the editor
     /// unusable.
-    pub(crate) fn handle_problem_filter_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_problem_filter_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         if !self.layout_state.problem_filter.focused() {
             return false;
         }
@@ -638,11 +721,12 @@ impl NativeApplication {
             }
             _ if !self.modifiers.control_key()
                 && let Some(text) = text
-                && !text.chars().any(char::is_control) => {
-                    for character in text.chars() {
-                        self.layout_state.problem_filter.look_for(character);
-                    }
+                && !text.chars().any(char::is_control) =>
+            {
+                for character in text.chars() {
+                    self.layout_state.problem_filter.look_for(character);
                 }
+            }
             _ => {}
         }
         // The list of problems is another one now.
@@ -656,17 +740,30 @@ impl NativeApplication {
     /// state of the window in front is the state of the application, and the
     /// state of a window that is not in front is put aside in its own place.
     pub(crate) fn swap_the_window_state(&mut self, other: &mut WindowState) {
+        std::mem::swap(&mut self.ui, &mut other.ui);
         std::mem::swap(&mut self.panes, &mut other.panes);
         std::mem::swap(&mut self.groups, &mut other.groups);
         std::mem::swap(&mut self.tabs_state.tabs, &mut other.tabs);
         std::mem::swap(&mut self.layout_state.split_ratios, &mut other.split_ratios);
-        std::mem::swap(&mut self.layout_state.sidebar_width, &mut other.sidebar_width);
+        std::mem::swap(
+            &mut self.layout_state.sidebar_width,
+            &mut other.sidebar_width,
+        );
         std::mem::swap(&mut self.layout_state.agent_width, &mut other.agent_width);
         std::mem::swap(&mut self.layout_state.zen_mode, &mut other.zen_mode);
-        std::mem::swap(&mut self.layout_state.centered_layout, &mut other.centered_layout);
-        std::mem::swap(&mut self.layout_state.bottom_height, &mut other.bottom_height);
+        std::mem::swap(
+            &mut self.layout_state.centered_layout,
+            &mut other.centered_layout,
+        );
+        std::mem::swap(
+            &mut self.layout_state.bottom_height,
+            &mut other.bottom_height,
+        );
         std::mem::swap(&mut self.layout_state.bottom_tab, &mut other.bottom_tab);
-        std::mem::swap(&mut self.layout_state.bottom_hidden, &mut other.bottom_hidden);
+        std::mem::swap(
+            &mut self.layout_state.bottom_hidden,
+            &mut other.bottom_hidden,
+        );
         std::mem::swap(&mut self.find, &mut other.find);
     }
 
@@ -677,7 +774,9 @@ impl NativeApplication {
     /// another file goes into the folder of that file.
     pub(crate) fn the_row_under_the_pointer(&self, content: Rect) -> Option<(PathBuf, bool)> {
         let point = self.cursor?;
-        if !content.contains(point) || self.layout_state.sidebar.section != Section::Builtin(Activity::Files) {
+        if !content.contains(point)
+            || self.layout_state.sidebar.section != Section::Builtin(Activity::Files)
+        {
             return None;
         }
         let rows = self.sidebar_rows(content);
@@ -690,6 +789,7 @@ impl NativeApplication {
 
     pub(crate) fn console_receives_input(&self) -> bool {
         self.visible_bottom_tab() == Some(BottomTab::DebugConsole)
-            && (self.layout_state.console_has_focus || (self.layout_state.bottom_tab.is_none() && self.debug_state.console.is_some()))
+            && (self.layout_state.console_has_focus
+                || (self.layout_state.bottom_tab.is_none() && self.debug_state.console.is_some()))
     }
 }

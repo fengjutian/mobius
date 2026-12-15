@@ -9,9 +9,13 @@ use winit::dpi::PhysicalPosition;
 use winit::event::{KeyEvent, Modifiers};
 
 impl NativeApplication {
-
     /// The window is asked to close.
-    pub(crate) fn on_the_window_is_closed(&mut self, window: &Window, index: usize, event_loop: &ActiveEventLoop) {
+    pub(crate) fn on_the_window_is_closed(
+        &mut self,
+        window: &Window,
+        index: usize,
+        event_loop: &ActiveEventLoop,
+    ) {
         // A window that has files with changes in it asks first:
         // closing the window must not throw the work of the person
         // away without giving them a chance to keep it.
@@ -80,10 +84,14 @@ impl NativeApplication {
                 let mut into_the_document = false;
                 // The version of the document before the text goes in:
                 // the places of a snippet move along with the text.
-                let before = self.panes[front_tab(&self.groups)].editor.buffer().version();
+                let before = self.panes[front_tab(&self.groups)]
+                    .editor
+                    .buffer()
+                    .version();
                 if let Some(find) = self.find.as_mut() {
                     find.type_text(&self.panes[front_tab(&self.groups)].editor, &text);
-                } else if self.agent_state.agent_panel_open && self.agent_state.agent_input_focused {
+                } else if self.agent_state.agent_panel_open && self.agent_state.agent_input_focused
+                {
                     self.agent_state.agent_input.type_text(&text);
                 } else if let Some(rename) = self.panels_state.rename_box.as_mut() {
                     rename.type_text(&text);
@@ -101,7 +109,9 @@ impl NativeApplication {
                     condition.type_text(&text);
                 } else if let Some(expression) = self.debug_state.debug_expression.as_mut() {
                     expression.type_text(&text);
-                } else if self.console_receives_input() && let Some(mut console) = self.debug_state.console.take() {
+                } else if self.console_receives_input()
+                    && let Some(mut console) = self.debug_state.console.take()
+                {
                     // The console takes every key while it is open: the
                     // composed text goes into it, and not into the
                     // document behind it.
@@ -143,15 +153,13 @@ impl NativeApplication {
 
     /// The keys that are held down have changed.
     pub(crate) fn on_the_modifiers_changed(&mut self, modifiers: Modifiers) {
-            self.modifiers = modifiers.state();
-            // A box of text is over when the keys that made it are let
-            // go: what is left is a plain selection on every line.
-            if !(self.modifiers.control_key()
-                && self.modifiers.shift_key()
-                && self.modifiers.alt_key())
-            {
-                self.end_the_column_selection();
-            }
+        self.modifiers = modifiers.state();
+        // A box of text is over when the keys that made it are let
+        // go: what is left is a plain selection on every line.
+        if !(self.modifiers.control_key() && self.modifiers.shift_key() && self.modifiers.alt_key())
+        {
+            self.end_the_column_selection();
+        }
     }
 
     /// The mouse moved: the cursor is remembered and the panel under it is found.
@@ -164,7 +172,9 @@ impl NativeApplication {
         self.cursor = Some(point);
         let size = self.window_size(scale_factor);
         #[cfg(windows)]
-        if !window.is_maximized() && let Some(direction) = Self::window_resize_direction(point, size) {
+        if !window.is_maximized()
+            && let Some(direction) = Self::window_resize_direction(point, size)
+        {
             window.set_cursor(match direction {
                 ResizeDirection::East | ResizeDirection::West => CursorIcon::EwResize,
                 ResizeDirection::North | ResizeDirection::South => CursorIcon::NsResize,
@@ -176,7 +186,13 @@ impl NativeApplication {
         if let Some(area) = self.document_preview_area(size)
             && let Some(preview) = &mut self.language_state.document_preview
         {
-            preview.drag(Point { x: point.x - area.origin.x, y: point.y - area.origin.y }, area.size);
+            preview.drag(
+                Point {
+                    x: point.x - area.origin.x,
+                    y: point.y - area.origin.y,
+                },
+                area.size,
+            );
             self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return;
         }
@@ -187,7 +203,9 @@ impl NativeApplication {
             panel_edge_at(&self.window_layout(self.window_size(scale_factor)), point)
         });
         window.set_cursor(match edge {
-            Some(PanelEdge::Sidebar | PanelEdge::Agent | PanelEdge::Split(_, Axis::Side)) => CursorIcon::EwResize,
+            Some(PanelEdge::Sidebar | PanelEdge::Agent | PanelEdge::Split(_, Axis::Side)) => {
+                CursorIcon::EwResize
+            }
             Some(PanelEdge::Bottom | PanelEdge::Split(_, Axis::Stacked)) => CursorIcon::NsResize,
             None => CursorIcon::Default,
         });
@@ -243,6 +261,7 @@ impl NativeApplication {
         self.window_focused = focused;
         self.caret_blink_epoch = std::time::Instant::now();
         if !focused {
+            self.ui.route(&ui_event::UiEvent::FocusLost);
             self.layout_state.resizing_panel = None;
             self.layout_state.minimap_drag = None;
             self.tabs_state.tab_drag = None;
@@ -271,7 +290,34 @@ impl NativeApplication {
     }
 
     /// A button of the mouse was pressed or let go.
-    pub(crate) fn on_the_mouse(&mut self, window: &Window, window_index: usize, event_loop: &ActiveEventLoop, state: ElementState, button: MouseButton) {
+    pub(crate) fn on_the_mouse(
+        &mut self,
+        window: &Window,
+        window_index: usize,
+        event_loop: &ActiveEventLoop,
+        state: ElementState,
+        button: MouseButton,
+    ) {
+        if state == ElementState::Pressed
+            && let Some(point) = self.cursor
+        {
+            let button = match button {
+                MouseButton::Left => ui_event::PointerButton::Primary,
+                MouseButton::Right => ui_event::PointerButton::Secondary,
+                MouseButton::Middle => ui_event::PointerButton::Middle,
+                MouseButton::Back => ui_event::PointerButton::Other(4),
+                MouseButton::Forward => ui_event::PointerButton::Other(5),
+                MouseButton::Other(value) => ui_event::PointerButton::Other(value),
+            };
+            let route = self.ui.route(&ui_event::UiEvent::PointerDown {
+                position: [point.x, point.y],
+                button,
+            });
+            if route.consumed {
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+                return;
+            }
+        }
         if state == ElementState::Pressed {
             self.caret_blink_epoch = std::time::Instant::now();
             self.cancel_pending_git_overlay();
@@ -292,7 +338,10 @@ impl NativeApplication {
                 if button == MouseButton::Left
                     && let Some(preview) = &mut self.language_state.document_preview
                 {
-                    let local = Point { x: point.x - area.origin.x, y: point.y - area.origin.y };
+                    let local = Point {
+                        x: point.x - area.origin.x,
+                        y: point.y - area.origin.y,
+                    };
                     if document_preview::Preview::close_hit(local, area.size) {
                         self.language_state.document_preview = None;
                     } else {
@@ -323,21 +372,32 @@ impl NativeApplication {
                     let size = self.window_size(scale_factor);
                     #[cfg(windows)]
                     if !window.is_maximized()
-                        && let Some(direction) = self.cursor.and_then(|point| Self::window_resize_direction(point, size))
+                        && let Some(direction) = self
+                            .cursor
+                            .and_then(|point| Self::window_resize_direction(point, size))
                     {
                         let _ = window.drag_resize_window(direction);
                         return;
                     }
                     let layout = self.window_layout(size);
-                    let hit = self.cursor.and_then(|cursor| {
-                        let renderer = self.renderer.as_mut()?;
-                        Some(menu_bar::title_bar_hit(layout.menu_bar, cursor, &mut RendererMeasurer::new(renderer, TextFamily::SansSerif)))
-                    }).flatten();
+                    let hit = self
+                        .cursor
+                        .and_then(|cursor| {
+                            let renderer = self.renderer.as_mut()?;
+                            Some(menu_bar::title_bar_hit(
+                                layout.menu_bar,
+                                cursor,
+                                &mut RendererMeasurer::new(renderer, TextFamily::SansSerif),
+                            ))
+                        })
+                        .flatten();
                     match hit {
                         Some(menu_bar::TitleBarHit::Menu(index)) => self.open_app_menu(index),
                         Some(menu_bar::TitleBarHit::CommandCenter) => self.open_quick_open(),
                         Some(menu_bar::TitleBarHit::Layout) => {
-                            if let Some(index) = menu_bar::MENUS.iter().position(|menu| menu.title == "View") {
+                            if let Some(index) =
+                                menu_bar::MENUS.iter().position(|menu| menu.title == "View")
+                            {
                                 self.open_app_menu(index);
                             }
                         }
@@ -347,16 +407,24 @@ impl NativeApplication {
                                 app_action::DispatchContext::new(app_action::DispatchSource::Menu),
                             );
                         }
-                        Some(menu_bar::TitleBarHit::Drag) => { let _ = window.drag_window(); }
+                        Some(menu_bar::TitleBarHit::Drag) => {
+                            let _ = window.drag_window();
+                        }
                         Some(menu_bar::TitleBarHit::Minimize) => window.set_minimized(true),
-                        Some(menu_bar::TitleBarHit::Maximize) => window.set_maximized(!window.is_maximized()),
-                        Some(menu_bar::TitleBarHit::Close) => self.on_the_window_is_closed(window, window_index, event_loop),
+                        Some(menu_bar::TitleBarHit::Maximize) => {
+                            window.set_maximized(!window.is_maximized())
+                        }
+                        Some(menu_bar::TitleBarHit::Close) => {
+                            self.on_the_window_is_closed(window, window_index, event_loop)
+                        }
                         None => self.press_body(scale_factor),
                     }
                 }
                 ElementState::Released => {
                     if let Some(edge) = self.layout_state.resizing_panel.take() {
-                        if matches!(edge, PanelEdge::Bottom) { self.save_bottom_panel(); }
+                        if matches!(edge, PanelEdge::Bottom) {
+                            self.save_bottom_panel();
+                        }
                         self.save_session();
                     }
                     // The pull of the box of text is over: the box stays, the
@@ -394,25 +462,25 @@ impl NativeApplication {
         }
     }
 
-#[cfg(windows)]
-fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> {
-    const EDGE: f32 = 5.0;
-    let left = point.x < EDGE;
-    let right = point.x >= size.width - EDGE;
-    let top = point.y < EDGE;
-    let bottom = point.y >= size.height - EDGE;
-    match (left, right, top, bottom) {
-        (true, _, true, _) => Some(ResizeDirection::NorthWest),
-        (_, true, true, _) => Some(ResizeDirection::NorthEast),
-        (true, _, _, true) => Some(ResizeDirection::SouthWest),
-        (_, true, _, true) => Some(ResizeDirection::SouthEast),
-        (true, _, _, _) => Some(ResizeDirection::West),
-        (_, true, _, _) => Some(ResizeDirection::East),
-        (_, _, true, _) => Some(ResizeDirection::North),
-        (_, _, _, true) => Some(ResizeDirection::South),
-        _ => None,
+    #[cfg(windows)]
+    fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> {
+        const EDGE: f32 = 5.0;
+        let left = point.x < EDGE;
+        let right = point.x >= size.width - EDGE;
+        let top = point.y < EDGE;
+        let bottom = point.y >= size.height - EDGE;
+        match (left, right, top, bottom) {
+            (true, _, true, _) => Some(ResizeDirection::NorthWest),
+            (_, true, true, _) => Some(ResizeDirection::NorthEast),
+            (true, _, _, true) => Some(ResizeDirection::SouthWest),
+            (_, true, _, true) => Some(ResizeDirection::SouthEast),
+            (true, _, _, _) => Some(ResizeDirection::West),
+            (_, true, _, _) => Some(ResizeDirection::East),
+            (_, _, true, _) => Some(ResizeDirection::North),
+            (_, _, _, true) => Some(ResizeDirection::South),
+            _ => None,
+        }
     }
-}
 
     /// The wheel of the mouse turned.
     pub(crate) fn on_the_wheel(&mut self, window: &Window, delta: MouseScrollDelta) {
@@ -445,18 +513,17 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             }
         }
         let panel = self.window_layout(size).agent_panel;
-        if panel.size.width > 0.0
-            && self.cursor.is_some_and(|point| panel.contains(point))
-        {
+        if panel.size.width > 0.0 && self.cursor.is_some_and(|point| panel.contains(point)) {
             let pixels = match delta {
                 MouseScrollDelta::LineDelta(_, y) => y * 60.0,
-                MouseScrollDelta::PixelDelta(pixels) => {
-                    (pixels.y / window.scale_factor()) as f32
-                }
+                MouseScrollDelta::PixelDelta(pixels) => (pixels.y / window.scale_factor()) as f32,
             };
             let limit = self.agent_state.agent_scroll_limit.get();
-            let offset = (self.agent_state.agent_scroll.get().unwrap_or(limit) - pixels).clamp(0.0, limit);
-            self.agent_state.agent_scroll.set((offset < limit).then_some(offset));
+            let offset =
+                (self.agent_state.agent_scroll.get().unwrap_or(limit) - pixels).clamp(0.0, limit);
+            self.agent_state
+                .agent_scroll
+                .set((offset < limit).then_some(offset));
             self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return;
         }
@@ -495,39 +562,57 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         if self.layout_state.sidebar.section == Section::Builtin(Activity::Files)
             && let Some(point) = self.cursor
             && let Some(count) = self.remote_row_count().or_else(|| {
-                self.explorer_state.tree.as_ref().map(|tree| tree.nodes().len())
+                self.explorer_state
+                    .tree
+                    .as_ref()
+                    .map(|tree| tree.nodes().len())
             })
         {
-            let area = self.window_layout(self.window_size(window.scale_factor())).sidebar_content();
+            let area = self
+                .window_layout(self.window_size(window.scale_factor()))
+                .sidebar_content();
             if area.size.width > 0.0 && area.contains(point) {
                 let remote = self.remote_row_count().is_some();
                 let (height, scroll) = if remote {
-                    ((area.size.height - 2.0 * sidebar::ROW_HEIGHT).max(0.0), &mut self.git_state.remote.scroll)
+                    (
+                        (area.size.height - 2.0 * sidebar::ROW_HEIGHT).max(0.0),
+                        &mut self.git_state.remote.scroll,
+                    )
                 } else {
                     (area.size.height, &mut self.explorer_state.explorer_scroll)
                 };
                 let list = mobius_ui::list::ListViewport::new(count, height, sidebar::ROW_HEIGHT);
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, lines) => (lines * 3.0).round() as isize,
-                    MouseScrollDelta::PixelDelta(pixels) => (pixels.y / f64::from(sidebar::ROW_HEIGHT)).round() as isize,
+                    MouseScrollDelta::PixelDelta(pixels) => {
+                        (pixels.y / f64::from(sidebar::ROW_HEIGHT)).round() as isize
+                    }
                 };
                 *scroll = list.scroll(*scroll, -lines);
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
             }
         }
-        if self.visible_bottom_tab() == Some(BottomTab::Problems) && let Some(point) = self.cursor {
+        if self.visible_bottom_tab() == Some(BottomTab::Problems)
+            && let Some(point) = self.cursor
+        {
             let size = self.window_size(window.scale_factor());
             let area = bottom_panel::content(self.window_layout(size).bottom_panel);
             if area.size.height > 0.0 && area.contains(point) {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, lines) => (lines * 3.0).round() as isize,
-                    MouseScrollDelta::PixelDelta(pixels) => (pixels.y / f64::from(sidebar::ROW_HEIGHT)).round() as isize,
+                    MouseScrollDelta::PixelDelta(pixels) => {
+                        (pixels.y / f64::from(sidebar::ROW_HEIGHT)).round() as isize
+                    }
                 };
                 let visible = (area.size.height / sidebar::ROW_HEIGHT).floor() as usize;
                 let maximum = self.diagnostic_rows().len().saturating_sub(visible.max(1));
-                self.layout_state.problem_scroll = self.layout_state.problem_scroll.min(maximum)
-                    .saturating_add_signed(-lines).min(maximum);
+                self.layout_state.problem_scroll = self
+                    .layout_state
+                    .problem_scroll
+                    .min(maximum)
+                    .saturating_add_signed(-lines)
+                    .min(maximum);
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
             }
@@ -561,6 +646,19 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
 
     /// A key was pressed. The panel that is on top takes it; otherwise the text does.
     pub(crate) fn on_a_key(&mut self, window: &Window, event: KeyEvent) {
+        if event.logical_key == Key::Named(NamedKey::Escape) {
+            let route = self.ui.route(&ui_event::UiEvent::KeyDown {
+                chord: mobius_ui::command::KeyChord::new(
+                    mobius_ui::command::Key::Escape,
+                    mobius_ui::command::Modifiers::default(),
+                ),
+                repeat: event.repeat,
+            });
+            if route.consumed {
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+                return;
+            }
+        }
         if event.state == ElementState::Pressed {
             self.caret_blink_epoch = std::time::Instant::now();
             self.cancel_pending_git_overlay();
@@ -580,12 +678,20 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
     /// Whether a box that is over the window took the key.
     pub(crate) fn the_key_goes_to_a_box(&mut self, window: &Window, event: &KeyEvent) -> bool {
         if let Some(area) = self.document_preview_area(self.window_size(window.scale_factor())) {
-            if self.command_of_the_key(&event.logical_key.as_ref()).as_deref() == Some("editor.documentPreview") {
+            if self
+                .command_of_the_key(&event.logical_key.as_ref())
+                .as_deref()
+                == Some("editor.documentPreview")
+            {
                 self.language_state.document_preview = None;
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return true;
             }
-            let preview = self.language_state.document_preview.as_mut().expect("preview area belongs to an open preview");
+            let preview = self
+                .language_state
+                .document_preview
+                .as_mut()
+                .expect("preview area belongs to an open preview");
             let height = area.size.height;
             match event.logical_key.as_ref() {
                 Key::Named(NamedKey::Escape) => self.language_state.document_preview = None,
@@ -755,16 +861,18 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
     }
 
     /// Whether one of the parts of the window took the key.
-    pub(crate) fn the_key_goes_to_a_part_of_the_window(&mut self, window: &Window, event: &KeyEvent) -> bool {
-        if self.handle_breakpoint_box_key(&event.logical_key.as_ref(), event.text.as_deref())
-        {
+    pub(crate) fn the_key_goes_to_a_part_of_the_window(
+        &mut self,
+        window: &Window,
+        event: &KeyEvent,
+    ) -> bool {
+        if self.handle_breakpoint_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
             self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
         // Ctrl+Shift+E asks for an expression to be worked out. While
         // the box is open it takes every key.
-        if self.handle_debug_box_key(&event.logical_key.as_ref(), event.text.as_deref())
-        {
+        if self.handle_debug_box_key(&event.logical_key.as_ref(), event.text.as_deref()) {
             self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
@@ -875,15 +983,18 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         // A file that is too big for the editor to keep up with is
         // read-only: it can be read and searched in, but it is not
         // changed. The keys that move the caret still work.
-        if self.the_front_file_is_read_only()
-            && the_key_changes_the_text(&event.logical_key)
-        {
+        if self.the_front_file_is_read_only() && the_key_changes_the_text(&event.logical_key) {
             self.refuse_the_change_to_a_read_only_file();
             self.invalidate_window(window, app_invalidation::Invalidation::Paint);
             return;
         }
-        if !matches!(event.logical_key.as_ref(), Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown)) {
-            self.panes[front_tab(&self.groups)].view.reset_caret_positions();
+        if !matches!(
+            event.logical_key.as_ref(),
+            Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown)
+        ) {
+            self.panes[front_tab(&self.groups)]
+                .view
+                .reset_caret_positions();
         }
         // The text that was typed is kept aside: the server may want
         // the text to be arranged again as it is typed, and it may
@@ -911,8 +1022,12 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             _ => None,
         };
         let result = match event.logical_key.as_ref() {
-            Key::Named(NamedKey::Backspace) => self.panes[front_tab(&self.groups)].editor.backspace(),
-            Key::Named(NamedKey::Delete) => self.panes[front_tab(&self.groups)].editor.delete_forward(),
+            Key::Named(NamedKey::Backspace) => {
+                self.panes[front_tab(&self.groups)].editor.backspace()
+            }
+            Key::Named(NamedKey::Delete) => {
+                self.panes[front_tab(&self.groups)].editor.delete_forward()
+            }
             Key::Named(NamedKey::ArrowLeft) if self.modifiers.shift_key() => {
                 self.panes[front_tab(&self.groups)].editor.extend_left();
                 Ok(())
@@ -989,7 +1104,9 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
             }
             Key::Named(NamedKey::Enter) => {
                 let inserted = smart_edit::enter(&mut self.panes[front_tab(&self.groups)].editor);
-                if let Ok(text) = &inserted { typed = Some(text.clone()); }
+                if let Ok(text) = &inserted {
+                    typed = Some(text.clone());
+                }
                 inserted.map(|_| ())
             }
             _ if history == Some(commands::History::Undo) => {
@@ -1030,11 +1147,7 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         // The text may have changed, so the layout is measured again
         // and the caret is brought back on screen.
         self.rebuild_layout(scale_factor);
-        self.keep_changed_editor_input_visible(
-            scale_factor,
-            previous_caret,
-            previous_version,
-        );
+        self.keep_changed_editor_input_visible(scale_factor, previous_caret, previous_version);
         self.tell_server_about_the_change();
         // The tab now says that it has changes that are not on disk.
         self.sync_dirty_flags();
@@ -1059,7 +1172,11 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
 
     /// The window is to be drawn again.
     pub(crate) fn on_the_redraw(&mut self, window: &Window, event_loop: &ActiveEventLoop) {
-        if let Some(entry) = self.windows.iter_mut().find(|entry| entry.id == window.id()) {
+        if let Some(entry) = self
+            .windows
+            .iter_mut()
+            .find(|entry| entry.id == window.id())
+        {
             let _ = entry.invalidation.take();
         }
         let frame_started = Instant::now();
@@ -1127,7 +1244,11 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         let status = self.status_bar_text();
         // The lines of the developer panel are read before the
         // renderer is borrowed as well.
-        let developer_lines = self.dev_state.developer.as_ref().map(|_| self.developer_lines());
+        let developer_lines = self
+            .dev_state
+            .developer
+            .as_ref()
+            .map(|_| self.developer_lines());
         // The output of the task is read before the renderer is
         // borrowed as well.
         let bottom_tab = self.visible_bottom_tab();
@@ -1169,7 +1290,10 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         renderer.resize(size);
         let title_bar_logo = self.front_window.and_then(|index| {
             let entry = self.windows.get_mut(index)?;
-            if entry.title_bar_logo.is_none_or(|id| !renderer.textures_mut().contains(id)) {
+            if entry
+                .title_bar_logo
+                .is_none_or(|id| !renderer.textures_mut().contains(id))
+            {
                 entry.title_bar_logo = renderer
                     .insert_image(64, 64, include_bytes!("../../../../assets/logo.rgba"))
                     .ok();
@@ -1207,8 +1331,12 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
                 extension_views: &extension_views,
                 find: self.find.as_ref(),
                 rename: self.panels_state.rename_box.as_ref(),
-rename_preview: self.language_state.rename_preview.as_ref(),
-                completion: self.language_state.completion.as_ref().filter(|_| completion_is_current),
+                rename_preview: self.language_state.rename_preview.as_ref(),
+                completion: self
+                    .language_state
+                    .completion
+                    .as_ref()
+                    .filter(|_| completion_is_current),
                 ghost: ghost.as_deref(),
                 hover: self.language_state.hover.as_deref(),
                 hover_point: self.language_state.hover_point,
@@ -1223,16 +1351,30 @@ rename_preview: self.language_state.rename_preview.as_ref(),
                 git: self.git_state.git.as_ref(),
                 commit: self.git_state.commit_box.as_ref(),
                 git_box: self.git_state.git_box.as_ref(),
-                command: self.panels_state.command_box.as_ref().map(|box_| box_.field()),
-                breakpoint_box: self.debug_state.breakpoint_box.as_ref().map(|box_| box_.field()),
-                expression: self.debug_state.debug_expression.as_ref().map(|box_| box_.field()),
+                command: self
+                    .panels_state
+                    .command_box
+                    .as_ref()
+                    .map(|box_| box_.field()),
+                breakpoint_box: self
+                    .debug_state
+                    .breakpoint_box
+                    .as_ref()
+                    .map(|box_| box_.field()),
+                expression: self
+                    .debug_state
+                    .debug_expression
+                    .as_ref()
+                    .map(|box_| box_.field()),
                 add_folder: self.panels_state.add_folder_box.as_ref(),
                 save_as: self.panels_state.save_as_box.as_ref(),
                 compare: self.panels_state.compare.as_ref(),
                 // The name of a new file or folder, and the new name of
                 // one that is there, are typed in the tree: only the
                 // question about a deletion floats over the text.
-                explorer_edit: self.explorer_state.explorer_edit
+                explorer_edit: self
+                    .explorer_state
+                    .explorer_edit
                     .as_ref()
                     .filter(|(edit, _)| matches!(edit, ExplorerEdit::Delete(_)))
                     .map(|(_, box_)| box_),
@@ -1250,8 +1392,8 @@ rename_preview: self.language_state.rename_preview.as_ref(),
                 search: self.search_state.search.as_ref(),
                 search_caret_visible,
                 editor_carets_hidden,
-    symbol_panel: self.search_state.symbol_panel.as_ref(),
-    quick_open: self.search_state.quick_open.as_ref(),
+                symbol_panel: self.search_state.symbol_panel.as_ref(),
+                quick_open: self.search_state.quick_open.as_ref(),
                 palette: self.search_state.palette.as_ref(),
                 task_picker: self.tasks_state.task_picker.as_ref(),
                 profile_picker: self.tasks_state.profile_picker.as_ref(),
@@ -1259,7 +1401,9 @@ rename_preview: self.language_state.rename_preview.as_ref(),
                 developer_lines: developer_lines.as_deref().unwrap_or(&[]),
                 debug: debug_panel,
                 console: self.debug_state.console.as_ref(),
-                console_output: self.debug_state.debug
+                console_output: self
+                    .debug_state
+                    .debug
                     .as_ref()
                     .map(|debug| debug.output.as_slice())
                     .unwrap_or(&[]),

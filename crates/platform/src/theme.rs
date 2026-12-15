@@ -336,9 +336,8 @@ impl Text {
     /// before they get here. A kind that no scope of the theme said anything
     /// about keeps the color the editor has always given it.
     pub fn from_colors(colors: &HashMap<HighlightKind, Color>, window: &Window) -> Text {
-        let color = |kind: HighlightKind, default: Color| {
-            colors.get(&kind).copied().unwrap_or(default)
-        };
+        let color =
+            |kind: HighlightKind, default: Color| colors.get(&kind).copied().unwrap_or(default);
         Text {
             keyword: color(HighlightKind::Keyword, rgb(194, 92, 230)),
             function: color(HighlightKind::Function, rgb(102, 184, 250)),
@@ -397,7 +396,12 @@ pub struct Theme {
 
 impl Theme {
     /// A theme of a name, with colors of its own.
-    pub fn new(id: impl Into<String>, label: impl Into<String>, kind: Kind, palette: Palette) -> Theme {
+    pub fn new(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        kind: Kind,
+        palette: Palette,
+    ) -> Theme {
         Theme {
             id: id.into(),
             label: label.into(),
@@ -478,12 +482,7 @@ const fn rgb(red: u32, green: u32, blue: u32) -> Color {
 /// the color under the name it falls back to is used. When that is not there
 /// either, the color of the editor is used: the editor has to draw
 /// something, and a color that is close is better than no color at all.
-fn slot(
-    colors: &BTreeMap<String, Color>,
-    id: &str,
-    fallback: &str,
-    default: Color,
-) -> Color {
+fn slot(colors: &BTreeMap<String, Color>, id: &str, fallback: &str, default: Color) -> Color {
     colors
         .get(id)
         .or_else(|| colors.get(fallback))
@@ -524,10 +523,7 @@ impl Window {
     }
 
     /// The frame of the window and the bar of the menu of the application.
-    fn the_frame_and_the_title_bar(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_frame_and_the_title_bar(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.window_background = slot(
             colors,
             "codeweaver.window.background",
@@ -561,10 +557,7 @@ impl Window {
     }
 
     /// The bar of the activities, on the left of the window.
-    fn the_activity_bar(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_activity_bar(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.activity_bar_background = slot(
             colors,
             "activityBar.background",
@@ -610,10 +603,7 @@ impl Window {
     }
 
     /// The side bar, between the bar of the activities and the text.
-    fn the_side_bar(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_side_bar(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.side_bar_background = slot(
             colors,
             "sideBar.background",
@@ -659,10 +649,7 @@ impl Window {
     }
 
     /// The bar at the bottom of the window.
-    fn the_status_bar(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_status_bar(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.status_bar_background = slot(
             colors,
             "statusBar.background",
@@ -675,12 +662,7 @@ impl Window {
             "foreground",
             rgb(199, 209, 230),
         );
-        window.status_bar_border = slot(
-            colors,
-            "statusBar.border",
-            "panel.border",
-            rgb(9, 10, 12),
-        );
+        window.status_bar_border = slot(colors, "statusBar.border", "panel.border", rgb(9, 10, 12));
         window.status_bar_item_foreground = slot(
             colors,
             "statusBarItem.foreground",
@@ -690,10 +672,7 @@ impl Window {
     }
 
     /// The panel at the bottom of the window, and the tabs of its sections.
-    fn the_bottom_panel(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_bottom_panel(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.panel_background = slot(
             colors,
             "panel.background",
@@ -727,10 +706,7 @@ impl Window {
     }
 
     /// The row of the tabs of the files.
-    fn the_tab_bar(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_tab_bar(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.tab_bar_background = slot(
             colors,
             "editorGroupHeader.tabsBackground",
@@ -767,19 +743,11 @@ impl Window {
             "descriptionForeground",
             rgb(148, 158, 179),
         );
-        window.tab_border = slot(
-            colors,
-            "tab.border",
-            "editorGroup.border",
-            rgb(9, 10, 12),
-        );
+        window.tab_border = slot(colors, "tab.border", "editorGroup.border", rgb(9, 10, 12));
     }
 
     /// The ground of the text and the gutter beside it.
-    fn the_ground_of_the_text(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_ground_of_the_text(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.editor_background = slot(
             colors,
             "editor.background",
@@ -819,10 +787,7 @@ impl Window {
     }
 
     /// The selection, the caret and the places that are found in it.
-    fn the_selection_of_the_text(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_selection_of_the_text(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.editor_selection_background = slot(
             colors,
             "editor.selectionBackground",
@@ -880,10 +845,7 @@ impl Window {
     }
 
     /// The marks that stand for what the server found in the text.
-    fn the_marks_of_the_text(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_marks_of_the_text(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.editor_word_highlight_background = slot(
             colors,
             "editor.symbolHighlightBackground",
@@ -941,10 +903,7 @@ impl Window {
     }
 
     /// The marks that stand beside the text, and the accent of the editor.
-    fn the_marks_beside_the_text(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_marks_beside_the_text(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.gutter_hit_count_foreground = slot(
             colors,
             "codeweaver.gutter.hitCountForeground",
@@ -978,22 +937,14 @@ impl Window {
     }
 
     /// The lists: the files of the project, the results of a search, the changes of the repository, the symbols of the project.
-    fn the_lists(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_lists(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.list_background = slot(
             colors,
             "codeweaver.list.background",
             "sideBar.background",
             rgb(26, 31, 41),
         );
-        window.list_foreground = slot(
-            colors,
-            "list.foreground",
-            "foreground",
-            rgb(219, 227, 240),
-        );
+        window.list_foreground = slot(colors, "list.foreground", "foreground", rgb(219, 227, 240));
         window.list_active_selection_background = slot(
             colors,
             "list.activeSelectionBackground",
@@ -1039,28 +990,15 @@ impl Window {
     }
 
     /// The menus that open over the window.
-    fn the_menus(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_menus(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.menu_background = slot(
             colors,
             "menu.background",
             "editorWidget.background",
             rgb(26, 28, 36),
         );
-        window.menu_foreground = slot(
-            colors,
-            "menu.foreground",
-            "foreground",
-            rgb(224, 230, 242),
-        );
-        window.menu_border = slot(
-            colors,
-            "menu.border",
-            "widget.border",
-            rgb(64, 69, 82),
-        );
+        window.menu_foreground = slot(colors, "menu.foreground", "foreground", rgb(224, 230, 242));
+        window.menu_border = slot(colors, "menu.border", "widget.border", rgb(64, 69, 82));
         window.menu_selection_background = slot(
             colors,
             "menu.selectionBackground",
@@ -1094,10 +1032,7 @@ impl Window {
     }
 
     /// The boxes that ask a question, and the panels that cover the window.
-    fn the_boxes(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_boxes(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.widget_background = slot(
             colors,
             "editorWidget.background",
@@ -1116,18 +1051,9 @@ impl Window {
             "dropdown.background",
             rgb(15, 18, 23),
         );
-        window.input_foreground = slot(
-            colors,
-            "input.foreground",
-            "foreground",
-            rgb(219, 227, 240),
-        );
-        window.input_border = slot(
-            colors,
-            "input.border",
-            "dropdown.border",
-            rgb(46, 51, 64),
-        );
+        window.input_foreground =
+            slot(colors, "input.foreground", "foreground", rgb(219, 227, 240));
+        window.input_border = slot(colors, "input.border", "dropdown.border", rgb(46, 51, 64));
         window.input_placeholder_foreground = slot(
             colors,
             "input.placeholderForeground",
@@ -1173,10 +1099,7 @@ impl Window {
     }
 
     /// The frame that says what has the keyboard.
-    fn the_focus(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_focus(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.focus_border = slot(
             colors,
             "focusBorder",
@@ -1186,10 +1109,7 @@ impl Window {
     }
 
     /// The words the editor says about what it is doing.
-    fn the_shades(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_shades(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.foreground = slot(
             colors,
             "foreground",
@@ -1226,19 +1146,11 @@ impl Window {
             "editorInfo.foreground",
             rgb(77, 148, 245),
         );
-        window.icon_foreground = slot(
-            colors,
-            "icon.foreground",
-            "foreground",
-            rgb(219, 227, 240),
-        );
+        window.icon_foreground = slot(colors, "icon.foreground", "foreground", rgb(219, 227, 240));
     }
 
     /// The shades of the text of the window.
-    fn the_text_of_the_window(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_text_of_the_window(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.text_strong = slot(
             colors,
             "codeweaver.text.strong",
@@ -1302,10 +1214,7 @@ impl Window {
     }
 
     /// The map of the file that is beside the text.
-    fn the_minimap(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_minimap(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.minimap_background = slot(
             colors,
             "minimap.background",
@@ -1333,10 +1242,7 @@ impl Window {
     }
 
     /// The row of the path of the file, above the text.
-    fn the_breadcrumbs(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_breadcrumbs(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.breadcrumbs_background = slot(
             colors,
             "codeweaver.breadcrumbs.background",
@@ -1370,10 +1276,7 @@ impl Window {
     }
 
     /// The arrow that folds a region of the text.
-    fn the_gutter(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_gutter(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.gutter_arrow_foreground = slot(
             colors,
             "codeweaver.gutter.arrowForeground",
@@ -1383,10 +1286,7 @@ impl Window {
     }
 
     /// The marks of the kinds of file in the tree.
-    fn the_kinds_of_file(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_kinds_of_file(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.file_icon_code = slot(
             colors,
             "codeweaver.fileIcon.code",
@@ -1426,10 +1326,7 @@ impl Window {
     }
 
     /// The colors of the changes of the repository.
-    fn the_repository(
-        window: &mut Window,
-        colors: &BTreeMap<String, Color>,
-    ) {
+    fn the_repository(window: &mut Window, colors: &BTreeMap<String, Color>) {
         window.git_added = slot(
             colors,
             "codeweaver.git.added",
@@ -1507,8 +1404,14 @@ mod tests {
             attribute: Color::rgb(1.0, 1.0, 0.0),
             module: Color::rgb(1.0, 1.0, 0.0),
         };
-        assert_eq!(text.of_kind(HighlightKind::Keyword), Color::rgb(1.0, 0.0, 0.0));
-        assert_eq!(text.of_kind(HighlightKind::Function), Color::rgb(0.0, 1.0, 0.0));
+        assert_eq!(
+            text.of_kind(HighlightKind::Keyword),
+            Color::rgb(1.0, 0.0, 0.0)
+        );
+        assert_eq!(
+            text.of_kind(HighlightKind::Function),
+            Color::rgb(0.0, 1.0, 0.0)
+        );
         assert_eq!(text.of_kind(HighlightKind::Type), Color::rgb(0.0, 0.0, 1.0));
     }
 }

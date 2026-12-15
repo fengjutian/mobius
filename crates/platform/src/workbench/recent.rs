@@ -96,21 +96,18 @@ pub fn parse(text: &str) -> (Recent, Vec<String>) {
             vec!["最近使用的文件要是一个对象".to_owned()],
         );
     };
-    let commands = list_of(object.get("commands"), "commands", MAX_COMMANDS, &mut errors);
+    let commands = list_of(
+        object.get("commands"),
+        "commands",
+        MAX_COMMANDS,
+        &mut errors,
+    );
     let files = list_of(object.get("files"), "files", MAX_FILES, &mut errors);
-    (
-        Recent { commands, files },
-        errors,
-    )
+    (Recent { commands, files }, errors)
 }
 
 /// Reads a list of words out of the file.
-fn list_of(
-    value: Option<&Value>,
-    name: &str,
-    max: usize,
-    errors: &mut Vec<String>,
-) -> Vec<String> {
+fn list_of(value: Option<&Value>, name: &str, max: usize, errors: &mut Vec<String>) -> Vec<String> {
     match value {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(items)) => {
@@ -196,9 +193,8 @@ mod tests {
 
     #[test]
     fn the_list_is_read_from_the_file() {
-        let (recent, errors) = parse(
-            r#"{ "commands": ["editor.undo"], "files": ["C:\\work\\main.rs"] }"#,
-        );
+        let (recent, errors) =
+            parse(r#"{ "commands": ["editor.undo"], "files": ["C:\\work\\main.rs"] }"#);
         assert!(errors.is_empty(), "got {errors:?}");
         assert_eq!(recent.commands, vec!["editor.undo".to_owned()]);
         assert_eq!(recent.files, vec!["C:\\work\\main.rs".to_owned()]);
@@ -212,10 +208,7 @@ mod tests {
         recent.remember_command("editor.undo");
         assert_eq!(
             recent.commands,
-            vec![
-                "editor.undo".to_owned(),
-                "workbench.quickOpen".to_owned()
-            ]
+            vec!["editor.undo".to_owned(), "workbench.quickOpen".to_owned()]
         );
     }
 

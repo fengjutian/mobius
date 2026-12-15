@@ -520,32 +520,20 @@ impl Inline {
                             // question about it is asked again.
                             self.asked = None;
                             self.pending = Some((answer.tab, Instant::now()));
-                            self.remember_the_work(
-                                mobius_text::token_count(&text),
-                                duration,
-                                true,
-                            );
+                            self.remember_the_work(mobius_text::token_count(&text), duration, true);
                             return true;
                         }
                         // The answer is of no use when the caret is somewhere
                         // else.
                         if answer.offset != caret {
-                            self.remember_the_work(
-                                mobius_text::token_count(&text),
-                                duration,
-                                true,
-                            );
+                            self.remember_the_work(mobius_text::token_count(&text), duration, true);
                             return true;
                         }
                         if text.trim().is_empty() {
                             self.remember_the_work(0, duration, true);
                             return true;
                         }
-                        self.remember_the_work(
-                            mobius_text::token_count(&text),
-                            duration,
-                            false,
-                        );
+                        self.remember_the_work(mobius_text::token_count(&text), duration, false);
                         self.suggestion = Some(Suggestion {
                             text,
                             offset: answer.offset,

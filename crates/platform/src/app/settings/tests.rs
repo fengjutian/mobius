@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[test]
 fn the_line_numbers_are_the_numbers_of_the_lines_of_the_document() {
     let directory = scratch_dir("gutter");
@@ -21,13 +20,19 @@ fn the_line_numbers_are_the_numbers_of_the_lines_of_the_document() {
         &[],
         &mut measurer,
     );
-    let numbers = gutter::lines(buffer, &text.lines, window.column(0).expect("there is a column").gutter, 0, app.settings_state.zoom.line_height(), &[]);
+    let numbers = gutter::lines(
+        buffer,
+        &text.lines,
+        window.column(0).expect("there is a column").gutter,
+        0,
+        app.settings_state.zoom.line_height(),
+        &[],
+    );
     assert_eq!(
         numbers.iter().map(|line| line.number).collect::<Vec<_>>(),
         vec![1, 2, 3]
     );
 }
-
 
 #[test]
 fn the_command_makes_the_text_bigger_and_the_size_is_remembered() {
@@ -58,7 +63,6 @@ fn the_command_makes_the_text_bigger_and_the_size_is_remembered() {
     assert_eq!(app.settings_state.zoom.percent, 100.0);
 }
 
-
 #[test]
 fn the_size_of_the_text_is_changed_in_the_page_and_the_limits_are_left_alone() {
     let directory = scratch_dir("zoom-page");
@@ -69,7 +73,11 @@ fn the_size_of_the_text_is_changed_in_the_page_and_the_limits_are_left_alone() {
 
     app.open_settings();
     // The setting ID is searchable in every display language.
-    let page = app.settings_state.settings_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_mut()
+        .expect("the page is open");
     page.type_text("editor.fontSize");
     assert_eq!(page.visible().len(), 1, "only the size is left");
     app.handle_page_key(&named(NamedKey::ArrowRight), None);
@@ -79,9 +87,11 @@ fn the_size_of_the_text_is_changed_in_the_page_and_the_limits_are_left_alone() {
         app.settings_state.zoom.font_size()
     );
     let size = app.panes[0].view.zoom().font_size();
-    assert!((size - 15.0).abs() < 0.01, "the text is drawn bigger, got {size}");
+    assert!(
+        (size - 15.0).abs() < 0.01,
+        "the text is drawn bigger, got {size}"
+    );
 }
-
 
 #[test]
 fn the_settings_page_finds_a_setting_by_its_name() {
@@ -90,11 +100,12 @@ fn the_settings_page_finds_a_setting_by_its_name() {
     // The name of the setting is written in the search box of the page,
     // and the list narrows down to that one setting. The window checks
     // count on this: they do not count the rows of the list.
-    app.handle_page_key(
-        &Key::Character("e"),
-        Some("editor.maxTokenizationFileSize"),
-    );
-    let page = app.settings_state.settings_page.as_ref().expect("the page is open");
+    app.handle_page_key(&Key::Character("e"), Some("editor.maxTokenizationFileSize"));
+    let page = app
+        .settings_state
+        .settings_page
+        .as_ref()
+        .expect("the page is open");
     assert_eq!(page.visible().len(), 1, "only that setting is left");
     assert_eq!(
         page.selected_setting().map(|setting| setting.id.as_str()),
@@ -102,7 +113,6 @@ fn the_settings_page_finds_a_setting_by_its_name() {
         "the setting that is left is the one that is picked"
     );
 }
-
 
 #[test]
 fn the_model_of_the_line_completion_is_asked_when_the_settings_say_where_it_is() {
@@ -117,7 +127,11 @@ fn the_model_of_the_line_completion_is_asked_when_the_settings_say_where_it_is()
 
     app.open_settings();
     // The endpoint is found by the name of the setting.
-    let page = app.settings_state.settings_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_mut()
+        .expect("the page is open");
     page.type_text("行内补全的端点");
     assert_eq!(page.visible().len(), 1, "only the endpoint is left");
     // Enter starts to write in the box of the setting.
@@ -130,15 +144,14 @@ fn the_model_of_the_line_completion_is_asked_when_the_settings_say_where_it_is()
         app.inline.is_ready(),
         "the model that the settings name is asked"
     );
-    let written = fs::read_to_string(directory.join("settings.json"))
-        .expect("the endpoint is written down");
+    let written =
+        fs::read_to_string(directory.join("settings.json")).expect("the endpoint is written down");
     assert!(
         written.contains("ai.completionUrl"),
         "the endpoint is in the file of the settings, got {written}"
     );
     assert!(written.contains("127.0.0.1:11434"), "got {written}");
 }
-
 
 #[test]
 fn the_numbers_of_the_lines_stay_on_their_lines_when_the_text_is_bigger() {
@@ -163,7 +176,14 @@ fn the_numbers_of_the_lines_stay_on_their_lines_when_the_text_is_bigger() {
         &[],
         &mut measurer,
     );
-    let numbers = gutter::lines(buffer, &text.lines, window.column(0).expect("there is a column").gutter, 0, line_height, &[]);
+    let numbers = gutter::lines(
+        buffer,
+        &text.lines,
+        window.column(0).expect("there is a column").gutter,
+        0,
+        line_height,
+        &[],
+    );
     // The second number is one row of the text lower than the first one:
     // the numbers follow the size of the text.
     let distance = numbers[1].rect.origin.y - numbers[0].rect.origin.y;
@@ -172,7 +192,6 @@ fn the_numbers_of_the_lines_stay_on_their_lines_when_the_text_is_bigger() {
         "the numbers keep the rows of the text, got {distance} and {line_height}"
     );
 }
-
 
 #[test]
 fn the_indentation_of_a_file_is_read_from_the_file_itself() {
@@ -186,7 +205,6 @@ fn the_indentation_of_a_file_is_read_from_the_file_itself() {
     assert_eq!(app.editor().text(), "  fn main() {\n  let x = 1;\n}\n");
 }
 
-
 #[test]
 fn the_spaces_at_the_end_of_a_line_are_taken_away_when_the_file_is_saved() {
     let directory = scratch_dir("trim-whitespace");
@@ -195,11 +213,15 @@ fn the_spaces_at_the_end_of_a_line_are_taken_away_when_the_file_is_saved() {
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
     app.settings_state.trim_trailing_whitespace = true;
 
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
     assert_eq!(fs::read_to_string(&file).unwrap(), "one\ntwo\n");
 }
-
 
 #[test]
 fn the_line_ending_of_the_setting_is_what_the_file_is_written_with() {
@@ -210,13 +232,20 @@ fn the_line_ending_of_the_setting_is_what_the_file_is_written_with() {
     // The file was written with line feeds; the person asked for CRLF.
     app.settings_state.eol = Eol::Crlf;
 
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
 
     assert_eq!(fs::read(&file).unwrap(), b"one\r\ntwo\r\n");
-    assert!(!app.panes[0].is_dirty(), "the buffer and the file are the same text");
+    assert!(
+        !app.panes[0].is_dirty(),
+        "the buffer and the file are the same text"
+    );
 }
-
 
 #[test]
 fn a_file_that_mixes_its_endings_is_not_given_one() {
@@ -225,7 +254,9 @@ fn a_file_that_mixes_its_endings_is_not_given_one() {
     fs::write(&file, "one\r\ntwo\n").unwrap();
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
     assert!(
-        app.status.as_deref().is_some_and(|said| said.contains("两种行尾")),
+        app.status
+            .as_deref()
+            .is_some_and(|said| said.contains("两种行尾")),
         "the editor says the file mixes two endings: {:?}",
         app.status
     );
@@ -233,12 +264,16 @@ fn a_file_that_mixes_its_endings_is_not_given_one() {
     // through: rewriting it would change a line nobody touched.
     app.settings_state.eol = Eol::Crlf;
 
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
 
     assert_eq!(fs::read(&file).unwrap(), b"one\r\ntwo\n");
 }
-
 
 #[test]
 fn the_empty_lines_at_the_end_are_taken_away_when_the_file_is_saved() {
@@ -248,13 +283,21 @@ fn the_empty_lines_at_the_end_are_taken_away_when_the_file_is_saved() {
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
     app.settings_state.trim_final_newlines = true;
 
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
 
     assert_eq!(fs::read_to_string(&file).unwrap(), "one");
-    assert_eq!(app.editor().text(), "one", "the screen says what the file says");
+    assert_eq!(
+        app.editor().text(),
+        "one",
+        "the screen says what the file says"
+    );
 }
-
 
 #[test]
 fn a_line_break_is_put_at_the_end_of_the_file_when_it_is_saved() {
@@ -264,12 +307,16 @@ fn a_line_break_is_put_at_the_end_of_the_file_when_it_is_saved() {
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
     app.settings_state.insert_final_newline = true;
 
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
 
     assert_eq!(fs::read_to_string(&file).unwrap(), "one\n");
 }
-
 
 #[test]
 fn the_two_ends_of_the_file_settings_work_together() {
@@ -282,12 +329,16 @@ fn the_two_ends_of_the_file_settings_work_together() {
     app.settings_state.trim_final_newlines = true;
     app.settings_state.insert_final_newline = true;
 
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
 
     assert_eq!(fs::read_to_string(&file).unwrap(), "one\n");
 }
-
 
 #[test]
 fn the_setting_of_the_line_ending_is_written_down_and_read_back() {
@@ -307,7 +358,6 @@ fn the_setting_of_the_line_ending_is_written_down_and_read_back() {
     assert_eq!(app.settings_state.eol, Eol::Crlf);
 }
 
-
 #[test]
 fn a_text_that_the_encoding_cannot_hold_is_not_written() {
     let directory = scratch_dir("gbk-cannot-hold");
@@ -319,11 +369,18 @@ fn a_text_that_the_encoding_cannot_hold_is_not_written() {
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
     // GBK has no emoji, and the file is not written with one in it.
     app.editor_mut().insert("\u{1F600}").unwrap();
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
 
     assert!(
-        app.status.as_deref().is_some_and(|said| said.contains("GBK")),
+        app.status
+            .as_deref()
+            .is_some_and(|said| said.contains("GBK")),
         "the editor says what the file is written in: {:?}",
         app.status
     );
@@ -333,7 +390,6 @@ fn a_text_that_the_encoding_cannot_hold_is_not_written() {
         "the file is left alone: nothing is written that the file cannot hold"
     );
 }
-
 
 #[test]
 fn the_setting_of_the_encoding_is_written_down_and_read_back() {
@@ -353,7 +409,6 @@ fn the_setting_of_the_encoding_is_written_down_and_read_back() {
     assert_eq!(app.settings_state.encoding, Some(Encoding::Gbk));
 }
 
-
 #[test]
 fn the_encoding_the_person_names_is_used_for_the_files_that_do_not_say() {
     let directory = scratch_dir("named-encoding");
@@ -372,7 +427,6 @@ fn the_encoding_the_person_names_is_used_for_the_files_that_do_not_say() {
     assert_eq!(app.editor().text(), "你好");
 }
 
-
 #[test]
 fn a_file_that_is_saved_with_the_formatting_on_is_written_once() {
     // There is no server here, so there is nothing to wait for: the file is
@@ -383,7 +437,12 @@ fn a_file_that_is_saved_with_the_formatting_on_is_written_once() {
     let mut app = NativeApplication::new(Some(file.clone())).expect("the application starts");
     app.settings_state.format_on_save = true;
 
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
 
     assert_eq!(fs::read_to_string(&file).unwrap(), "one\n");
@@ -392,7 +451,6 @@ fn a_file_that_is_saved_with_the_formatting_on_is_written_once() {
         "there is no server to wait for, so nothing is left to be written again"
     );
 }
-
 
 #[test]
 fn a_file_behind_the_one_in_front_says_why_it_is_not_formatted() {
@@ -418,11 +476,14 @@ fn a_file_behind_the_one_in_front_says_why_it_is_not_formatted() {
     assert_eq!(fs::read_to_string(&behind).unwrap(), "behind\n");
     let said = app.status.clone().expect("the editor says something");
     assert!(
-        said.contains(app.settings_state.translator.t("status.format_inactive_tab")),
+        said.contains(
+            app.settings_state
+                .translator
+                .t("status.format_inactive_tab")
+        ),
         "the editor says why the file is not formatted, got {said}"
     );
 }
-
 
 #[test]
 fn the_default_profile_is_written_into_the_settings() {
@@ -440,7 +501,6 @@ fn the_default_profile_is_written_into_the_settings() {
     );
 }
 
-
 #[test]
 fn the_file_is_written_by_the_editor_itself_after_the_delay() {
     let directory = scratch_dir("auto-save-delay");
@@ -456,14 +516,16 @@ fn the_file_is_written_by_the_editor_itself_after_the_delay() {
     app.pump_auto_save();
     app.sync_dirty_flags();
 
-    assert!(!app.tabs_state.tabs.tabs()[0].dirty, "the editor wrote the file by itself");
+    assert!(
+        !app.tabs_state.tabs.tabs()[0].dirty,
+        "the editor wrote the file by itself"
+    );
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         "edited original\n",
         "the file on disk has the text of the editor"
     );
 }
-
 
 #[test]
 fn a_file_that_is_still_being_changed_is_not_written_yet() {
@@ -480,14 +542,16 @@ fn a_file_that_is_still_being_changed_is_not_written_yet() {
     app.pump_auto_save();
     app.sync_dirty_flags();
 
-    assert!(app.tabs_state.tabs.tabs()[0].dirty, "the file is not written before the delay");
+    assert!(
+        app.tabs_state.tabs.tabs()[0].dirty,
+        "the file is not written before the delay"
+    );
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         "original\n",
         "the file on disk still has the text it had"
     );
 }
-
 
 #[test]
 fn the_file_is_written_when_the_keyboard_leaves_the_editor() {
@@ -505,14 +569,16 @@ fn the_file_is_written_when_the_keyboard_leaves_the_editor() {
     app.pump_auto_save();
     app.sync_dirty_flags();
 
-    assert!(!app.tabs_state.tabs.tabs()[0].dirty, "the file was written when the focus left");
+    assert!(
+        !app.tabs_state.tabs.tabs()[0].dirty,
+        "the file was written when the focus left"
+    );
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         "edited original\n",
         "the file on disk has the text of the editor"
     );
 }
-
 
 #[test]
 fn nothing_is_kept_when_the_work_is_not_kept() {
@@ -534,7 +600,6 @@ fn nothing_is_kept_when_the_work_is_not_kept() {
         "nothing is kept when the person says nothing is kept"
     );
 }
-
 
 #[test]
 fn the_work_that_was_not_saved_is_put_back_into_the_editor() {
@@ -569,7 +634,6 @@ fn the_work_that_was_not_saved_is_put_back_into_the_editor() {
     );
 }
 
-
 #[test]
 fn the_work_of_one_project_is_not_put_back_in_another() {
     let directory = scratch_dir("hot-exit-project-isolation");
@@ -583,8 +647,13 @@ fn the_work_of_one_project_is_not_put_back_in_another() {
 
     // The work of the other project is kept in the other project's folder.
     let other_folder = hot_exit::folder_for(&backups, std::slice::from_ref(&other));
-    hot_exit::write(&other_folder, &other_file, "the work of the other project\n", 1)
-        .expect("the backup is written");
+    hot_exit::write(
+        &other_folder,
+        &other_file,
+        "the work of the other project\n",
+        1,
+    )
+    .expect("the backup is written");
 
     // A window that opens the first project reads the first project's folder,
     // and only that one.
@@ -596,21 +665,30 @@ fn the_work_of_one_project_is_not_put_back_in_another() {
         one_folder, other_folder,
         "the two projects keep their work in two folders"
     );
-    assert_eq!(one_folder, hot_exit::folder_for(&backups, std::slice::from_ref(&one)));
+    assert_eq!(
+        one_folder,
+        hot_exit::folder_for(&backups, std::slice::from_ref(&one))
+    );
 
     let restored = app.restore_the_hot_exit();
 
     assert_eq!(restored, 0, "the other project's work is not put back");
-    assert_eq!(app.editor().text(), "a\n", "the file on the disk is what is open");
+    assert_eq!(
+        app.editor().text(),
+        "a\n",
+        "the file on the disk is what is open"
+    );
     assert!(
-        other_folder.join(hot_exit::file_name_of(&other_file)).is_file(),
+        other_folder
+            .join(hot_exit::file_name_of(&other_file))
+            .is_file(),
         "the other project's backup is still there"
     );
 }
 
-
 #[test]
-fn a_saved_file_is_not_kept_anymore() {        let directory = scratch_dir("hot-exit-saved");
+fn a_saved_file_is_not_kept_anymore() {
+    let directory = scratch_dir("hot-exit-saved");
     let backups = directory.join("backups");
     let file = directory.join("file.txt");
     fs::write(&file, "original\n").unwrap();
@@ -636,27 +714,32 @@ fn a_saved_file_is_not_kept_anymore() {        let directory = scratch_dir("hot-
     );
 }
 
-
 #[test]
 fn the_settings_of_a_workspace_are_in_force() {
-    let (_, file) = a_workspace_file_with_settings(
-        "workspace-settings",
-        "{ \"editor.fontSize\": 20 }",
-    );
+    let (_, file) =
+        a_workspace_file_with_settings("workspace-settings", "{ \"editor.fontSize\": 20 }");
     let mut app = NativeApplication::new(None).expect("the application starts");
-    app.settings_state.settings_path = Some(scratch_dir("workspace-settings-user").join("settings.json"));
+    app.settings_state.settings_path =
+        Some(scratch_dir("workspace-settings-user").join("settings.json"));
 
     app.open_file(&file);
 
-    assert_eq!(app.settings_state.zoom.percent, 20.0 / 14.0 * 100.0, "the workspace size is converted from pixels");
+    assert_eq!(
+        app.settings_state.zoom.percent,
+        20.0 / 14.0 * 100.0,
+        "the workspace size is converted from pixels"
+    );
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("工作区定的"), "got {said}");
     // The state line says it too: the size on the screen is not the size
     // of the user.
     let status = app.status_bar_text();
-    assert!(status.right.contains("Workspace setting"), "got {}", status.right);
+    assert!(
+        status.right.contains("Workspace setting"),
+        "got {}",
+        status.right
+    );
 }
-
 
 #[test]
 fn the_size_of_the_user_is_left_alone_when_the_workspace_has_one() {
@@ -672,9 +755,11 @@ fn the_size_of_the_user_is_left_alone_when_the_workspace_has_one() {
         !user_settings.exists(),
         "the settings of the user are not written by the workspace"
     );
-    assert_eq!(app.settings_state.user_zoom.percent, 100.0, "the size of the user did not move");
+    assert_eq!(
+        app.settings_state.user_zoom.percent, 100.0,
+        "the size of the user did not move"
+    );
 }
-
 
 #[test]
 fn a_workspace_without_a_size_leaves_the_size_of_the_user_alone() {
@@ -686,10 +771,15 @@ fn a_workspace_without_a_size_leaves_the_size_of_the_user_alone() {
 
     app.open_file(&file);
 
-    assert_eq!(app.settings_state.zoom.percent, 120.0, "the size of the user is in force");
-    assert_eq!(app.settings_state.settings_in_force.source, workspace_settings::Source::User);
+    assert_eq!(
+        app.settings_state.zoom.percent, 120.0,
+        "the size of the user is in force"
+    );
+    assert_eq!(
+        app.settings_state.settings_in_force.source,
+        workspace_settings::Source::User
+    );
 }
-
 
 #[test]
 fn a_broken_size_in_the_workspace_is_named_and_the_size_of_the_user_is_used() {
@@ -703,9 +793,11 @@ fn a_broken_size_in_the_workspace_is_named_and_the_size_of_the_user_is_used() {
 
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("不是一个数字"), "got {said}");
-    assert_eq!(app.settings_state.zoom.percent, 120.0, "the size of the user is in force");
+    assert_eq!(
+        app.settings_state.zoom.percent, 120.0,
+        "the size of the user is in force"
+    );
 }
-
 
 #[test]
 fn a_setting_the_editor_does_not_know_is_named() {
@@ -722,27 +814,30 @@ fn a_setting_the_editor_does_not_know_is_named() {
     assert!(said.contains("还不认"), "got {said}");
 }
 
-
 #[test]
 fn the_size_cannot_be_changed_while_the_workspace_has_one() {
     let (_, file) =
         a_workspace_file_with_settings("workspace-fixed-size", "{ \"editor.fontSize\": 20 }");
     let mut app = NativeApplication::new(None).expect("the application starts");
-    app.settings_state.settings_path = Some(scratch_dir("workspace-fixed-user").join("settings.json"));
+    app.settings_state.settings_path =
+        Some(scratch_dir("workspace-fixed-user").join("settings.json"));
     app.open_file(&file);
 
     assert!(app.run_named_command("view.zoomIn"));
 
     assert_eq!(
-        app.settings_state.zoom.percent, 20.0 / 14.0 * 100.0,
+        app.settings_state.zoom.percent,
+        20.0 / 14.0 * 100.0,
         "the size of the workspace is still the one in force"
     );
-    assert_eq!(app.settings_state.user_zoom.percent, 110.0, "the size of the user did change");
+    assert_eq!(
+        app.settings_state.user_zoom.percent, 110.0,
+        "the size of the user did change"
+    );
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("工作区"), "got {said}");
     assert!(said.contains("用不上"), "got {said}");
 }
-
 
 #[test]
 fn the_settings_of_a_folder_are_in_force() {
@@ -762,13 +857,19 @@ fn the_settings_of_a_folder_are_in_force() {
         20.0 / 14.0 * 100.0,
         "the folder says what the size is"
     );
-    assert_eq!(app.settings_state.settings_in_force.source, workspace_settings::Source::Folder);
+    assert_eq!(
+        app.settings_state.settings_in_force.source,
+        workspace_settings::Source::Folder
+    );
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("文件夹定的"), "got {said}");
     let status = app.status_bar_text();
-    assert!(status.right.contains("Folder setting"), "got {}", status.right);
+    assert!(
+        status.right.contains("Folder setting"),
+        "got {}",
+        status.right
+    );
 }
-
 
 #[test]
 fn the_settings_of_the_folder_are_shown_on_the_page_with_their_kind() {
@@ -781,18 +882,25 @@ fn the_settings_of_the_folder_are_shown_on_the_page_with_their_kind() {
     app.open_file(&file);
     app.open_settings();
 
-    let page = app.settings_state.settings_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_mut()
+        .expect("the page is open");
     page.set_scope(SettingScope::Folder);
     app.reload_the_settings_page();
 
-    let page = app.settings_state.settings_page.as_ref().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_ref()
+        .expect("the page is open");
     assert_eq!(
         page.value_of(settings::FORMAT_ON_SAVE),
         Some(SettingValue::Flag(true)),
         "the switch of the folder is shown as a switch"
     );
 }
-
 
 #[test]
 fn the_settings_of_the_workspace_are_shown_on_the_page_with_their_kind() {
@@ -802,18 +910,25 @@ fn the_settings_of_the_workspace_are_shown_on_the_page_with_their_kind() {
     app.open_file(&file);
     app.open_settings();
 
-    let page = app.settings_state.settings_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_mut()
+        .expect("the page is open");
     page.set_scope(SettingScope::Workspace);
     app.reload_the_settings_page();
 
-    let page = app.settings_state.settings_page.as_ref().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_ref()
+        .expect("the page is open");
     assert_eq!(
         page.value_of(settings::FONT_SIZE),
         Some(SettingValue::Number(20.0)),
         "the number of the workspace is shown as a number"
     );
 }
-
 
 #[test]
 fn the_settings_of_the_folder_can_be_opened_as_they_are_written_down() {
@@ -823,7 +938,10 @@ fn the_settings_of_the_folder_can_be_opened_as_they_are_written_down() {
 
     assert!(app.run_named_command("workbench.openFolderSettingsJson"));
 
-    let path = directory.join("first").join(".vscode").join("settings.json");
+    let path = directory
+        .join("first")
+        .join(".vscode")
+        .join("settings.json");
     assert!(path.exists(), "the file is made");
     let open = app.panes[front_tab(&app.groups)]
         .document
@@ -831,7 +949,6 @@ fn the_settings_of_the_folder_can_be_opened_as_they_are_written_down() {
         .expect("the file is open");
     assert_eq!(open.path(), path.as_path());
 }
-
 
 #[test]
 fn the_settings_of_the_user_can_be_opened_as_they_are_written_down() {
@@ -844,7 +961,6 @@ fn the_settings_of_the_user_can_be_opened_as_they_are_written_down() {
 
     assert!(path.exists(), "the file is made");
 }
-
 
 #[test]
 fn the_settings_of_the_workspace_are_opened_as_the_text_they_are() {
@@ -863,7 +979,6 @@ fn the_settings_of_the_workspace_are_opened_as_the_text_they_are() {
     assert_eq!(open.path(), file.as_path());
 }
 
-
 #[test]
 fn the_size_of_the_user_is_in_force_again_when_the_workspace_lets_go() {
     let (directory, file) =
@@ -873,7 +988,11 @@ fn the_size_of_the_user_is_in_force_again_when_the_workspace_lets_go() {
     app.settings_state.user_zoom = Zoom::of(120.0);
     app.settings_state.zoom = Zoom::of(120.0);
     app.open_file(&file);
-    assert_eq!(app.settings_state.zoom.percent, 20.0 / 14.0 * 100.0, "the workspace says what the size is");
+    assert_eq!(
+        app.settings_state.zoom.percent,
+        20.0 / 14.0 * 100.0,
+        "the workspace says what the size is"
+    );
 
     // The folder of the path is clicked on, and the tree of the workspace
     // does not hold it: the workspace lets go of the tree, and of the
@@ -893,13 +1012,15 @@ fn the_size_of_the_user_is_in_force_again_when_the_workspace_lets_go() {
     };
     app.go_to_the_place_of_the_path(&strip, Point { x: 10.0, y: 10.0 });
 
-    assert!(app.session_state.open_workspace.is_none(), "the workspace let go");
+    assert!(
+        app.session_state.open_workspace.is_none(),
+        "the workspace let go"
+    );
     assert_eq!(
         app.settings_state.zoom.percent, 120.0,
         "the size of the user is in force again"
     );
 }
-
 
 #[test]
 fn the_workspace_stays_when_the_tree_holds_the_folder_already() {
@@ -928,13 +1049,16 @@ fn the_workspace_stays_when_the_tree_holds_the_folder_already() {
     };
     app.go_to_the_place_of_the_path(&strip, Point { x: 10.0, y: 10.0 });
 
-    assert!(app.session_state.open_workspace.is_some(), "the workspace stays");
+    assert!(
+        app.session_state.open_workspace.is_some(),
+        "the workspace stays"
+    );
     assert_eq!(
-        app.settings_state.zoom.percent, 20.0 / 14.0 * 100.0,
+        app.settings_state.zoom.percent,
+        20.0 / 14.0 * 100.0,
         "the size of the workspace is still the one in force"
     );
 }
-
 
 #[test]
 fn the_formatting_answer_goes_into_the_buffer() {
@@ -965,7 +1089,6 @@ fn the_formatting_answer_goes_into_the_buffer() {
     );
 }
 
-
 #[test]
 fn a_formatting_answer_for_another_text_is_not_put_in() {
     let path = scratch("format-stale.rs");
@@ -983,9 +1106,12 @@ fn a_formatting_answer_for_another_text_is_not_put_in() {
 
     // The answer is about a text that is not the text that is there.
     assert!(!app.apply_formatting(edits, before + 1));
-    assert_eq!(app.editor().text(), "fn main( ){}\n", "the text is untouched");
+    assert_eq!(
+        app.editor().text(),
+        "fn main( ){}\n",
+        "the text is untouched"
+    );
 }
-
 
 #[test]
 fn the_setting_that_turns_the_formatting_while_typing_off_is_in_the_page() {
@@ -1008,7 +1134,6 @@ fn the_setting_that_turns_the_formatting_while_typing_off_is_in_the_page() {
     );
 }
 
-
 #[test]
 fn the_setting_that_turns_the_formatting_while_typing_off_reaches_the_editor() {
     let directory = scratch_dir("format-on-type");
@@ -1022,14 +1147,16 @@ fn the_setting_that_turns_the_formatting_while_typing_off_reaches_the_editor() {
 
     app.put_the_setting(settings::FORMAT_ON_TYPE, &SettingValue::Flag(false));
 
-    assert!(!app.settings_state.format_on_type, "the editor does not ask the server");
+    assert!(
+        !app.settings_state.format_on_type,
+        "the editor does not ask the server"
+    );
     let written = fs::read_to_string(directory.join("settings.json")).unwrap();
     assert!(
         written.contains("editor.formatOnType"),
         "the setting is written down: {written}"
     );
 }
-
 
 #[test]
 fn a_file_that_is_saved_is_written_even_when_the_server_cannot_format_it() {
@@ -1038,7 +1165,12 @@ fn a_file_that_is_saved_is_written_even_when_the_server_cannot_format_it() {
 
     let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
     app.settings_state.format_on_save = true;
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("there is a tab");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("there is a tab");
     app.save_tab(tab);
 
     // The file is on the disk. The formatting comes after it, and a server
@@ -1049,7 +1181,6 @@ fn a_file_that_is_saved_is_written_even_when_the_server_cannot_format_it() {
         "the file is written"
     );
 }
-
 
 #[test]
 fn a_file_that_has_been_formatted_is_not_formatted_again() {
@@ -1086,7 +1217,6 @@ fn a_file_that_has_been_formatted_is_not_formatted_again() {
     );
 }
 
-
 #[test]
 fn a_second_format_request_is_not_sent_while_one_is_on_its_way() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1098,7 +1228,6 @@ fn a_second_format_request_is_not_sent_while_one_is_on_its_way() {
         "the editor must not ask the server twice for one press of the key"
     );
 }
-
 
 #[test]
 fn the_format_key_says_when_there_is_no_server() {
@@ -1118,7 +1247,6 @@ fn the_format_key_says_when_there_is_no_server() {
     );
 }
 
-
 #[test]
 fn the_format_key_is_only_the_key_with_alt_and_shift() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1127,7 +1255,6 @@ fn the_format_key_is_only_the_key_with_alt_and_shift() {
     app.modifiers = ModifiersState::SHIFT;
     assert!(!app.run_the_command_of_the_key(&character("f")));
 }
-
 
 #[test]
 fn the_settings_page_starts_on_the_values_in_force() {
@@ -1148,7 +1275,6 @@ fn the_settings_page_starts_on_the_values_in_force() {
     assert_eq!(values.max_lines, 20_000);
 }
 
-
 #[test]
 fn the_settings_page_changes_the_limit_at_once() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1157,7 +1283,11 @@ fn the_settings_page_changes_the_limit_at_once() {
 
     app.modifiers = ModifiersState::default();
     // The setting ID is searchable in every display language.
-    let page = app.settings_state.settings_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_mut()
+        .expect("the page is open");
     page.type_text("editor.maxTokenizationFileSize");
     assert_eq!(page.visible().len(), 1, "only the limit is left");
     assert!(app.handle_page_key(&named(NamedKey::ArrowRight), None));
@@ -1168,7 +1298,6 @@ fn the_settings_page_changes_the_limit_at_once() {
         "the new limit is in force at once"
     );
 }
-
 
 #[test]
 fn the_settings_page_takes_every_key_while_it_is_in_front() {
@@ -1181,16 +1310,23 @@ fn the_settings_page_takes_every_key_while_it_is_in_front() {
     // page, and not into the document behind it.
     assert!(app.handle_page_key(&character("x"), Some("x")));
     assert_eq!(app.editor().text(), "", "the text is not touched");
-    let page = app.settings_state.settings_page.as_ref().expect("the page stays open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_ref()
+        .expect("the page stays open");
     assert_eq!(page.search(), "x", "the letter is in the search box");
 }
-
 
 #[test]
 fn the_page_of_the_keys_lists_the_commands_with_their_keys() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.open_shortcuts();
-    let page = app.settings_state.shortcuts_page.as_ref().expect("the page is open");
+    let page = app
+        .settings_state
+        .shortcuts_page
+        .as_ref()
+        .expect("the page is open");
     let rows = page.rows();
     assert!(rows.len() > 2, "the commands are there");
     assert!(
@@ -1207,7 +1343,6 @@ fn the_page_of_the_keys_lists_the_commands_with_their_keys() {
     );
 }
 
-
 #[test]
 fn a_chord_of_a_command_is_not_typed_into_the_page() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1219,7 +1354,8 @@ fn a_chord_of_a_command_is_not_typed_into_the_page() {
         "the chord is the command's"
     );
     assert_eq!(
-        app.settings_state.settings_page
+        app.settings_state
+            .settings_page
             .as_ref()
             .expect("the page is open")
             .search(),
@@ -1229,26 +1365,32 @@ fn a_chord_of_a_command_is_not_typed_into_the_page() {
     app.modifiers = ModifiersState::default();
 }
 
-
 #[test]
 fn a_key_is_given_to_a_command_on_the_page_of_the_keys() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.open_shortcuts();
-    let index = app.settings_state.shortcuts_page
+    let index = app
+        .settings_state
+        .shortcuts_page
         .as_ref()
         .expect("the page is open")
         .rows()
         .iter()
         .position(|row| row.title.contains("格式化文档"))
         .expect("the command is listed");
-    let page = app.settings_state.shortcuts_page.as_mut().expect("the page is open");
+    let page = app
+        .settings_state
+        .shortcuts_page
+        .as_mut()
+        .expect("the page is open");
     for _ in 0..index {
         page.move_selection(1);
     }
     // Enter waits for the new key.
     app.handle_page_key(&named(NamedKey::Enter), None);
     assert!(
-        app.settings_state.shortcuts_page
+        app.settings_state
+            .shortcuts_page
             .as_ref()
             .expect("the page is open")
             .recording(),
@@ -1265,21 +1407,23 @@ fn a_key_is_given_to_a_command_on_the_page_of_the_keys() {
         ..commands::PressedKey::default()
     };
     assert_eq!(
-        app.commands.by_key(&pressed).map(|command| command.id.as_str()),
+        app.commands
+            .by_key(&pressed)
+            .map(|command| command.id.as_str()),
         Some("editor.format"),
         "the command has the new key"
     );
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("Ctrl+Alt+K"), "got {said}");
     assert!(
-        !app.settings_state.shortcuts_page
+        !app.settings_state
+            .shortcuts_page
             .as_ref()
             .expect("the page is open")
             .recording(),
         "the page has its answer"
     );
 }
-
 
 #[test]
 fn the_key_that_is_changed_is_written_into_the_file_of_the_user() {
@@ -1304,7 +1448,6 @@ fn the_key_that_is_changed_is_written_into_the_file_of_the_user() {
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("已写进"), "got {said}");
 }
-
 
 #[test]
 fn the_key_that_was_changed_is_the_key_the_next_run_has() {
@@ -1334,12 +1477,13 @@ fn the_key_that_was_changed_is_the_key_the_next_run_has() {
         ..commands::PressedKey::default()
     };
     assert_eq!(
-        next.commands.by_key(&pressed).map(|command| command.id.as_str()),
+        next.commands
+            .by_key(&pressed)
+            .map(|command| command.id.as_str()),
         Some("editor.format"),
         "the next run has the key that was changed"
     );
 }
-
 
 #[test]
 fn a_file_of_keys_that_cannot_be_written_is_said_out_loud() {
@@ -1367,12 +1511,13 @@ fn a_file_of_keys_that_cannot_be_written_is_said_out_loud() {
         ..commands::PressedKey::default()
     };
     assert_eq!(
-        app.commands.by_key(&pressed).map(|command| command.id.as_str()),
+        app.commands
+            .by_key(&pressed)
+            .map(|command| command.id.as_str()),
         Some("editor.format"),
         "the command has the new key"
     );
 }
-
 
 #[test]
 fn a_keybinding_that_asks_for_the_file_only_works_on_that_file() {
@@ -1394,7 +1539,6 @@ fn a_keybinding_that_asks_for_the_file_only_works_on_that_file() {
     );
 }
 
-
 #[test]
 fn a_keybinding_that_asks_for_the_file_does_not_work_on_another_file() {
     let directory = scratch_dir("context-keys-when-not");
@@ -1414,7 +1558,6 @@ fn a_keybinding_that_asks_for_the_file_does_not_work_on_another_file() {
         "the condition does not hold: the file is not a rust file"
     );
 }
-
 
 #[test]
 fn a_keybinding_with_a_regex_in_it_only_works_on_the_matching_file() {
@@ -1436,7 +1579,6 @@ fn a_keybinding_with_a_regex_in_it_only_works_on_the_matching_file() {
     );
 }
 
-
 #[test]
 fn the_settings_of_an_extension_are_on_the_page_of_the_settings() {
     let directory = scratch_dir("extension-settings");
@@ -1444,7 +1586,7 @@ fn the_settings_of_an_extension_are_on_the_page_of_the_settings() {
     fs::create_dir_all(&extension).expect("the folder is made");
     fs::write(
         extension.join("extension.json"),
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                  "engines": { "codeweaver": ">=0.10.0" },
                  "contributes": {
                      "configuration": { "properties": {
@@ -1458,10 +1600,15 @@ fn the_settings_of_an_extension_are_on_the_page_of_the_settings() {
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
     app.open_settings();
-    let page = app.settings_state.settings_page.as_ref().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_ref()
+        .expect("the page is open");
     let setting = page.setting("one.check").expect("the setting is there");
     assert_eq!(setting.category, settings::EXTENSIONS);
-}    #[test]
+}
+#[test]
 fn the_extensions_section_lists_what_is_installed() {
     let (directory, _) = a_project_with_an_extension("extensions-view");
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1469,17 +1616,22 @@ fn the_extensions_section_lists_what_is_installed() {
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
     assert_eq!(app.extensions_state.extensions.len(), 1);
-    assert!(app.extensions_state.extensions[0].enabled, "an extension is on by default");
+    assert!(
+        app.extensions_state.extensions[0].enabled,
+        "an extension is on by default"
+    );
 
     app.layout_state.sidebar.section = Section::Builtin(activity_bar::Activity::Extensions);
     let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].title, app.settings_state.translator.t("command.extension.market"));
+    assert_eq!(
+        rows[0].title,
+        app.settings_state.translator.t("command.extension.market")
+    );
     assert_eq!(rows[1].title, "One");
     assert!(rows[1].detail.contains("1.0.0"), "got {}", rows[1].detail);
     assert!(rows[1].detail.contains("开着"), "got {}", rows[1].detail);
 }
-
 
 // ---- The secrets of the person.
 
@@ -1494,7 +1646,10 @@ fn a_secret_is_kept_and_the_value_is_never_in_the_clear() {
         Some("ghp_abcdefghijklmnop"),
         "the secret is in the store"
     );
-    assert!(app.settings_state.secrets.has("github.token"), "the secret is in the store");
+    assert!(
+        app.settings_state.secrets.has("github.token"),
+        "the secret is in the store"
+    );
     // The store is next to the settings of the person.
     let file = settings
         .parent()
@@ -1502,23 +1657,27 @@ fn a_secret_is_kept_and_the_value_is_never_in_the_clear() {
         .join(mobius_workspace::secrets::THE_FILE);
     assert!(file.exists(), "the store is written down");
     let text = fs::read_to_string(&file).unwrap();
-    assert!(!text.contains("ghp_abcdefghijklmnop"), "the value is in the clear");
+    assert!(
+        !text.contains("ghp_abcdefghijklmnop"),
+        "the value is in the clear"
+    );
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("记下了"), "got {said}");
 }
-
 
 #[test]
 fn the_value_of_a_secret_is_hidden_on_the_way_out() {
     let (mut app, _directory) = an_editor_with_its_own_settings("secrets-mask");
     app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
 
-    let masked = app.settings_state.secrets.mask("the token is ghp_abcdefghijklmnop");
+    let masked = app
+        .settings_state
+        .secrets
+        .mask("the token is ghp_abcdefghijklmnop");
 
     assert!(!masked.contains("ghp_abcdefghijklmnop"), "got {masked}");
     assert!(masked.contains("{github.token}"), "got {masked}");
 }
-
 
 #[test]
 fn an_empty_value_takes_the_secret_out() {
@@ -1527,11 +1686,13 @@ fn an_empty_value_takes_the_secret_out() {
 
     app.put_a_secret("github.token", "");
 
-    assert!(!app.settings_state.secrets.has("github.token"), "the secret is gone");
+    assert!(
+        !app.settings_state.secrets.has("github.token"),
+        "the secret is gone"
+    );
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("拿掉了"), "got {said}");
 }
-
 
 #[test]
 fn the_secrets_are_on_the_page_of_the_settings_and_their_values_are_not() {
@@ -1540,7 +1701,11 @@ fn the_secrets_are_on_the_page_of_the_settings_and_their_values_are_not() {
 
     app.open_settings();
 
-    let page = app.settings_state.settings_page.as_ref().expect("the page is open");
+    let page = app
+        .settings_state
+        .settings_page
+        .as_ref()
+        .expect("the page is open");
     let secret = page
         .settings()
         .iter()
@@ -1556,7 +1721,6 @@ fn the_secrets_are_on_the_page_of_the_settings_and_their_values_are_not() {
     assert_eq!(value, settings::Value::Flag(true));
 }
 
-
 #[test]
 fn the_secrets_are_given_to_the_terminal_as_environment_variables() {
     let (mut app, _directory) = an_editor_with_its_own_settings("secrets-terminal");
@@ -1569,7 +1733,6 @@ fn the_secrets_are_given_to_the_terminal_as_environment_variables() {
         "got {variables:?}"
     );
 }
-
 
 #[test]
 fn the_index_of_the_meaning_is_written_down_and_read_back() {
@@ -1600,7 +1763,6 @@ fn the_index_of_the_meaning_is_written_down_and_read_back() {
     );
     assert!(index.files() >= 1, "the file of the project is in it");
 }
-
 
 #[test]
 fn the_cache_of_a_project_is_kept_when_another_project_is_opened() {
@@ -1644,7 +1806,6 @@ fn the_cache_of_a_project_is_kept_when_another_project_is_opened() {
     );
 }
 
-
 #[test]
 fn the_limits_of_the_modules_of_the_extensions_come_from_the_settings() {
     let mut app = app_with_file("wasm-limits");
@@ -1657,10 +1818,16 @@ fn the_limits_of_the_modules_of_the_extensions_come_from_the_settings() {
     app.settings_state.user_settings = UserSettings::read(Some(path));
 
     let limits = app.the_wasm_limits();
-    assert_eq!(limits.cpu_budget, 1000, "the budget is the one of the person");
-    assert_eq!(limits.memory_bytes, 8 * 1024 * 1024, "the memory is the one of the person");
+    assert_eq!(
+        limits.cpu_budget, 1000,
+        "the budget is the one of the person"
+    );
+    assert_eq!(
+        limits.memory_bytes,
+        8 * 1024 * 1024,
+        "the memory is the one of the person"
+    );
 }
-
 
 #[test]
 fn the_limits_of_the_modules_cannot_be_loosened_by_the_settings() {
@@ -1680,7 +1847,6 @@ fn the_limits_of_the_modules_cannot_be_loosened_by_the_settings() {
     assert_eq!(limits.cpu_budget, defaults.cpu_budget);
     assert_eq!(limits.memory_bytes, defaults.memory_bytes);
 }
-
 
 #[test]
 fn a_file_can_be_read_with_another_encoding() {

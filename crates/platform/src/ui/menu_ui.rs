@@ -65,12 +65,18 @@ pub(crate) mod menu_bar {
     impl Entry {
         /// A thing that is done by a command.
         const fn run(label: &'static str, command: &'static str) -> Self {
-            Self { label, command: Some(command) }
+            Self {
+                label,
+                command: Some(command),
+            }
         }
 
         /// The line that separates two things.
         const fn separator() -> Self {
-            Self { label: "", command: None }
+            Self {
+                label: "",
+                command: None,
+            }
         }
     }
 
@@ -107,7 +113,7 @@ pub(crate) mod menu_bar {
                 Entry::run("另存为…", "workbench.saveAs"),
                 Entry::run("保存全部", "workbench.saveAll"),
                 Entry::run("保存工作区", "workspace.save"),
-        Entry::run("把窗口存成图片", "window.exportPicture"),
+                Entry::run("把窗口存成图片", "window.exportPicture"),
                 Entry::separator(),
                 Entry::run("关闭标签页", "workbench.closeTab"),
                 Entry::run("关闭已保存的标签页", "workbench.closeSaved"),
@@ -257,7 +263,8 @@ pub(crate) mod menu_bar {
         MENUS
             .iter()
             .map(|menu| {
-                let width = measurer.measure(menu.title, TITLE_FONT).width.ceil() + 2.0 * TITLE_PADDING;
+                let width =
+                    measurer.measure(menu.title, TITLE_FONT).width.ceil() + 2.0 * TITLE_PADDING;
                 let rect = Rect::new(x, bar.origin.y, width, bar.size.height);
                 x += width;
                 (menu.title, rect)
@@ -278,31 +285,55 @@ pub(crate) mod menu_bar {
     }
 
     fn command_center(bar: Rect, measurer: &mut dyn TextMeasurer) -> Rect {
-        let menu_right = items(bar, measurer).last()
-            .map(|(_, rect)| rect.max_x()).unwrap_or(bar.origin.x);
-        let controls_left = layout_controls(bar, menu_right).unwrap_or(bar.max_x() - CAPTION_BUTTONS);
+        let menu_right = items(bar, measurer)
+            .last()
+            .map(|(_, rect)| rect.max_x())
+            .unwrap_or(bar.origin.x);
+        let controls_left =
+            layout_controls(bar, menu_right).unwrap_or(bar.max_x() - CAPTION_BUTTONS);
         let width = 360.0_f32.min((controls_left - menu_right - 32.0).max(0.0));
-        let x = ((bar.origin.x + bar.size.width - width) / 2.0)
-            .clamp(menu_right + 16.0, (controls_left - width - 16.0).max(menu_right + 16.0));
-        Rect::new(x, bar.origin.y + 4.0, width, (bar.size.height - 8.0).max(0.0))
+        let x = ((bar.origin.x + bar.size.width - width) / 2.0).clamp(
+            menu_right + 16.0,
+            (controls_left - width - 16.0).max(menu_right + 16.0),
+        );
+        Rect::new(
+            x,
+            bar.origin.y + 4.0,
+            width,
+            (bar.size.height - 8.0).max(0.0),
+        )
     }
 
-    pub fn title_bar_hit(bar: Rect, point: Point, measurer: &mut dyn TextMeasurer) -> Option<TitleBarHit> {
-        if !bar.contains(point) { return None; }
-        if let Some(index) = index_at(bar, point, measurer) { return Some(TitleBarHit::Menu(index)); }
+    pub fn title_bar_hit(
+        bar: Rect,
+        point: Point,
+        measurer: &mut dyn TextMeasurer,
+    ) -> Option<TitleBarHit> {
+        if !bar.contains(point) {
+            return None;
+        }
+        if let Some(index) = index_at(bar, point, measurer) {
+            return Some(TitleBarHit::Menu(index));
+        }
         let controls_left = bar.max_x() - CAPTION_BUTTONS;
         if point.x >= controls_left {
-            return Some(match (((point.x - controls_left) / CAPTION_BUTTON_WIDTH) as usize).min(2) {
-                0 => TitleBarHit::Minimize,
-                1 => TitleBarHit::Maximize,
-                _ => TitleBarHit::Close,
-            });
+            return Some(
+                match (((point.x - controls_left) / CAPTION_BUTTON_WIDTH) as usize).min(2) {
+                    0 => TitleBarHit::Minimize,
+                    1 => TitleBarHit::Maximize,
+                    _ => TitleBarHit::Close,
+                },
+            );
         }
-        let menu_right = items(bar, measurer).last().map_or(bar.origin.x, |(_, rect)| rect.max_x());
+        let menu_right = items(bar, measurer)
+            .last()
+            .map_or(bar.origin.x, |(_, rect)| rect.max_x());
         if let Some(left) = layout_controls(bar, menu_right)
             && point.x >= left
         {
-            return LAYOUT_ACTIONS.get(((point.x - left) / LAYOUT_WIDTH) as usize).copied();
+            return LAYOUT_ACTIONS
+                .get(((point.x - left) / LAYOUT_WIDTH) as usize)
+                .copied();
         }
         let center = command_center(bar, measurer);
         if center.size.width >= 120.0 && center.contains(point) {
@@ -372,7 +403,11 @@ pub(crate) mod menu_bar {
                     command: entry.command,
                 })
                 .collect();
-            Self { menu, selected: 0, items }
+            Self {
+                menu,
+                selected: 0,
+                items,
+            }
         }
 
         /// Which of the menus is open.
@@ -387,9 +422,7 @@ pub(crate) mod menu_bar {
 
         /// The command of the thing that is picked.
         pub fn selected_command(&self) -> Option<&'static str> {
-            self.items
-                .get(self.selected)
-                .and_then(|item| item.command)
+            self.items.get(self.selected).and_then(|item| item.command)
         }
 
         /// Which of the things is picked.
@@ -453,7 +486,12 @@ pub(crate) mod menu_bar {
     }
 
     /// The place the open menu is written.
-    pub fn menu_rect(bar: Rect, menu: &MenuState, viewport: Rect, measurer: &mut dyn TextMeasurer) -> Rect {
+    pub fn menu_rect(
+        bar: Rect,
+        menu: &MenuState,
+        viewport: Rect,
+        measurer: &mut dyn TextMeasurer,
+    ) -> Rect {
         let height = heights(menu).iter().sum::<f32>() + PADDING * 2.0;
         let title = items(bar, measurer)
             .get(menu.index())
@@ -461,15 +499,25 @@ pub(crate) mod menu_bar {
             .unwrap_or(bar);
         let width = MENU_WIDTH.min(viewport.size.width - 8.0).max(120.0);
         Rect::new(
-            title.origin.x.min((viewport.size.width - width - 4.0).max(4.0)),
-            bar.max_y().min((viewport.size.height - height - 4.0).max(4.0)),
+            title
+                .origin
+                .x
+                .min((viewport.size.width - width - 4.0).max(4.0)),
+            bar.max_y()
+                .min((viewport.size.height - height - 4.0).max(4.0)),
             width,
             height,
         )
     }
 
     /// What of the open menu is under that point.
-    pub fn hit(bar: Rect, menu: &MenuState, point: Point, viewport: Rect, measurer: &mut dyn TextMeasurer) -> Hit {
+    pub fn hit(
+        bar: Rect,
+        menu: &MenuState,
+        point: Point,
+        viewport: Rect,
+        measurer: &mut dyn TextMeasurer,
+    ) -> Hit {
         let rect = menu_rect(bar, menu, viewport, measurer);
         if !rect.contains(point) {
             return Hit::Outside;
@@ -576,13 +624,25 @@ pub(crate) mod menu_bar {
                 },
             );
         }
-        let menu_right = items(bar, measurer).last().map_or(bar.origin.x, |(_, rect)| rect.max_x());
+        let menu_right = items(bar, measurer)
+            .last()
+            .map_or(bar.origin.x, |(_, rect)| rect.max_x());
         if let Some(left) = layout_controls(bar, menu_right) {
             let color = theme.window.title_bar_foreground;
             use crate::icons::{self, Icon};
-            let glyphs = [Icon::Layout, Icon::LayoutSidebarLeft, Icon::LayoutPanel, Icon::LayoutSidebarRight];
+            let glyphs = [
+                Icon::Layout,
+                Icon::LayoutSidebarLeft,
+                Icon::LayoutPanel,
+                Icon::LayoutSidebarRight,
+            ];
             for (index, icon) in glyphs.into_iter().enumerate() {
-                let button = Rect::new(left + index as f32 * LAYOUT_WIDTH, bar.origin.y, LAYOUT_WIDTH, bar.size.height);
+                let button = Rect::new(
+                    left + index as f32 * LAYOUT_WIDTH,
+                    bar.origin.y,
+                    LAYOUT_WIDTH,
+                    bar.size.height,
+                );
                 icons::draw(scene, bar, icons::centered_rect(button, 16.0), icon, color);
             }
         }
@@ -592,8 +652,19 @@ pub(crate) mod menu_bar {
             frame(scene, viewport, center, theme.window.menu_border);
             scene.push_text(
                 "Search files by name (Ctrl+P)".to_owned(),
-                Rect::new(center.origin.x + 12.0, center.origin.y + 1.0, center.size.width - 24.0, center.size.height - 2.0),
-                TextStyle { clip: viewport, color: theme.window.title_bar_foreground, font_size: 12.0, line_height: center.size.height - 2.0, family: TextFamily::SansSerif },
+                Rect::new(
+                    center.origin.x + 12.0,
+                    center.origin.y + 1.0,
+                    center.size.width - 24.0,
+                    center.size.height - 2.0,
+                ),
+                TextStyle {
+                    clip: viewport,
+                    color: theme.window.title_bar_foreground,
+                    font_size: 12.0,
+                    line_height: center.size.height - 2.0,
+                    family: TextFamily::SansSerif,
+                },
             );
         }
         let controls_left = bar.max_x() - CAPTION_BUTTONS;
@@ -601,8 +672,21 @@ pub(crate) mod menu_bar {
         let x = (controls_left + (CAPTION_BUTTON_WIDTH - 12.0) / 2.0).round();
         let y = (bar.origin.y + (bar.size.height - 12.0) / 2.0).round();
         use crate::icons::{self, Icon};
-        for (index, icon) in [Icon::ChromeMinimize, Icon::ChromeMaximize, Icon::ChromeClose].into_iter().enumerate() {
-            icons::draw(scene, bar, Rect::new(x + index as f32 * CAPTION_BUTTON_WIDTH, y, 12.0, 12.0), icon, color);
+        for (index, icon) in [
+            Icon::ChromeMinimize,
+            Icon::ChromeMaximize,
+            Icon::ChromeClose,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            icons::draw(
+                scene,
+                bar,
+                Rect::new(x + index as f32 * CAPTION_BUTTON_WIDTH, y, 12.0, 12.0),
+                icon,
+                color,
+            );
         }
     }
 
@@ -690,12 +774,7 @@ pub(crate) mod menu_bar {
             let label = fitted(measurer, &item.label, 13.0, room);
             scene.push_overlay_text(
                 label,
-                Rect::new(
-                    row.origin.x + PADDING + 4.0,
-                    y + 4.0,
-                    room,
-                    20.0,
-                ),
+                Rect::new(row.origin.x + PADDING + 4.0, y + 4.0, room, 20.0),
                 TextStyle {
                     clip: rect,
                     color,
@@ -736,7 +815,7 @@ pub(crate) mod menu_bar {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::commands::{default_registry, Context};
+        use crate::commands::{Context, default_registry};
         use crate::i18n::Locale;
         use mobius_ui::MonospaceMeasurer;
 
@@ -774,14 +853,44 @@ pub(crate) mod menu_bar {
                     .windows(2)
                     .all(|pair| pair[0].1.max_x() == pair[1].1.origin.x)
             );
-            let boundary = Point { x: laid_out[1].1.origin.x, y: 15.0 };
+            let boundary = Point {
+                x: laid_out[1].1.origin.x,
+                y: 15.0,
+            };
             assert_eq!(
                 index_at(bar(), boundary, &mut MonospaceMeasurer::new(8.0)),
                 Some(1)
             );
-            assert_eq!(index_at(bar(), Point { x: LOGO_LEFT + LOGO_SIZE / 2.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), None);
-            assert_eq!(index_at(bar(), Point { x: laid_out[0].1.origin.x + 1.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), Some(0));
-            assert_eq!(index_at(bar(), Point { x: 790.0, y: 15.0 }, &mut MonospaceMeasurer::new(8.0)), None);
+            assert_eq!(
+                index_at(
+                    bar(),
+                    Point {
+                        x: LOGO_LEFT + LOGO_SIZE / 2.0,
+                        y: 15.0
+                    },
+                    &mut MonospaceMeasurer::new(8.0)
+                ),
+                None
+            );
+            assert_eq!(
+                index_at(
+                    bar(),
+                    Point {
+                        x: laid_out[0].1.origin.x + 1.0,
+                        y: 15.0
+                    },
+                    &mut MonospaceMeasurer::new(8.0)
+                ),
+                Some(0)
+            );
+            assert_eq!(
+                index_at(
+                    bar(),
+                    Point { x: 790.0, y: 15.0 },
+                    &mut MonospaceMeasurer::new(8.0)
+                ),
+                None
+            );
         }
 
         #[test]
@@ -789,15 +898,37 @@ pub(crate) mod menu_bar {
             let mut measurer = MonospaceMeasurer::new(8.0);
             let layout_left = bar().max_x() - CAPTION_BUTTONS - LAYOUT_WIDTH * 4.0;
             for (index, action) in LAYOUT_ACTIONS.into_iter().enumerate() {
-                let point = Point { x: layout_left + (index as f32 + 0.5) * LAYOUT_WIDTH, y: 15.0 };
+                let point = Point {
+                    x: layout_left + (index as f32 + 0.5) * LAYOUT_WIDTH,
+                    y: 15.0,
+                };
                 assert_eq!(title_bar_hit(bar(), point, &mut measurer), Some(action));
             }
-            assert_eq!(title_bar_hit(bar(), Point { x: 790.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Close));
-            assert_eq!(title_bar_hit(bar(), Point { x: 710.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Maximize));
-            assert_eq!(title_bar_hit(bar(), Point { x: 670.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::Minimize));
+            assert_eq!(
+                title_bar_hit(bar(), Point { x: 790.0, y: 15.0 }, &mut measurer),
+                Some(TitleBarHit::Close)
+            );
+            assert_eq!(
+                title_bar_hit(bar(), Point { x: 710.0, y: 15.0 }, &mut measurer),
+                Some(TitleBarHit::Maximize)
+            );
+            assert_eq!(
+                title_bar_hit(bar(), Point { x: 670.0, y: 15.0 }, &mut measurer),
+                Some(TitleBarHit::Minimize)
+            );
             let wide_bar = Rect::new(0.0, 0.0, 1100.0, bar().size.height);
             let center = command_center(wide_bar, &mut measurer);
-            assert_eq!(title_bar_hit(wide_bar, Point { x: center.origin.x + 4.0, y: 15.0 }, &mut measurer), Some(TitleBarHit::CommandCenter));
+            assert_eq!(
+                title_bar_hit(
+                    wide_bar,
+                    Point {
+                        x: center.origin.x + 4.0,
+                        y: 15.0
+                    },
+                    &mut measurer
+                ),
+                Some(TitleBarHit::CommandCenter)
+            );
         }
 
         #[test]
@@ -865,9 +996,14 @@ pub(crate) mod menu_bar {
             let translator = english();
             for menu in MENUS {
                 for entry in menu.entries {
-                    let Some(command) = entry.command else { continue };
+                    let Some(command) = entry.command else {
+                        continue;
+                    };
                     let key = i18n::command_key(command);
-                    assert!(translator.has_key(&key), "missing English text for {command}");
+                    assert!(
+                        translator.has_key(&key),
+                        "missing English text for {command}"
+                    );
                 }
             }
         }
@@ -908,7 +1044,10 @@ pub(crate) mod menu_bar {
             let context = Context::default();
             let menu = MenuState::open(1, &registry, &context, &english());
             let rect = menu_rect(bar(), &menu, viewport(), &mut MonospaceMeasurer::new(8.0));
-            let title = items(bar(), &mut MonospaceMeasurer::new(8.0)).get(1).expect("the title is there").1;
+            let title = items(bar(), &mut MonospaceMeasurer::new(8.0))
+                .get(1)
+                .expect("the title is there")
+                .1;
             assert_eq!(rect.origin.x, title.origin.x);
             assert_eq!(rect.origin.y, bar().max_y());
         }
@@ -920,11 +1059,32 @@ pub(crate) mod menu_bar {
             let menu = MenuState::open(1, &registry, &context, &english());
             let rect = menu_rect(bar(), &menu, viewport(), &mut MonospaceMeasurer::new(8.0));
             // The first thing of the menu is under the top of the menu.
-            let point = Point { x: rect.origin.x + 20.0, y: rect.origin.y + PADDING + 4.0 };
-            assert_eq!(hit(bar(), &menu, point, viewport(), &mut MonospaceMeasurer::new(8.0)), Hit::Entry(0));
+            let point = Point {
+                x: rect.origin.x + 20.0,
+                y: rect.origin.y + PADDING + 4.0,
+            };
+            assert_eq!(
+                hit(
+                    bar(),
+                    &menu,
+                    point,
+                    viewport(),
+                    &mut MonospaceMeasurer::new(8.0)
+                ),
+                Hit::Entry(0)
+            );
             // A point that is not on the menu is not on the menu.
             let outside = Point { x: 700.0, y: 500.0 };
-            assert_eq!(hit(bar(), &menu, outside, viewport(), &mut MonospaceMeasurer::new(8.0)), Hit::Outside);
+            assert_eq!(
+                hit(
+                    bar(),
+                    &menu,
+                    outside,
+                    viewport(),
+                    &mut MonospaceMeasurer::new(8.0)
+                ),
+                Hit::Outside
+            );
         }
 
         #[test]
@@ -944,10 +1104,26 @@ pub(crate) mod menu_bar {
                 if index == separator {
                     break;
                 }
-                y += if item.command.is_some() { ITEM_HEIGHT } else { SEPARATOR_HEIGHT };
+                y += if item.command.is_some() {
+                    ITEM_HEIGHT
+                } else {
+                    SEPARATOR_HEIGHT
+                };
             }
-            let point = Point { x: rect.origin.x + 20.0, y: y + 1.0 };
-            assert_eq!(hit(bar(), &menu, point, viewport(), &mut MonospaceMeasurer::new(8.0)), Hit::Separator);
+            let point = Point {
+                x: rect.origin.x + 20.0,
+                y: y + 1.0,
+            };
+            assert_eq!(
+                hit(
+                    bar(),
+                    &menu,
+                    point,
+                    viewport(),
+                    &mut MonospaceMeasurer::new(8.0)
+                ),
+                Hit::Separator
+            );
         }
 
         #[test]
@@ -973,7 +1149,14 @@ pub(crate) mod menu_bar {
             let mut scene = FrameScene::default();
             let mut measurer = MonospaceMeasurer::new(8.0);
 
-            draw_menu(&mut scene, viewport(), bar(), &menu, &mut measurer, &theme());
+            draw_menu(
+                &mut scene,
+                viewport(),
+                bar(),
+                &menu,
+                &mut measurer,
+                &theme(),
+            );
 
             // The ground of the menu is drawn where the menu is.
             let rect = menu_rect(bar(), &menu, viewport(), &mut MonospaceMeasurer::new(8.0));
@@ -1044,7 +1227,12 @@ pub(crate) mod popup_menu_layout {
     use mobius_render::{Point, Rect};
     use mobius_ui::popup_menu::PopupMenuLayout;
 
-    pub(crate) fn layout(origin: Point, viewport: Rect, width: f32, rows: usize) -> PopupMenuLayout {
+    pub(crate) fn layout(
+        origin: Point,
+        viewport: Rect,
+        width: f32,
+        rows: usize,
+    ) -> PopupMenuLayout {
         PopupMenuLayout::new(
             [origin.x, origin.y],
             [viewport.size.width, viewport.size.height],
@@ -1061,7 +1249,12 @@ pub(crate) mod popup_menu_layout {
         rect(mobius_ui::anchored_popup::below_or_above(
             [body.origin.x + caret.0, body.origin.y + caret.1],
             size,
-            [body.origin.x, body.origin.y, body.size.width, body.size.height],
+            [
+                body.origin.x,
+                body.origin.y,
+                body.size.width,
+                body.size.height,
+            ],
             clearance,
         ))
     }
@@ -1089,7 +1282,11 @@ pub(crate) mod explorer_menu {
         NewFolder,
         Rename,
         Delete,
-        Command { id: String, title: String, enabled: bool },
+        Command {
+            id: String,
+            title: String,
+            enabled: bool,
+        },
     }
 
     impl Action {
@@ -1134,15 +1331,27 @@ pub(crate) mod explorer_menu {
             }
             actions.extend([Action::Rename, Action::Delete]);
             actions.extend([Action::Copy, Action::Cut, Action::Paste, Action::CopyPath]);
-            actions.extend([Action::CopyRelativePath, Action::RevealInOs, Action::OpenInTerminal]);
-            Self { path, origin, actions, selected: Some(0) }
+            actions.extend([
+                Action::CopyRelativePath,
+                Action::RevealInOs,
+                Action::OpenInTerminal,
+            ]);
+            Self {
+                path,
+                origin,
+                actions,
+                selected: Some(0),
+            }
         }
 
         pub fn overflow(anchor: Rect, actions: Vec<Action>) -> Self {
             let selected = actions.iter().position(Action::enabled);
             Self {
                 path: PathBuf::new(),
-                origin: Point { x: anchor.origin.x, y: anchor.max_y() },
+                origin: Point {
+                    x: anchor.origin.x,
+                    y: anchor.max_y(),
+                },
                 actions,
                 selected,
             }
@@ -1179,7 +1388,10 @@ pub(crate) mod explorer_menu {
         pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
             let layout = menu_layout(self, viewport);
             let row = layout.row_at([point.x, point.y])?;
-            self.actions.get(row).filter(|action| action.enabled()).cloned()
+            self.actions
+                .get(row)
+                .filter(|action| action.enabled())
+                .cloned()
         }
     }
 
@@ -1205,19 +1417,28 @@ pub(crate) mod explorer_menu {
                 // The thing that is picked is the one that stands out.
                 scene.push_overlay_quad(row, theme.window.menu_selection_background, rect);
             }
-            scene.push_overlay_text(action.label(), Rect::new(row.origin.x + 10.0, row.origin.y + 3.0, row.size.width - 20.0, 20.0), TextStyle {
-                clip: rect,
-                color: if !action.enabled() {
-                    theme.window.disabled_foreground
-                } else if Some(index) == menu.selected {
-                    theme.window.menu_selection_foreground
-                } else {
-                    theme.window.menu_foreground
+            scene.push_overlay_text(
+                action.label(),
+                Rect::new(
+                    row.origin.x + 10.0,
+                    row.origin.y + 3.0,
+                    row.size.width - 20.0,
+                    20.0,
+                ),
+                TextStyle {
+                    clip: rect,
+                    color: if !action.enabled() {
+                        theme.window.disabled_foreground
+                    } else if Some(index) == menu.selected {
+                        theme.window.menu_selection_foreground
+                    } else {
+                        theme.window.menu_foreground
+                    },
+                    font_size: 13.0,
+                    line_height: 19.0,
+                    family: TextFamily::SansSerif,
                 },
-                font_size: 13.0,
-                line_height: 19.0,
-                family: TextFamily::SansSerif,
-            });
+            );
         }
     }
 
@@ -1240,7 +1461,12 @@ pub(crate) mod explorer_menu {
                 enabled: true,
             };
             let mut menu = ExplorerMenu::overflow(anchor, vec![disabled, enabled.clone()]);
-            assert_eq!(popup_menu_layout::rect(menu_layout(&menu, viewport).bounds()).origin.y, anchor.max_y());
+            assert_eq!(
+                popup_menu_layout::rect(menu_layout(&menu, viewport).bounds())
+                    .origin
+                    .y,
+                anchor.max_y()
+            );
             assert_eq!(menu.hit(Point { x: 110.0, y: 60.0 }, viewport), None);
             menu.select_previous();
             assert_eq!(menu.selected(), Some(enabled));
@@ -1249,9 +1475,21 @@ pub(crate) mod explorer_menu {
         #[test]
         fn a_file_has_only_file_actions() {
             let menu = ExplorerMenu::new(PathBuf::from("src/main.rs"), Point { x: 10.0, y: 10.0 });
-            assert_eq!(menu.actions, vec![Action::Preview, Action::Rename, Action::Delete,
-                Action::Copy, Action::Cut, Action::Paste, Action::CopyPath,
-                Action::CopyRelativePath, Action::RevealInOs, Action::OpenInTerminal]);
+            assert_eq!(
+                menu.actions,
+                vec![
+                    Action::Preview,
+                    Action::Rename,
+                    Action::Delete,
+                    Action::Copy,
+                    Action::Cut,
+                    Action::Paste,
+                    Action::CopyPath,
+                    Action::CopyRelativePath,
+                    Action::RevealInOs,
+                    Action::OpenInTerminal
+                ]
+            );
         }
 
         #[test]
@@ -1391,7 +1629,10 @@ pub(crate) mod editor_menu {
     impl EditorMenu {
         /// 在某个点开一个菜单，第一行先被指到。
         pub fn new(origin: Point) -> Self {
-            Self { origin, selected: 0 }
+            Self {
+                origin,
+                selected: 0,
+            }
         }
 
         /// 现在被指到的是哪一项。
@@ -1455,7 +1696,12 @@ pub(crate) mod editor_menu {
             }
             scene.push_overlay_text(
                 action.label(),
-                Rect::new(row.origin.x + 10.0, row.origin.y + 3.0, row.size.width - 20.0, 20.0),
+                Rect::new(
+                    row.origin.x + 10.0,
+                    row.origin.y + 3.0,
+                    row.size.width - 20.0,
+                    20.0,
+                ),
                 TextStyle {
                     clip: rect,
                     color: theme.window.menu_foreground,
@@ -1493,8 +1739,26 @@ pub(crate) mod editor_menu {
             let menu = EditorMenu::new(Point { x: 100.0, y: 100.0 });
             let viewport = viewport();
             let rect = popup_menu_layout::rect(menu_layout(&menu, viewport).bounds());
-            assert_eq!(menu.hit(Point { x: 110.0, y: rect.origin.y + 4.0 + 25.0 * 3.0 + 10.0 }, viewport), Some(Action::SelectAll));
-            assert_eq!(menu.hit(Point { x: 110.0, y: rect.origin.y + 4.0 + 25.0 * 11.0 + 10.0 }, viewport), Some(Action::OpenWith));
+            assert_eq!(
+                menu.hit(
+                    Point {
+                        x: 110.0,
+                        y: rect.origin.y + 4.0 + 25.0 * 3.0 + 10.0
+                    },
+                    viewport
+                ),
+                Some(Action::SelectAll)
+            );
+            assert_eq!(
+                menu.hit(
+                    Point {
+                        x: 110.0,
+                        y: rect.origin.y + 4.0 + 25.0 * 11.0 + 10.0
+                    },
+                    viewport
+                ),
+                Some(Action::OpenWith)
+            );
             assert_eq!(menu.hit(Point { x: 10.0, y: 10.0 }, viewport), None);
         }
 
@@ -1534,7 +1798,13 @@ pub(crate) mod tab_menu {
         KeepPreview,
     }
 
-    const ACTIONS: [Action; 5] = [Action::Close, Action::CloseOthers, Action::CloseRight, Action::TogglePinned, Action::KeepPreview];
+    const ACTIONS: [Action; 5] = [
+        Action::Close,
+        Action::CloseOthers,
+        Action::CloseRight,
+        Action::TogglePinned,
+        Action::KeepPreview,
+    ];
 
     impl Action {
         fn label(self) -> &'static str {
@@ -1558,15 +1828,24 @@ pub(crate) mod tab_menu {
 
     impl TabMenu {
         pub fn new(tab: TabId, column: usize, origin: Point) -> Self {
-            Self { tab, column, origin, selected: 0 }
+            Self {
+                tab,
+                column,
+                origin,
+                selected: 0,
+            }
         }
 
         pub fn selected(&self) -> Action {
             ACTIONS[self.selected]
         }
 
-        pub fn select_next(&mut self) { self.selected = (self.selected + 1).min(ACTIONS.len() - 1); }
-        pub fn select_previous(&mut self) { self.selected = self.selected.saturating_sub(1); }
+        pub fn select_next(&mut self) {
+            self.selected = (self.selected + 1).min(ACTIONS.len() - 1);
+        }
+        pub fn select_previous(&mut self) {
+            self.selected = self.selected.saturating_sub(1);
+        }
 
         pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
             let layout = menu_layout(self, viewport);
@@ -1594,14 +1873,25 @@ pub(crate) mod tab_menu {
         for (index, action) in ACTIONS.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
             // The thing that is picked is the one that stands out.
-            if index == menu.selected { scene.push_overlay_quad(row, theme.window.menu_selection_background, rect); }
-            scene.push_overlay_text(action.label(), Rect::new(row.origin.x + 10.0, row.origin.y + 3.0, row.size.width - 20.0, 20.0), TextStyle {
-                clip: rect,
-                color: theme.window.menu_foreground,
-                font_size: 13.0,
-                line_height: 19.0,
-                family: TextFamily::SansSerif,
-            });
+            if index == menu.selected {
+                scene.push_overlay_quad(row, theme.window.menu_selection_background, rect);
+            }
+            scene.push_overlay_text(
+                action.label(),
+                Rect::new(
+                    row.origin.x + 10.0,
+                    row.origin.y + 3.0,
+                    row.size.width - 20.0,
+                    20.0,
+                ),
+                TextStyle {
+                    clip: rect,
+                    color: theme.window.menu_foreground,
+                    font_size: 13.0,
+                    line_height: 19.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
         }
     }
 

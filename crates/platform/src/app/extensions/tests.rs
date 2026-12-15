@@ -15,15 +15,17 @@ fn a_background_extension_answer_wakes_the_owner_after_it_is_sent() {
     wake_receiver.recv().expect("the owner is woken");
 }
 
-
 #[test]
 fn an_extension_that_is_not_a_path_is_looked_for_in_the_markets() {
     let (mut app, _) = an_editor_with_its_own_settings("extension-no-market");
     // Without a market there is nowhere to look.
     assert!(!app.install_the_extension("publisher.name"));
-    assert!(app.status.as_deref().is_some_and(|text| text.contains("没有配市场")));
+    assert!(
+        app.status
+            .as_deref()
+            .is_some_and(|text| text.contains("没有配市场"))
+    );
 }
-
 
 #[test]
 fn a_market_that_does_not_have_the_extension_says_so() {
@@ -54,7 +56,6 @@ fn a_market_that_does_not_have_the_extension_says_so() {
     );
 }
 
-
 #[test]
 fn the_market_is_read_and_what_it_has_is_shown() {
     let mut app = an_editor_with_a_market("market-box");
@@ -62,14 +63,17 @@ fn the_market_is_read_and_what_it_has_is_shown() {
     wait_for_the_market(&mut app);
     assert!(app.extensions_state.loading_market.is_none());
 
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box lists the market");
     assert_eq!(box_.items().len(), 1);
     assert_eq!(box_.items()[0].name, "Rust Tools");
     assert_eq!(box_.items()[0].id, "codeweaver.rust-tools");
     assert_eq!(box_.items()[0].version, "1.2.0");
     assert_eq!(box_.items()[0].state, MarketState::NotInstalled);
 }
-
 
 #[test]
 fn an_extension_that_is_picked_in_the_market_is_installed() {
@@ -90,8 +94,7 @@ fn an_extension_that_is_picked_in_the_market_is_installed() {
     )
     .expect("the market is written");
 
-    let (mut app, folder) =
-        an_editor_with_its_own_extension_folder("extension-market-install");
+    let (mut app, folder) = an_editor_with_its_own_extension_folder("extension-market-install");
     let _ = app.settings_state.user_settings.set(
         EXTENSION_MARKETPLACES,
         serde_json::json!([market.display().to_string()]),
@@ -100,7 +103,11 @@ fn an_extension_that_is_picked_in_the_market_is_installed() {
     // The market is read, and what it has is shown.
     assert!(app.run_named_command("extension.market"));
     wait_for_the_market(&mut app);
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box lists the market");
     assert_eq!(box_.items().len(), 1);
     assert_eq!(box_.items()[0].name, "My Tool");
 
@@ -116,15 +123,26 @@ fn an_extension_that_is_picked_in_the_market_is_installed() {
         std::thread::sleep(Duration::from_millis(20));
     }
     server.join().expect("the server stops");
-    assert!(app.extensions_state.installing_extension.is_none(), "the install is done");
-    assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is installed");
+    assert!(
+        app.extensions_state.installing_extension.is_none(),
+        "the install is done"
+    );
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "the extension is installed"
+    );
     assert!(
         folder.join("my-tool").is_dir(),
         "the extension is in the folder of the user"
     );
 
     // The market it came from is written down.
-    let store = app.extensions_state.extension_store_path.clone().expect("the switches have a place");
+    let store = app
+        .extensions_state
+        .extension_store_path
+        .clone()
+        .expect("the switches have a place");
     let loaded = extensions::read_store(&store);
     assert_eq!(
         loaded.store.source_of("my-tool"),
@@ -133,23 +151,25 @@ fn an_extension_that_is_picked_in_the_market_is_installed() {
     );
 }
 
-
 #[test]
 fn an_extension_of_the_market_is_brought_up_to_date() {
     // The extension that is installed is the old one.
-    let (mut app, folder) =
-        an_editor_with_its_own_extension_folder("extension-market-upgrade");
+    let (mut app, folder) = an_editor_with_its_own_extension_folder("extension-market-upgrade");
     let installed = folder.join("my-tool");
     fs::create_dir_all(&installed).expect("the folder is made");
     fs::write(
         installed.join("extension.json"),
-            r#"{ "name": "my-tool", "displayName": "My Tool", "version": "1.0.0",
+        r#"{ "name": "my-tool", "displayName": "My Tool", "version": "1.0.0",
                  "engines": { "codeweaver": ">=0.10.0" }, "main": "./main.js" }"#,
     )
     .expect("the manifest is written");
     fs::write(installed.join("main.js"), "// the 1.0.0 one\n").expect("the program is written");
     app.load_extensions_from(vec![folder.clone()]);
-    assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is installed");
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "the extension is installed"
+    );
 
     // The market has a newer one.
     let bytes = a_package_of_a_version("market-upgrade", "2.0.0");
@@ -174,7 +194,11 @@ fn an_extension_of_the_market_is_brought_up_to_date() {
     // brought up to date.
     assert!(app.run_named_command("extension.market"));
     wait_for_the_market(&mut app);
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box lists the market");
     assert_eq!(box_.items().len(), 1);
     assert_eq!(box_.items()[0].state, MarketState::Upgradable);
     assert_eq!(
@@ -195,10 +219,17 @@ fn an_extension_of_the_market_is_brought_up_to_date() {
         std::thread::sleep(Duration::from_millis(20));
     }
     server.join().expect("the server stops");
-    assert!(app.extensions_state.installing_extension.is_none(), "the upgrade is done");
+    assert!(
+        app.extensions_state.installing_extension.is_none(),
+        "the upgrade is done"
+    );
 
     // The new version is the one that is installed now.
-    assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is still there");
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "the extension is still there"
+    );
     assert_eq!(app.extensions_state.extensions[0].manifest.version, "2.0.0");
     assert_eq!(
         fs::read_to_string(installed.join("main.js")).expect("the program is there"),
@@ -208,7 +239,6 @@ fn an_extension_of_the_market_is_brought_up_to_date() {
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("升好了"), "got {said}");
 }
-
 
 #[test]
 fn an_extension_of_the_market_is_taken_back_to_an_older_version() {
@@ -298,30 +328,41 @@ fn an_extension_of_the_market_is_taken_back_to_an_older_version() {
     assert!(said.contains("降好了"), "got {said}");
 }
 
-
 #[test]
-fn writing_in_the_market_narrows_the_list_down() {        let mut app = an_editor_with_a_market("market-filter");
+fn writing_in_the_market_narrows_the_list_down() {
+    let mut app = an_editor_with_a_market("market-filter");
     assert!(app.run_named_command("extension.market"));
     wait_for_the_market(&mut app);
 
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box lists the market");
     assert_eq!(box_.items().len(), 1);
     assert_eq!(box_.visible().len(), 1);
 
     // Writing something that is not there leaves nothing to pick.
     app.handle_extension_box_key(&character("z"), None);
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box is still open");
     assert_eq!(box_.filter(), "z");
     assert_eq!(box_.visible().len(), 0);
     assert!(box_.selected_item().is_none(), "there is nothing to pick");
 
     // Taking it away brings the list back.
     app.handle_extension_box_key(&named(NamedKey::Backspace), None);
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box is still open");
     assert_eq!(box_.filter(), "");
     assert_eq!(box_.visible().len(), 1);
 }
-
 
 #[test]
 fn the_market_can_be_narrowed_down_to_a_category() {
@@ -330,28 +371,43 @@ fn the_market_can_be_narrowed_down_to_a_category() {
     wait_for_the_market(&mut app);
 
     // The categories of the market are there to be picked.
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box lists the market");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box lists the market");
     assert_eq!(box_.categories(), vec!["programming", "formatters"]);
     assert_eq!(box_.visible().len(), 2);
     assert_eq!(box_.items()[0].categories, vec!["programming"]);
 
     // Tab picks the first category, and the list narrows down to it.
     app.handle_extension_box_key(&named(NamedKey::Tab), None);
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box is still open");
     assert_eq!(box_.category(), Some("programming"));
     assert_eq!(box_.visible().len(), 1);
     assert_eq!(box_.visible()[0].id, "codeweaver.rust-tools");
 
     // The next one, and then every category again.
     app.handle_extension_box_key(&named(NamedKey::Tab), None);
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box is still open");
     assert_eq!(box_.category(), Some("formatters"));
     app.handle_extension_box_key(&named(NamedKey::Tab), None);
-    let box_ = app.extensions_state.market_box.as_ref().expect("the box is still open");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_ref()
+        .expect("the box is still open");
     assert_eq!(box_.category(), None, "every category comes back");
     assert_eq!(box_.visible().len(), 2);
 }
-
 
 #[test]
 fn a_market_that_is_not_written_in_the_settings_says_so() {
@@ -364,9 +420,11 @@ fn a_market_that_is_not_written_in_the_settings_says_so() {
         "got {:?}",
         app.status
     );
-    assert!(app.extensions_state.market_box.is_none(), "there is no market to show");
+    assert!(
+        app.extensions_state.market_box.is_none(),
+        "there is no market to show"
+    );
 }
-
 
 #[test]
 fn an_extension_of_the_market_that_is_already_there_is_not_installed_again() {
@@ -375,7 +433,11 @@ fn an_extension_of_the_market_that_is_already_there_is_not_installed_again() {
     wait_for_the_market(&mut app);
 
     // The extension is installed by hand: the market says it is there.
-    let box_ = app.extensions_state.market_box.as_mut().expect("the box lists the market");
+    let box_ = app
+        .extensions_state
+        .market_box
+        .as_mut()
+        .expect("the box lists the market");
     assert!(box_.mark_installed("codeweaver.rust-tools"));
 
     app.handle_extension_box_key(&named(NamedKey::Enter), None);
@@ -392,8 +454,6 @@ fn an_extension_of_the_market_that_is_already_there_is_not_installed_again() {
     );
 }
 
-
-
 #[test]
 fn the_key_an_extension_binds_is_put_on_its_command() {
     let directory = scratch_dir("extension-keybinding");
@@ -401,7 +461,7 @@ fn the_key_an_extension_binds_is_put_on_its_command() {
     fs::create_dir_all(&extension).expect("the folder is made");
     fs::write(
         extension.join("extension.json"),
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                  "engines": { "codeweaver": ">=0.10.0" },
                  "contributes": {
                      "commands": [ { "command": "one.go", "title": "跑 One" } ],
@@ -418,7 +478,6 @@ fn the_key_an_extension_binds_is_put_on_its_command() {
     assert_eq!(key.text(), "Ctrl+Alt+B");
 }
 
-
 #[test]
 fn an_extension_is_switched_off_and_the_switch_is_remembered() {
     let (directory, _) = a_project_with_an_extension("extensions-toggle");
@@ -428,7 +487,10 @@ fn an_extension_is_switched_off_and_the_switch_is_remembered() {
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
     app.toggle_extension("one");
-    assert!(!app.extensions_state.extensions[0].enabled, "the extension is off");
+    assert!(
+        !app.extensions_state.extensions[0].enabled,
+        "the extension is off"
+    );
     let loaded = extensions::read_store(&store);
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
     assert!(loaded.store.is_disabled("one"), "the switch is on disk");
@@ -439,7 +501,6 @@ fn an_extension_is_switched_off_and_the_switch_is_remembered() {
     let loaded = extensions::read_store(&store);
     assert!(!loaded.store.is_disabled("one"));
 }
-
 
 #[test]
 fn an_extension_that_is_switched_off_is_not_told_to_the_host_any_more() {
@@ -470,7 +531,6 @@ fn an_extension_that_is_switched_off_is_not_told_to_the_host_any_more() {
         "the host was started again"
     );
 }
-
 
 #[test]
 fn an_empty_extensions_section_says_where_to_put_one() {
@@ -504,7 +564,6 @@ fn an_empty_extensions_section_says_where_to_put_one() {
     );
 }
 
-
 #[test]
 fn an_extension_that_cannot_be_read_is_named_in_the_section() {
     let directory = scratch_dir("extensions-broken-section");
@@ -525,7 +584,6 @@ fn an_extension_that_cannot_be_read_is_named_in_the_section() {
     );
 }
 
-
 #[test]
 fn the_command_of_an_extension_is_in_the_command_table() {
     let directory = a_project_with_an_extension_that_has_commands("extension-command", true);
@@ -538,9 +596,11 @@ fn the_command_of_an_extension_is_in_the_command_table() {
         .get("one.go")
         .expect("the command of the extension is in the table");
     assert_eq!(command.title, "跑 One");
-    assert_eq!(command.category, "One", "the group is the name of the extension");
+    assert_eq!(
+        command.category, "One",
+        "the group is the name of the extension"
+    );
 }
-
 
 #[test]
 fn the_command_of_an_extension_is_in_the_panel() {
@@ -550,7 +610,11 @@ fn the_command_of_an_extension_is_in_the_panel() {
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
     app.open_palette();
-    let palette = app.search_state.palette.as_ref().expect("the panel is open");
+    let palette = app
+        .search_state
+        .palette
+        .as_ref()
+        .expect("the panel is open");
     let found = palette
         .rows()
         .into_iter()
@@ -558,7 +622,6 @@ fn the_command_of_an_extension_is_in_the_panel() {
         .expect("the command of the extension is in the panel");
     assert_eq!(found.command.category, "One");
 }
-
 
 #[test]
 fn an_extension_that_is_switched_off_takes_its_command_with_it() {
@@ -576,7 +639,6 @@ fn an_extension_that_is_switched_off_takes_its_command_with_it() {
     assert!(app.extensions_state.extension_commands.is_empty());
 }
 
-
 #[test]
 fn the_command_of_an_extension_without_a_program_says_that_it_cannot_run() {
     let directory = a_project_with_an_extension_that_has_commands("extension-no-main", false);
@@ -589,20 +651,21 @@ fn the_command_of_an_extension_without_a_program_says_that_it_cannot_run() {
     assert!(status.contains("没有程序"), "got {status}");
 }
 
-
 #[test]
 fn the_command_of_an_extension_without_a_host_says_that_there_is_none() {
     let directory = a_project_with_an_extension_that_has_commands("extension-no-host", true);
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
-    assert!(app.extensions_state.extension_hosts.is_empty(), "there is no host");
+    assert!(
+        app.extensions_state.extension_hosts.is_empty(),
+        "there is no host"
+    );
 
     assert!(app.run_named_command("one.go"));
     let status = app.status.clone().expect("the editor says something");
     assert!(status.contains("扩展宿主没有起来"), "got {status}");
 }
-
 
 #[test]
 fn a_host_that_cannot_be_started_says_why() {
@@ -617,13 +680,17 @@ fn a_host_that_cannot_be_started_says_why() {
     });
     app.start_extension_host();
 
-    assert!(app.extensions_state.extension_hosts.is_empty(), "there is no host");
-    let problem = app.extensions_state.extension_host_problem
+    assert!(
+        app.extensions_state.extension_hosts.is_empty(),
+        "there is no host"
+    );
+    let problem = app
+        .extensions_state
+        .extension_host_problem
         .clone()
         .expect("the editor says why");
     assert!(problem.contains("宿主起不来"), "got {problem}");
 }
-
 
 #[test]
 fn a_command_that_belongs_to_nobody_is_not_run_by_the_host() {
@@ -633,7 +700,6 @@ fn a_command_that_belongs_to_nobody_is_not_run_by_the_host() {
     assert!(status.contains("nothing.likes.this"), "got {status}");
 }
 
-
 #[test]
 fn an_extension_is_installed_and_its_command_comes_with_it() {
     let source = an_extension_to_install("install");
@@ -641,15 +707,23 @@ fn an_extension_is_installed_and_its_command_comes_with_it() {
 
     // The command opens the box that asks for the folder.
     assert!(app.run_named_command("extension.install"));
-    assert!(app.extensions_state.extension_box.is_some(), "the box asks for the path");
+    assert!(
+        app.extensions_state.extension_box.is_some(),
+        "the box asks for the path"
+    );
 
-    app.extensions_state.extension_box
+    app.extensions_state
+        .extension_box
         .as_mut()
         .expect("the box is open")
         .set_text(&source.display().to_string());
     app.handle_extension_box_key(&named(NamedKey::Enter), None);
 
-    assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is installed");
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "the extension is installed"
+    );
     assert!(
         app.commands.get("my-tool.go").is_some(),
         "its command is in the command table"
@@ -658,27 +732,33 @@ fn an_extension_is_installed_and_its_command_comes_with_it() {
         folder.join("my-tool").is_dir(),
         "the extension is in the folder of the user"
     );
-    assert!(app.extensions_state.extension_box.is_none(), "the box is closed");
+    assert!(
+        app.extensions_state.extension_box.is_none(),
+        "the box is closed"
+    );
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("装好了"), "got {said}");
 }
 
-
 #[test]
 fn an_extension_in_a_package_is_installed_and_its_command_comes_with_it() {
     let package = a_package_to_install("package");
-    let (mut app, folder) =
-        an_editor_with_its_own_extension_folder("extension-install-package");
+    let (mut app, folder) = an_editor_with_its_own_extension_folder("extension-install-package");
 
     // The command opens the box that asks for the path.
     assert!(app.run_named_command("extension.install"));
-    app.extensions_state.extension_box
+    app.extensions_state
+        .extension_box
         .as_mut()
         .expect("the box is open")
         .set_text(&package.display().to_string());
     app.handle_extension_box_key(&named(NamedKey::Enter), None);
 
-    assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is installed");
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "the extension is installed"
+    );
     assert!(
         app.commands.get("my-tool.go").is_some(),
         "its command is in the command table"
@@ -691,12 +771,14 @@ fn an_extension_in_a_package_is_installed_and_its_command_comes_with_it() {
         folder.join("my-tool").join("main.js").is_file(),
         "the program came along"
     );
-    assert!(app.extensions_state.extension_box.is_none(), "the box is closed");
+    assert!(
+        app.extensions_state.extension_box.is_none(),
+        "the box is closed"
+    );
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("装好了"), "got {said}");
     assert!(said.contains("zip"), "the package is named: got {said}");
 }
-
 
 #[test]
 fn a_folder_that_is_not_an_extension_is_not_installed_and_the_reason_is_said() {
@@ -707,18 +789,24 @@ fn a_folder_that_is_not_an_extension_is_not_installed_and_the_reason_is_said() {
         an_editor_with_its_own_extension_folder("extension-install-not-an-extension-editor");
 
     assert!(app.run_named_command("extension.install"));
-    app.extensions_state.extension_box
+    app.extensions_state
+        .extension_box
         .as_mut()
         .expect("the box is open")
         .set_text(&source.display().to_string());
     app.handle_extension_box_key(&named(NamedKey::Enter), None);
 
-    assert!(app.extensions_state.extensions.is_empty(), "nothing was installed");
+    assert!(
+        app.extensions_state.extensions.is_empty(),
+        "nothing was installed"
+    );
     let said = app.status.clone().expect("the editor says why");
     assert!(said.contains("extension.json"), "got {said}");
-    assert!(app.extensions_state.extension_box.is_some(), "the box stays open");
+    assert!(
+        app.extensions_state.extension_box.is_some(),
+        "the box stays open"
+    );
 }
-
 
 #[test]
 fn an_extension_that_is_already_installed_is_not_installed_again() {
@@ -730,19 +818,27 @@ fn an_extension_that_is_already_installed_is_not_installed_again() {
     assert!(!app.install_the_extension(&source.display().to_string()));
     let said = app.status.clone().expect("the editor says why");
     assert!(said.contains("已经装过"), "got {said}");
-    assert_eq!(app.extensions_state.extensions.len(), 1, "there is still one extension");
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "there is still one extension"
+    );
 }
-
 
 #[test]
 fn an_extension_is_taken_away_and_its_command_goes_with_it() {
     let source = an_extension_to_install("other-tab");
     let (mut app, folder) = an_editor_with_its_own_extension_folder("extension-uninstall");
     assert!(app.install_the_extension(&source.display().to_string()));
-    assert!(app.commands.get("my-tool.go").is_some(), "the command is there");
+    assert!(
+        app.commands.get("my-tool.go").is_some(),
+        "the command is there"
+    );
 
     assert!(app.run_named_command("extension.uninstall"));
-    let box_ = app.extensions_state.extension_pick_box
+    let box_ = app
+        .extensions_state
+        .extension_pick_box
         .as_ref()
         .expect("the box lists the extensions");
     assert_eq!(box_.items().len(), 1);
@@ -763,20 +859,24 @@ fn an_extension_is_taken_away_and_its_command_goes_with_it() {
     // The second Enter takes it away.
     app.handle_extension_box_key(&named(NamedKey::Enter), None);
     assert!(!folder.join("my-tool").exists(), "the folder is gone");
-    assert!(app.extensions_state.extensions.is_empty(), "the extension is not there anymore");
+    assert!(
+        app.extensions_state.extensions.is_empty(),
+        "the extension is not there anymore"
+    );
     assert!(
         app.commands.get("my-tool.go").is_none(),
         "its command is gone with it"
     );
 }
 
-
 #[test]
 fn the_market_an_extension_came_from_is_forgotten_when_it_is_taken_away() {
     let source = an_extension_to_install("forget-source");
     let (mut app, _folder) = an_editor_with_its_own_extension_folder("extension-uninstall-source");
     assert!(app.install_the_extension(&source.display().to_string()));
-    let store_path = app.extensions_state.extension_store_path
+    let store_path = app
+        .extensions_state
+        .extension_store_path
         .clone()
         .expect("the switches have a place");
 
@@ -788,7 +888,10 @@ fn the_market_an_extension_came_from_is_forgotten_when_it_is_taken_away() {
     assert!(app.run_named_command("extension.uninstall"));
     app.handle_extension_box_key(&named(NamedKey::Enter), None);
     app.handle_extension_box_key(&named(NamedKey::Enter), None);
-    assert!(app.extensions_state.extensions.is_empty(), "the extension is gone");
+    assert!(
+        app.extensions_state.extensions.is_empty(),
+        "the extension is gone"
+    );
 
     let loaded = extensions::read_store(&store_path);
     assert!(loaded.errors.is_empty(), "got {:?}", loaded.errors);
@@ -799,7 +902,6 @@ fn the_market_an_extension_came_from_is_forgotten_when_it_is_taken_away() {
     );
 }
 
-
 #[test]
 fn the_extension_of_the_project_is_not_taken_away() {
     let (directory, extension) = a_project_with_an_extension("extension-project-stays");
@@ -809,7 +911,9 @@ fn the_extension_of_the_project_is_not_taken_away() {
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
     assert!(app.run_named_command("extension.uninstall"));
-    let box_ = app.extensions_state.extension_pick_box
+    let box_ = app
+        .extensions_state
+        .extension_pick_box
         .as_ref()
         .expect("the box lists the extensions");
     assert_eq!(box_.items().len(), 1);
@@ -822,9 +926,11 @@ fn the_extension_of_the_project_is_not_taken_away() {
     assert!(extension.is_dir(), "the source is still there");
     let said = app.status.clone().expect("the editor says why");
     assert!(said.contains("关掉"), "got {said}");
-    assert!(app.extensions_state.extension_pick_box.is_none(), "the box is closed");
+    assert!(
+        app.extensions_state.extension_pick_box.is_none(),
+        "the box is closed"
+    );
 }
-
 
 #[test]
 fn the_extensions_are_read_again_when_they_are_reloaded() {
@@ -842,13 +948,16 @@ fn the_extensions_are_read_again_when_they_are_reloaded() {
     .expect("the manifest is copied");
 
     assert!(app.run_named_command("extension.reload"));
-    assert_eq!(app.extensions_state.extensions.len(), 1, "the extension is found");
+    assert_eq!(
+        app.extensions_state.extensions.len(),
+        1,
+        "the extension is found"
+    );
     assert!(
         app.commands.get("my-tool.go").is_some(),
         "its command is in the command table"
     );
 }
-
 
 #[test]
 fn the_host_is_started_again_when_the_extensions_are_reloaded() {
@@ -862,19 +971,23 @@ fn the_host_is_started_again_when_the_extensions_are_reloaded() {
         args: Vec::new(),
     });
     app.start_extension_host();
-    assert!(app.extensions_state.extension_host_problem.is_some(), "the host could not start");
+    assert!(
+        app.extensions_state.extension_host_problem.is_some(),
+        "the host could not start"
+    );
 
     // The reload starts the host again: the reason it could not start is
     // said again, and not the one from before.
     app.extensions_state.extension_host_problem = Some("the reason from before".to_owned());
     app.reload_the_extensions();
-    let problem = app.extensions_state.extension_host_problem
+    let problem = app
+        .extensions_state
+        .extension_host_problem
         .clone()
         .expect("the host was asked again");
     assert!(problem.contains("宿主起不来"), "got {problem}");
     assert_ne!(problem, "the reason from before", "the reason is a new one");
 }
-
 
 #[test]
 fn the_host_that_is_running_knows_about_the_extension_that_was_just_installed() {
@@ -899,7 +1012,10 @@ fn the_host_that_is_running_knows_about_the_extension_that_was_just_installed() 
     // when the extension is there, and it is told about that extension.
     assert!(app.install_the_extension(&source.display().to_string()));
     app.start_extension_host();
-    assert!(!app.extensions_state.extension_hosts.is_empty(), "the host is running");
+    assert!(
+        !app.extensions_state.extension_hosts.is_empty(),
+        "the host is running"
+    );
 
     // What the host said about the extensions it was told is in the log.
     let mut said = String::new();
@@ -917,7 +1033,6 @@ fn the_host_that_is_running_knows_about_the_extension_that_was_just_installed() 
     );
 }
 
-
 #[test]
 fn the_view_of_an_extension_that_has_no_program_is_not_there_and_it_is_said() {
     let app = an_editor_with_a_view("extension-view-no-main", false);
@@ -931,7 +1046,6 @@ fn the_view_of_an_extension_that_has_no_program_is_not_there_and_it_is_said() {
     assert!(status.contains("one.panel"), "got {status}");
 }
 
-
 #[test]
 fn a_method_the_extension_did_not_ask_for_is_refused() {
     // The extension says in its manifest what it needs. A method that
@@ -939,7 +1053,7 @@ fn a_method_the_extension_did_not_ask_for_is_refused() {
     // editor gives an extension nothing more than it said it needs.
     let mut app = an_editor_with_a_manifest(
         "extension-permission-gate",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "main": "./main.js" }"#,
     );
@@ -954,12 +1068,11 @@ fn a_method_the_extension_did_not_ask_for_is_refused() {
     assert!(said.contains("没有要"), "got {said}");
 }
 
-
 #[test]
 fn a_method_the_extension_asked_for_is_not_refused() {
     let mut app = an_editor_with_a_manifest(
         "extension-permission-asked",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "main": "./main.js",
                 "permissions": [ "workspace.read" ] }"#,
@@ -974,12 +1087,11 @@ fn a_method_the_extension_asked_for_is_not_refused() {
     assert!(answer.get("folders").is_some(), "got {answer}");
 }
 
-
 #[test]
 fn a_process_the_extension_asked_for_is_started_and_the_editor_holds_it() {
     let mut app = an_editor_with_a_manifest(
         "extension-process-spawn",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "main": "./main.js",
                 "permissions": [ "process.spawn" ] }"#,
@@ -991,7 +1103,10 @@ fn a_process_the_extension_asked_for_is_started_and_the_editor_holds_it() {
         &serde_json::json!({ "command": "cmd", "args": [ "/c", "exit" ] }),
     )
     .expect("the process starts");
-    assert!(answer["pid"].as_u64().is_some_and(|pid| pid > 0), "got {answer}");
+    assert!(
+        answer["pid"].as_u64().is_some_and(|pid| pid > 0),
+        "got {answer}"
+    );
     assert_eq!(
         app.extensions_state.extension_processes.len(),
         1,
@@ -999,12 +1114,11 @@ fn a_process_the_extension_asked_for_is_started_and_the_editor_holds_it() {
     );
 }
 
-
 #[test]
 fn a_process_that_is_over_is_taken_back() {
     let mut app = an_editor_with_a_manifest(
         "extension-process-reaped",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "main": "./main.js",
                 "permissions": [ "process.spawn" ] }"#,
@@ -1031,12 +1145,11 @@ fn a_process_that_is_over_is_taken_back() {
     );
 }
 
-
 #[test]
 fn the_network_of_an_extension_is_asked_on_a_thread_of_its_own() {
     let mut app = an_editor_with_a_manifest(
         "extension-network",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "main": "./main.js",
                 "permissions": [ "network.http" ] }"#,
@@ -1097,12 +1210,11 @@ fn the_network_of_an_extension_is_asked_on_a_thread_of_its_own() {
     assert_eq!(answer["body"], "hello");
 }
 
-
 #[test]
 fn the_theme_of_an_extension_is_in_the_registry_and_can_be_picked() {
     let directory = a_project_with_a_manifest(
         "extension-theme",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "contributes": { "themes": [
                     { "id": "one.night", "label": "One Night", "path": "theme.json" }
@@ -1119,7 +1231,9 @@ fn the_theme_of_an_extension_is_in_the_registry_and_can_be_picked() {
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
     assert_eq!(app.extensions_state.extension_contrib.themes.len(), 1);
-    let theme = app.extensions_state.theme_registry
+    let theme = app
+        .extensions_state
+        .theme_registry
         .by_id("one.night")
         .expect("the theme of the extension is in the registry");
     assert_eq!(theme.label, "One Night");
@@ -1140,12 +1254,11 @@ fn the_theme_of_an_extension_is_in_the_registry_and_can_be_picked() {
     );
 }
 
-
 #[test]
 fn the_language_of_an_extension_says_which_files_are_in_it() {
     let app = an_editor_with_a_manifest(
         "extension-language",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "contributes": { "languages": [
                     { "id": "rust", "extensions": [ ".rsx" ] }
@@ -1163,7 +1276,6 @@ fn the_language_of_an_extension_says_which_files_are_in_it() {
         Some(mobius_syntax::Language::Rust)
     );
 }
-
 
 #[test]
 fn the_language_of_an_extension_is_in_the_registry_and_its_files_are_recognized() {
@@ -1188,7 +1300,6 @@ fn the_language_of_an_extension_is_in_the_registry_and_its_files_are_recognized(
         "the name the person reads is the one the extension gave"
     );
 }
-
 
 #[test]
 fn a_language_of_an_extension_with_the_name_of_a_language_of_the_editor_is_refused() {
@@ -1217,7 +1328,6 @@ fn a_language_of_an_extension_with_the_name_of_a_language_of_the_editor_is_refus
     );
 }
 
-
 #[test]
 fn the_language_of_an_extension_is_gone_when_the_extension_is_switched_off() {
     let directory = a_project_with_a_manifest(
@@ -1242,7 +1352,6 @@ fn the_language_of_an_extension_is_gone_when_the_extension_is_switched_off() {
         "the language is gone with the extension"
     );
 }
-
 
 #[test]
 fn the_language_server_of_an_extension_is_found_and_is_given_its_own_variables() {
@@ -1273,7 +1382,6 @@ fn the_language_server_of_an_extension_is_found_and_is_given_its_own_variables()
     );
 }
 
-
 #[test]
 fn a_grammar_that_cannot_be_loaded_does_not_stop_the_file_from_opening() {
     let directory = a_project_with_a_manifest(
@@ -1286,8 +1394,11 @@ fn a_grammar_that_cannot_be_loaded_does_not_stop_the_file_from_opening() {
     );
     let extension = extensions::project_folder(&directory).join("one");
     // The file of the grammar is there, but it is not a Wasm module.
-    fs::write(extension.join("mylang-bad.wasm"), b"this is not a wasm module")
-        .expect("the file is written");
+    fs::write(
+        extension.join("mylang-bad.wasm"),
+        b"this is not a wasm module",
+    )
+    .expect("the file is written");
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
@@ -1320,12 +1431,11 @@ fn a_grammar_that_cannot_be_loaded_does_not_stop_the_file_from_opening() {
     assert_eq!(app.editor().text(), "one line\n");
 }
 
-
 #[test]
 fn the_snippets_of_an_extension_are_in_the_list_of_the_completions() {
     let directory = a_project_with_a_manifest(
         "extension-snippets",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "contributes": { "snippets": [
                     { "language": "rust", "path": "snippets.json" }
@@ -1349,12 +1459,11 @@ fn the_snippets_of_an_extension_are_in_the_list_of_the_completions() {
     assert_eq!(items[0].insert_text_format, Some(2), "it is a snippet");
 }
 
-
 #[test]
 fn the_queries_of_an_extension_are_added_to_the_language() {
     let directory = a_project_with_a_manifest(
         "extension-grammar",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "contributes": { "grammars": [
                     { "language": "rust", "path": "extra.scm" }
@@ -1372,12 +1481,11 @@ fn the_queries_of_an_extension_are_added_to_the_language() {
     assert!(queries[0].contains("@function"), "got {}", queries[0]);
 }
 
-
 #[test]
 fn the_picture_of_an_extension_is_read_and_the_view_has_it() {
     let directory = a_project_with_a_manifest(
         "extension-icon",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "main": "./main.js",
                 "icon": "icon.png",
@@ -1387,7 +1495,9 @@ fn the_picture_of_an_extension_is_read_and_the_view_has_it() {
     );
     let extension = extensions::project_folder(&directory).join("one");
     let picture = image::RgbaImage::from_pixel(8, 8, image::Rgba([10, 20, 30, 255]));
-    picture.save(extension.join("icon.png")).expect("the picture is written");
+    picture
+        .save(extension.join("icon.png"))
+        .expect("the picture is written");
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
@@ -1406,7 +1516,6 @@ fn the_picture_of_an_extension_is_read_and_the_view_has_it() {
     assert_eq!(read.width, 64);
     assert_eq!(read.height, 64);
 }
-
 
 #[test]
 fn the_rows_of_a_view_are_thrown_away_when_the_host_is_started_again() {
@@ -1427,9 +1536,12 @@ fn the_rows_of_a_view_are_thrown_away_when_the_host_is_started_again() {
     app.layout_state.sidebar.section = the_section_of_the_view();
     let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].title.contains("还没有内容"), "got {}", rows[0].title);
+    assert!(
+        rows[0].title.contains("还没有内容"),
+        "got {}",
+        rows[0].title
+    );
 }
-
 
 #[test]
 fn the_extensions_section_says_that_an_extension_brings_a_view() {
@@ -1447,7 +1559,6 @@ fn the_extensions_section_says_that_an_extension_brings_a_view() {
     );
 }
 
-
 #[test]
 fn clicking_the_view_of_an_extension_asks_the_host_to_load_it() {
     let Some(host) = the_fake_host() else {
@@ -1461,7 +1572,10 @@ fn clicking_the_view_of_an_extension_asks_the_host_to_load_it() {
         args: Vec::new(),
     });
     app.start_extension_host();
-    assert!(!app.extensions_state.extension_hosts.is_empty(), "the host is running");
+    assert!(
+        !app.extensions_state.extension_hosts.is_empty(),
+        "the host is running"
+    );
 
     // The view is the sixth one on the bar: the five of the editor, and
     // then the view of the extension.
@@ -1491,7 +1605,6 @@ fn clicking_the_view_of_an_extension_asks_the_host_to_load_it() {
     );
 }
 
-
 #[test]
 fn the_button_of_an_extension_is_in_the_title_bar_of_its_view() {
     let mut app = an_editor_with_a_button("extension-button");
@@ -1503,7 +1616,6 @@ fn the_button_of_an_extension_is_in_the_title_bar_of_its_view() {
     assert_eq!(actions[0].title, "跑 One");
     assert_eq!(actions[0].command, "one.go");
 }
-
 
 #[test]
 fn an_extension_does_not_put_its_button_on_a_section_of_the_editor() {
@@ -1518,7 +1630,6 @@ fn an_extension_does_not_put_its_button_on_a_section_of_the_editor() {
     );
 }
 
-
 #[test]
 fn a_menu_entry_that_is_not_the_extensions_own_is_refused() {
     let directory = scratch_dir("extension-button-not-ours");
@@ -1526,7 +1637,7 @@ fn a_menu_entry_that_is_not_the_extensions_own_is_refused() {
     fs::create_dir_all(&extension).expect("the folder is made");
     fs::write(
         extension.join("extension.json"),
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                  "engines": { "codeweaver": ">=0.10.0" }, "main": "./main.js",
                  "contributes": {
                     "commands": [ { "command": "one.go", "title": "跑 One" } ],
@@ -1543,11 +1654,13 @@ fn a_menu_entry_that_is_not_the_extensions_own_is_refused() {
     app.extensions_state.extension_store_path = Some(directory.join("extensions.json"));
     app.load_extensions_from(vec![extensions::project_folder(&directory)]);
 
-    assert!(app.extensions_state.extension_menu_buttons.is_empty(), "the button is not there");
+    assert!(
+        app.extensions_state.extension_menu_buttons.is_empty(),
+        "the button is not there"
+    );
     let status = app.status.clone().expect("the editor says something");
     assert!(status.contains("somebody.else"), "got {status}");
 }
-
 
 #[test]
 fn an_extension_that_is_switched_off_takes_its_button_with_it() {

@@ -336,12 +336,7 @@ pub(crate) fn push_the_text_of_a_column(
 
     // Only the renderer knows how the text is shaped, so the layout is
     // measured through it.
-    view.layout(
-        editor.buffer(),
-        body.size.width,
-        body.size.height,
-        measurer,
-    );
+    view.layout(editor.buffer(), body.size.width, body.size.height, measurer);
 
     // The highlights were made on the highlighter's own thread; they are the
     // ones that belong to the text that is on screen.
@@ -418,12 +413,19 @@ pub(crate) fn push_the_text_of_a_column(
     );
 
     let caret_line = editor.buffer().line_of_offset(editor.caret().0);
-    if annotations.iter().any(|annotation| editor.buffer().line_of_offset(annotation.range.start) == caret_line)
+    if annotations
+        .iter()
+        .any(|annotation| editor.buffer().line_of_offset(annotation.range.start) == caret_line)
         && let Some(y) = view.y_of_line(editor.buffer(), caret_line)
     {
         scene.push_text(
             "💡",
-            Rect::new(layout.gutter.origin.x + layout.gutter.size.width - 20.0, body.origin.y + y, 18.0, view.zoom().line_height()),
+            Rect::new(
+                layout.gutter.origin.x + layout.gutter.size.width - 20.0,
+                body.origin.y + y,
+                18.0,
+                view.zoom().line_height(),
+            ),
             TextStyle {
                 clip: layout.gutter,
                 color: theme.window.editor_light_bulb_foreground,
@@ -453,8 +455,17 @@ pub(crate) fn push_the_text_of_a_column(
             crate::icons::draw(
                 scene,
                 layout.gutter,
-                Rect::new(layout.gutter.origin.x + 2.0, body.origin.y + y + 4.0, 12.0, 12.0),
-                if mark.conditional { crate::icons::Icon::BreakpointConditional } else { crate::icons::Icon::CircleFilled },
+                Rect::new(
+                    layout.gutter.origin.x + 2.0,
+                    body.origin.y + y + 4.0,
+                    12.0,
+                    12.0,
+                ),
+                if mark.conditional {
+                    crate::icons::Icon::BreakpointConditional
+                } else {
+                    crate::icons::Icon::CircleFilled
+                },
                 colour,
             );
             // How many times the program has stopped at this breakpoint is
@@ -589,9 +600,31 @@ pub(crate) fn build_scene(
     // shows two files, not one file twice.
     // The pages of the editor are drawn first: they are not text, they fill
     // the column of the tab they belong to, the way VS Code fills it.
-    push_the_preview_and_the_pages(&mut scene, renderer, viewport, &layout, &mut chrome, columns, active_column, theme);
+    push_the_preview_and_the_pages(
+        &mut scene,
+        renderer,
+        viewport,
+        &layout,
+        &mut chrome,
+        columns,
+        active_column,
+        theme,
+    );
     push_the_text_of_the_columns(
-        &mut scene, renderer, viewport, &layout, panes, columns, &chrome, active_column, document_preedit, matches, current_match, find_bar, install_box, theme,
+        &mut scene,
+        renderer,
+        viewport,
+        &layout,
+        panes,
+        columns,
+        &chrome,
+        active_column,
+        document_preedit,
+        matches,
+        current_match,
+        find_bar,
+        install_box,
+        theme,
     );
 
     // The panel of the agent is drawn only when it is open: a closed panel
@@ -604,21 +637,83 @@ pub(crate) fn build_scene(
     // its own.
     let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
 
-    push_the_bars_of_the_window(&mut scene, viewport, &layout, &chrome, &mut ui_measurer, theme);
-    push_the_side_bar(&mut scene, viewport, &layout, &chrome, &mut ui_measurer, theme);
-
-    push_the_status_of_the_window(&mut scene, viewport, size, &layout, &chrome, &mut ui_measurer, theme);
-
-    push_the_boxes_of_the_window(&mut scene, viewport, size, body, install_box, &chrome, &mut ui_measurer, theme);
-    push_the_pickers_of_the_window(&mut scene, viewport, size, body, &chrome, &mut ui_measurer, theme);
-
-    push_the_help_of_the_server(
-        &mut scene, viewport, size, body, panes, columns, active_column, &chrome, &mut ui_measurer, theme,
+    push_the_bars_of_the_window(
+        &mut scene,
+        viewport,
+        &layout,
+        &chrome,
+        &mut ui_measurer,
+        theme,
+    );
+    push_the_side_bar(
+        &mut scene,
+        viewport,
+        &layout,
+        &chrome,
+        &mut ui_measurer,
+        theme,
     );
 
-    push_the_bottom_panel(&mut scene, viewport, &layout, &chrome, &mut ui_measurer, theme);
+    push_the_status_of_the_window(
+        &mut scene,
+        viewport,
+        size,
+        &layout,
+        &chrome,
+        &mut ui_measurer,
+        theme,
+    );
 
-    push_the_menu_of_the_window(&mut scene, viewport, &layout, &chrome, &mut ui_measurer, theme);
+    push_the_boxes_of_the_window(
+        &mut scene,
+        viewport,
+        size,
+        body,
+        install_box,
+        &chrome,
+        &mut ui_measurer,
+        theme,
+    );
+    push_the_pickers_of_the_window(
+        &mut scene,
+        viewport,
+        size,
+        body,
+        &chrome,
+        &mut ui_measurer,
+        theme,
+    );
+
+    push_the_help_of_the_server(
+        &mut scene,
+        viewport,
+        size,
+        body,
+        panes,
+        columns,
+        active_column,
+        &chrome,
+        &mut ui_measurer,
+        theme,
+    );
+
+    push_the_bottom_panel(
+        &mut scene,
+        viewport,
+        &layout,
+        &chrome,
+        &mut ui_measurer,
+        theme,
+    );
+
+    push_the_menu_of_the_window(
+        &mut scene,
+        viewport,
+        &layout,
+        &chrome,
+        &mut ui_measurer,
+        theme,
+    );
 
     scene
 }
@@ -891,10 +986,12 @@ fn push_the_text_of_the_columns(
             };
             // A page of the editor is not text: the column that shows it has
             // no document in it.
-            if (index == active_column && chrome.document_preview.is_some()) || matches!(
-                column.kind,
-                TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts | TabKind::Image
-            ) {
+            if (index == active_column && chrome.document_preview.is_some())
+                || matches!(
+                    column.kind,
+                    TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts | TabKind::Image
+                )
+            {
                 continue;
             }
             let Some(pane) = panes.get_mut(tab) else {
@@ -954,15 +1051,29 @@ fn push_the_text_of_the_columns(
     }
 }
 
-fn draw_image_page(scene: &mut FrameScene, area: Rect, image: ImageId, width: u32, height: u32, theme: &theme::Palette) {
+fn draw_image_page(
+    scene: &mut FrameScene,
+    area: Rect,
+    image: ImageId,
+    width: u32,
+    height: u32,
+    theme: &theme::Palette,
+) {
     scene.push_quad(area, theme.window.editor_background, area);
     let padding = 24.0;
     let available_width = (area.size.width - padding * 2.0).max(1.0);
     let available_height = (area.size.height - padding * 2.0).max(1.0);
-    let scale = (available_width / width as f32).min(available_height / height as f32).min(1.0);
+    let scale = (available_width / width as f32)
+        .min(available_height / height as f32)
+        .min(1.0);
     let shown_width = width as f32 * scale;
     let shown_height = height as f32 * scale;
-    let bounds = Rect::new(area.origin.x + (area.size.width - shown_width) / 2.0, area.origin.y + (area.size.height - shown_height) / 2.0, shown_width, shown_height);
+    let bounds = Rect::new(
+        area.origin.x + (area.size.width - shown_width) / 2.0,
+        area.origin.y + (area.size.height - shown_height) / 2.0,
+        shown_width,
+        shown_height,
+    );
     scene.push_image(bounds, area, image);
 }
 
@@ -989,7 +1100,11 @@ fn push_the_agent_of_the_window(
             chrome.agent_input_focused(),
             // The composition of the input method is in the box that has the
             // keyboard, which is this one while it is focused.
-            if chrome.agent_input_focused() { input.preedit() } else { "" },
+            if chrome.agent_input_focused() {
+                input.preedit()
+            } else {
+                ""
+            },
             chrome.agent_scroll(),
             chrome.agent_scroll_limit(),
             chrome.conflicts.as_ref(),
@@ -1129,7 +1244,10 @@ fn push_the_status_of_the_window(
     // The status bar is at the bottom of the window.
     use crate::ui_element::Element;
     let mut status = status_bar::StatusBarElement::new(&chrome.status, theme);
-    status.layout(&mut crate::ui_element::LayoutContext { viewport }, layout.status_bar);
+    status.layout(
+        &mut crate::ui_element::LayoutContext { viewport },
+        layout.status_bar,
+    );
     status.paint(&mut crate::ui_element::PaintContext {
         scene,
         viewport,
@@ -1139,29 +1257,10 @@ fn push_the_status_of_the_window(
     // The messages float in the corner of the window, above the status bar.
     // The list of the messages takes the corner when it is open: two things
     // in the same corner is one thing too many.
-    let area = Rect::new(
-        0.0,
-        0.0,
-        size.width,
-        layout.status_bar.origin.y.max(0.0),
-    );
-    toast::draw(
-        scene,
-        viewport,
-        area,
-        chrome.toasts,
-        ui_measurer,
-        theme,
-    );
+    let area = Rect::new(0.0, 0.0, size.width, layout.status_bar.origin.y.max(0.0));
+    toast::draw(scene, viewport, area, chrome.toasts, ui_measurer, theme);
     if chrome.toasts.center_open {
-        toast::draw_center(
-            scene,
-            viewport,
-            area,
-            chrome.toasts,
-            ui_measurer,
-            theme,
-        );
+        toast::draw_center(scene, viewport, area, chrome.toasts, ui_measurer, theme);
     }
 }
 
@@ -1182,7 +1281,15 @@ fn push_the_boxes_of_the_window(
         push_prompt(scene, viewport, size, prompt, theme);
     }
 
-    push_find_bar(scene, size, body, chrome.find, ui_measurer, theme, chrome.translator);
+    push_find_bar(
+        scene,
+        size,
+        body,
+        chrome.find,
+        ui_measurer,
+        theme,
+        chrome.translator,
+    );
 
     // The box that asks for the new name floats over the body. The box that
     // asks for a command, the box that asks for the condition of a
@@ -1210,25 +1317,12 @@ fn push_the_boxes_of_the_window(
     // The comparison of the file on disk with the buffer floats over the body
     // as well: the person is looking at the two versions of the file.
     if let Some(compare) = chrome.compare {
-        compare::draw(
-            scene,
-            viewport,
-            body,
-            &compare.path,
-            &compare.rows,
-            theme,
-        );
+        compare::draw(scene, viewport, body, &compare.path, &compare.rows, theme);
     }
     // The difference of a rename waits for the user to say yes: it is drawn
     // over the body, because the difference is what the person is looking at
     // before the name is changed.
-    push_rename_preview(
-        scene,
-        viewport,
-        body,
-        chrome.rename_preview,
-        theme,
-    );
+    push_rename_preview(scene, viewport, body, chrome.rename_preview, theme);
 
     if let (Some(input), Some(rect)) = (chrome.extension_box, install_box) {
         draw_rename_box(scene, viewport, rect, input, ui_measurer, theme);
@@ -1266,15 +1360,7 @@ fn push_the_pickers_of_the_window(
 
     // The panel that lists the symbols floats over the body as well.
     if let Some(panel) = chrome.symbol_panel {
-        symbol_panel::draw_panel(
-            scene,
-            viewport,
-            size,
-            body,
-            panel,
-            ui_measurer,
-            theme,
-        );
+        symbol_panel::draw_panel(scene, viewport, size, body, panel, ui_measurer, theme);
     }
     if let Some(panel) = chrome.quick_open {
         quick_open::draw(scene, viewport, body, panel, ui_measurer, theme);
@@ -1382,7 +1468,9 @@ fn push_the_bottom_panel(
     // The console of the debugger takes the bottom of the window while it is
     // open: it is what the person types into, and the panels of the task and
     // of the debugger take the same room.
-    if layout.bottom_height > bottom_panel::HEADER && let Some(tab) = chrome.bottom_tab {
+    if layout.bottom_height > bottom_panel::HEADER
+        && let Some(tab) = chrome.bottom_tab
+    {
         let panel = layout.bottom_panel;
         let body = bottom_panel::content(panel);
         scene.push_quad(body, theme.window.panel_background, viewport);
@@ -1419,7 +1507,11 @@ fn push_the_bottom_panel(
                 if let Some(task) = chrome.task_panel.as_ref() {
                     push_task_panel(scene, body, task, ui_measurer, theme);
                 } else {
-                    let message = if tab == BottomTab::Output { "暂无任务输出" } else { "点击终端标签启动会话" };
+                    let message = if tab == BottomTab::Output {
+                        "暂无任务输出"
+                    } else {
+                        "点击终端标签启动会话"
+                    };
                     bottom_panel::draw_message(scene, body, message, theme);
                 }
             }
@@ -1435,13 +1527,7 @@ fn push_the_bottom_panel(
                         theme,
                     );
                 } else if let Some(debug) = chrome.debug.as_ref() {
-                    debug::draw_panel(
-                        scene,
-                        body,
-                        body,
-                        debug,
-                        theme,
-                    );
+                    debug::draw_panel(scene, body, body, debug, theme);
                 } else {
                     bottom_panel::draw_message(
                         scene,
@@ -1469,7 +1555,8 @@ fn push_the_menu_of_the_window(
     theme: &theme::Palette,
 ) {
     if let Some(area) = chrome.focus_bounds
-        && area.size.width > 0.0 && area.size.height > 0.0
+        && area.size.width > 0.0
+        && area.size.height > 0.0
         && !layout.columns.iter().any(|column| column.tab_bar == area)
     {
         scene.push_quad(
@@ -1482,14 +1569,7 @@ fn push_the_menu_of_the_window(
     // The menu of the bar floats over everything else: it is what the person
     // is looking at now.
     if let Some(menu) = chrome.app_menu {
-        menu_bar::draw_menu(
-            scene,
-            viewport,
-            layout.menu_bar,
-            menu,
-            ui_measurer,
-            theme,
-        );
+        menu_bar::draw_menu(scene, viewport, layout.menu_bar, menu, ui_measurer, theme);
     }
 }
 
@@ -1511,7 +1591,11 @@ pub(crate) fn push_hover(
     // that comes after the text, or the text of the document would be
     // painted over it.
     scene.push_overlay_quad(panel, theme.window.widget_background, viewport);
-    scene.push_overlay_quad(Rect::new(x, y, width, 1.0), theme.window.focus_border, viewport);
+    scene.push_overlay_quad(
+        Rect::new(x, y, width, 1.0),
+        theme.window.focus_border,
+        viewport,
+    );
     scene.push_overlay_text(
         text.to_owned(),
         Rect::new(x + 10.0, y + 8.0, width - 20.0, height - 16.0),
@@ -1592,7 +1676,12 @@ pub(crate) fn push_tab_bar(
 ) {
     scene.push_quad(strip, theme.window.tab_bar_background, viewport);
     scene.push_quad(
-        Rect::new(strip.origin.x, strip.origin.y + strip.size.height - 1.0, strip.size.width, 1.0),
+        Rect::new(
+            strip.origin.x,
+            strip.origin.y + strip.size.height - 1.0,
+            strip.size.width,
+            1.0,
+        ),
         theme.window.tab_bar_border,
         viewport,
     );
@@ -1611,19 +1700,34 @@ pub(crate) fn push_tab_bar(
                 );
                 if row > 0 {
                     scene.push_quad(
-                        Rect::new(rect.origin.x + inset + 1.0, y, rect.size.width - 2.0 * (inset + 1.0), 1.0),
+                        Rect::new(
+                            rect.origin.x + inset + 1.0,
+                            y,
+                            rect.size.width - 2.0 * (inset + 1.0),
+                            1.0,
+                        ),
                         theme.window.tab_active_background,
                         strip,
                     );
                 }
             }
             scene.push_quad(
-                Rect::new(rect.origin.x, rect.origin.y + 5.0, rect.size.width, rect.size.height - 5.0),
+                Rect::new(
+                    rect.origin.x,
+                    rect.origin.y + 5.0,
+                    rect.size.width,
+                    rect.size.height - 5.0,
+                ),
                 theme.window.tab_bar_border,
                 strip,
             );
             scene.push_quad(
-                Rect::new(rect.origin.x + 1.0, rect.origin.y + 5.0, rect.size.width - 2.0, rect.size.height - 5.0),
+                Rect::new(
+                    rect.origin.x + 1.0,
+                    rect.origin.y + 5.0,
+                    rect.size.width - 2.0,
+                    rect.size.height - 5.0,
+                ),
                 theme.window.tab_active_background,
                 strip,
             );
@@ -1636,9 +1740,16 @@ pub(crate) fn push_tab_bar(
             None
         };
         let mark_room = shell::page_icon_room(item.kind);
-        if item.kind == TabKind::Welcome && let Some(logo) = logo {
+        if item.kind == TabKind::Welcome
+            && let Some(logo) = logo
+        {
             scene.push_image(
-                Rect::new(rect.origin.x + shell::TAB_PADDING, rect.origin.y + (rect.size.height - 16.0) / 2.0, 16.0, 16.0),
+                Rect::new(
+                    rect.origin.x + shell::TAB_PADDING,
+                    rect.origin.y + (rect.size.height - 16.0) / 2.0,
+                    16.0,
+                    16.0,
+                ),
                 strip,
                 logo,
             );
@@ -1646,11 +1757,7 @@ pub(crate) fn push_tab_bar(
         let text = Rect::new(
             rect.origin.x + shell::TAB_PADDING + mark_room,
             rect.origin.y + 7.0,
-            (rect.size.width
-                - shell::TAB_PADDING * 2.0
-                - shell::CLOSE_ROOM
-                - mark_room)
-                .max(1.0),
+            (rect.size.width - shell::TAB_PADDING * 2.0 - shell::CLOSE_ROOM - mark_room).max(1.0),
             20.0,
         );
         if let Some(mark) = mark {
@@ -1690,7 +1797,12 @@ pub(crate) fn push_tab_bar(
             crate::icons::draw(
                 scene,
                 viewport,
-                Rect::new(rect.max_x() - shell::TAB_PADDING - 4.0, rect.origin.y + 8.0, 12.0, 12.0),
+                Rect::new(
+                    rect.max_x() - shell::TAB_PADDING - 4.0,
+                    rect.origin.y + 8.0,
+                    12.0,
+                    12.0,
+                ),
                 crate::icons::Icon::CircleFilled,
                 theme.window.focus_border,
             );
@@ -1698,7 +1810,11 @@ pub(crate) fn push_tab_bar(
         // The way to close the tab is on the tab: a tab without a visible
         // close button is a tab a person closes by hunting for the key.
         crate::icons::draw(
-            scene, viewport, item.close, crate::icons::Icon::Close, theme.window.tab_close_foreground,
+            scene,
+            viewport,
+            item.close,
+            crate::icons::Icon::Close,
+            theme.window.tab_close_foreground,
         );
     }
 }
@@ -1769,7 +1885,12 @@ pub(crate) fn page_area(place: &ColumnLayout) -> Rect {
 }
 
 pub(crate) fn preview_area(place: &ColumnLayout) -> Rect {
-    Rect::new(place.column.origin.x, place.body.origin.y, place.column.size.width, place.body.size.height)
+    Rect::new(
+        place.column.origin.x,
+        place.body.origin.y,
+        place.column.size.width,
+        place.body.size.height,
+    )
 }
 
 /// The place the find bar in the corner of the editor body.
@@ -1782,7 +1903,11 @@ pub(crate) fn preview_area(place: &ColumnLayout) -> Rect {
 /// covers is exactly the text under it.
 pub(crate) fn find_bar_rect(body: Rect, replacing: bool) -> Rect {
     let width = FIND_BAR_WIDTH.min(body.size.width.max(1.0));
-    let height = if replacing { FIND_BAR_HEIGHT_REPLACING } else { FIND_BAR_HEIGHT };
+    let height = if replacing {
+        FIND_BAR_HEIGHT_REPLACING
+    } else {
+        FIND_BAR_HEIGHT
+    };
     Rect::new(
         body.origin.x + body.size.width - width,
         body.origin.y + 8.0,
@@ -1993,7 +2118,11 @@ pub(crate) fn push_find_rule_button(
         viewport,
         crate::icons::centered_rect(place, 16.0),
         icon,
-        if on { theme.window.list_foreground } else { theme.window.text_faint },
+        if on {
+            theme.window.list_foreground
+        } else {
+            theme.window.text_faint
+        },
     );
 }
 
@@ -2070,7 +2199,12 @@ pub(crate) const RENAME_BOX_HEIGHT: f32 = 86.0;
 
 pub(crate) fn rename_box_rect(body: Rect) -> Rect {
     let width = 380.0f32.min(body.size.width.max(1.0));
-    Rect::new(body.origin.x + 8.0, body.origin.y + 8.0, width, RENAME_BOX_HEIGHT)
+    Rect::new(
+        body.origin.x + 8.0,
+        body.origin.y + 8.0,
+        width,
+        RENAME_BOX_HEIGHT,
+    )
 }
 
 /// How many places of a rename are written down in the preview.
@@ -2207,7 +2341,12 @@ pub(crate) fn push_rename_preview(
 
 pub(crate) fn extension_install_rect(body: Rect) -> Rect {
     let width = 460.0f32.min((body.size.width - 16.0).max(1.0));
-    Rect::new(body.max_x() - width - 8.0, body.origin.y + 8.0, width, RENAME_BOX_HEIGHT)
+    Rect::new(
+        body.max_x() - width - 8.0,
+        body.origin.y + 8.0,
+        width,
+        RENAME_BOX_HEIGHT,
+    )
 }
 
 /// Draws the box that asks for the new name.
@@ -2223,7 +2362,14 @@ pub(crate) fn push_rename_box(
         return;
     };
     let viewport = Rect::new(0.0, 0.0, size.width, size.height);
-    draw_rename_box(scene, viewport, rename_box_rect(body), rename, measurer, theme);
+    draw_rename_box(
+        scene,
+        viewport,
+        rename_box_rect(body),
+        rename,
+        measurer,
+        theme,
+    );
 }
 
 /// Draws the box that asks for a name, a command, a message or a path.
@@ -2556,12 +2702,7 @@ pub(crate) fn push_extension_box(
         }
         scene.push_overlay_text(
             item.name.clone(),
-            Rect::new(
-                rect.origin.x + 12.0,
-                y + 1.0,
-                rect.size.width - 24.0,
-                18.0,
-            ),
+            Rect::new(rect.origin.x + 12.0, y + 1.0, rect.size.width - 24.0, 18.0),
             TextStyle {
                 clip: viewport,
                 color: theme.window.list_foreground,
@@ -2580,12 +2721,7 @@ pub(crate) fn push_extension_box(
         };
         scene.push_overlay_text(
             detail,
-            Rect::new(
-                rect.origin.x + 12.0,
-                y + 17.0,
-                rect.size.width - 24.0,
-                14.0,
-            ),
+            Rect::new(rect.origin.x + 12.0, y + 17.0, rect.size.width - 24.0, 14.0),
             TextStyle {
                 clip: viewport,
                 color: if item.removable {
@@ -2746,12 +2882,7 @@ pub(crate) fn push_market_box(
         }
         scene.push_overlay_text(
             item.name.clone(),
-            Rect::new(
-                rect.origin.x + 12.0,
-                y + 1.0,
-                rect.size.width - 24.0,
-                18.0,
-            ),
+            Rect::new(rect.origin.x + 12.0, y + 1.0, rect.size.width - 24.0, 18.0),
             TextStyle {
                 clip: viewport,
                 color: theme.window.list_foreground,
@@ -2765,12 +2896,7 @@ pub(crate) fn push_market_box(
         if !item.description.is_empty() {
             scene.push_overlay_text(
                 item.description.clone(),
-                Rect::new(
-                    rect.origin.x + 12.0,
-                    y + 18.0,
-                    rect.size.width - 24.0,
-                    14.0,
-                ),
+                Rect::new(rect.origin.x + 12.0, y + 18.0, rect.size.width - 24.0, 14.0),
                 TextStyle {
                     clip: viewport,
                     color: theme.window.text_faint,
@@ -2815,12 +2941,7 @@ pub(crate) fn push_market_box(
         }
         scene.push_overlay_text(
             detail,
-            Rect::new(
-                rect.origin.x + 12.0,
-                y + 32.0,
-                rect.size.width - 24.0,
-                14.0,
-            ),
+            Rect::new(rect.origin.x + 12.0, y + 32.0, rect.size.width - 24.0, 14.0),
             TextStyle {
                 clip: viewport,
                 color: if item.state == MarketState::Installed {
@@ -2955,11 +3076,7 @@ pub(crate) fn push_task_panel(
     );
 
     let failed = TaskPanel::is_failure(panel.state);
-    let title = format!(
-        "{} · {}",
-        panel.title,
-        TaskPanel::state_text(panel.state)
-    );
+    let title = format!("{} · {}", panel.title, TaskPanel::state_text(panel.state));
     let title_width = measurer.measure(&title, 13.0).width;
     scene.push_text(
         title,
@@ -3052,7 +3169,9 @@ pub(crate) fn push_task_panel(
     // The room the lines have is smaller when there is a line being typed
     // under them.
     let taken = if panel.input.is_some() { 28.0 } else { 0.0 };
-    let room = ((rect.size.height - 44.0 - taken - tabs_height) / height).floor().max(1.0) as usize;
+    let room = ((rect.size.height - 44.0 - taken - tabs_height) / height)
+        .floor()
+        .max(1.0) as usize;
     let shown = panel.lines.len().min(room);
     let first = panel.lines.len() - shown;
     for (index, line) in panel.lines.iter().skip(first).enumerate() {
@@ -3070,7 +3189,11 @@ pub(crate) fn push_task_panel(
                 color: theme.window.text_quiet,
                 font_size: 13.0,
                 line_height: 18.0,
-                family: if panel.terminal { TextFamily::Monospace } else { TextFamily::SansSerif },
+                family: if panel.terminal {
+                    TextFamily::Monospace
+                } else {
+                    TextFamily::SansSerif
+                },
             },
         );
     }
@@ -3083,8 +3206,12 @@ pub(crate) fn push_task_panel(
     {
         let cell_width = measurer.monospace_cell_width(13.0);
         scene.push_quad(
-            Rect::new(rect.origin.x + 12.0 + f32::from(column) * cell_width,
-                rect.origin.y + 32.0 + tabs_height + row as f32 * height, 2.0, height),
+            Rect::new(
+                rect.origin.x + 12.0 + f32::from(column) * cell_width,
+                rect.origin.y + 32.0 + tabs_height + row as f32 * height,
+                2.0,
+                height,
+            ),
             theme.window.text_quiet,
             rect,
         );
@@ -3141,15 +3268,35 @@ pub(crate) fn draw_replace_review(
     scene.push_quad(viewport, theme.window.panel_background, viewport);
     let mut row = |y: f32, value: String, color: Color| {
         let rect = Rect::new(28.0, y, (viewport.size.width - 56.0).max(1.0), 25.0);
-        scene.push_text(value, rect, TextStyle {
-            clip: rect, color, font_size: 15.0, line_height: 22.0, family: TextFamily::SansSerif,
-        });
+        scene.push_text(
+            value,
+            rect,
+            TextStyle {
+                clip: rect,
+                color,
+                font_size: 15.0,
+                line_height: 22.0,
+                family: TextFamily::SansSerif,
+            },
+        );
     };
     let foreground = theme.window.list_foreground;
-    let accepted = review.files.iter().map(|file| file.accepted.len()).sum::<usize>();
-    row(36.0, format!("全局替换预览 · 已选择 {accepted} 处"), foreground);
+    let accepted = review
+        .files
+        .iter()
+        .map(|file| file.accepted.len())
+        .sum::<usize>();
+    row(
+        36.0,
+        format!("全局替换预览 · 已选择 {accepted} 处"),
+        foreground,
+    );
     let Some(file) = review.files.get(review.file) else {
-        row(76.0, "Enter 应用已选替换 · Esc 取消全部".to_owned(), foreground);
+        row(
+            76.0,
+            "Enter 应用已选替换 · Esc 取消全部".to_owned(),
+            foreground,
+        );
         return;
     };
     let (range, replacement) = &file.edits[review.edit];
@@ -3158,11 +3305,35 @@ pub(crate) fn draw_replace_review(
     let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
     let before = prefix.rsplit('\n').next().unwrap_or("");
     let after = suffix.split('\n').next().unwrap_or("");
-    row(72.0, format!("{} · 第 {line} 行 · {}/{}", file.path.display(), review.edit + 1, file.edits.len()), foreground);
+    row(
+        72.0,
+        format!(
+            "{} · 第 {line} 行 · {}/{}",
+            file.path.display(),
+            review.edit + 1,
+            file.edits.len()
+        ),
+        foreground,
+    );
     let flatten = |value: &str| value.replace('\r', "").replace('\n', "↵");
-    row(112.0, format!("− {}", flatten(&format!("{before}{}{after}", &file.original[range.clone()]))), theme.window.diff_removed_foreground);
-    row(145.0, format!("+ {}", flatten(&format!("{before}{replacement}{after}"))), theme.window.diff_added_foreground);
-    row(195.0, "Enter 选中这一处 · → 跳过 · Esc 取消全部".to_owned(), foreground);
+    row(
+        112.0,
+        format!(
+            "− {}",
+            flatten(&format!("{before}{}{after}", &file.original[range.clone()]))
+        ),
+        theme.window.diff_removed_foreground,
+    );
+    row(
+        145.0,
+        format!("+ {}", flatten(&format!("{before}{replacement}{after}"))),
+        theme.window.diff_added_foreground,
+    );
+    row(
+        195.0,
+        "Enter 选中这一处 · → 跳过 · Esc 取消全部".to_owned(),
+        foreground,
+    );
 }
 
 /// The text the composer of the AI conversation shows, and where the caret
@@ -3196,7 +3367,12 @@ pub(crate) fn agent_composer_bounds(panel: Rect) -> (Rect, Rect) {
 
 pub(crate) fn agent_permission_bounds(panel: Rect) -> Option<(Rect, Rect, Rect)> {
     let (composer, _) = agent_composer_bounds(panel);
-    let card = Rect::new(composer.origin.x, composer.origin.y - 94.0, composer.size.width, 86.0);
+    let card = Rect::new(
+        composer.origin.x,
+        composer.origin.y - 94.0,
+        composer.size.width,
+        86.0,
+    );
     if card.origin.y < panel.origin.y + sidebar::TITLE_HEIGHT || card.size.width < 190.0 {
         return None;
     }
@@ -3213,12 +3389,26 @@ pub(crate) enum AgentHeaderAction {
     Stop,
 }
 
-pub(crate) fn agent_header_actions(panel: Rect, running: bool) -> impl Iterator<Item = (AgentHeaderAction, Rect)> {
+pub(crate) fn agent_header_actions(
+    panel: Rect,
+    running: bool,
+) -> impl Iterator<Item = (AgentHeaderAction, Rect)> {
     use AgentHeaderAction::*;
-    [Close, Settings, History, Stop].into_iter().take(if running { 4 } else { 3 })
-        .enumerate().map(move |(index, action)| {
+    [Close, Settings, History, Stop]
+        .into_iter()
+        .take(if running { 4 } else { 3 })
+        .enumerate()
+        .map(move |(index, action)| {
             let x = panel.max_x() - 6.0 - 24.0 * (index as f32 + 1.0);
-            (action, Rect::new(x, panel.origin.y + (sidebar::TITLE_HEIGHT - 22.0) / 2.0, 24.0, 22.0))
+            (
+                action,
+                Rect::new(
+                    x,
+                    panel.origin.y + (sidebar::TITLE_HEIGHT - 22.0) / 2.0,
+                    24.0,
+                    22.0,
+                ),
+            )
         })
 }
 
@@ -3259,22 +3449,66 @@ pub(crate) fn push_agent_panel(
         (panel.size.height - header_height - composer_height - permission_height - 24.0).max(1.0),
     );
 
-    push_the_header_of_the_agent(scene, viewport, panel, header_height, agent, theme, translator);
-    push_the_conversation_of_the_agent(
-        scene, renderer, content, agent, agent_error, agent_history_text, conflict,
-        scroll, scroll_limit, theme, translator,
+    push_the_header_of_the_agent(
+        scene,
+        viewport,
+        panel,
+        header_height,
+        agent,
+        theme,
+        translator,
     );
-    push_the_composer_of_the_agent(scene, renderer, panel, input, input_focused, preedit, theme, translator);
+    push_the_conversation_of_the_agent(
+        scene,
+        renderer,
+        content,
+        agent,
+        agent_error,
+        agent_history_text,
+        conflict,
+        scroll,
+        scroll_limit,
+        theme,
+        translator,
+    );
+    push_the_composer_of_the_agent(
+        scene,
+        renderer,
+        panel,
+        input,
+        input_focused,
+        preedit,
+        theme,
+        translator,
+    );
     if let Some((permission, (card, allow, deny))) = permission_card {
         scene.push_rounded_quad(card, theme.window.widget_background, panel, 5.0);
         let label = translator.t("panel.agent.permission_title");
         for (text, y, height, color) in [
             (label, 6.0, 16.0, theme.window.text_strong),
-            (permission.title.as_str(), 24.0, 30.0, theme.window.text_soft),
+            (
+                permission.title.as_str(),
+                24.0,
+                30.0,
+                theme.window.text_soft,
+            ),
         ] {
-            scene.push_text(text, Rect::new(card.origin.x + 10.0, card.origin.y + y, card.size.width - 20.0, height), TextStyle {
-                clip: card, color, font_size: 12.0, line_height: 15.0, family: TextFamily::SansSerif,
-            });
+            scene.push_text(
+                text,
+                Rect::new(
+                    card.origin.x + 10.0,
+                    card.origin.y + y,
+                    card.size.width - 20.0,
+                    height,
+                ),
+                TextStyle {
+                    clip: card,
+                    color,
+                    font_size: 12.0,
+                    line_height: 15.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
         }
         let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
         for (key, bounds) in [
@@ -3285,11 +3519,28 @@ pub(crate) fn push_agent_panel(
                 continue;
             }
             let text = translator.t(key);
-            let width = measurer.measure(text, 11.0).width.ceil().min(bounds.size.width);
+            let width = measurer
+                .measure(text, 11.0)
+                .width
+                .ceil()
+                .min(bounds.size.width);
             scene.push_rounded_quad(bounds, theme.window.button_background, card, 4.0);
-            scene.push_text(text, Rect::new(bounds.origin.x + (bounds.size.width - width) / 2.0, bounds.origin.y + 3.0, width, 16.0), TextStyle {
-                clip: bounds, color: theme.window.button_foreground, font_size: 11.0, line_height: 16.0, family: TextFamily::SansSerif,
-            });
+            scene.push_text(
+                text,
+                Rect::new(
+                    bounds.origin.x + (bounds.size.width - width) / 2.0,
+                    bounds.origin.y + 3.0,
+                    width,
+                    16.0,
+                ),
+                TextStyle {
+                    clip: bounds,
+                    color: theme.window.button_foreground,
+                    font_size: 11.0,
+                    line_height: 16.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
         }
     }
 }
@@ -3311,9 +3562,16 @@ fn push_the_header_of_the_agent(
         viewport,
     );
 
-    let header = Rect::new(panel.origin.x, panel.origin.y, panel.size.width, header_height);
+    let header = Rect::new(
+        panel.origin.x,
+        panel.origin.y,
+        panel.size.width,
+        header_height,
+    );
     let running = agent.is_some_and(AgentSession::is_running);
-    let actions_left = agent_header_actions(panel, running).last().map_or(panel.max_x(), |(_, rect)| rect.origin.x);
+    let actions_left = agent_header_actions(panel, running)
+        .last()
+        .map_or(panel.max_x(), |(_, rect)| rect.origin.x);
     let status_width = 84.0;
     let status_left = actions_left - status_width - 6.0;
     scene.push_text(
@@ -3341,19 +3599,38 @@ fn push_the_header_of_the_agent(
             AgentHeaderAction::History => icons::Icon::History,
             AgentHeaderAction::Stop => icons::Icon::DebugStop,
         };
-        icons::draw(scene, header, icons::centered_rect(bounds, 16.0), icon, theme.window.input_foreground);
+        icons::draw(
+            scene,
+            header,
+            icons::centered_rect(bounds, 16.0),
+            icon,
+            theme.window.input_foreground,
+        );
     }
     scene.push_quad(
         Rect::new(status_box.origin.x, status_box.origin.y + 6.0, 5.0, 5.0),
-        if agent.is_some() { theme.window.success_foreground } else { theme.window.text_dim },
+        if agent.is_some() {
+            theme.window.success_foreground
+        } else {
+            theme.window.text_dim
+        },
         header,
     );
     scene.push_text(
         status,
-        Rect::new(status_box.origin.x + 11.0, status_box.origin.y, status_box.size.width - 11.0, 18.0),
+        Rect::new(
+            status_box.origin.x + 11.0,
+            status_box.origin.y,
+            status_box.size.width - 11.0,
+            18.0,
+        ),
         TextStyle {
             clip: header,
-            color: if agent.is_some() { theme.window.text_soft } else { theme.window.text_muted },
+            color: if agent.is_some() {
+                theme.window.text_soft
+            } else {
+                theme.window.text_muted
+            },
             font_size: 10.5,
             line_height: 17.0,
             family: TextFamily::SansSerif,
@@ -3423,7 +3700,10 @@ fn push_the_conversation_of_the_agent(
         let offset = scroll.get().unwrap_or(limit).min(limit);
         scroll.set((offset < limit).then_some(offset));
         let bounds = Rect::new(
-            content.origin.x, content.origin.y - offset, content.size.width, height,
+            content.origin.x,
+            content.origin.y - offset,
+            content.size.width,
+            height,
         );
         scene.push_text(body, bounds, style);
     } else {
@@ -3459,12 +3739,19 @@ fn push_the_conversation_of_the_agent(
 
 /// Writes the context of the agent and the previews of its changes into
 /// the text of the conversation.
-fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel, translator: &i18n::Translator) {
+fn push_the_context_of_the_agent(
+    body: &mut String,
+    panel: &AgentPanel,
+    translator: &i18n::Translator,
+) {
     // The context the user may pick from. It comes first: what the
     // agent gets to see is the user's decision, and it is made
     // before the turn starts.
     if !panel.context.is_empty() {
-        body.push_str(&translator.t_with("panel.agent.context", &[("summary", &panel.context_summary())]));
+        body.push_str(&translator.t_with(
+            "panel.agent.context",
+            &[("summary", &panel.context_summary())],
+        ));
         for item in panel.context.iter() {
             let mut line = format!(
                 "\n{} {}（{}）",
@@ -3473,10 +3760,13 @@ fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel, translat
                 item.piece.reason
             );
             if item.piece.span.lines() > 0 {
-                line.push_str(&translator.t_with("panel.agent.line_range", &[
-                    ("start", &(item.piece.span.start + 1).to_string()),
-                    ("end", &item.piece.span.end.to_string()),
-                ]));
+                line.push_str(&translator.t_with(
+                    "panel.agent.line_range",
+                    &[
+                        ("start", &(item.piece.span.start + 1).to_string()),
+                        ("end", &item.piece.span.end.to_string()),
+                    ],
+                ));
             }
             if item.piece.local_only {
                 line.push_str(translator.t("panel.agent.local_only"));
@@ -3484,25 +3774,35 @@ fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel, translat
             if item.piece.truncated {
                 line.push_str(translator.t("panel.agent.truncated"));
             }
-            line.push_str(&translator.t_with("panel.agent.token_estimate", &[
-                ("count", &item.piece.tokens().to_string()),
-            ]));
+            line.push_str(&translator.t_with(
+                "panel.agent.token_estimate",
+                &[("count", &item.piece.tokens().to_string())],
+            ));
             body.push_str(&line);
         }
         body.push('\n');
     }
 
     for ((_, path), changes) in &panel.diff_previews {
-        body.push_str(&translator.t_with("panel.agent.diff_preview", &[("path", &path.to_string())]));
+        body.push_str(
+            &translator.t_with("panel.agent.diff_preview", &[("path", &path.to_string())]),
+        );
         for change in changes.iter().take(12) {
-            body.push_str(&translator.t_with("panel.agent.change_line", &[
-                ("mark", ""),
-                ("line", &change.line.to_string()),
-                ("summary", &change.summary()),
-            ]));
+            body.push_str(&translator.t_with(
+                "panel.agent.change_line",
+                &[
+                    ("mark", ""),
+                    ("line", &change.line.to_string()),
+                    ("summary", &change.summary()),
+                ],
+            ));
             for (mark, lines) in [('-', &change.removed), ('+', &change.added)] {
                 for line in lines.iter().take(4) {
-                    let text: String = line.trim_end_matches(['\r', '\n']).chars().take(180).collect();
+                    let text: String = line
+                        .trim_end_matches(['\r', '\n'])
+                        .chars()
+                        .take(180)
+                        .collect();
                     body.push_str(&format!("\n{mark} {text}"));
                 }
             }
@@ -3513,7 +3813,11 @@ fn push_the_context_of_the_agent(body: &mut String, panel: &AgentPanel, translat
 
 /// Writes the changes that wait for the decision of the user into the text
 /// of the conversation.
-fn push_the_proposals_of_the_agent(body: &mut String, panel: &AgentPanel, translator: &i18n::Translator) {
+fn push_the_proposals_of_the_agent(
+    body: &mut String,
+    panel: &AgentPanel,
+    translator: &i18n::Translator,
+) {
     // A change the agent proposes, block by block.
     //
     // The keys that decide about it are said here: a change that is
@@ -3523,25 +3827,35 @@ fn push_the_proposals_of_the_agent(body: &mut String, panel: &AgentPanel, transl
         body.push_str(translator.t("panel.agent.proposal_hint"));
     }
     for proposal in &panel.pending_diffs {
-        body.push_str(&translator.t_with("panel.agent.proposal", &[
-            ("path", &proposal.path.to_string()),
-            ("approved", &proposal.approved_count().to_string()),
-            ("rejected", &proposal.rejected_count().to_string()),
-        ]));
+        body.push_str(&translator.t_with(
+            "panel.agent.proposal",
+            &[
+                ("path", &proposal.path.to_string()),
+                ("approved", &proposal.approved_count().to_string()),
+                ("rejected", &proposal.rejected_count().to_string()),
+            ],
+        ));
         for (index, hunk) in proposal.hunks.iter().enumerate() {
             let mark = match hunk.decision {
                 HunkDecision::Approved => "+",
                 HunkDecision::Rejected => "-",
                 HunkDecision::Pending => " ",
             };
-            body.push_str(&translator.t_with("panel.agent.change_line", &[
-                ("mark", mark),
-                ("line", &hunk.line.to_string()),
-                ("summary", &hunk.summary()),
-            ]));
+            body.push_str(&translator.t_with(
+                "panel.agent.change_line",
+                &[
+                    ("mark", mark),
+                    ("line", &hunk.line.to_string()),
+                    ("summary", &hunk.summary()),
+                ],
+            ));
             for (mark, lines) in [('-', &hunk.removed), ('+', &hunk.added)] {
                 for line in lines.iter().take(4) {
-                    let text: String = line.trim_end_matches(['\r', '\n']).chars().take(180).collect();
+                    let text: String = line
+                        .trim_end_matches(['\r', '\n'])
+                        .chars()
+                        .take(180)
+                        .collect();
                     body.push_str(&format!("\n{mark} {text}"));
                 }
             }
@@ -3560,7 +3874,10 @@ fn push_the_history_of_the_agent(
 ) {
     let you = translator.t("panel.agent.you");
     for turn in &panel.history {
-        body.push_str(&format!("\n{you}: {}\nAI: {}\n", turn.prompt, turn.response));
+        body.push_str(&format!(
+            "\n{you}: {}\nAI: {}\n",
+            turn.prompt, turn.response
+        ));
     }
     if !panel.current_prompt.is_empty() {
         body.push_str(&format!("\n{you}: {}\nAI:", panel.current_prompt));
@@ -3584,10 +3901,13 @@ fn push_the_history_of_the_agent(
         body.push_str(&translator.t_with("panel.agent.permission", &[("title", &pending.title)]));
     }
     if let Some(conflict) = conflict {
-        body.push_str(&translator.t_with("panel.agent.conflict", &[
-            ("total", &conflict.total.to_string()),
-            ("selected", &(conflict.selected + 1).to_string()),
-        ]));
+        body.push_str(&translator.t_with(
+            "panel.agent.conflict",
+            &[
+                ("total", &conflict.total.to_string()),
+                ("selected", &(conflict.selected + 1).to_string()),
+            ],
+        ));
         for item in &conflict.items {
             body.push_str(&translator.t_with("panel.agent.ours", &[("text", &item.ours)]));
             body.push_str(&format!("\n  Agent：{}", item.theirs));
@@ -3597,7 +3917,11 @@ fn push_the_history_of_the_agent(
 
 /// Writes the trail of the turn and the audit of it into the text of the
 /// conversation.
-fn push_the_trace_of_the_agent(body: &mut String, panel: &AgentPanel, translator: &i18n::Translator) {
+fn push_the_trace_of_the_agent(
+    body: &mut String,
+    panel: &AgentPanel,
+    translator: &i18n::Translator,
+) {
     if !panel.trace.is_empty() {
         body.push_str(translator.t("panel.agent.trace"));
         for entry in &panel.trace {
@@ -3645,9 +3969,10 @@ fn push_the_facts_of_the_agent(
     // one that was started when the question was sent.
     if session.is_running() {
         let elapsed = session.elapsed();
-        facts.push(translator.t_with("panel.agent.elapsed", &[
-            ("seconds", &format!("{:.1}", elapsed.as_secs_f64())),
-        ]));
+        facts.push(translator.t_with(
+            "panel.agent.elapsed",
+            &[("seconds", &format!("{:.1}", elapsed.as_secs_f64()))],
+        ));
     }
     facts.push(format!("tokens {}", panel.usage_summary()));
     body.push_str(&format!("\n{}", facts.join(" · ")));
@@ -3667,12 +3992,48 @@ fn push_the_composer_of_the_agent(
 ) {
     let (input_box, send_box) = agent_composer_bounds(panel);
     scene.push_quad(input_box, theme.window.input_background, panel);
-    scene.push_quad(Rect::new(input_box.origin.x, input_box.origin.y, 1.0, input_box.size.height), theme.window.input_border, panel);
-    scene.push_quad(Rect::new(input_box.max_x() - 1.0, input_box.origin.y, 1.0, input_box.size.height), theme.window.input_border, panel);
-    scene.push_quad(Rect::new(input_box.origin.x, input_box.max_y() - 1.0, input_box.size.width, 1.0), theme.window.input_border, panel);
     scene.push_quad(
-        Rect::new(input_box.origin.x, input_box.origin.y, input_box.size.width, 1.0),
-        if input_focused { theme.window.focus_border } else { theme.window.input_border },
+        Rect::new(
+            input_box.origin.x,
+            input_box.origin.y,
+            1.0,
+            input_box.size.height,
+        ),
+        theme.window.input_border,
+        panel,
+    );
+    scene.push_quad(
+        Rect::new(
+            input_box.max_x() - 1.0,
+            input_box.origin.y,
+            1.0,
+            input_box.size.height,
+        ),
+        theme.window.input_border,
+        panel,
+    );
+    scene.push_quad(
+        Rect::new(
+            input_box.origin.x,
+            input_box.max_y() - 1.0,
+            input_box.size.width,
+            1.0,
+        ),
+        theme.window.input_border,
+        panel,
+    );
+    scene.push_quad(
+        Rect::new(
+            input_box.origin.x,
+            input_box.origin.y,
+            input_box.size.width,
+            1.0,
+        ),
+        if input_focused {
+            theme.window.focus_border
+        } else {
+            theme.window.input_border
+        },
         panel,
     );
     let (question, caret) = the_question_of_the_composer(input, preedit);
@@ -3684,10 +4045,19 @@ fn push_the_composer_of_the_agent(
     };
     scene.push_text(
         shown,
-        Rect::new(input_box.origin.x + 12.0, input_box.origin.y + 9.0, input_box.size.width - 24.0, 26.0),
+        Rect::new(
+            input_box.origin.x + 12.0,
+            input_box.origin.y + 9.0,
+            input_box.size.width - 24.0,
+            26.0,
+        ),
         TextStyle {
             clip: input_box,
-             color: if empty { theme.window.text_muted } else { theme.window.input_foreground },
+            color: if empty {
+                theme.window.text_muted
+            } else {
+                theme.window.input_foreground
+            },
             font_size: 13.0,
             line_height: 20.0,
             family: TextFamily::SansSerif,
@@ -3713,12 +4083,21 @@ fn push_the_composer_of_the_agent(
     }
     scene.push_quad(
         send_box,
-        if input.text().trim().is_empty() { theme.window.list_hover_background } else { theme.window.button_background },
+        if input.text().trim().is_empty() {
+            theme.window.list_hover_background
+        } else {
+            theme.window.button_background
+        },
         input_box,
     );
     scene.push_text(
         translator.t("panel.agent.send_hint").to_owned(),
-        Rect::new(input_box.origin.x + 12.0, input_box.max_y() - 28.0, input_box.size.width - 82.0, 18.0),
+        Rect::new(
+            input_box.origin.x + 12.0,
+            input_box.max_y() - 28.0,
+            input_box.size.width - 82.0,
+            18.0,
+        ),
         TextStyle {
             clip: input_box,
             color: theme.window.text_dim,
@@ -3729,15 +4108,22 @@ fn push_the_composer_of_the_agent(
     );
     scene.push_text(
         translator.t("panel.agent.send").to_owned(),
-        Rect::new(send_box.origin.x + 7.0, send_box.origin.y + 2.0, send_box.size.width - 10.0, 17.0),
+        Rect::new(
+            send_box.origin.x + 7.0,
+            send_box.origin.y + 2.0,
+            send_box.size.width - 10.0,
+            17.0,
+        ),
         TextStyle {
             clip: send_box,
-            color: if input.text().trim().is_empty() { theme.window.text_dim } else { theme.window.button_foreground },
+            color: if input.text().trim().is_empty() {
+                theme.window.text_dim
+            } else {
+                theme.window.button_foreground
+            },
             font_size: 10.5,
             line_height: 16.0,
             family: TextFamily::SansSerif,
         },
     );
 }
-
-

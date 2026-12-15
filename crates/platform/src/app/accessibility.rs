@@ -21,8 +21,11 @@ impl NativeApplication {
         window: &Arc<Window>,
     ) -> accesskit_winit::Adapter {
         accesskit_winit::Adapter::with_direct_handlers(
-            event_loop, window, AccessibilityActivation(window.clone()),
-            AccessibilityReadOnly, AccessibilityReadOnly,
+            event_loop,
+            window,
+            AccessibilityActivation(window.clone()),
+            AccessibilityReadOnly,
+            AccessibilityReadOnly,
         )
     }
 
@@ -37,7 +40,10 @@ impl NativeApplication {
         self.accessibility_tree_for_layout(&layout)
     }
 
-    pub(crate) fn accessibility_tree_for_layout(&self, layout: &WindowLayout) -> accessibility::Node {
+    pub(crate) fn accessibility_tree_for_layout(
+        &self,
+        layout: &WindowLayout,
+    ) -> accessibility::Node {
         let mut parts = Vec::new();
 
         parts.push(accessibility::Node::new(

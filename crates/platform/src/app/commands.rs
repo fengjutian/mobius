@@ -299,7 +299,11 @@ impl NativeApplication {
         self.run_the_command_with_source(id, app_action::DispatchSource::Programmatic)
     }
 
-    fn run_the_command_with_source(&mut self, id: &str, source: app_action::DispatchSource) -> bool {
+    fn run_the_command_with_source(
+        &mut self,
+        id: &str,
+        source: app_action::DispatchSource,
+    ) -> bool {
         // The command that ran is written down when the person allows it.
         self.settings_state.telemetry.record(
             telemetry::Event::new("command.run", telemetry::Kind::Usage)

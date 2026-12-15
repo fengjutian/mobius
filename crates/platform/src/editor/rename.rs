@@ -379,10 +379,13 @@ pub fn word_at_caret(buffer: &Buffer, caret: usize) -> Option<(usize, usize)> {
         .take_while(|index| *index <= column)
         .last()
         .unwrap_or(0);
-    let column = if column > text.len() { text.len() } else { column };
+    let column = if column > text.len() {
+        text.len()
+    } else {
+        column
+    };
 
-    let is_name_character =
-        |character: char| character.is_alphanumeric() || character == '_';
+    let is_name_character = |character: char| character.is_alphanumeric() || character == '_';
 
     let mut left = column;
     for (index, character) in text[..column].char_indices().rev() {
@@ -628,7 +631,10 @@ mod tests {
     #[test]
     fn a_summary_says_which_files_change_and_how_many_places() {
         let summary = summary_of(&a_rename());
-        assert_eq!(summary.files, vec!["one.rs".to_owned(), "two.rs".to_owned()]);
+        assert_eq!(
+            summary.files,
+            vec!["one.rs".to_owned(), "two.rs".to_owned()]
+        );
         assert_eq!(summary.places, 3);
     }
 
@@ -646,6 +652,9 @@ mod tests {
     fn a_summary_of_nothing_says_that_there_is_nothing() {
         let summary = summary_of(&WorkspaceEdit::default());
         assert_eq!(summary.places, 0);
-        assert!(summary.say("one", "two").contains("没有地方"), "got a summary");
+        assert!(
+            summary.say("one", "two").contains("没有地方"),
+            "got a summary"
+        );
     }
 }

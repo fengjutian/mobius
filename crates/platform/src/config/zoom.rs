@@ -15,7 +15,7 @@
 
 use std::path::PathBuf;
 
-use crate::user_settings::{UserSettings, FILE_NAME};
+use crate::user_settings::{FILE_NAME, UserSettings};
 
 /// The size the text is drawn at when nothing says otherwise.
 pub const DEFAULT_FONT_SIZE: f32 = 14.0;

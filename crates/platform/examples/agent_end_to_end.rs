@@ -35,15 +35,15 @@ fn main() {
 
     // The bridge is the process the editor spawns: it runs the real agent
     // endpoint against the mock runtime and relays stdio.
-    let config = mobius_agent_acp::EndpointConfig::new(
-        "node",
-        vec![bridge().to_string_lossy().to_string()],
-    )
-    .with_env("CODEWEAVER_REPO_ROOT", root.to_string_lossy().to_string())
-    .with_env("CODEWEAVER_E2E_PATCH", "1");
+    let config =
+        mobius_agent_acp::EndpointConfig::new("node", vec![bridge().to_string_lossy().to_string()])
+            .with_env("CODEWEAVER_REPO_ROOT", root.to_string_lossy().to_string())
+            .with_env("CODEWEAVER_E2E_PATCH", "1");
 
     let client = Client::start(&config).expect("the agent endpoint starts");
-    let scratch = root.join(".dev-logs").join(format!("agent-preview-{}", std::process::id()));
+    let scratch = root
+        .join(".dev-logs")
+        .join(format!("agent-preview-{}", std::process::id()));
     fs::create_dir_all(&scratch).expect("the scratch directory is writable");
     let file = scratch.join("agent-preview.txt");
     let second = scratch.join("agent-preview-second.txt");
@@ -83,10 +83,16 @@ fn main() {
         eprintln!("FAIL: the agent produced no output");
         std::process::exit(1);
     }
-    let proposal = panel.diff_for("agent-preview.txt").expect("the snapshot reached review");
+    let proposal = panel
+        .diff_for("agent-preview.txt")
+        .expect("the snapshot reached review");
     assert!(proposal.from_snapshot);
     assert_eq!(proposal.base_text.as_deref(), Some("before\n"));
-    assert!(panel.diff_for("agent-preview-second.txt").is_some_and(|proposal| proposal.from_snapshot));
+    assert!(
+        panel
+            .diff_for("agent-preview-second.txt")
+            .is_some_and(|proposal| proposal.from_snapshot)
+    );
     assert_eq!(fs::read_to_string(file).unwrap(), "before\n");
     assert_eq!(fs::read_to_string(second).unwrap(), "before\n");
     println!("\nOK: the real endpoint delivered an ACP snapshot without writing the file");

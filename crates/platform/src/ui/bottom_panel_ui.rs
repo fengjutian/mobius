@@ -42,17 +42,22 @@ pub(crate) mod bottom_panel {
     impl Preferences {
         pub fn parse(data: &[u8]) -> Option<Self> {
             let value: serde_json::Value = serde_json::from_slice(data).ok()?;
-            let tab = TABS.into_iter().find(|tab| Some(tab.id()) == value["tab"].as_str())?;
+            let tab = TABS
+                .into_iter()
+                .find(|tab| Some(tab.id()) == value["tab"].as_str())?;
             Some(Self {
                 tab,
                 hidden: value["hidden"].as_bool().unwrap_or(false),
-                height: value["height"].as_f64().map(|height| height as f32)
+                height: value["height"]
+                    .as_f64()
+                    .map(|height| height as f32)
                     .filter(|height| height.is_finite() && *height >= 100.0),
             })
         }
 
         pub fn to_json(&self) -> String {
-            serde_json::json!({"tab": self.tab.id(), "hidden": self.hidden, "height": self.height}).to_string()
+            serde_json::json!({"tab": self.tab.id(), "hidden": self.hidden, "height": self.height})
+                .to_string()
         }
     }
 
@@ -87,15 +92,18 @@ pub(crate) mod bottom_panel {
         let widths = [54.0, 54.0, 58.0, 94.0];
         let scale = ((panel.size.width - close) / widths.iter().sum::<f32>()).min(1.0);
         let mut x = panel.origin.x;
-        TABS.into_iter().enumerate().map(move |(index, tab)| {
-            let width = widths[index] * scale;
-            let rect = Rect::new(x, panel.origin.y, width, HEADER);
-            x += width;
-            (Action::Select(tab), rect)
-        }).chain(std::iter::once((
-            Action::Hide,
-            Rect::new(panel.max_x() - close, panel.origin.y, close, HEADER),
-        )))
+        TABS.into_iter()
+            .enumerate()
+            .map(move |(index, tab)| {
+                let width = widths[index] * scale;
+                let rect = Rect::new(x, panel.origin.y, width, HEADER);
+                x += width;
+                (Action::Select(tab), rect)
+            })
+            .chain(std::iter::once((
+                Action::Hide,
+                Rect::new(panel.max_x() - close, panel.origin.y, close, HEADER),
+            )))
     }
 
     pub fn hit(panel: Rect, point: Point) -> Option<Action> {
@@ -103,11 +111,21 @@ pub(crate) mod bottom_panel {
     }
 
     pub fn content(panel: Rect) -> Rect {
-        Rect::new(panel.origin.x, panel.origin.y + HEADER, panel.size.width,
-            (panel.size.height - HEADER).max(0.0))
+        Rect::new(
+            panel.origin.x,
+            panel.origin.y + HEADER,
+            panel.size.width,
+            (panel.size.height - HEADER).max(0.0),
+        )
     }
 
-    pub fn draw(scene: &mut FrameScene, panel: Rect, active: Tab, problems: usize, theme: &Palette) {
+    pub fn draw(
+        scene: &mut FrameScene,
+        panel: Rect,
+        active: Tab,
+        problems: usize,
+        theme: &Palette,
+    ) {
         let header = Rect::new(panel.origin.x, panel.origin.y, panel.size.width, HEADER);
         // The ground of the strip of tabs.
         scene.push_quad(header, theme.window.widget_background, header);
@@ -120,42 +138,71 @@ pub(crate) mod bottom_panel {
             let selected = action == Action::Select(active);
             if selected {
                 // The line of the accent under the tab that is picked.
-                scene.push_quad(Rect::new(rect.origin.x, rect.max_y() - 2.0, rect.size.width, 2.0),
-                    theme.window.focus_border, header);
+                scene.push_quad(
+                    Rect::new(rect.origin.x, rect.max_y() - 2.0, rect.size.width, 2.0),
+                    theme.window.focus_border,
+                    header,
+                );
             }
             let label = match action {
                 Action::Select(Tab::Problems) if problems > 0 => format!("问题 {problems}"),
                 Action::Select(tab) => tab.label().to_owned(),
                 Action::Hide => {
                     crate::icons::draw(
-                        scene, rect,
-                        Rect::new(rect.origin.x + (rect.size.width - 16.0) / 2.0,
-                            rect.origin.y + (rect.size.height - 16.0) / 2.0, 16.0, 16.0),
-                        crate::icons::Icon::Close, theme.window.text_muted,
+                        scene,
+                        rect,
+                        Rect::new(
+                            rect.origin.x + (rect.size.width - 16.0) / 2.0,
+                            rect.origin.y + (rect.size.height - 16.0) / 2.0,
+                            16.0,
+                            16.0,
+                        ),
+                        crate::icons::Icon::Close,
+                        theme.window.text_muted,
                     );
                     continue;
                 }
             };
-            scene.push_text(label, Rect::new(rect.origin.x + 7.0, rect.origin.y + 6.0,
-                (rect.size.width - 10.0).max(1.0), 18.0), TextStyle {
-                clip: rect,
-                color: if selected { theme.window.text_strong } else { theme.window.text_muted },
-                font_size: 12.0,
-                line_height: 18.0,
-                family: TextFamily::SansSerif,
-            });
+            scene.push_text(
+                label,
+                Rect::new(
+                    rect.origin.x + 7.0,
+                    rect.origin.y + 6.0,
+                    (rect.size.width - 10.0).max(1.0),
+                    18.0,
+                ),
+                TextStyle {
+                    clip: rect,
+                    color: if selected {
+                        theme.window.text_strong
+                    } else {
+                        theme.window.text_muted
+                    },
+                    font_size: 12.0,
+                    line_height: 18.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
         }
     }
 
     pub fn draw_message(scene: &mut FrameScene, body: Rect, message: &str, theme: &Palette) {
-        scene.push_text(message, Rect::new(body.origin.x + 10.0, body.origin.y + 9.0,
-            (body.size.width - 20.0).max(1.0), 20.0), TextStyle {
-            clip: body,
-            color: theme.window.text_quiet,
-            font_size: 13.0,
-            line_height: 18.0,
-            family: TextFamily::SansSerif,
-        });
+        scene.push_text(
+            message,
+            Rect::new(
+                body.origin.x + 10.0,
+                body.origin.y + 9.0,
+                (body.size.width - 20.0).max(1.0),
+                20.0,
+            ),
+            TextStyle {
+                clip: body,
+                color: theme.window.text_quiet,
+                font_size: 13.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
     }
 
     #[cfg(test)]
@@ -166,7 +213,10 @@ pub(crate) mod bottom_panel {
         fn narrow_headers_keep_every_tab_and_the_hide_button_clickable() {
             let panel = Rect::new(0.0, 100.0, 232.0, 200.0);
             for (action, rect) in buttons(panel) {
-                let point = Point { x: rect.origin.x + rect.size.width / 2.0, y: 110.0 };
+                let point = Point {
+                    x: rect.origin.x + rect.size.width / 2.0,
+                    y: 110.0,
+                };
                 assert_eq!(hit(panel, point), Some(action));
             }
             assert_eq!(hit(panel, Point { x: 10.0, y: 140.0 }), None);
@@ -577,7 +627,12 @@ pub(crate) mod console {
         for line in &output[start..] {
             scene.push_text(
                 line.clone(),
-                Rect::new(panel.origin.x + 12.0, y, (panel.size.width - 24.0).max(1.0), LINE),
+                Rect::new(
+                    panel.origin.x + 12.0,
+                    y,
+                    (panel.size.width - 24.0).max(1.0),
+                    LINE,
+                ),
                 TextStyle {
                     clip: panel,
                     color: theme.window.text_quiet,
@@ -600,7 +655,12 @@ pub(crate) mod console {
         let prefix_width = measurer.measure(prefix, 13.0).width;
         scene.push_text(
             prefix.to_owned(),
-            Rect::new(panel.origin.x + 12.0, input_top + 8.0, prefix_width + 2.0, 18.0),
+            Rect::new(
+                panel.origin.x + 12.0,
+                input_top + 8.0,
+                prefix_width + 2.0,
+                18.0,
+            ),
             TextStyle {
                 clip: viewport,
                 color: theme.window.focus_border,
@@ -727,7 +787,8 @@ pub(crate) mod console {
             let mut command = ConsoleCommand::None;
             for letter in text.chars() {
                 let letter = letter.to_string();
-                command = console.handle_key(&Key::Character(letter.as_str()), Some(&letter), false);
+                command =
+                    console.handle_key(&Key::Character(letter.as_str()), Some(&letter), false);
             }
             command
         }
@@ -749,7 +810,11 @@ pub(crate) mod console {
             typed(&mut console, "total + 1");
             let command = console.handle_key(&named(NamedKey::Enter), None, false);
             assert_eq!(command, ConsoleCommand::Evaluate("total + 1".to_owned()));
-            assert_eq!(console.input().field().text(), "", "the line is empty again");
+            assert_eq!(
+                console.input().field().text(),
+                "",
+                "the line is empty again"
+            );
             assert_eq!(console.history(), ["total + 1"]);
         }
 
@@ -1075,7 +1140,8 @@ pub(crate) mod problem_filter {
         /// `path` is the path of the file the diagnostic is in, and `message` is
         /// what the diagnostic says.
         pub fn lets_through(&self, path: &str, message: &str) -> bool {
-            let words: Vec<String> = self.needle
+            let words: Vec<String> = self
+                .needle
                 .split_whitespace()
                 .map(|word| word.to_lowercase())
                 .collect();
@@ -1141,11 +1207,7 @@ pub(crate) mod problem_filter {
 
         // The row is a box of its own: it says what it is before it says what
         // is in it.
-        scene.push_quad(
-            row,
-            theme.window.input_background,
-            row,
-        );
+        scene.push_quad(row, theme.window.input_background, row);
         let label = if filter.is_empty() {
             "筛选问题…".to_owned()
         } else {
@@ -1175,7 +1237,8 @@ pub(crate) mod problem_filter {
         // The caret says the row has the keyboard: a person who typed into the
         // filter wants to see that the words went in.
         if filter.focused() {
-            let x = row.origin.x + 8.0
+            let x = row.origin.x
+                + 8.0
                 + if filter.is_empty() {
                     0.0
                 } else {
@@ -1291,10 +1354,7 @@ pub(crate) mod problem_filter {
             let row = mobius_render::Rect::new(0.0, 0.0, 200.0, ROW_HEIGHT);
             draw(&mut scene, row, &filter, &theme);
             assert!(
-                scene
-                    .glyph_runs
-                    .iter()
-                    .any(|run| run.text.contains('u')),
+                scene.glyph_runs.iter().any(|run| run.text.contains('u')),
                 "the words are on the row"
             );
         }
@@ -1422,7 +1482,9 @@ pub(crate) mod developer {
         /// loses track of.
         pub fn scroll_by(&mut self, delta: isize, total: usize, visible: usize) {
             let next = self.scroll.saturating_add_signed(delta);
-            self.scroll = ListViewport::with_capacity(total, visible).visible(next).start;
+            self.scroll = ListViewport::with_capacity(total, visible)
+                .visible(next)
+                .start;
         }
 
         /// Gives a key to the panel.
@@ -1750,7 +1812,10 @@ pub(crate) mod task_picker {
             let count = self.shown.len();
             let row = picker_layout::layout(viewport, WIDTH, count).row_at([point.x, point.y])?;
             let number = self.shown.get(row)?;
-            self.rows.get(*number).filter(|task| task.runnable).map(|_| *number)
+            self.rows
+                .get(*number)
+                .filter(|task| task.runnable)
+                .map(|_| *number)
         }
 
         /// The text that is written in the box.
@@ -1809,8 +1874,10 @@ pub(crate) mod task_picker {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, row)| {
-                    let score =
-                        crate::fuzzy::the_best_score_of([row.label.as_str(), row.detail.as_str()], needle)?;
+                    let score = crate::fuzzy::the_best_score_of(
+                        [row.label.as_str(), row.detail.as_str()],
+                        needle,
+                    )?;
                     Some((score, index))
                 })
                 .collect();
@@ -1889,7 +1956,11 @@ pub(crate) mod task_picker {
             },
         );
         let text = picker.input().text();
-        let shown_text = if text.is_empty() { "（还没有写）" } else { text };
+        let shown_text = if text.is_empty() {
+            "（还没有写）"
+        } else {
+            text
+        };
         scene.push_text(
             shown_text.to_owned(),
             Rect::new(
@@ -1930,7 +2001,12 @@ pub(crate) mod task_picker {
             let left = panel.origin.x + PADDING + 4.0;
             scene.push_overlay_text(
                 row.label.clone(),
-                Rect::new(left, y + 2.0, (panel.size.width * 0.6).max(20.0), ITEM_HEIGHT),
+                Rect::new(
+                    left,
+                    y + 2.0,
+                    (panel.size.width * 0.6).max(20.0),
+                    ITEM_HEIGHT,
+                ),
                 TextStyle {
                     clip: viewport,
                     color,
@@ -2193,8 +2269,10 @@ pub(crate) mod profile_picker {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, row)| {
-                    let score =
-                        crate::fuzzy::the_best_score_of([row.label.as_str(), row.detail.as_str()], needle)?;
+                    let score = crate::fuzzy::the_best_score_of(
+                        [row.label.as_str(), row.detail.as_str()],
+                        needle,
+                    )?;
                     Some((score, index))
                 })
                 .collect();
@@ -2273,7 +2351,11 @@ pub(crate) mod profile_picker {
             },
         );
         let text = picker.input().text();
-        let shown_text = if text.is_empty() { "（还没有写）" } else { text };
+        let shown_text = if text.is_empty() {
+            "（还没有写）"
+        } else {
+            text
+        };
         scene.push_text(
             shown_text.to_owned(),
             Rect::new(
@@ -2321,7 +2403,12 @@ pub(crate) mod profile_picker {
             let left = panel.origin.x + PADDING + 4.0;
             scene.push_overlay_text(
                 name,
-                Rect::new(left, y + 2.0, (panel.size.width * 0.6).max(20.0), ITEM_HEIGHT),
+                Rect::new(
+                    left,
+                    y + 2.0,
+                    (panel.size.width * 0.6).max(20.0),
+                    ITEM_HEIGHT,
+                ),
                 TextStyle {
                     clip: viewport,
                     color,

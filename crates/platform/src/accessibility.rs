@@ -95,7 +95,12 @@ impl Node {
     }
 
     #[cfg(windows)]
-    fn append_uia_node(&self, id: accesskit::NodeId, scale: f64, update: &mut accesskit::TreeUpdate) {
+    fn append_uia_node(
+        &self,
+        id: accesskit::NodeId,
+        scale: f64,
+        update: &mut accesskit::TreeUpdate,
+    ) {
         use accesskit::Role as Uia;
         let role = match self.role {
             Role::Window => Uia::Window,
@@ -125,11 +130,16 @@ impl Node {
         if self.focused {
             update.focus = id;
         }
-        let children: Vec<_> = self.children.iter().enumerate().map(|(index, child)| {
-            let child_id = accesskit::NodeId((id.0 << 12) | (index as u64 + 1));
-            child.append_uia_node(child_id, scale, update);
-            child_id
-        }).collect();
+        let children: Vec<_> = self
+            .children
+            .iter()
+            .enumerate()
+            .map(|(index, child)| {
+                let child_id = accesskit::NodeId((id.0 << 12) | (index as u64 + 1));
+                child.append_uia_node(child_id, scale, update);
+                child_id
+            })
+            .collect();
         node.set_children(children);
         update.nodes.push((id, node));
     }

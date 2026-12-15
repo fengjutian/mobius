@@ -6,13 +6,22 @@ fn source_control_loads_an_open_repository_folder_without_an_editor_file() {
         return;
     };
     let mut app = NativeApplication::new(None).expect("the application starts");
-    app.layout_state.sidebar.show(Section::Builtin(Activity::SourceControl));
+    app.layout_state
+        .sidebar
+        .show(Section::Builtin(Activity::SourceControl));
     assert!(app.open_project_folder(&root));
     assert!(app.git_state.panel_load.is_some());
     wait_for_git_panel_load(&mut app);
-    let status = app.git_state.source_control.as_ref().expect("repository loaded");
+    let status = app
+        .git_state
+        .source_control
+        .as_ref()
+        .expect("repository loaded");
     assert!(status.entries.is_empty());
-    assert_eq!(app.the_repository_of_the_open_file().as_deref(), Some(root.as_path()));
+    assert_eq!(
+        app.the_repository_of_the_open_file().as_deref(),
+        Some(root.as_path())
+    );
 }
 
 #[test]
@@ -30,7 +39,6 @@ fn a_pending_git_load_does_not_reopen_the_panel_after_switching_to_search() {
     assert!(app.git_state.git.is_none());
     assert!(app.search_state.search.is_some());
 }
-
 
 #[test]
 fn the_git_panel_opens_and_shows_what_changed() {
@@ -53,7 +61,6 @@ fn the_git_panel_opens_and_shows_what_changed() {
     );
 }
 
-
 #[test]
 fn the_letter_s_stages_the_file_that_is_picked() {
     let Some((_, file)) = git_project("git-stage-key") else {
@@ -69,7 +76,6 @@ fn the_letter_s_stages_the_file_that_is_picked() {
     assert!(panel.entries[0].staged, "the change is staged");
 }
 
-
 #[test]
 fn the_letter_a_changes_the_message_of_the_last_commit() {
     let Some((directory, file)) = git_project("git-amend-panel") else {
@@ -80,17 +86,27 @@ fn the_letter_a_changes_the_message_of_the_last_commit() {
     open_git_panel_and_wait(&mut app);
     // The letter a asks for the new message of the last commit.
     app.handle_git_key(&character("a"), None);
-    assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
+    assert!(
+        app.git_state.commit_box.is_some(),
+        "the box asks for the message"
+    );
     app.handle_git_key(&character("n"), None);
     app.handle_git_key(&character("e"), None);
     app.handle_git_key(&named(NamedKey::Enter), None);
 
     let commits = git::commits(&directory, 1).expect("the commits are read");
-    assert_eq!(commits[0].message, "ne", "the message of the last commit changed");
+    assert_eq!(
+        commits[0].message, "ne",
+        "the message of the last commit changed"
+    );
     // There is still only one commit: it was made again, not made twice.
-    assert_eq!(git::commits(&directory, 10).expect("the commits are read").len(), 1);
+    assert_eq!(
+        git::commits(&directory, 10)
+            .expect("the commits are read")
+            .len(),
+        1
+    );
 }
-
 
 #[test]
 fn the_message_of_a_commit_is_remembered() {
@@ -105,7 +121,10 @@ fn the_message_of_a_commit_is_remembered() {
     app.handle_git_key(&character("s"), None);
     // The letter c opens the box that asks for the message.
     app.handle_git_key(&character("c"), None);
-    assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
+    assert!(
+        app.git_state.commit_box.is_some(),
+        "the box asks for the message"
+    );
     app.handle_git_key(&character("fix: 修好空指针"), None);
     app.handle_git_key(&named(NamedKey::Enter), None);
 
@@ -113,13 +132,14 @@ fn the_message_of_a_commit_is_remembered() {
     assert_eq!(commits[0].message, "fix: 修好空指针", "the commit is made");
     // The message is remembered: the next commit of this repository may
     // want the same words.
-    let root = app.the_root_of_the_session().expect("the repository is there");
+    let root = app
+        .the_root_of_the_session()
+        .expect("the repository is there");
     assert_eq!(
         app.session_state.commit_messages.the_messages_of(&root),
         &["fix: 修好空指针".to_owned()]
     );
 }
-
 
 #[test]
 fn the_answer_of_another_question_does_not_land_in_the_box() {
@@ -133,7 +153,6 @@ fn the_answer_of_another_question_does_not_land_in_the_box() {
         "the box is not waiting for an answer that is not its own"
     );
 }
-
 
 #[test]
 fn the_letter_z_puts_the_changes_away_and_x_takes_them_back() {
@@ -161,7 +180,6 @@ fn the_letter_z_puts_the_changes_away_and_x_takes_them_back() {
     let text = fs::read_to_string(&file).expect("the file is read");
     assert_eq!(text.replace("\r\n", "\n"), "the second line\n");
 }
-
 
 #[test]
 fn a_branch_can_be_merged_from_the_panel() {
@@ -192,7 +210,6 @@ fn a_branch_can_be_merged_from_the_panel() {
     assert!(status.contains("放回来了"), "got {status}");
 }
 
-
 #[test]
 fn the_three_sides_are_shown_when_two_branches_are_compared() {
     let Some((_, file)) = git_project_with_two_branches("git-three-ways-panel") else {
@@ -213,14 +230,19 @@ fn the_three_sides_are_shown_when_two_branches_are_compared() {
     app.handle_git_key(&character("d"), None);
 
     let panel = app.git_state.git.as_ref().expect("the panel is open");
-    let three = panel.three_ways.as_ref().expect("the three sides are there");
-    assert!(!three.base.is_empty(), "the two branches have a commit in common");
+    let three = panel
+        .three_ways
+        .as_ref()
+        .expect("the three sides are there");
+    assert!(
+        !three.base.is_empty(),
+        "the two branches have a commit in common"
+    );
     assert!(three.ours.contains("our line"), "got {}", three.ours);
     assert!(!three.ours.contains("their line"), "got {}", three.ours);
     assert!(three.theirs.contains("their line"), "got {}", three.theirs);
     assert!(!three.theirs.contains("our line"), "got {}", three.theirs);
 }
-
 
 #[test]
 fn the_enter_key_opens_the_pieces_of_the_change_of_the_file_that_is_picked() {
@@ -236,7 +258,6 @@ fn the_enter_key_opens_the_pieces_of_the_change_of_the_file_that_is_picked() {
     assert_eq!(panel.view(), GitView::Hunks, "the pieces are shown");
     assert_eq!(panel.hunks.len(), 2, "the change has two pieces");
 }
-
 
 #[test]
 fn one_piece_of_the_change_can_be_staged_from_the_panel() {
@@ -259,7 +280,6 @@ fn one_piece_of_the_change_can_be_staged_from_the_panel() {
     let text = fs::read_to_string(&file).expect("the file is read");
     assert_eq!(text, "ONE\ntwo\nTHREE\nfour\n");
 }
-
 
 #[test]
 fn one_piece_of_the_change_can_be_left_out_of_the_staging_area_from_the_panel() {
@@ -289,7 +309,6 @@ fn one_piece_of_the_change_can_be_left_out_of_the_staging_area_from_the_panel() 
     assert!(staged.contains("THREE"), "got {staged}");
 }
 
-
 #[test]
 fn the_panel_commits_what_was_staged() {
     let Some((directory, file)) = git_project("git-commit-key") else {
@@ -302,7 +321,10 @@ fn the_panel_commits_what_was_staged() {
     app.handle_git_key(&character("s"), None);
     // C opens the box that asks for the message of the commit.
     app.handle_git_key(&character("c"), None);
-    assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
+    assert!(
+        app.git_state.commit_box.is_some(),
+        "the box asks for the message"
+    );
 
     app.handle_git_key(&character("o"), None);
     app.handle_git_key(&character("k"), None);
@@ -318,7 +340,6 @@ fn the_panel_commits_what_was_staged() {
     let said = git::run(&directory, &["log", "--oneline"]).expect("the log is read");
     assert!(said.contains("ok"), "got {said}");
 }
-
 
 #[test]
 fn the_letter_u_takes_the_file_out_of_the_staging_area() {
@@ -344,7 +365,6 @@ fn the_letter_u_takes_the_file_out_of_the_staging_area() {
     let status = app.status.clone().unwrap_or_default();
     assert!(status.contains("取消暂存"), "got {status}");
 }
-
 
 #[test]
 fn the_letter_l_shows_the_commits_of_the_repository() {
@@ -374,7 +394,6 @@ fn the_letter_l_shows_the_commits_of_the_repository() {
     assert_eq!(panel.entries.len(), 1, "the changed file is still there");
 }
 
-
 #[test]
 fn the_git_branch_command_opens_the_branches() {
     let Some((_, file)) = git_project("git-branch-command") else {
@@ -391,7 +410,6 @@ fn the_git_branch_command_opens_the_branches() {
     let panel = app.git_state.git.as_ref().expect("the panel is open");
     assert_eq!(panel.view(), GitView::Branches, "the branches are shown");
 }
-
 
 #[test]
 fn the_git_branch_view_shows_the_branches_and_the_remotes() {
@@ -418,7 +436,6 @@ fn the_git_branch_view_shows_the_branches_and_the_remotes() {
     assert!(status.contains("分支"), "got {status}");
 }
 
-
 #[test]
 fn the_git_branch_view_goes_back_to_the_changed_files() {
     let Some((_, file)) = git_project("git-branch-back") else {
@@ -434,7 +451,6 @@ fn the_git_branch_view_goes_back_to_the_changed_files() {
     assert_eq!(panel.view(), GitView::Files, "the files are shown again");
 }
 
-
 #[test]
 fn the_git_state_line_says_which_branch_the_program_is_on() {
     let Some((_, file)) = git_project("git-branch-state") else {
@@ -442,10 +458,13 @@ fn the_git_state_line_says_which_branch_the_program_is_on() {
     };
 
     let app = NativeApplication::new(Some(file)).expect("the application starts");
-    let branch = app.git_state.current_branch.clone().expect("the branch is known");
+    let branch = app
+        .git_state
+        .current_branch
+        .clone()
+        .expect("the branch is known");
     assert!(!branch.is_empty(), "the branch has a name");
 }
-
 
 #[test]
 fn a_git_branch_can_be_made_from_the_panel() {
@@ -471,7 +490,6 @@ fn a_git_branch_can_be_made_from_the_panel() {
     assert!(said.contains("the"), "got {said}");
 }
 
-
 #[test]
 fn a_git_branch_can_be_gone_to_from_the_panel() {
     let Some((directory, file)) = git_project("git-switch-branch") else {
@@ -488,7 +506,9 @@ fn a_git_branch_can_be_gone_to_from_the_panel() {
 
     // The other branch is picked: the list is walked until it is there.
     for _ in 0..8 {
-        let picked = app.git_state.git
+        let picked = app
+            .git_state
+            .git
             .as_ref()
             .expect("the panel is open")
             .selected_branch()
@@ -505,7 +525,6 @@ fn a_git_branch_can_be_gone_to_from_the_panel() {
     let status = app.status.clone().unwrap_or_default();
     assert!(status.contains("切到"), "got {status}");
 }
-
 
 #[test]
 fn the_git_push_is_asked_for_first() {
@@ -530,7 +549,6 @@ fn the_git_push_is_asked_for_first() {
     assert!(app.git_state.git_box.is_none(), "the box is closed");
 }
 
-
 #[test]
 fn the_git_push_says_so_when_there_is_no_remote() {
     let Some((_, file)) = git_project("git-push-no-remote") else {
@@ -542,19 +560,23 @@ fn the_git_push_says_so_when_there_is_no_remote() {
     app.handle_git_key(&character("b"), None);
     app.handle_git_key(&character("p"), None);
 
-    assert!(app.git_state.git_box.is_none(), "there is nothing to confirm");
+    assert!(
+        app.git_state.git_box.is_none(),
+        "there is nothing to confirm"
+    );
     let status = app.status.clone().unwrap_or_default();
     assert!(status.contains("没有远端"), "got {status}");
 }
-
 
 #[test]
 fn clone_button_asks_for_url_then_a_new_destination() {
     let mut app = NativeApplication::new(None).unwrap();
     let panel = Rect::new(0.0, 0.0, 240.0, 300.0);
-    let button = app.sidebar_rows(panel).into_iter().find(|row| {
-        row.action == SideBarAction::RunCommand("git.clone".to_owned())
-    }).unwrap();
+    let button = app
+        .sidebar_rows(panel)
+        .into_iter()
+        .find(|row| row.action == SideBarAction::RunCommand("git.clone".to_owned()))
+        .unwrap();
     let point = Point {
         x: button.rect.origin.x + button.rect.size.width / 2.0,
         y: button.rect.origin.y + button.rect.size.height / 2.0,
@@ -564,14 +586,19 @@ fn clone_button_asks_for_url_then_a_new_destination() {
     assert_eq!(asking.asking, GitAsking::CloneUrl);
     asking.input.type_text("https://example.com/repo.git");
     assert!(app.handle_git_box_key(&named(NamedKey::Enter), None));
-    assert!(matches!(app.git_state.git_box.as_ref().unwrap().asking, GitAsking::CloneDestination { .. }));
+    assert!(matches!(
+        app.git_state.git_box.as_ref().unwrap().asking,
+        GitAsking::CloneDestination { .. }
+    ));
     assert!(app.handle_git_box_key(&named(NamedKey::Enter), None));
-    assert!(app.git_state.git_box.is_some(), "an empty destination can be corrected");
+    assert!(
+        app.git_state.git_box.is_some(),
+        "an empty destination can be corrected"
+    );
     assert!(app.handle_git_box_key(&named(NamedKey::Escape), None));
     assert!(app.git_state.git_box.is_none());
     assert!(app.git_state.git_clone_result.is_none());
 }
-
 
 #[test]
 fn source_control_groups_staged_and_unstaged_changes() {
@@ -606,7 +633,6 @@ fn source_control_groups_staged_and_unstaged_changes() {
     );
 }
 
-
 #[test]
 fn source_control_commit_input_does_not_need_the_old_git_panel() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -615,9 +641,12 @@ fn source_control_commit_input_does_not_need_the_old_git_panel() {
     app.open_source_control_commit_input();
 
     assert!(app.git_state.commit_box.is_some());
-    assert!(app.status.as_deref().is_some_and(|status| status.contains("提交说明")));
+    assert!(
+        app.status
+            .as_deref()
+            .is_some_and(|status| status.contains("提交说明"))
+    );
 }
-
 
 #[test]
 fn the_commit_message_is_written_about_the_staged_changes() {
@@ -638,7 +667,6 @@ fn the_commit_message_is_written_about_the_staged_changes() {
         material[0].text
     );
 }
-
 
 #[test]
 fn the_commit_message_falls_back_to_the_changes_that_are_not_staged() {

@@ -250,7 +250,9 @@ impl NativeApplication {
         if let Some(wake) = self.background_wake() {
             self.extensions_state.grammar_loader.set_wake(wake);
         }
-        self.extensions_state.grammar_loader.load_in_the_background(language);
+        self.extensions_state
+            .grammar_loader
+            .load_in_the_background(language);
     }
 
     /// Picks up the answers of the threads that load the grammars.

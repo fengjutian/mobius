@@ -6,8 +6,18 @@ fn english_sidebar_localizes_titles_actions_and_empty_rows() {
     app.settings_state.translator = crate::i18n::Translator::new(crate::i18n::Locale::EnUs);
     let panel = Rect::new(48.0, 28.0, 320.0, 500.0);
     for (activity, title, action, row) in [
-        (Activity::Search, "Search", "Refresh Search", "Open Folder to Search"),
-        (Activity::Extensions, "Extensions", "Marketplace", "Browse Extension Marketplace…"),
+        (
+            Activity::Search,
+            "Search",
+            "Refresh Search",
+            "Open Folder to Search",
+        ),
+        (
+            Activity::Extensions,
+            "Extensions",
+            "Marketplace",
+            "Browse Extension Marketplace…",
+        ),
     ] {
         app.layout_state.sidebar.section = Section::Builtin(activity);
         assert_eq!(app.sidebar_title(), title);
@@ -26,9 +36,15 @@ fn english_sidebar_localizes_titles_actions_and_empty_rows() {
 fn workbench_focus_follows_the_keyboard_between_editor_and_explorer() {
     let mut app = app_with_search("workbench-focus");
     app.search_state.search = None;
-    let layout = app.window_layout(Size { width: 1200.0, height: 800.0 });
+    let layout = app.window_layout(Size {
+        width: 1200.0,
+        height: 800.0,
+    });
     assert!(layout.sidebar.size.width > 0.0);
-    assert_eq!(app.workbench_focus_bounds(&layout), Some(layout.columns[0].tab_bar));
+    assert_eq!(
+        app.workbench_focus_bounds(&layout),
+        Some(layout.columns[0].tab_bar)
+    );
 
     app.explorer_state.explorer_focus = true;
     assert_eq!(app.workbench_focus_bounds(&layout), Some(layout.sidebar));
@@ -41,18 +57,23 @@ fn workbench_focus_follows_the_keyboard_between_editor_and_explorer() {
     assert!(app.workbench_focus_bounds(&layout).is_none());
 }
 
-
 #[test]
 fn the_side_bar_of_the_search_leaves_room_for_the_boxes() {
     let mut app = app_with_search("search-boxes");
     let content = Rect::new(0.0, 28.0, 220.0, 600.0);
     assert!(app.sidebar_rows(content).is_empty());
-    app.search_state.search.as_mut().unwrap().type_text("needle");
+    app.search_state
+        .search
+        .as_mut()
+        .unwrap()
+        .type_text("needle");
     let rows = app.sidebar_rows(content);
     assert!(!rows.is_empty(), "the side bar has something in it");
     // The box the text is looked for in stands at the top of the side bar,
     // and the places that were found are the rows under it.
-    let room = app.search_state.search
+    let room = app
+        .search_state
+        .search
         .as_ref()
         .map(search::sidebar_boxes_height)
         .unwrap_or(0.0);
@@ -63,22 +84,46 @@ fn the_side_bar_of_the_search_leaves_room_for_the_boxes() {
     );
 }
 
-
 #[test]
 fn the_side_bar_of_the_search_has_a_box_for_the_replacement() {
     let mut app = app_with_search("search-replace");
     // The panel replaces as well as finds.
     assert!(app.run_named_command("search.replaceInFiles"));
-    let panel = app.search_state.search.as_ref().expect("the panel of the search is open");
+    let panel = app
+        .search_state
+        .search
+        .as_ref()
+        .expect("the panel of the search is open");
     assert!(panel.is_replacing());
     let room = search::sidebar_boxes_height(panel);
     assert!(room > 40.0, "there are two boxes");
 
     let content = Rect::new(0.0, 28.0, 220.0, 600.0);
-    app.press_the_side_bar(Point { x: 32.0, y: content.origin.y + 50.0 }, content, &[]);
-    assert_eq!(app.search_state.search.as_ref().unwrap().focus(), search::SearchFocus::Replace);
-    app.press_the_side_bar(Point { x: 50.0, y: content.origin.y + 14.0 }, content, &[]);
-    app.search_state.search.as_mut().unwrap().type_text("needle");
+    app.press_the_side_bar(
+        Point {
+            x: 32.0,
+            y: content.origin.y + 50.0,
+        },
+        content,
+        &[],
+    );
+    assert_eq!(
+        app.search_state.search.as_ref().unwrap().focus(),
+        search::SearchFocus::Replace
+    );
+    app.press_the_side_bar(
+        Point {
+            x: 50.0,
+            y: content.origin.y + 14.0,
+        },
+        content,
+        &[],
+    );
+    app.search_state
+        .search
+        .as_mut()
+        .unwrap()
+        .type_text("needle");
     let rows = app.sidebar_rows(content);
     assert!(
         rows[0].rect.origin.y >= content.origin.y + room,
@@ -86,20 +131,27 @@ fn the_side_bar_of_the_search_has_a_box_for_the_replacement() {
     );
 }
 
-
 #[test]
 fn the_menu_of_the_bar_opens_and_holds_the_commands_of_the_editor() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.open_app_menu(0);
-    let menu = app.tabs_state.app_menu.as_ref().expect("the menu of the file is open");
+    let menu = app
+        .tabs_state
+        .app_menu
+        .as_ref()
+        .expect("the menu of the file is open");
     assert_eq!(menu.index(), 0);
     assert!(
-        menu.items().iter().any(|item| item.command == Some("workbench.save")),
+        menu.items()
+            .iter()
+            .any(|item| item.command == Some("workbench.save")),
         "saving is in the file menu"
     );
-    assert!(app.search_state.palette.is_none(), "the menu is not the panel of the commands");
+    assert!(
+        app.search_state.palette.is_none(),
+        "the menu is not the panel of the commands"
+    );
 }
-
 
 #[test]
 fn clicking_a_thing_of_the_menu_runs_the_command_of_that_thing() {
@@ -111,7 +163,9 @@ fn clicking_a_thing_of_the_menu_runs_the_command_of_that_thing() {
     // the menu grows a thing above it now and then, and the palette is
     // not always the first thing of the view menu.
     app.open_app_menu(3);
-    let menu = app.tabs_state.app_menu
+    let menu = app
+        .tabs_state
+        .app_menu
         .as_ref()
         .expect("the menu of the view is open")
         .clone();
@@ -126,9 +180,11 @@ fn clicking_a_thing_of_the_menu_runs_the_command_of_that_thing() {
     app.press_app_menu(point, &layout, viewport);
 
     assert!(app.tabs_state.app_menu.is_none(), "the menu is closed");
-    assert!(app.search_state.palette.is_some(), "the command palette is open");
+    assert!(
+        app.search_state.palette.is_some(),
+        "the command palette is open"
+    );
 }
-
 
 #[test]
 fn a_click_that_is_not_on_the_menu_closes_it() {
@@ -143,7 +199,6 @@ fn a_click_that_is_not_on_the_menu_closes_it() {
     assert!(app.tabs_state.app_menu.is_none(), "the menu is closed");
 }
 
-
 #[test]
 fn clicking_the_title_of_the_menu_that_is_open_closes_it() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -153,7 +208,6 @@ fn clicking_the_title_of_the_menu_that_is_open_closes_it() {
     assert!(app.tabs_state.app_menu.is_none(), "the menu is closed");
 }
 
-
 #[test]
 fn the_escape_key_closes_the_menu_of_the_bar() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -162,23 +216,35 @@ fn the_escape_key_closes_the_menu_of_the_bar() {
     assert!(app.tabs_state.app_menu.is_none(), "the menu is closed");
 }
 
-
 #[test]
 fn the_keys_walk_through_the_menu_of_the_bar() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.open_app_menu(1);
-    let first = app.tabs_state.app_menu.as_ref().expect("the menu is open").selected();
+    let first = app
+        .tabs_state
+        .app_menu
+        .as_ref()
+        .expect("the menu is open")
+        .selected();
     assert!(app.handle_app_menu_key(&named(NamedKey::ArrowDown)));
-    let second = app.tabs_state.app_menu.as_ref().expect("the menu is open").selected();
+    let second = app
+        .tabs_state
+        .app_menu
+        .as_ref()
+        .expect("the menu is open")
+        .selected();
     assert_ne!(first, second, "the pick moved");
     assert!(app.handle_app_menu_key(&named(NamedKey::ArrowUp)));
     assert_eq!(
-        app.tabs_state.app_menu.as_ref().expect("the menu is open").selected(),
+        app.tabs_state
+            .app_menu
+            .as_ref()
+            .expect("the menu is open")
+            .selected(),
         first,
         "the pick came back"
     );
 }
-
 
 #[test]
 fn clicking_an_activity_picks_the_section_of_the_side_bar() {
@@ -191,12 +257,14 @@ fn clicking_an_activity_picks_the_section_of_the_side_bar() {
         y: layout.activity_bar.origin.y + 60.0,
     };
     app.press_activity_bar(point, &layout);
-    assert_eq!(app.layout_state.sidebar.section, Section::Builtin(Activity::Search));
+    assert_eq!(
+        app.layout_state.sidebar.section,
+        Section::Builtin(Activity::Search)
+    );
     assert!(app.layout_state.sidebar.is_open(), "the side bar is shown");
     assert!(app.handle_search_key(&Key::Character("n"), Some("n")));
     assert_eq!(app.search_state.search.as_ref().unwrap().needle(), "n");
 }
-
 
 #[test]
 fn picking_the_same_activity_again_hides_the_side_bar() {
@@ -213,9 +281,11 @@ fn picking_the_same_activity_again_hides_the_side_bar() {
     assert!(app.layout_state.sidebar.is_open());
     // Picking it again hides the side bar.
     app.press_activity_bar(point, &layout);
-    assert!(!app.layout_state.sidebar.is_open(), "the side bar is hidden");
+    assert!(
+        !app.layout_state.sidebar.is_open(),
+        "the side bar is hidden"
+    );
 }
-
 
 #[test]
 fn the_tab_key_walks_through_the_places_of_a_snippet() {
@@ -246,13 +316,18 @@ fn the_tab_key_walks_through_the_places_of_a_snippet() {
 
     // The tab key goes to the next place, and the place is picked.
     assert!(app.handle_snippet_key(&named(NamedKey::Tab)));
-    assert_eq!(app.editor().selection_ranges(), [TextOffset(5)..TextOffset(8)]);
+    assert_eq!(
+        app.editor().selection_ranges(),
+        [TextOffset(5)..TextOffset(8)]
+    );
     // The shift+tab key goes back to the one before it.
     app.modifiers = ModifiersState::SHIFT;
     assert!(app.handle_snippet_key(&named(NamedKey::Tab)));
-    assert_eq!(app.editor().selection_ranges(), [TextOffset(0)..TextOffset(3)]);
+    assert_eq!(
+        app.editor().selection_ranges(),
+        [TextOffset(0)..TextOffset(3)]
+    );
 }
-
 
 #[test]
 fn the_tab_key_at_the_end_of_a_snippet_finishes_it() {
@@ -277,19 +352,23 @@ fn the_tab_key_at_the_end_of_a_snippet_finishes_it() {
     // The tab key goes to the place where the caret ends up, and the
     // snippet is done.
     assert!(app.handle_snippet_key(&named(NamedKey::Tab)));
-    assert_eq!(app.editor().selection_ranges(), [TextOffset(8)..TextOffset(8)]);
-    assert!(app.language_state.snippet.is_none(), "the snippet is finished");
+    assert_eq!(
+        app.editor().selection_ranges(),
+        [TextOffset(8)..TextOffset(8)]
+    );
+    assert!(
+        app.language_state.snippet.is_none(),
+        "the snippet is finished"
+    );
     // The tab key does not belong to the snippet any more.
     assert!(!app.handle_snippet_key(&named(NamedKey::Tab)));
 }
-
 
 #[test]
 fn the_tab_key_does_nothing_when_there_is_no_snippet() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     assert!(!app.handle_snippet_key(&named(NamedKey::Tab)));
 }
-
 
 #[test]
 fn leaving_search_from_the_activity_bar_releases_the_keyboard() {
@@ -302,11 +381,13 @@ fn leaving_search_from_the_activity_bar_releases_the_keyboard() {
 
     app.press_activity_bar(files, &layout);
 
-    assert_eq!(app.layout_state.sidebar.selected(), Some(&Section::Builtin(Activity::Files)));
+    assert_eq!(
+        app.layout_state.sidebar.selected(),
+        Some(&Section::Builtin(Activity::Files))
+    );
     assert!(app.search_state.search.is_none());
     assert!(!app.handle_search_key(&character("x"), Some("x")));
 }
-
 
 #[test]
 fn what_is_typed_does_not_go_into_the_document_while_the_activity_bar_has_the_keyboard() {
@@ -320,18 +401,19 @@ fn what_is_typed_does_not_go_into_the_document_while_the_activity_bar_has_the_ke
     assert_eq!(app.panes[front_tab(&app.groups)].editor.text(), "");
 }
 
-
 #[test]
 fn the_side_bar_can_be_hidden_and_shown_again() {
     let mut app = NativeApplication::new(None).expect("the application starts");
 
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.run_the_command_of_the_key(&character("b")));
-    assert!(!app.layout_state.sidebar.is_open(), "the side bar is hidden");
+    assert!(
+        !app.layout_state.sidebar.is_open(),
+        "the side bar is hidden"
+    );
     assert!(app.run_the_command_of_the_key(&character("b")));
     assert!(app.layout_state.sidebar.is_open(), "the side bar is shown");
 }
-
 
 #[test]
 fn the_status_bar_says_where_the_caret_is() {
@@ -364,7 +446,6 @@ fn the_status_bar_says_where_the_caret_is() {
     assert!(status.right.contains("Ln 2, Col 1"), "got {}", status.right);
 }
 
-
 #[test]
 fn the_path_of_the_file_that_is_open_is_said_above_the_text() {
     let project = scratch_project("breadcrumbs");
@@ -374,7 +455,11 @@ fn the_path_of_the_file_that_is_open_is_said_above_the_text() {
     fs::write(&file, "one\ntwo\n").unwrap();
     let app = NativeApplication::new(Some(file)).expect("the application starts");
 
-    let labels: Vec<&str> = app.panes[0].crumbs.iter().map(|crumb| crumb.label.as_str()).collect();
+    let labels: Vec<&str> = app.panes[0]
+        .crumbs
+        .iter()
+        .map(|crumb| crumb.label.as_str())
+        .collect();
     assert_eq!(labels.last(), Some(&"main.rs"), "got {labels:?}");
     assert!(labels.contains(&"src"), "got {labels:?}");
     assert!(
@@ -382,7 +467,6 @@ fn the_path_of_the_file_that_is_open_is_said_above_the_text() {
         "the project is in the path, got {labels:?}"
     );
 }
-
 
 #[test]
 fn clicking_the_file_of_the_path_says_that_it_is_open() {
@@ -393,7 +477,11 @@ fn clicking_the_file_of_the_path_says_that_it_is_open() {
     let layout = WindowLayout::of(Size::new(1280.0, 800.0), 0.0, true, &Shape::leaf());
 
     let mut measurer = MonospaceMeasurer::new(8.0);
-    let strip = breadcrumbs::strip(layout.column(0).expect("there is a column").breadcrumbs, &app.panes[0].crumbs, &mut measurer);
+    let strip = breadcrumbs::strip(
+        layout.column(0).expect("there is a column").breadcrumbs,
+        &app.panes[0].crumbs,
+        &mut measurer,
+    );
     let last = strip.crumbs.last().expect("the file is in the path");
     let place = last.rect;
     app.go_to_the_place_of_the_path(
@@ -413,9 +501,9 @@ fn clicking_the_file_of_the_path_says_that_it_is_open() {
     );
 }
 
-
 #[test]
-fn the_path_of_the_file_in_front_is_the_one_that_is_shown() {        let project = scratch_project("breadcrumbs-tabs");
+fn the_path_of_the_file_in_front_is_the_one_that_is_shown() {
+    let project = scratch_project("breadcrumbs-tabs");
     let first = project.join("first.rs");
     let second = project.join("second.rs");
     fs::write(&first, "one\n").unwrap();
@@ -434,7 +522,6 @@ fn the_path_of_the_file_in_front_is_the_one_that_is_shown() {        let project
     assert_eq!(labels.last(), Some(&"second.rs"), "got {labels:?}");
 }
 
-
 #[test]
 fn clicking_the_map_jumps_to_that_part_of_the_file() {
     let directory = scratch_dir("minimap");
@@ -449,10 +536,7 @@ fn clicking_the_map_jumps_to_that_part_of_the_file() {
 
     let minimap = column.minimap.expect("a wide column has a map");
     let pane = &mut app.panes[0];
-    let geometry = pane
-        .view
-        .minimap(pane.editor.buffer())
-        .geometry(minimap);
+    let geometry = pane.view.minimap(pane.editor.buffer()).geometry(minimap);
     let point = Point {
         x: minimap.origin.x + 10.0,
         y: minimap.origin.y + geometry.height / 2.0,
@@ -476,7 +560,6 @@ fn clicking_the_map_jumps_to_that_part_of_the_file() {
     assert_eq!(app.panes[0].view.view.first_line, 0);
 }
 
-
 #[test]
 fn the_map_is_built_again_when_the_text_changed() {
     let directory = scratch_dir("minimap-version");
@@ -492,7 +575,6 @@ fn the_map_is_built_again_when_the_text_changed() {
     assert_eq!(pane.view.minimap(pane.editor.buffer()).len(), 4);
 }
 
-
 #[test]
 fn the_tab_key_puts_one_step_of_the_indentation_in() {
     let mut app = app_with_body("one");
@@ -500,16 +582,13 @@ fn the_tab_key_puts_one_step_of_the_indentation_in() {
     assert_eq!(app.editor().text(), "    one");
 }
 
-
 #[test]
 fn the_shift_tab_key_takes_one_step_of_the_indentation_away() {
     let mut app = app_with_body("    one\n");
-    app.editor_mut()
-        .select_range(TextOffset(0), TextOffset(4));
+    app.editor_mut().select_range(TextOffset(0), TextOffset(4));
     app.outdent_the_lines();
     assert_eq!(app.editor().text(), "one\n");
 }
-
 
 #[test]
 fn the_window_asks_about_the_files_that_have_changes_in_them() {
@@ -523,7 +602,10 @@ fn the_window_asks_about_the_files_that_have_changes_in_them() {
     // The window asks, and it does not go while the question stands.
     app.tabs_state.closing_the_window = true;
     app.ask_about_the_next_dirty_file();
-    assert!(app.panels_state.prompt.is_some(), "the window asks before it goes");
+    assert!(
+        app.panels_state.prompt.is_some(),
+        "the window asks before it goes"
+    );
     assert!(!app.tabs_state.close_the_window_is_wanted);
 
     // An answer that is not one of the two keeps the window open.
@@ -535,9 +617,11 @@ fn the_window_asks_about_the_files_that_have_changes_in_them() {
     app.tabs_state.closing_the_window = true;
     app.ask_about_the_next_dirty_file();
     app.handle_prompt_key(&character("d"));
-    assert!(app.tabs_state.close_the_window_is_wanted, "the window may go");
+    assert!(
+        app.tabs_state.close_the_window_is_wanted,
+        "the window may go"
+    );
 }
-
 
 #[test]
 fn a_file_in_gbk_opens_and_is_written_back_the_same_way() {
@@ -556,7 +640,12 @@ fn a_file_in_gbk_opens_and_is_written_back_the_same_way() {
         "the bytes say what they say"
     );
 
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
     app.save_tab(tab);
     assert_eq!(
         fs::read(&file).unwrap(),
@@ -564,7 +653,6 @@ fn a_file_in_gbk_opens_and_is_written_back_the_same_way() {
         "the file is written back in the encoding it was read in"
     );
 }
-
 
 #[test]
 fn the_status_bar_says_the_encoding_of_the_file() {
@@ -581,7 +669,6 @@ fn the_status_bar_says_the_encoding_of_the_file() {
     );
 }
 
-
 #[test]
 fn an_open_folder_can_be_searched_and_replaced_from_an_untitled_tab() {
     let mut app = app_with_a_folder("search-from-untitled");
@@ -591,7 +678,6 @@ fn an_open_folder_can_be_searched_and_replaced_from_an_untitled_tab() {
     assert!(app.run_named_command("search.replaceInFiles"));
     assert!(app.search_state.search.as_ref().unwrap().is_replacing());
 }
-
 
 #[test]
 fn text_typed_for_search_is_shown_in_the_side_bar() {
@@ -604,7 +690,6 @@ fn text_typed_for_search_is_shown_in_the_side_bar() {
     let rows = app.sidebar_rows(Rect::new(0.0, 28.0, 220.0, 600.0));
     assert!(rows[0].title.contains("needle"), "got {}", rows[0].title);
 }
-
 
 #[test]
 fn the_tab_key_takes_the_suggestion_of_the_model() {
@@ -636,25 +721,33 @@ fn the_tab_key_takes_the_suggestion_of_the_model() {
     assert_eq!(app.editor().text(), "let value = 42;\n");
 }
 
-
 #[test]
 fn the_file_on_disk_can_be_compared_with_the_buffer() {
     let path = scratch("compare.txt");
     fs::write(&path, "one\ntwo\n").unwrap();
     let mut app = NativeApplication::new(Some(path)).expect("the application starts");
     app.editor_mut().load_text("one\nTWO\n");
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
 
     // The file changed on disk, and the question is asked.
-    app.panels_state.prompt = Some(Prompt::ChangedOnDisk { tab, removed: false });
+    app.panels_state.prompt = Some(Prompt::ChangedOnDisk {
+        tab,
+        removed: false,
+    });
     assert!(app.handle_prompt_key(&character("c")));
-    let comparison = app.panels_state.compare
+    let comparison = app
+        .panels_state
+        .compare
         .as_ref()
         .expect("the two versions are put next to each other");
     assert_eq!(comparison.rows.len(), 2);
     assert_eq!(compare::how_many_changed(&comparison.rows), 1);
 }
-
 
 #[test]
 fn the_buffer_can_be_written_to_another_file_when_the_file_changed_on_disk() {
@@ -662,17 +755,28 @@ fn the_buffer_can_be_written_to_another_file_when_the_file_changed_on_disk() {
     let other = scratch("save-as-conflict-target.txt");
     let _ = fs::remove_file(&other);
     fs::write(&path, "one\n").unwrap();
-    let mut app =
-        NativeApplication::new(Some(path.clone())).expect("the application starts");
+    let mut app = NativeApplication::new(Some(path.clone())).expect("the application starts");
     app.editor_mut().load_text("two\n");
-    let tab = app.tabs_state.tabs.active().map(|tab| tab.id).expect("a tab is open");
+    let tab = app
+        .tabs_state
+        .tabs
+        .active()
+        .map(|tab| tab.id)
+        .expect("a tab is open");
 
     // The file changed on disk, and the answer is to write the buffer
     // somewhere else.
-    app.panels_state.prompt = Some(Prompt::ChangedOnDisk { tab, removed: false });
+    app.panels_state.prompt = Some(Prompt::ChangedOnDisk {
+        tab,
+        removed: false,
+    });
     assert!(app.handle_prompt_key(&character("a")));
-    assert!(app.panels_state.save_as_box.is_some(), "the box asks for the path");
-    app.panels_state.save_as_box
+    assert!(
+        app.panels_state.save_as_box.is_some(),
+        "the box asks for the path"
+    );
+    app.panels_state
+        .save_as_box
         .as_mut()
         .expect("the box is open")
         .set_text(&other.display().to_string());
@@ -681,7 +785,6 @@ fn the_buffer_can_be_written_to_another_file_when_the_file_changed_on_disk() {
     // The file on disk is left alone.
     assert_eq!(fs::read_to_string(&path).unwrap(), "one\n");
 }
-
 
 #[test]
 fn the_escape_key_throws_the_suggestion_of_the_model_away() {
@@ -709,7 +812,6 @@ fn the_escape_key_throws_the_suggestion_of_the_model_away() {
     assert_eq!(app.editor().text(), "let value = \n");
 }
 
-
 #[test]
 fn navigation_history_goes_back_and_forward_between_files() {
     let root = scratch_dir("navigation-history");
@@ -719,15 +821,41 @@ fn navigation_history_goes_back_and_forward_between_files() {
     fs::write(&second, "one\ntwo\n").unwrap();
     let mut app = NativeApplication::new(Some(first.clone())).expect("the first file opens");
 
-    app.jump_to_place(NavigationPlace { path: second.clone(), line: 2 }, true);
-    assert_eq!(app.panes[front_tab(&app.groups)].document.as_ref().unwrap().path(), second);
+    app.jump_to_place(
+        NavigationPlace {
+            path: second.clone(),
+            line: 2,
+        },
+        true,
+    );
+    assert_eq!(
+        app.panes[front_tab(&app.groups)]
+            .document
+            .as_ref()
+            .unwrap()
+            .path(),
+        second
+    );
     app.navigate_back();
-    assert_eq!(app.panes[front_tab(&app.groups)].document.as_ref().unwrap().path(), first);
+    assert_eq!(
+        app.panes[front_tab(&app.groups)]
+            .document
+            .as_ref()
+            .unwrap()
+            .path(),
+        first
+    );
     app.navigate_forward();
-    assert_eq!(app.panes[front_tab(&app.groups)].document.as_ref().unwrap().path(), second);
+    assert_eq!(
+        app.panes[front_tab(&app.groups)]
+            .document
+            .as_ref()
+            .unwrap()
+            .path(),
+        second
+    );
     assert_eq!(app.caret_position().0, 2);
 }
-
 
 #[test]
 fn a_panel_does_not_open_over_another_one() {
@@ -741,7 +869,6 @@ fn a_panel_does_not_open_over_another_one() {
     assert!(app.git_state.git.is_none());
 }
 
-
 #[test]
 fn the_key_of_the_first_column_goes_to_the_first_column() {
     let mut app = app_with_body("one\n");
@@ -751,18 +878,24 @@ fn the_key_of_the_first_column_goes_to_the_first_column() {
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.run_the_command_of_the_key(&character("1")));
 
-    assert_eq!(app.groups.active(), 0, "the keyboard is in the first column");
+    assert_eq!(
+        app.groups.active(),
+        0,
+        "the keyboard is in the first column"
+    );
 }
-
 
 #[test]
 fn the_panel_of_the_symbols_takes_the_keys_while_it_is_open() {
     let mut app = app_with_symbols("symbol-app-panel-keys");
     assert!(app.handle_symbol_panel_key(&character("s"), Some("s")));
-    let panel = app.search_state.symbol_panel.as_ref().expect("the panel is open");
+    let panel = app
+        .search_state
+        .symbol_panel
+        .as_ref()
+        .expect("the panel is open");
     assert_eq!(panel.field().text(), "s");
 }
-
 
 #[test]
 fn the_escape_key_closes_the_panel_of_the_symbols() {
@@ -771,13 +904,15 @@ fn the_escape_key_closes_the_panel_of_the_symbols() {
     assert!(app.search_state.symbol_panel.is_none());
 }
 
-
 #[test]
 fn the_panel_of_the_symbols_does_not_open_without_a_file() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.modifiers = ModifiersState::CONTROL;
     app.handle_symbol_panel_key(&character("t"), None);
-    assert!(app.search_state.symbol_panel.is_none(), "no panel is opened");
+    assert!(
+        app.search_state.symbol_panel.is_none(),
+        "no panel is opened"
+    );
     let said = app.status.clone().unwrap_or_default();
     assert!(
         said.contains("没有打开的文件"),
@@ -785,17 +920,24 @@ fn the_panel_of_the_symbols_does_not_open_without_a_file() {
     );
 }
 
-
 #[test]
 fn the_key_that_brings_back_a_closed_tab_is_not_the_key_of_the_symbols() {
     let mut app = app_with_file("symbol-app-panel-closed-tab");
-    assert!(app.search_state.symbol_panel.is_none(), "no panel is open yet");
+    assert!(
+        app.search_state.symbol_panel.is_none(),
+        "no panel is open yet"
+    );
     app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
     let taken = app.handle_symbol_panel_key(&character("t"), None);
-    assert!(!taken, "the key is left to the command that brings the tab back");
-    assert!(app.search_state.symbol_panel.is_none(), "no panel is opened");
+    assert!(
+        !taken,
+        "the key is left to the command that brings the tab back"
+    );
+    assert!(
+        app.search_state.symbol_panel.is_none(),
+        "no panel is opened"
+    );
 }
-
 
 #[test]
 fn a_link_of_the_document_is_followed_when_it_is_clicked_with_control() {
@@ -829,7 +971,6 @@ fn a_link_of_the_document_is_followed_when_it_is_clicked_with_control() {
     );
 }
 
-
 #[test]
 fn a_link_that_points_at_a_program_is_not_run() {
     let mut app = app_with_body("look at this\n");
@@ -847,7 +988,6 @@ fn a_link_that_points_at_a_program_is_not_run() {
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("不是网页"), "got {said}");
 }
-
 
 #[test]
 fn the_parts_the_server_says_can_be_folded_are_arrows_too() {
@@ -868,13 +1008,13 @@ fn the_parts_the_server_says_can_be_folded_are_arrows_too() {
 
     // The same region twice is one region.
     app.add_the_server_folds(0);
-    let count = app.panes[0].foldables
+    let count = app.panes[0]
+        .foldables
         .iter()
         .filter(|foldable| foldable.line == 0 && foldable.end_line == 2)
         .count();
     assert_eq!(count, 1);
 }
-
 
 #[test]
 fn the_selection_grows_through_the_parts_the_server_gave() {
@@ -902,14 +1042,16 @@ fn the_selection_grows_through_the_parts_the_server_gave() {
 
     app.grow_the_selection();
 
-    let selection = app.panes[0].editor.selection().range(app.panes[0].editor.buffer());
+    let selection = app.panes[0]
+        .editor
+        .selection()
+        .range(app.panes[0].editor.buffer());
     assert_eq!(
         (selection.start.0, selection.end.0),
         (0, 2),
         "the selection took the next part the server knows"
     );
 }
-
 
 #[test]
 fn the_side_bar_says_how_many_times_the_breakpoint_was_hit() {
@@ -930,7 +1072,6 @@ fn the_side_bar_says_how_many_times_the_breakpoint_was_hit() {
         row.detail
     );
 }
-
 
 #[test]
 fn two_windows_keep_their_own_documents() {
@@ -982,7 +1123,6 @@ fn two_windows_keep_their_own_documents() {
     );
 }
 
-
 #[test]
 fn the_space_bar_goes_into_the_terminal_and_not_into_the_document() {
     let mut app = app_with_file("terminal-space");
@@ -1001,7 +1141,6 @@ fn the_space_bar_goes_into_the_terminal_and_not_into_the_document() {
     );
 }
 
-
 #[test]
 fn opening_a_second_file_gives_a_second_tab() {
     let directory = scratch_dir("tabs");
@@ -1015,9 +1154,17 @@ fn opening_a_second_file_gives_a_second_tab() {
 
     assert!(app.open_file(&second));
 
-    assert_eq!(app.tabs_state.tabs.len(), 2, "the second file has its own tab");
+    assert_eq!(
+        app.tabs_state.tabs.len(),
+        2,
+        "the second file has its own tab"
+    );
     assert_eq!(app.panes.len(), 2, "every tab has its own buffer");
-    assert_eq!(front_tab(&app.groups), 1, "the file that was opened is in front");
+    assert_eq!(
+        front_tab(&app.groups),
+        1,
+        "the file that was opened is in front"
+    );
     assert_eq!(app.editor().text(), "two\n");
     assert_eq!(
         app.tabs_state.tabs.tabs()[0].title,
@@ -1025,7 +1172,6 @@ fn opening_a_second_file_gives_a_second_tab() {
         "the tab shows the name of the file"
     );
 }
-
 
 #[test]
 fn the_next_tab_key_walks_to_the_next_tab() {
@@ -1037,20 +1183,39 @@ fn the_next_tab_key_walks_to_the_next_tab() {
 
     let mut app = NativeApplication::new(Some(first.clone())).expect("the application starts");
     app.open_file(&second);
-    assert_eq!(front_tab(&app.groups), 1, "the file that was opened is in front");
+    assert_eq!(
+        front_tab(&app.groups),
+        1,
+        "the file that was opened is in front"
+    );
 
     app.modifiers = ModifiersState::CONTROL;
     // Ctrl+PageUp goes back to the tab before this one.
     assert!(app.run_the_command_of_the_key(&named(NamedKey::PageUp)));
-    assert_eq!(front_tab(&app.groups), 0, "the tab before it is in front now");
-    assert_eq!(app.editor().text(), "one\n", "the text of that tab is on screen");
+    assert_eq!(
+        front_tab(&app.groups),
+        0,
+        "the tab before it is in front now"
+    );
+    assert_eq!(
+        app.editor().text(),
+        "one\n",
+        "the text of that tab is on screen"
+    );
 
     // And Ctrl+PageDown goes forward to the next one.
     assert!(app.run_the_command_of_the_key(&named(NamedKey::PageDown)));
-    assert_eq!(front_tab(&app.groups), 1, "the tab after it is in front now");
-    assert_eq!(app.editor().text(), "two\n", "the text of that tab is on screen");
+    assert_eq!(
+        front_tab(&app.groups),
+        1,
+        "the tab after it is in front now"
+    );
+    assert_eq!(
+        app.editor().text(),
+        "two\n",
+        "the text of that tab is on screen"
+    );
 }
-
 
 #[test]
 fn the_next_tab_key_stops_at_the_end_of_the_column() {
@@ -1068,7 +1233,6 @@ fn the_next_tab_key_stops_at_the_end_of_the_column() {
     assert_eq!(said, app.settings_state.translator.t("tabs.no_next"));
 }
 
-
 #[test]
 fn the_recent_editor_key_goes_back_to_the_file_that_was_used_before() {
     let directory = scratch_dir("tabs-recent");
@@ -1079,17 +1243,28 @@ fn the_recent_editor_key_goes_back_to_the_file_that_was_used_before() {
 
     let mut app = NativeApplication::new(Some(first.clone())).expect("the application starts");
     app.open_file(&second);
-    assert_eq!(front_tab(&app.groups), 1, "the file that was opened is in front");
+    assert_eq!(
+        front_tab(&app.groups),
+        1,
+        "the file that was opened is in front"
+    );
 
     // Ctrl+Tab is the file that was in front before this one — not the tab
     // that is written next to this one.
     app.modifiers = ModifiersState::CONTROL;
     assert!(app.run_the_command_of_the_key(&named(NamedKey::Tab)));
 
-    assert_eq!(front_tab(&app.groups), 0, "the file that was used before is in front");
-    assert_eq!(app.editor().text(), "one\n", "the text of that file is on screen");
+    assert_eq!(
+        front_tab(&app.groups),
+        0,
+        "the file that was used before is in front"
+    );
+    assert_eq!(
+        app.editor().text(),
+        "one\n",
+        "the text of that file is on screen"
+    );
 }
-
 
 #[test]
 fn the_side_bar_key_gives_the_keyboard_to_the_tree() {
@@ -1102,9 +1277,12 @@ fn the_side_bar_key_gives_the_keyboard_to_the_tree() {
         app.explorer_state.explorer_focus,
         "the tree of the files has the keyboard"
     );
-    assert_eq!(app.the_keyboard(), Keyboard::Explorer, "the keyboard is in the tree");
+    assert_eq!(
+        app.the_keyboard(),
+        Keyboard::Explorer,
+        "the keyboard is in the tree"
+    );
 }
-
 
 #[test]
 fn a_file_that_is_already_open_comes_to_the_front_instead() {
@@ -1123,9 +1301,12 @@ fn a_file_that_is_already_open_comes_to_the_front_instead() {
 
     assert_eq!(app.tabs_state.tabs.len(), 2, "the file is not opened twice");
     assert_eq!(app.panes.len(), 2, "and it does not get a second buffer");
-    assert_eq!(front_tab(&app.groups), 0, "the tab that was there comes to the front");
+    assert_eq!(
+        front_tab(&app.groups),
+        0,
+        "the tab that was there comes to the front"
+    );
 }
-
 
 #[test]
 fn closing_a_tab_brings_another_one_to_the_front() {
@@ -1146,7 +1327,6 @@ fn closing_a_tab_brings_another_one_to_the_front() {
     assert_eq!(app.editor().text(), "one\n");
 }
 
-
 #[test]
 fn closing_the_last_tab_leaves_an_empty_editor() {
     let directory = scratch_dir("tabs-last");
@@ -1156,11 +1336,14 @@ fn closing_the_last_tab_leaves_an_empty_editor() {
     let mut app = NativeApplication::new(Some(only)).expect("the application starts");
     app.close_tab(0);
 
-    assert_eq!(app.tabs_state.tabs.len(), 1, "there is always a tab to type into");
+    assert_eq!(
+        app.tabs_state.tabs.len(),
+        1,
+        "there is always a tab to type into"
+    );
     assert_eq!(app.panes.len(), 1);
     assert_eq!(app.editor().text(), "");
 }
-
 
 #[test]
 fn an_edit_marks_the_tab_as_changed() {
@@ -1172,14 +1355,19 @@ fn an_edit_marks_the_tab_as_changed() {
     app.editor_mut().insert("edited ").unwrap();
     app.sync_dirty_flags();
 
-    assert!(app.tabs_state.tabs.tabs()[0].dirty, "the tab has changes that are not on disk");
+    assert!(
+        app.tabs_state.tabs.tabs()[0].dirty,
+        "the tab has changes that are not on disk"
+    );
 
     app.save_tab(active_tab(&app));
     app.sync_dirty_flags();
 
-    assert!(!app.tabs_state.tabs.tabs()[0].dirty, "a saved tab has no changes");
+    assert!(
+        !app.tabs_state.tabs.tabs()[0].dirty,
+        "a saved tab has no changes"
+    );
 }
-
 
 #[test]
 fn a_tab_that_has_no_file_is_not_written_by_itself() {
@@ -1197,7 +1385,6 @@ fn a_tab_that_has_no_file_is_not_written_by_itself() {
     );
 }
 
-
 #[test]
 fn only_the_edited_tab_is_marked_as_changed() {
     let directory = scratch_dir("dirty-one");
@@ -1211,10 +1398,15 @@ fn only_the_edited_tab_is_marked_as_changed() {
     app.editor_mut().insert("edited ").unwrap();
     app.sync_dirty_flags();
 
-    assert!(!app.tabs_state.tabs.tabs()[0].dirty, "the other tab is untouched");
-    assert!(app.tabs_state.tabs.tabs()[1].dirty, "the tab in front is changed");
+    assert!(
+        !app.tabs_state.tabs.tabs()[0].dirty,
+        "the other tab is untouched"
+    );
+    assert!(
+        app.tabs_state.tabs.tabs()[1].dirty,
+        "the tab in front is changed"
+    );
 }
-
 
 #[test]
 fn closing_a_tab_with_unsaved_changes_asks_first() {
@@ -1238,7 +1430,6 @@ fn closing_a_tab_with_unsaved_changes_asks_first() {
     assert_eq!(app.tabs_state.tabs.len(), 1, "the tab is still there");
 }
 
-
 #[test]
 fn a_tab_without_changes_is_closed_without_a_question() {
     let directory = scratch_dir("close-quiet");
@@ -1249,9 +1440,12 @@ fn a_tab_without_changes_is_closed_without_a_question() {
     app.request_close(0);
 
     assert!(app.panels_state.prompt.is_none(), "nothing to ask about");
-    assert_eq!(app.tabs_state.tabs.len(), 1, "an empty editor takes its place");
+    assert_eq!(
+        app.tabs_state.tabs.len(),
+        1,
+        "an empty editor takes its place"
+    );
 }
-
 
 #[test]
 fn throwing_the_changes_away_closes_the_tab_and_leaves_the_file_alone() {
@@ -1275,7 +1469,6 @@ fn throwing_the_changes_away_closes_the_tab_and_leaves_the_file_alone() {
     );
 }
 
-
 #[test]
 fn saving_the_changes_closes_the_tab_and_writes_the_file() {
     let directory = scratch_dir("close-save");
@@ -1294,7 +1487,6 @@ fn saving_the_changes_closes_the_tab_and_writes_the_file() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "edited original\n");
 }
 
-
 #[test]
 fn a_workspace_file_is_not_opened_as_a_text_file() {
     let (_, file) = a_workspace_file("workspace-not-text");
@@ -1303,9 +1495,12 @@ fn a_workspace_file_is_not_opened_as_a_text_file() {
 
     app.open_file(&file);
 
-    assert_eq!(app.tabs_state.tabs.len(), before, "the workspace is not a tab of text");
+    assert_eq!(
+        app.tabs_state.tabs.len(),
+        before,
+        "the workspace is not a tab of text"
+    );
 }
-
 
 #[test]
 fn the_side_bar_says_the_name_of_the_workspace() {
@@ -1316,7 +1511,6 @@ fn the_side_bar_says_the_name_of_the_workspace() {
 
     assert_eq!(app.sidebar_title(), "project");
 }
-
 
 #[test]
 fn the_status_bar_says_which_workspace_is_open() {
@@ -1333,7 +1527,6 @@ fn the_status_bar_says_which_workspace_is_open() {
     );
 }
 
-
 #[test]
 fn the_status_bar_says_how_many_folders_the_workspace_has() {
     let (_, file) = a_workspace_file("workspace-count");
@@ -1341,13 +1534,8 @@ fn the_status_bar_says_how_many_folders_the_workspace_has() {
     app.open_file(&file);
 
     let status = app.status_bar_text();
-    assert!(
-        status.left.contains("2 folders"),
-        "got {}",
-        status.left
-    );
+    assert!(status.left.contains("2 folders"), "got {}", status.left);
 }
-
 
 #[test]
 fn a_file_within_the_limit_is_highlighted() {
@@ -1359,13 +1547,15 @@ fn a_file_within_the_limit_is_highlighted() {
     app_with_layout(&mut app);
 
     assert!(wait_for_syntax(&mut app), "the highlighter answers");
-    assert!(!app.panes[front_tab(&app.groups)].degraded, "the file is small enough");
+    assert!(
+        !app.panes[front_tab(&app.groups)].degraded,
+        "the file is small enough"
+    );
     assert!(
         !app.panes[front_tab(&app.groups)].highlights.is_empty(),
         "the text is coloured"
     );
 }
-
 
 /// The colour of a string has to reach the screen.
 ///
@@ -1416,7 +1606,6 @@ fn the_string_of_the_file_is_drawn_in_the_colour_of_a_string() {
     );
 }
 
-
 #[test]
 fn a_file_over_the_limit_is_not_parsed_at_all() {
     let directory = scratch_dir("degraded");
@@ -1434,7 +1623,10 @@ fn a_file_over_the_limit_is_not_parsed_at_all() {
         app.pump_syntax(),
         "the window has to say that the file is too big"
     );
-    assert!(app.panes[front_tab(&app.groups)].degraded, "the file is not coloured");
+    assert!(
+        app.panes[front_tab(&app.groups)].degraded,
+        "the file is not coloured"
+    );
     assert!(app.panes[front_tab(&app.groups)].highlights.is_empty());
     assert!(
         app.status_line().contains("降级模式"),
@@ -1442,7 +1634,6 @@ fn a_file_over_the_limit_is_not_parsed_at_all() {
         app.status_line()
     );
 }
-
 
 #[test]
 fn the_command_that_opens_everything_opens_the_region_of_the_file() {
@@ -1454,7 +1645,6 @@ fn the_command_that_opens_everything_opens_the_region_of_the_file() {
     let pane = &app.panes[front_tab(&app.groups)];
     assert!(pane.folds.is_empty(), "nothing is folded any more");
 }
-
 
 #[test]
 fn the_command_that_moves_the_tab_moves_it_into_the_next_column() {
@@ -1470,7 +1660,6 @@ fn the_command_that_moves_the_tab_moves_it_into_the_next_column() {
     assert_ne!(after, before, "the tab is in another column");
 }
 
-
 #[test]
 fn the_command_that_moves_the_tab_says_so_when_there_is_only_one_column() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1485,7 +1674,6 @@ fn the_command_that_moves_the_tab_says_so_when_there_is_only_one_column() {
         "the tab stays where it was"
     );
 }
-
 
 #[test]
 fn a_region_that_is_folded_hides_its_lines() {
@@ -1512,7 +1700,6 @@ fn a_region_that_is_folded_hides_its_lines() {
     );
 }
 
-
 #[test]
 fn the_status_line_says_how_many_regions_are_folded() {
     let mut app = app_with_a_foldable_region("folding-status");
@@ -1528,7 +1715,6 @@ fn the_status_line_says_how_many_regions_are_folded() {
         app.status_line()
     );
 }
-
 
 #[test]
 fn the_caret_opens_the_region_it_is_in() {
@@ -1549,7 +1735,6 @@ fn the_caret_opens_the_region_it_is_in() {
     );
 }
 
-
 #[test]
 fn a_request_that_is_on_its_way_is_not_replaced_by_a_new_one() {
     let path = scratch("on-type-pending.rs");
@@ -1568,7 +1753,6 @@ fn a_request_that_is_on_its_way_is_not_replaced_by_a_new_one() {
     );
 }
 
-
 #[test]
 fn the_output_panel_takes_the_room_at_the_bottom() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1576,7 +1760,6 @@ fn the_output_panel_takes_the_room_at_the_bottom() {
     app.tasks_state.task_panel = true;
     assert_eq!(app.task_panel_height(), TASK_PANEL_HEIGHT);
 }
-
 
 #[test]
 fn the_bottom_panel_restores_its_tab_size_and_visibility() {
@@ -1593,11 +1776,19 @@ fn the_bottom_panel_restores_its_tab_size_and_visibility() {
     assert_eq!(restored.visible_bottom_tab(), None);
     restored.toggle_bottom_panel();
     assert_eq!(restored.visible_bottom_tab(), Some(BottomTab::Output));
-    assert_eq!(restored.window_layout(Size::new(1200.0, 800.0)).bottom_height, 310.0);
-    assert!(restored.window_layout(Size::new(600.0, 230.0)).bottom_height < 230.0);
+    assert_eq!(
+        restored
+            .window_layout(Size::new(1200.0, 800.0))
+            .bottom_height,
+        310.0
+    );
+    assert!(
+        restored
+            .window_layout(Size::new(600.0, 230.0))
+            .bottom_height
+            < 230.0
+    );
 }
-
-
 
 #[test]
 fn clicking_a_tab_brings_it_to_the_front() {
@@ -1627,9 +1818,12 @@ fn clicking_a_tab_brings_it_to_the_front() {
 
     app.activate_tab_at(point, &strip);
 
-    assert_eq!(front_tab(&app.groups), 0, "the tab that was clicked is in front");
+    assert_eq!(
+        front_tab(&app.groups),
+        0,
+        "the tab that was clicked is in front"
+    );
 }
-
 
 #[test]
 fn raising_the_limit_brings_the_colours_back() {
@@ -1644,7 +1838,10 @@ fn raising_the_limit_brings_the_colours_back() {
         max_lines: 1,
     });
     app.pump_syntax();
-    assert!(app.panes[front_tab(&app.groups)].degraded, "the file is too big");
+    assert!(
+        app.panes[front_tab(&app.groups)].degraded,
+        "the file is too big"
+    );
 
     // The limit is raised again.
     app.set_highlight_policy(HighlightPolicy::default());
@@ -1660,7 +1857,6 @@ fn raising_the_limit_brings_the_colours_back() {
     );
 }
 
-
 #[test]
 fn the_up_and_down_keys_walk_through_the_messages_that_were_written() {
     let Some((_, file)) = git_project("git-commit-history") else {
@@ -1670,7 +1866,9 @@ fn the_up_and_down_keys_walk_through_the_messages_that_were_written() {
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
     open_git_panel_and_wait(&mut app);
-    let root = app.the_root_of_the_session().expect("the repository is there");
+    let root = app
+        .the_root_of_the_session()
+        .expect("the repository is there");
     app.session_state
         .commit_messages
         .remember(&root, "fix: 修好空指针");
@@ -1680,7 +1878,10 @@ fn the_up_and_down_keys_walk_through_the_messages_that_were_written() {
 
     // The letter c opens the box that asks for the message.
     app.handle_git_key(&character("c"), None);
-    assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
+    assert!(
+        app.git_state.commit_box.is_some(),
+        "the box asks for the message"
+    );
 
     // The up key goes to the newest message, and then to the one before.
     app.handle_git_key(&named(NamedKey::ArrowUp), None);
@@ -1702,7 +1903,6 @@ fn the_up_and_down_keys_walk_through_the_messages_that_were_written() {
     );
 }
 
-
 #[test]
 fn what_the_person_writes_is_not_a_message_of_the_history() {
     let Some((_, file)) = git_project("git-commit-history-typed") else {
@@ -1712,7 +1912,9 @@ fn what_the_person_writes_is_not_a_message_of_the_history() {
 
     let mut app = NativeApplication::new(Some(file)).expect("the application starts");
     open_git_panel_and_wait(&mut app);
-    let root = app.the_root_of_the_session().expect("the repository is there");
+    let root = app
+        .the_root_of_the_session()
+        .expect("the repository is there");
     app.session_state
         .commit_messages
         .remember(&root, "fix: 修好空指针");
@@ -1730,14 +1932,16 @@ fn what_the_person_writes_is_not_a_message_of_the_history() {
     );
 }
 
-
 #[test]
 fn the_message_that_the_agent_wrote_lands_in_the_box() {
     let mut app = NativeApplication::new(None).expect("the application starts");
 
     // The answer of the agent is not the message: there is talk around it.
     let answer = "Sure, here it is:\n\n```\nfix: 修好空指针\n```\n";
-    assert!(app.put_the_message_into_the_box(answer), "the message is found");
+    assert!(
+        app.put_the_message_into_the_box(answer),
+        "the message is found"
+    );
     assert_eq!(the_message_in_the_box(&app), "fix: 修好空指针");
     // The commit is not made straight away: the message is in a box that
     // can be changed.
@@ -1748,15 +1952,16 @@ fn the_message_that_the_agent_wrote_lands_in_the_box() {
     );
 }
 
-
 #[test]
 fn an_answer_without_a_message_does_not_open_the_box() {
     let mut app = NativeApplication::new(None).expect("the application starts");
 
-    assert!(!app.put_the_message_into_the_box("   "), "there is no message");
+    assert!(
+        !app.put_the_message_into_the_box("   "),
+        "there is no message"
+    );
     assert!(app.git_state.commit_box.is_none(), "no box was opened");
 }
-
 
 #[test]
 fn an_empty_message_is_not_committed() {
@@ -1775,7 +1980,6 @@ fn an_empty_message_is_not_committed() {
     assert!(status.contains("不能是空的"), "got {status}");
 }
 
-
 #[test]
 fn the_space_bar_goes_into_the_message_of_the_commit() {
     let Some((_, file)) = git_project("git-commit-space") else {
@@ -1787,7 +1991,10 @@ fn the_space_bar_goes_into_the_message_of_the_commit() {
     open_git_panel_and_wait(&mut app);
     app.handle_git_key(&character("s"), None);
     app.handle_git_key(&character("c"), None);
-    assert!(app.git_state.commit_box.is_some(), "the box asks for the message");
+    assert!(
+        app.git_state.commit_box.is_some(),
+        "the box asks for the message"
+    );
 
     // The window system names the space bar: without it no message could
     // have a word in it.
@@ -1795,14 +2002,15 @@ fn the_space_bar_goes_into_the_message_of_the_commit() {
     app.handle_git_key(&character("o"), None);
     app.handle_git_key(&character("k"), None);
 
-    let typed = app.git_state.commit_box
+    let typed = app
+        .git_state
+        .commit_box
         .as_ref()
         .expect("the box is open")
         .text()
         .to_owned();
     assert_eq!(typed, " ok");
 }
-
 
 #[test]
 fn the_close_tab_key_closes_the_tab_that_is_in_front() {
@@ -1822,7 +2030,6 @@ fn the_close_tab_key_closes_the_tab_that_is_in_front() {
     assert_eq!(app.tabs_state.tabs.len(), 1, "the tab in front is closed");
 }
 
-
 #[test]
 fn a_command_that_is_picked_in_the_panel_runs() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1834,7 +2041,11 @@ fn a_command_that_is_picked_in_the_panel_runs() {
     for letter in ["s", "e", "t", "t"] {
         app.handle_palette_key(&character(letter), Some(letter));
     }
-    let palette = app.search_state.palette.as_ref().expect("the panel is open");
+    let palette = app
+        .search_state
+        .palette
+        .as_ref()
+        .expect("the panel is open");
     // The word is found in more than one command — the panel is fuzzy —
     // but the command that opens the settings is the one that matches the
     // word best, so it is the one that is picked.
@@ -1846,10 +2057,15 @@ fn a_command_that_is_picked_in_the_panel_runs() {
 
     // Enter runs it: the settings panel opens.
     app.handle_palette_key(&named(NamedKey::Enter), None);
-    assert!(app.search_state.palette.is_none(), "the panel of the commands is closed");
-    assert!(app.settings_state.settings_page.is_some(), "the command ran");
+    assert!(
+        app.search_state.palette.is_none(),
+        "the panel of the commands is closed"
+    );
+    assert!(
+        app.settings_state.settings_page.is_some(),
+        "the command ran"
+    );
 }
-
 
 #[test]
 fn the_escape_key_closes_the_panel_of_the_commands() {
@@ -1862,7 +2078,6 @@ fn the_escape_key_closes_the_panel_of_the_commands() {
     assert!(app.search_state.palette.is_none(), "the panel is closed");
 }
 
-
 #[test]
 fn the_developer_key_opens_the_panel_that_shows_the_inside() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1870,7 +2085,6 @@ fn the_developer_key_opens_the_panel_that_shows_the_inside() {
     assert!(app.run_the_command_of_the_key(&character("d")));
     assert!(app.dev_state.developer.is_some(), "the panel is open");
 }
-
 
 #[test]
 fn the_developer_panel_says_what_the_editor_is_made_of() {
@@ -1887,7 +2101,6 @@ fn the_developer_panel_says_what_the_editor_is_made_of() {
     );
 }
 
-
 #[test]
 fn the_developer_panel_says_that_the_editor_is_not_in_development_mode() {
     let app = NativeApplication::new(None).expect("the application starts");
@@ -1899,7 +2112,6 @@ fn the_developer_panel_says_that_the_editor_is_not_in_development_mode() {
     );
 }
 
-
 #[test]
 fn the_escape_key_closes_the_developer_panel() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -1908,7 +2120,6 @@ fn the_escape_key_closes_the_developer_panel() {
     assert!(app.handle_developer_key(&named(NamedKey::Escape), 1.0));
     assert!(app.dev_state.developer.is_none(), "the panel is closed");
 }
-
 
 #[test]
 fn a_panel_that_is_open_takes_every_key() {
@@ -1920,7 +2131,6 @@ fn a_panel_that_is_open_takes_every_key() {
     assert!(app.handle_developer_key(&character("x"), 1.0));
     assert!(app.dev_state.developer.is_some(), "the panel stays open");
 }
-
 
 #[test]
 fn the_window_can_be_split_into_three_columns() {
@@ -1935,12 +2145,7 @@ fn the_window_can_be_split_into_three_columns() {
     assert_eq!(app.groups.len(), 4, "the window has four columns now");
 
     // The columns do not lie on top of each other.
-    let layout = WindowLayout::of(
-        Size::new(1280.0, 800.0),
-        0.0,
-        true,
-        app.groups.shape(),
-    );
+    let layout = WindowLayout::of(Size::new(1280.0, 800.0), 0.0, true, app.groups.shape());
     assert_eq!(layout.columns.len(), 4);
     for pair in layout.columns.windows(2) {
         assert!(pair[0].column.max_x() <= pair[1].column.origin.x);
@@ -1950,7 +2155,6 @@ fn the_window_can_be_split_into_three_columns() {
     let status = app.status_bar_text();
     assert!(status.right.contains("4/4 栏"), "got {}", status.right);
 }
-
 
 #[test]
 fn the_window_can_be_split_downwards() {
@@ -1965,12 +2169,7 @@ fn the_window_can_be_split_downwards() {
 
     // The column under the other one is an editor of its own: it has a
     // strip of tabs of its own, under the text of the one above.
-    let layout = WindowLayout::of(
-        Size::new(1280.0, 800.0),
-        0.0,
-        true,
-        app.groups.shape(),
-    );
+    let layout = WindowLayout::of(Size::new(1280.0, 800.0), 0.0, true, app.groups.shape());
     let top = layout.column(0).expect("there is a column");
     let bottom = layout.column(1).expect("there is a column");
     assert_eq!(top.tab_bar.origin.y, layout::MENU_BAR_HEIGHT);
@@ -1982,7 +2181,6 @@ fn the_window_can_be_split_downwards() {
     assert!(status.right.contains("上下分栏"), "got {}", status.right);
 }
 
-
 #[test]
 fn a_column_that_shows_nothing_is_left_out_of_the_shape() {
     let directory = scratch_dir("split-empty");
@@ -1993,11 +2191,14 @@ fn a_column_that_shows_nothing_is_left_out_of_the_shape() {
     app.run_named_command("view.splitRight");
 
     let session = app.session();
-    assert_eq!(session.columns.len(), 1, "only the column with a file is left");
+    assert_eq!(
+        session.columns.len(),
+        1,
+        "only the column with a file is left"
+    );
     let shape = session.shape.as_ref().expect("the shape is remembered");
     assert_eq!(shape.leaves(), 1, "the shape left the empty column out");
 }
-
 
 #[test]
 fn the_window_can_be_split_into_two_columns() {
@@ -2027,7 +2228,6 @@ fn the_window_can_be_split_into_two_columns() {
     assert!(right.tab_bar.origin.x > left.tab_bar.origin.x);
 }
 
-
 #[test]
 fn clicking_in_a_column_gives_it_the_keyboard() {
     let directory = scratch_dir("split-click");
@@ -2049,7 +2249,11 @@ fn clicking_in_a_column_gives_it_the_keyboard() {
     };
     let column = app.column_of_the_click(clicked, &layout);
     assert_eq!(column, Some(0), "the click is in the first column");
-    assert_eq!(app.groups.active(), 0, "the column that was clicked has the keyboard");
+    assert_eq!(
+        app.groups.active(),
+        0,
+        "the column that was clicked has the keyboard"
+    );
     let status = app.status_bar_text();
     assert!(
         status.right.contains("1/2 栏"),
@@ -2057,7 +2261,6 @@ fn clicking_in_a_column_gives_it_the_keyboard() {
         status.right
     );
 }
-
 
 #[test]
 fn the_place_of_a_column_is_kept_when_another_column_is_used() {
@@ -2086,7 +2289,6 @@ fn the_place_of_a_column_is_kept_when_another_column_is_used() {
     );
 }
 
-
 #[test]
 fn every_column_shows_the_breakpoints_of_its_own_file() {
     let directory = scratch_dir("split-breakpoints");
@@ -2114,10 +2316,17 @@ fn every_column_shows_the_breakpoints_of_its_own_file() {
             .map(|mark| mark.line)
             .collect::<Vec<_>>()
     };
-    assert_eq!(lines_of(&columns[0]), vec![1], "the first column has its own");
-    assert_eq!(lines_of(&columns[1]), vec![2], "the second column has its own");
+    assert_eq!(
+        lines_of(&columns[0]),
+        vec![1],
+        "the first column has its own"
+    );
+    assert_eq!(
+        lines_of(&columns[1]),
+        vec![2],
+        "the second column has its own"
+    );
 }
-
 
 #[test]
 fn each_column_has_its_own_file() {
@@ -2134,7 +2343,10 @@ fn each_column_has_its_own_file() {
     let right = app.groups.active();
     let tab = app.groups.front_of(right).expect("the column has a tab");
     assert_eq!(
-        app.panes[tab].document.as_ref().map(|document| document.path()),
+        app.panes[tab]
+            .document
+            .as_ref()
+            .map(|document| document.path()),
         Some(second.as_path()),
         "the file is in the column that has the keyboard"
     );
@@ -2143,12 +2355,14 @@ fn each_column_has_its_own_file() {
     let left = 1 - right;
     let tab = app.groups.front_of(left).expect("the column has a tab");
     assert_eq!(
-        app.panes[tab].document.as_ref().map(|document| document.path()),
+        app.panes[tab]
+            .document
+            .as_ref()
+            .map(|document| document.path()),
         Some(first.as_path()),
         "the other column still shows its own file"
     );
 }
-
 
 #[test]
 fn the_column_goes_away_when_its_last_tab_is_closed() {
@@ -2159,16 +2373,16 @@ fn the_column_goes_away_when_its_last_tab_is_closed() {
     app.run_named_command("view.splitRight");
     assert_eq!(app.groups.len(), 2);
 
-    let tab = app
-        .groups
-        .front_of(1)
-        .expect("the second column has a tab");
+    let tab = app.groups.front_of(1).expect("the second column has a tab");
     let id = app.tabs_state.tabs.tabs()[tab].id;
     app.close_tab_by_id(id);
     assert_eq!(app.groups.len(), 1, "the column went away with its tab");
-    assert_eq!(front_tab(&app.groups), 0, "the file that is left is on screen");
+    assert_eq!(
+        front_tab(&app.groups),
+        0,
+        "the file that is left is on screen"
+    );
 }
-
 
 #[test]
 fn the_column_selection_takes_the_same_column_on_two_lines() {
@@ -2189,7 +2403,6 @@ fn the_column_selection_takes_the_same_column_on_two_lines() {
     assert_eq!(ranges[0], TextOffset(1)..TextOffset(1));
     assert_eq!(ranges[1], TextOffset(6)..TextOffset(6));
 }
-
 
 #[test]
 fn the_column_selection_grows_with_every_press() {
@@ -2214,7 +2427,6 @@ fn the_column_selection_grows_with_every_press() {
     assert_eq!(ranges[2], TextOffset(11)..TextOffset(12));
 }
 
-
 #[test]
 fn the_column_selection_needs_the_three_keys() {
     let mut app = app_with_body("abcd\nefgh\n");
@@ -2228,7 +2440,6 @@ fn the_column_selection_needs_the_three_keys() {
     assert!(app.pane_mut().column.is_none(), "the box is not open");
 }
 
-
 #[test]
 fn the_column_selection_is_over_when_the_keys_are_let_go() {
     let mut app = app_with_body("abcd\nefgh\n");
@@ -2240,9 +2451,12 @@ fn the_column_selection_is_over_when_the_keys_are_let_go() {
     app.modifiers = ModifiersState::default();
     app.end_the_column_selection();
     assert!(app.pane_mut().column.is_none(), "the box is over");
-    assert_eq!(app.editor().cursor_count(), 2, "the selection is still there");
+    assert_eq!(
+        app.editor().cursor_count(),
+        2,
+        "the selection is still there"
+    );
 }
-
 
 #[test]
 fn the_escape_key_cancels_the_column_selection() {
@@ -2256,7 +2470,6 @@ fn the_escape_key_cancels_the_column_selection() {
     assert!(app.pane_mut().column.is_none(), "the box is over");
     assert_eq!(app.editor().cursor_count(), 1, "one caret is left");
 }
-
 
 #[test]
 fn resuming_a_session_opens_its_files_in_its_columns() {
@@ -2298,7 +2511,6 @@ fn resuming_a_session_opens_its_files_in_its_columns() {
     );
 }
 
-
 #[test]
 fn resuming_keeps_the_columns_of_the_window() {
     let directory = scratch_dir("session-columns");
@@ -2339,7 +2551,6 @@ fn resuming_keeps_the_columns_of_the_window() {
     );
 }
 
-
 #[test]
 fn a_place_past_the_end_of_the_file_is_brought_inside_it() {
     let directory = scratch_dir("session-place-past");
@@ -2366,12 +2577,10 @@ fn a_place_past_the_end_of_the_file_is_brought_inside_it() {
     assert!(notes.is_empty(), "got {notes:?}");
     assert_eq!(app.panes[0].editor.caret().0, "one\ntwo\n".len());
     assert_eq!(
-        app.panes[0].view.view.first_line,
-        2,
+        app.panes[0].view.view.first_line, 2,
         "the last line of the file is the last place the window can show"
     );
 }
-
 
 #[test]
 fn the_text_of_another_file_that_is_open_is_changed_in_that_tab() {
@@ -2409,7 +2618,6 @@ fn the_text_of_another_file_that_is_open_is_changed_in_that_tab() {
     );
 }
 
-
 #[test]
 fn the_column_of_a_change_counts_characters() {
     let directory = scratch_dir("extension-edit-chinese");
@@ -2434,7 +2642,6 @@ fn the_column_of_a_change_counts_characters() {
     assert_eq!(app.editor().text(), "中文X文\n");
     let _ = said;
 }
-
 
 #[test]
 fn the_switch_on_the_row_of_the_path_turns_the_text_into_the_preview_and_back() {
@@ -2544,7 +2751,13 @@ fn a_preview_replaces_only_a_clean_unpinned_preview() {
     let mut app = NativeApplication::new(None).unwrap();
     assert!(app.open_file_with_preview(&first, true));
     assert!(app.open_file_with_preview(&second, true));
-    assert!(app.tabs_state.tabs.tabs().iter().all(|tab| tab.path.as_ref() != Some(&first)));
+    assert!(
+        app.tabs_state
+            .tabs
+            .tabs()
+            .iter()
+            .all(|tab| tab.path.as_ref() != Some(&first))
+    );
     assert!(app.tabs_state.closed_tabs.is_empty());
     let second_id = app.pane_mut().tab;
     let menu = TabMenu::new(second_id, 0, Point { x: 0.0, y: 0.0 });
@@ -2552,9 +2765,14 @@ fn a_preview_replaces_only_a_clean_unpinned_preview() {
     assert!(app.open_file_with_preview(&third, true));
     app.close_tabs_in_bulk(true);
     assert!(app.tabs_state.tabs.tab(second_id).is_some());
-    assert!(app.tabs_state.tabs.tabs().iter().all(|tab| tab.path.as_ref() != Some(&third)));
+    assert!(
+        app.tabs_state
+            .tabs
+            .tabs()
+            .iter()
+            .all(|tab| tab.path.as_ref() != Some(&third))
+    );
 }
-
 
 #[test]
 fn reopening_a_closed_tab_returns_to_its_file() {
@@ -2569,7 +2787,6 @@ fn reopening_a_closed_tab_returns_to_its_file() {
     assert_eq!(app.pane_mut().document.as_ref().unwrap().path(), path);
     assert!(app.tabs_state.closed_tabs.is_empty());
 }
-
 
 #[test]
 fn clicking_the_ai_activity_opens_and_focuses_the_conversation() {
@@ -2588,7 +2805,6 @@ fn clicking_the_ai_activity_opens_and_focuses_the_conversation() {
     assert!(app.agent_state.agent_input_focused);
 }
 
-
 #[test]
 fn clicking_the_close_button_of_a_tab_closes_it() {
     let directory = scratch_dir("tab-close");
@@ -2602,7 +2818,9 @@ fn clicking_the_close_button_of_a_tab_closes_it() {
     let before = app.tabs_state.tabs.len();
     assert_eq!(before, 3, "the scratch tab and the two files");
 
-    let items: Vec<(Tab, bool)> = app.tabs_state.tabs
+    let items: Vec<(Tab, bool)> = app
+        .tabs_state
+        .tabs
         .tabs()
         .iter()
         .map(|tab| (tab.clone(), tab.dirty))
@@ -2620,7 +2838,6 @@ fn clicking_the_close_button_of_a_tab_closes_it() {
     assert_eq!(app.tabs_state.tabs.len(), before - 1, "the tab was closed");
 }
 
-
 #[test]
 fn the_view_of_an_extension_is_on_the_activity_bar() {
     let app = an_editor_with_a_view("extension-view-bar", true);
@@ -2635,7 +2852,6 @@ fn the_view_of_an_extension_is_on_the_activity_bar() {
     assert_eq!(sections[7], views[0]);
     assert_eq!(sections[7].id(), "one.panel");
 }
-
 
 #[test]
 fn the_rows_of_a_view_are_shown_in_the_side_bar() {
@@ -2655,9 +2871,11 @@ fn the_rows_of_a_view_are_shown_in_the_side_bar() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].title, "第一条");
     assert_eq!(rows[0].detail, "说明");
-    assert_eq!(rows[0].action, SideBarAction::RunCommand("one.go".to_owned()));
+    assert_eq!(
+        rows[0].action,
+        SideBarAction::RunCommand("one.go".to_owned())
+    );
 }
-
 
 #[test]
 fn tool_sections_put_their_primary_actions_in_the_title_bar() {
@@ -2671,11 +2889,21 @@ fn tool_sections_put_their_primary_actions_in_the_title_bar() {
     let root = scratch_dir("title-bar-of-the-explorer");
     app.explorer_state.tree = Some(mobius_workspace::tree::FileForest::single(root));
     let explorer = app.the_actions_of_the_title_bar();
-    assert!(explorer.iter().any(|action| action.command == "explorer.refresh"));
-    assert!(explorer.iter().any(|action| action.command == "explorer.collapseAll"));
+    assert!(
+        explorer
+            .iter()
+            .any(|action| action.command == "explorer.refresh")
+    );
+    assert!(
+        explorer
+            .iter()
+            .any(|action| action.command == "explorer.collapseAll")
+    );
 
     app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
-    app.git_state.source_control = Some(GitStatus { entries: Vec::new() });
+    app.git_state.source_control = Some(GitStatus {
+        entries: Vec::new(),
+    });
     assert!(
         app.the_actions_of_the_title_bar()
             .iter()
@@ -2694,10 +2922,17 @@ fn tool_sections_put_their_primary_actions_in_the_title_bar() {
 
     app.layout_state.sidebar.section = Section::Builtin(Activity::Extensions);
     let extensions = app.the_actions_of_the_title_bar();
-    assert!(extensions.iter().any(|action| action.command == "extension.install"));
-    assert!(extensions.iter().any(|action| action.command == "extension.reload"));
+    assert!(
+        extensions
+            .iter()
+            .any(|action| action.command == "extension.install")
+    );
+    assert!(
+        extensions
+            .iter()
+            .any(|action| action.command == "extension.reload")
+    );
 }
-
 
 #[test]
 fn panel_dimensions_centering_and_file_pins_are_restored() {
@@ -2711,7 +2946,10 @@ fn panel_dimensions_centering_and_file_pins_are_restored() {
     app.layout_state.agent_width = Some(350.0);
     app.layout_state.centered_layout = true;
     let id = app.pane_mut().tab;
-    app.run_tab_menu_action(&TabMenu::new(id, 0, Point { x: 0.0, y: 0.0 }), TabMenuAction::TogglePinned);
+    app.run_tab_menu_action(
+        &TabMenu::new(id, 0, Point { x: 0.0, y: 0.0 }),
+        TabMenuAction::TogglePinned,
+    );
     let mut restored = NativeApplication::new(Some(file)).unwrap();
     restored.set_session_path(session);
     assert_eq!(restored.layout_state.sidebar_width, 280.0);
@@ -2730,7 +2968,6 @@ fn panel_dimensions_centering_and_file_pins_are_restored() {
     assert!(restored.run_the_command_of_the_key(&named(NamedKey::F11)));
     assert!(restored.layout_state.fullscreen);
 }
-
 
 #[test]
 fn the_menu_of_the_ai_offers_the_five_questions() {
@@ -2754,7 +2991,6 @@ fn the_menu_of_the_ai_offers_the_five_questions() {
     }
 }
 
-
 #[test]
 fn the_bell_of_the_messages_opens_the_list_of_them() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -2767,7 +3003,10 @@ fn the_bell_of_the_messages_opens_the_list_of_them() {
         x: bell.origin.x + bell.size.width / 2.0,
         y: bell.origin.y + bell.size.height / 2.0,
     };
-    assert!(app.press_a_message(middle, size), "the click was on the bell");
+    assert!(
+        app.press_a_message(middle, size),
+        "the click was on the bell"
+    );
     assert!(app.toasts.center_open, "the list of the messages is open");
     assert_eq!(app.toasts.the_unread(), 0, "the person has seen them");
 
@@ -2775,7 +3014,6 @@ fn the_bell_of_the_messages_opens_the_list_of_them() {
     assert!(app.press_a_message(Point { x: 10.0, y: 10.0 }, size));
     assert!(!app.toasts.center_open, "the list is closed");
 }
-
 
 #[test]
 fn the_button_of_a_message_runs_the_command_it_names() {
@@ -2813,7 +3051,6 @@ fn the_button_of_a_message_runs_the_command_it_names() {
     );
 }
 
-
 #[test]
 fn the_messages_go_away_when_their_time_is_up() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -2836,7 +3073,6 @@ fn the_messages_go_away_when_their_time_is_up() {
     );
 }
 
-
 #[test]
 fn the_quiet_mode_keeps_the_messages_off_the_screen() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -2850,7 +3086,6 @@ fn the_quiet_mode_keeps_the_messages_off_the_screen() {
     assert_eq!(app.toasts.the_history().len(), 1, "but it is written down");
 }
 
-
 #[test]
 fn the_list_of_the_messages_is_opened_by_a_command() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -2859,7 +3094,6 @@ fn the_list_of_the_messages_is_opened_by_a_command() {
     assert!(app.run_named_command("notifications.hideList"));
     assert!(!app.toasts.center_open);
 }
-
 
 #[test]
 fn a_box_takes_the_keyboard_from_the_panels() {
@@ -2886,7 +3120,6 @@ fn a_box_takes_the_keyboard_from_the_panels() {
     );
 }
 
-
 #[test]
 fn the_right_button_of_the_editor_opens_a_menu_of_what_can_be_done() {
     let path = scratch("editor-menu.txt");
@@ -2894,11 +3127,7 @@ fn the_right_button_of_the_editor_opens_a_menu_of_what_can_be_done() {
     let mut app = NativeApplication::new(Some(path)).expect("the application starts");
     let size = Size::new(1280.0, 800.0);
     let layout = app.window_layout(size);
-    let body = layout
-        .columns
-        .first()
-        .expect("there is a column")
-        .body;
+    let body = layout.columns.first().expect("there is a column").body;
     app.cursor = Some(Point {
         x: body.origin.x + 20.0,
         y: body.origin.y + 10.0,

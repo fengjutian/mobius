@@ -111,7 +111,9 @@ impl Minimap {
         if y < strip.origin.y || y > strip.origin.y + geometry.height {
             return None;
         }
-        let line = ((y - strip.origin.y) / geometry.line_height).floor().max(0.0) as usize;
+        let line = ((y - strip.origin.y) / geometry.line_height)
+            .floor()
+            .max(0.0) as usize;
         Some(line.min(self.len() - 1))
     }
 }
@@ -147,17 +149,19 @@ pub fn draw(
             .max((from + 1) as f32) as usize;
         let from = from.min(total - 1);
         let to = to.min(total).max(from + 1);
-        let width = map.widths[from..to]
-            .iter()
-            .copied()
-            .fold(0.0f32, f32::max);
+        let width = map.widths[from..to].iter().copied().fold(0.0f32, f32::max);
         if width <= 0.0 {
             continue;
         }
         let on_screen = from >= first_line && from < first_line + visible_lines;
         let length = (width * CHARACTER).min(strip.size.width - 4.0).max(1.0);
         scene.push_quad(
-            Rect::new(strip.origin.x + 2.0, strip.origin.y + row as f32, length, 1.0),
+            Rect::new(
+                strip.origin.x + 2.0,
+                strip.origin.y + row as f32,
+                length,
+                1.0,
+            ),
             // The colour of a line of the file that is on screen, or of a line
             // of the file that is not on screen.
             if on_screen {

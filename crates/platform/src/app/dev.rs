@@ -61,7 +61,11 @@ impl NativeApplication {
     }
 
     /// Handles the keys of the developer panel.
-    pub(crate) fn handle_developer_key<T: AsRef<str>>(&mut self, key: &Key<T>, scale_factor: f64) -> bool {
+    pub(crate) fn handle_developer_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        scale_factor: f64,
+    ) -> bool {
         let Some(mut panel) = self.dev_state.developer.take() else {
             return false;
         };
@@ -94,7 +98,11 @@ impl NativeApplication {
         lines.push(DeveloperLine::text(format!(
             "Buffer v{} · IME {} · Undo {} · Redo {} · 光标 {}",
             pane.editor.version(),
-            if self.input.ime_enabled() { "ON" } else { "READY" },
+            if self.input.ime_enabled() {
+                "ON"
+            } else {
+                "READY"
+            },
             pane.editor.can_undo(),
             pane.editor.can_redo(),
             pane.editor.cursor_count(),
@@ -180,7 +188,9 @@ impl NativeApplication {
             for conflict in conflicts {
                 lines.push(DeveloperLine::warning(format!(
                     "{} 和 {} 都要 {}",
-                    conflict.first, conflict.second, conflict.keybinding.text()
+                    conflict.first,
+                    conflict.second,
+                    conflict.keybinding.text()
                 )));
             }
         }

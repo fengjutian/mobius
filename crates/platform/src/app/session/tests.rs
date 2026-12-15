@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[test]
 fn a_window_without_a_renderer_has_not_lost_its_device() {
     // The check that decides whether the renderer is made again asks the
@@ -10,7 +9,6 @@ fn a_window_without_a_renderer_has_not_lost_its_device() {
     assert!(!app.renderer_of_the_front_window_is_lost());
 }
 
-
 #[test]
 fn a_renderer_cannot_be_made_again_without_a_window() {
     // There is no window to draw on, so there is no renderer to make: the
@@ -18,7 +16,6 @@ fn a_renderer_cannot_be_made_again_without_a_window() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     assert!(!app.rebuild_the_renderer());
 }
-
 
 #[test]
 fn an_editor_without_a_device_does_not_lose_one() {
@@ -35,7 +32,6 @@ fn an_editor_without_a_device_does_not_lose_one() {
     let text = app.panes[front_tab(&app.groups)].editor.text();
     assert!(!text.contains(fault::MARKER), "got {text}");
 }
-
 
 #[test]
 fn the_fault_puts_the_work_that_was_not_saved_into_the_document() {
@@ -57,7 +53,6 @@ fn the_fault_puts_the_work_that_was_not_saved_into_the_document() {
         "the work of the person is not on the disk yet"
     );
 }
-
 
 #[test]
 fn the_report_of_the_fault_says_that_the_device_did_not_come_back() {
@@ -86,7 +81,6 @@ fn the_report_of_the_fault_says_that_the_device_did_not_come_back() {
     assert_eq!(value["passed"], false, "got {written}");
 }
 
-
 #[test]
 fn a_key_the_window_could_not_name_is_read_from_its_code() {
     // A machine with a Chinese input method does not name the keys that
@@ -95,7 +89,6 @@ fn a_key_the_window_could_not_name_is_read_from_its_code() {
     assert_eq!(key_letter(&unnamed(0x31)), Some('1'));
     assert_eq!(key_letter(&unnamed(0x0d)), None);
 }
-
 
 #[test]
 fn a_file_that_is_opened_later_is_drawn_at_the_size_of_the_window() {
@@ -117,7 +110,6 @@ fn a_file_that_is_opened_later_is_drawn_at_the_size_of_the_window() {
     );
 }
 
-
 #[test]
 fn the_window_says_what_it_is_in_words() {
     let directory = scratch_project("accessibility-tree");
@@ -133,7 +125,6 @@ fn the_window_says_what_it_is_in_words() {
     assert!(tree.count() >= 5, "the window has its parts");
 }
 
-
 #[test]
 fn the_accessible_view_says_what_is_in_the_window() {
     let mut app = app_with_body("one\ntwo\n");
@@ -145,9 +136,11 @@ fn the_accessible_view_says_what_is_in_the_window() {
     let said = pane.editor.text();
     assert!(said.contains("窗口"), "got {said}");
     assert!(said.contains("状态栏"), "got {said}");
-    assert!(said.contains("好了"), "the state line is in the view: {said}");
+    assert!(
+        said.contains("好了"),
+        "the state line is in the view: {said}"
+    );
 }
-
 
 #[test]
 fn the_numbers_of_the_window_say_what_the_window_is_in_words() {
@@ -165,7 +158,6 @@ fn the_numbers_of_the_window_say_what_the_window_is_in_words() {
     );
     assert!(numbers["accessibility"]["parts"].as_u64().unwrap_or(0) >= 5);
 }
-
 
 #[test]
 fn the_work_that_is_not_saved_is_kept_in_a_backup() {
@@ -194,19 +186,13 @@ fn the_work_that_is_not_saved_is_kept_in_a_backup() {
     );
 }
 
-
 #[test]
 fn a_backup_of_a_file_that_is_gone_is_not_put_back() {
     let directory = scratch_dir("hot-exit-gone");
     let backups = directory.join("backups");
     let gone = directory.join("gone.txt");
-    hot_exit::write(
-        &hot_exit::folder_for(&backups, &[]),
-        &gone,
-        "the work\n",
-        1,
-    )
-    .expect("the backup is written");
+    hot_exit::write(&hot_exit::folder_for(&backups, &[]), &gone, "the work\n", 1)
+        .expect("the backup is written");
 
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.set_hot_exit_folder(backups);
@@ -215,9 +201,12 @@ fn a_backup_of_a_file_that_is_gone_is_not_put_back() {
     let restored = app.restore_the_hot_exit();
 
     assert_eq!(restored, 0, "a file that is not there is not opened");
-    assert_eq!(app.tabs_state.tabs.len(), 1, "there is always a tab to type into");
+    assert_eq!(
+        app.tabs_state.tabs.len(),
+        1,
+        "there is always a tab to type into"
+    );
 }
-
 
 #[test]
 fn a_file_that_was_changed_while_the_work_was_in_the_backup_is_said_out_loud() {
@@ -253,7 +242,6 @@ fn a_file_that_was_changed_while_the_work_was_in_the_backup_is_said_out_loud() {
     assert_eq!(app.editor().text(), "the work that was not saved\n");
 }
 
-
 #[test]
 fn a_workspace_that_is_opened_on_the_command_line_is_the_tree_of_the_window() {
     let (_, file) = a_workspace_file("workspace-argument");
@@ -266,7 +254,6 @@ fn a_workspace_that_is_opened_on_the_command_line_is_the_tree_of_the_window() {
     );
     assert_eq!(app.sidebar_title(), "project");
 }
-
 
 #[test]
 fn the_shape_of_the_window_is_remembered() {
@@ -291,19 +278,18 @@ fn the_shape_of_the_window_is_remembered() {
     assert_eq!(session.columns.len(), 3, "the three columns are remembered");
     let shape = session.shape.as_ref().expect("the shape is remembered");
     assert_eq!(shape.leaves(), 3);
-    assert!(shape.has_stacked(), "the shape says the window is divided downwards");
+    assert!(
+        shape.has_stacked(),
+        "the shape says the window is divided downwards"
+    );
 
     // A window that is put back has the same shape.
     let mut other = NativeApplication::new(None).expect("the application starts");
     let notes = other.resume(&session);
     assert!(notes.is_empty(), "got {notes:?}");
     assert_eq!(other.groups.len(), 3, "the window is split again");
-    assert!(
-        other.groups.has_stacked(),
-        "the shape came back with it"
-    );
+    assert!(other.groups.has_stacked(), "the shape came back with it");
 }
-
 
 #[test]
 fn the_session_of_the_window_says_what_is_open() {
@@ -324,7 +310,6 @@ fn the_session_of_the_window_says_what_is_open() {
     assert_eq!(session.columns[0].front, 1, "the second file is in front");
     assert_eq!(session.active, 0);
 }
-
 
 #[test]
 fn a_file_of_the_session_that_is_gone_is_left_out_and_named() {
@@ -351,9 +336,12 @@ fn a_file_of_the_session_that_is_gone_is_left_out_and_named() {
     let notes = app.resume(&session);
     assert_eq!(notes.len(), 1, "got {notes:?}");
     assert!(notes[0].contains("gone.txt"), "got {notes:?}");
-    assert_eq!(app.tabs_state.tabs.len(), 1, "the file that is there is open");
+    assert_eq!(
+        app.tabs_state.tabs.len(),
+        1,
+        "the file that is there is open"
+    );
 }
-
 
 #[test]
 fn opening_a_file_writes_the_session_when_there_is_a_place_for_it() {
@@ -375,7 +363,6 @@ fn opening_a_file_writes_the_session_when_there_is_a_place_for_it() {
     );
 }
 
-
 #[test]
 fn saving_an_unchanged_session_does_not_rewrite_its_files() {
     let directory = scratch_dir("session-write-cache");
@@ -386,12 +373,19 @@ fn saving_an_unchanged_session_does_not_rewrite_its_files() {
     app.save_session();
 
     for file in [&path, &layout] {
-        fs::OpenOptions::new().write(true).open(file).unwrap()
-            .set_modified(std::time::UNIX_EPOCH).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
     }
     app.save_session();
     for file in [&path, &layout] {
-        assert_eq!(fs::metadata(file).unwrap().modified().unwrap(), std::time::UNIX_EPOCH);
+        assert_eq!(
+            fs::metadata(file).unwrap().modified().unwrap(),
+            std::time::UNIX_EPOCH
+        );
     }
 
     fs::remove_file(&path).unwrap();
@@ -415,7 +409,6 @@ fn a_window_with_no_place_for_a_session_writes_nothing() {
     );
 }
 
-
 #[test]
 fn a_session_that_cannot_be_written_is_said_out_loud() {
     let directory = scratch_dir("session-unwritable");
@@ -431,7 +424,6 @@ fn a_session_that_cannot_be_written_is_said_out_loud() {
     let said = app.status.clone().unwrap_or_default();
     assert!(said.contains("没有记住"), "got {said}");
 }
-
 
 #[test]
 fn the_files_of_a_window_that_is_put_back_are_not_remembered() {
@@ -461,7 +453,6 @@ fn the_files_of_a_window_that_is_put_back_are_not_remembered() {
         app.session_state.recent.files
     );
 }
-
 
 #[test]
 fn a_mistake_is_said_in_the_corner_of_the_window() {

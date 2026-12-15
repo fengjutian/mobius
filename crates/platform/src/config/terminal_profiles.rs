@@ -131,7 +131,11 @@ impl TerminalProfiles {
     /// says a name that is not there, the first profile is used instead.
     /// A terminal that starts is worth more than a terminal that does not.
     pub fn the_default_one(&self) -> Option<&TerminalProfile> {
-        match self.default.as_ref().and_then(|name| self.the_one_named(name)) {
+        match self
+            .default
+            .as_ref()
+            .and_then(|name| self.the_one_named(name))
+        {
             Some(profile) => Some(profile),
             None => self.profiles.first(),
         }
@@ -142,11 +146,14 @@ impl TerminalProfiles {
     /// The check is made after every profile is known: the default may
     /// name a shell that the editor found itself.
     pub fn check_the_default(&mut self) {
-        let Some(name) = self.default.clone() else { return; };
+        let Some(name) = self.default.clone() else {
+            return;
+        };
         if self.profiles.iter().any(|profile| profile.name == name) {
             return;
         }
-        self.errors.push(format!("默认的终端 profile「{name}」不在设置里"));
+        self.errors
+            .push(format!("默认的终端 profile「{name}」不在设置里"));
         self.default = None;
     }
 }
@@ -178,7 +185,9 @@ pub fn parse(
                 }
             }
         }
-        Some(_) => result.errors.push("终端 profile 要写成 \"名字\": { \"path\": ... } 的样子".to_owned()),
+        Some(_) => result
+            .errors
+            .push("终端 profile 要写成 \"名字\": { \"path\": ... } 的样子".to_owned()),
         None => {}
     }
     // The profiles the person wrote come first: they are the ones the
@@ -196,7 +205,9 @@ pub fn parse(
 /// Reads one profile out of the settings.
 fn the_profile(name: &str, value: &Value) -> Result<TerminalProfile, String> {
     let Some(object) = value.as_object() else {
-        return Err(format!("终端 profile「{name}」要写成 {{ \"path\": ... }} 的样子"));
+        return Err(format!(
+            "终端 profile「{name}」要写成 {{ \"path\": ... }} 的样子"
+        ));
     };
     let Some(path) = object.get("path").and_then(Value::as_str) else {
         return Err(format!("终端 profile「{name}」少了 path"));
@@ -215,16 +226,24 @@ fn the_profile(name: &str, value: &Value) -> Result<TerminalProfile, String> {
                 }
             }
         }
-        Some(_) => return Err(format!("终端 profile「{name}」的 args 要写成字符串或者字符串的列表")),
+        Some(_) => {
+            return Err(format!(
+                "终端 profile「{name}」的 args 要写成字符串或者字符串的列表"
+            ));
+        }
         None => {}
     }
     if let Some(environment) = object.get("env") {
         let Some(map) = environment.as_object() else {
-            return Err(format!("终端 profile「{name}」的 env 要写成 {{ \"名字\": \"值\" }} 的样子"));
+            return Err(format!(
+                "终端 profile「{name}」的 env 要写成 {{ \"名字\": \"值\" }} 的样子"
+            ));
         };
         for (variable, value) in map {
             let Some(value) = value.as_str() else {
-                return Err(format!("终端 profile「{name}」的 env 里的 {variable} 不是字符串"));
+                return Err(format!(
+                    "终端 profile「{name}」的 env 里的 {variable} 不是字符串"
+                ));
             };
             profile.env.push((variable.clone(), value.to_owned()));
         }
@@ -261,7 +280,11 @@ pub fn the_detected_ones(
             }
         }
         Platform::Linux | Platform::Mac => {
-            let candidates = [("bash", "/bin/bash"), ("zsh", "/bin/zsh"), ("sh", "/bin/sh")];
+            let candidates = [
+                ("bash", "/bin/bash"),
+                ("zsh", "/bin/zsh"),
+                ("sh", "/bin/sh"),
+            ];
             for (name, path) in candidates {
                 if exists(path) {
                     profiles.push(detected(name, path));
@@ -297,10 +320,14 @@ mod tests {
         );
         let profiles = parse(Some(&value), Some("PowerShell"), Platform::Windows);
         assert_eq!(profiles.profiles.len(), 2);
-        let power = profiles.the_one_named("PowerShell").expect("the profile is there");
+        let power = profiles
+            .the_one_named("PowerShell")
+            .expect("the profile is there");
         assert_eq!(power.path, PathBuf::from("powershell.exe"));
         assert_eq!(power.args, vec!["-NoLogo".to_owned()]);
-        let bash = profiles.the_one_named("My Bash").expect("the profile is there");
+        let bash = profiles
+            .the_one_named("My Bash")
+            .expect("the profile is there");
         assert_eq!(bash.env, vec![("LANG".to_owned(), "C".to_owned())]);
         assert_eq!(profiles.default.as_deref(), Some("PowerShell"));
         assert!(profiles.errors.is_empty(), "{:?}", profiles.errors);
@@ -339,7 +366,10 @@ mod tests {
         assert_eq!(profiles.default, None);
         // The first profile is used instead: a terminal that starts is
         // worth more than a terminal that does not.
-        assert_eq!(profiles.the_default_one().map(|p| p.name.as_str()), Some("Good"));
+        assert_eq!(
+            profiles.the_default_one().map(|p| p.name.as_str()),
+            Some("Good")
+        );
     }
 
     #[test]
@@ -349,7 +379,10 @@ mod tests {
         profiles.profiles.push(detected("Found", "found.exe"));
         profiles.check_the_default();
         assert!(profiles.errors.is_empty(), "{:?}", profiles.errors);
-        assert_eq!(profiles.the_default_one().map(|p| p.name.as_str()), Some("Found"));
+        assert_eq!(
+            profiles.the_default_one().map(|p| p.name.as_str()),
+            Some("Found")
+        );
     }
 
     #[test]
@@ -377,10 +410,22 @@ mod tests {
 
     #[test]
     fn the_keys_are_the_ones_vs_code_uses() {
-        assert_eq!(Platform::Windows.the_profiles_key(), "terminal.integrated.profiles.windows");
-        assert_eq!(Platform::Linux.the_profiles_key(), "terminal.integrated.profiles.linux");
+        assert_eq!(
+            Platform::Windows.the_profiles_key(),
+            "terminal.integrated.profiles.windows"
+        );
+        assert_eq!(
+            Platform::Linux.the_profiles_key(),
+            "terminal.integrated.profiles.linux"
+        );
         // The name of macOS in the keys is `osx`.
-        assert_eq!(Platform::Mac.the_profiles_key(), "terminal.integrated.profiles.osx");
-        assert_eq!(Platform::Mac.the_default_key(), "terminal.integrated.defaultProfile.osx");
+        assert_eq!(
+            Platform::Mac.the_profiles_key(),
+            "terminal.integrated.profiles.osx"
+        );
+        assert_eq!(
+            Platform::Mac.the_default_key(),
+            "terminal.integrated.defaultProfile.osx"
+        );
     }
 }

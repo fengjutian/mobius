@@ -233,10 +233,11 @@ pub(crate) mod ai_ask {
         if kind.is_empty() || kind.len() > 20 {
             return None;
         }
-        if !kind
-            .chars()
-            .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || matches!(letter, '-' | '_' | '(' | ')' | '/' | '!' | '.'))
-        {
+        if !kind.chars().all(|letter| {
+            letter.is_ascii_lowercase()
+                || letter.is_ascii_digit()
+                || matches!(letter, '-' | '_' | '(' | ')' | '/' | '!' | '.')
+        }) {
             return None;
         }
         if !kind.chars().any(|letter| letter.is_ascii_alphabetic()) {
@@ -275,18 +276,15 @@ pub(crate) mod ai_ask {
     /// The text of a line without the quotes that hold it.
     fn strip_the_quotes(line: &str) -> String {
         let trimmed = line.trim();
-        for (open, close) in [
-            ('"', '"'),
-            ('\'', '\''),
-            ('`', '`'),
-            ('“', '”'),
-            ('‘', '’'),
-        ] {
+        for (open, close) in [('"', '"'), ('\'', '\''), ('`', '`'), ('“', '”'), ('‘', '’')]
+        {
             if trimmed.len() > open.len_utf8()
                 && trimmed.starts_with(open)
                 && trimmed.ends_with(close)
             {
-                return trimmed[open.len_utf8()..trimmed.len() - close.len_utf8()].trim().to_owned();
+                return trimmed[open.len_utf8()..trimmed.len() - close.len_utf8()]
+                    .trim()
+                    .to_owned();
             }
         }
         trimmed.to_owned()
@@ -316,7 +314,11 @@ pub(crate) mod ai_ask {
         #[test]
         fn the_question_about_the_changes_carries_the_diff() {
             let question = about_the_changes("--- a/x\n+++ b/x\n");
-            assert!(question.question.contains("审查"), "got {}", question.question);
+            assert!(
+                question.question.contains("审查"),
+                "got {}",
+                question.question
+            );
             assert!(question.material[0].text.contains("+++ b/x"));
         }
 
@@ -630,8 +632,8 @@ pub(crate) mod ai_endpoints {
             let text = serde_json::to_string(&serde_json::Value::Object(map))
                 .expect("the settings are written");
             let count = COUNT.fetch_add(1, Ordering::Relaxed);
-            let path = crate::testing::scratch_dir(&format!("ai-endpoints-{count}"))
-                .join("settings.json");
+            let path =
+                crate::testing::scratch_dir(&format!("ai-endpoints-{count}")).join("settings.json");
             std::fs::write(&path, text).expect("the file of the settings is written");
             let settings = UserSettings::read(Some(path.clone()));
             std::fs::remove_file(&path).ok();

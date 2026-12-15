@@ -531,7 +531,8 @@ mod tests {
                 &[],
                 &BudgetPolicy::default(),
                 &mut Cache::new(),
-                &|text| text.to_owned(),            )
+                &|text| text.to_owned(),
+            )
         };
         editor.set_carets(&[mobius_text::TextOffset(4_100)]);
         let file = a_file("src/app.rs", &editor);

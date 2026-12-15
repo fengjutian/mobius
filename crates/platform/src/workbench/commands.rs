@@ -402,7 +402,11 @@ impl CommandRegistry {
     /// one name are two commands, and only one of them can be the one that
     /// the code asks for.
     pub fn register(&mut self, command: Command) -> Result<(), String> {
-        if self.commands.iter().any(|existing| existing.id == command.id) {
+        if self
+            .commands
+            .iter()
+            .any(|existing| existing.id == command.id)
+        {
             return Err(format!("命令 {} 已经有一个了", command.id));
         }
         let place = self
@@ -611,10 +615,34 @@ pub fn default_registry() -> CommandRegistry {
 /// The commands of the workbench and of the view.
 fn the_commands_of_the_workbench() -> Vec<Command> {
     vec![
-        command("workbench.commandPalette", "命令面板", "视图", "ctrl+shift+p", When::Always),
-        command("workbench.quickOpen", "快速打开文件", "文件", "ctrl+p", When::Always),
-        command("workbench.newWindow", "新建窗口", "视图", "ctrl+shift+n", When::Always),
-        command("workbench.developerPanel", "开发者面板", "视图", "ctrl+shift+d", When::Always),
+        command(
+            "workbench.commandPalette",
+            "命令面板",
+            "视图",
+            "ctrl+shift+p",
+            When::Always,
+        ),
+        command(
+            "workbench.quickOpen",
+            "快速打开文件",
+            "文件",
+            "ctrl+p",
+            When::Always,
+        ),
+        command(
+            "workbench.newWindow",
+            "新建窗口",
+            "视图",
+            "ctrl+shift+n",
+            When::Always,
+        ),
+        command(
+            "workbench.developerPanel",
+            "开发者面板",
+            "视图",
+            "ctrl+shift+d",
+            When::Always,
+        ),
         // The accessible view has no key of its own, the way VS Code gives it
         // none: it is reached from the command panel.
         plain_command(
@@ -623,8 +651,20 @@ fn the_commands_of_the_workbench() -> Vec<Command> {
             "视图",
             When::Always,
         ),
-        command("view.activityBar", "活动栏", "视图", "ctrl+shift+e", When::Always),
-        command("view.toggleSidebar", "收起或展开侧边栏", "视图", "ctrl+b", When::Always),
+        command(
+            "view.activityBar",
+            "活动栏",
+            "视图",
+            "ctrl+shift+e",
+            When::Always,
+        ),
+        command(
+            "view.toggleSidebar",
+            "收起或展开侧边栏",
+            "视图",
+            "ctrl+b",
+            When::Always,
+        ),
         command("view.zoomIn", "放大", "视图", "ctrl+=", When::Always),
         command("view.zoomOut", "缩小", "视图", "ctrl+-", When::Always),
         // The zoom is reset by the number pad in VS Code (Ctrl+Numpad0), and
@@ -634,19 +674,67 @@ fn the_commands_of_the_workbench() -> Vec<Command> {
         plain_command("view.zoomReset", "重置缩放", "视图", When::Always),
         // The keyboard goes into the side bar: the tree of the files takes the
         // arrows from then on, the way it does in VS Code.
-        command("view.focusSidebar", "把键盘交给侧栏", "视图", "ctrl+0", When::Always),
+        command(
+            "view.focusSidebar",
+            "把键盘交给侧栏",
+            "视图",
+            "ctrl+0",
+            When::Always,
+        ),
         // The keyboard goes to the first column of the window. VS Code gives
         // this key to the same thing (`workbench.action.focusFirstEditorGroup`).
-        command("view.focusFirstGroup", "把键盘交给第一栏", "视图", "ctrl+1", When::Always),
-        command("view.splitRight", "向右分屏", "视图", "ctrl+\\", When::Always),
-        command("view.splitDown", "向下分屏", "视图", "ctrl+shift+\\", When::Always),
+        command(
+            "view.focusFirstGroup",
+            "把键盘交给第一栏",
+            "视图",
+            "ctrl+1",
+            When::Always,
+        ),
+        command(
+            "view.splitRight",
+            "向右分屏",
+            "视图",
+            "ctrl+\\",
+            When::Always,
+        ),
+        command(
+            "view.splitDown",
+            "向下分屏",
+            "视图",
+            "ctrl+shift+\\",
+            When::Always,
+        ),
         // The two commands that move a tab into the column next to it. The
         // keys are the ones of the arrow, with the control key: the keys of
         // the arrows alone are the ones of the navigation.
-        command("workbench.moveTabLeft", "把标签页移到左边的栏", "视图", "ctrl+alt+arrowleft", When::Always),
-        command("workbench.moveTabRight", "把标签页移到右边的栏", "视图", "ctrl+alt+arrowright", When::Always),
-        command("workbench.settings", "打开设置", "文件", "ctrl+,", When::Always),
-        command("workbench.keybindings", "键盘快捷方式", "文件", "ctrl+k", When::Always),
+        command(
+            "workbench.moveTabLeft",
+            "把标签页移到左边的栏",
+            "视图",
+            "ctrl+alt+arrowleft",
+            When::Always,
+        ),
+        command(
+            "workbench.moveTabRight",
+            "把标签页移到右边的栏",
+            "视图",
+            "ctrl+alt+arrowright",
+            When::Always,
+        ),
+        command(
+            "workbench.settings",
+            "打开设置",
+            "文件",
+            "ctrl+,",
+            When::Always,
+        ),
+        command(
+            "workbench.keybindings",
+            "键盘快捷方式",
+            "文件",
+            "ctrl+k",
+            When::Always,
+        ),
     ]
 }
 
@@ -658,7 +746,12 @@ fn the_commands_of_the_settings() -> Vec<Command> {
         // They have no key: VS Code opens them from the panel of the commands,
         // and a key of their own would be a key two editors do not agree
         // about.
-        plain_command("workbench.openSettingsJson", "打开设置(JSON)", "文件", When::Always),
+        plain_command(
+            "workbench.openSettingsJson",
+            "打开设置(JSON)",
+            "文件",
+            When::Always,
+        ),
         // The box that filters the files of the tree is opened from the
         // panel of the commands: VS Code gives it no key either, and the
         // person who wants it wants to type a name right away.
@@ -689,48 +782,172 @@ fn the_commands_of_the_files() -> Vec<Command> {
         // workspace is taken away from it for that: VS Code gives that one
         // to "save as" as well, and a chord is not something this editor
         // can read yet.
-        command("workbench.saveAs", "另存为…", "文件", "ctrl+shift+s", When::Always),
-        command("workbench.closeTab", "关闭标签页", "文件", "ctrl+w", When::Always),
+        command(
+            "workbench.saveAs",
+            "另存为…",
+            "文件",
+            "ctrl+shift+s",
+            When::Always,
+        ),
+        command(
+            "workbench.closeTab",
+            "关闭标签页",
+            "文件",
+            "ctrl+w",
+            When::Always,
+        ),
         // A new, nameless text document. VS Code gives it Ctrl+N, and the
         // document it opens has no file behind it yet: it is written to a
         // file when it is saved.
-        command("workbench.newFile", "新建文件", "文件", "ctrl+n", When::Always),
+        command(
+            "workbench.newFile",
+            "新建文件",
+            "文件",
+            "ctrl+n",
+            When::Always,
+        ),
         // The two keys that walk from one tab to the next. They are the keys
         // VS Code gives them: the hand that wants the next file presses them
         // without looking.
-        command("workbench.nextTab", "下一个标签页", "文件", "ctrl+pagedown", When::Always),
-        command("workbench.previousTab", "上一个标签页", "文件", "ctrl+pageup", When::Always),
+        command(
+            "workbench.nextTab",
+            "下一个标签页",
+            "文件",
+            "ctrl+pagedown",
+            When::Always,
+        ),
+        command(
+            "workbench.previousTab",
+            "上一个标签页",
+            "文件",
+            "ctrl+pageup",
+            When::Always,
+        ),
         // The two keys that go back to the file that was in front before this
         // one. VS Code asks for the previous one with Ctrl+Tab and for the
         // one that was used longest ago with Ctrl+Shift+Tab.
-        command("workbench.switchToRecentEditor", "切到上一个用过的文件", "文件", "ctrl+tab", When::Always),
-        command("workbench.switchToLeastRecentEditor", "切到最久没用过的文件", "文件", "ctrl+shift+tab", When::Always),
-        command("workspace.save", "保存工作区", "文件", "ctrl+alt+shift+z", When::Always),
-        command("workspace.openFolder", "打开文件夹", "文件", "alt+o", When::Always),
-        command("workbench.reopenClosedTab", "恢复关闭的标签页", "文件", "ctrl+shift+t", When::Always),
-        command("workbench.saveAll", "保存全部", "文件", "alt+shift+s", When::Always),
-        command("workbench.closeSaved", "关闭已保存的标签页", "文件", "alt+shift+w", When::Always),
-        command("workbench.closeAll", "关闭所有标签页", "文件", "ctrl+alt+shift+w", When::Always),
+        command(
+            "workbench.switchToRecentEditor",
+            "切到上一个用过的文件",
+            "文件",
+            "ctrl+tab",
+            When::Always,
+        ),
+        command(
+            "workbench.switchToLeastRecentEditor",
+            "切到最久没用过的文件",
+            "文件",
+            "ctrl+shift+tab",
+            When::Always,
+        ),
+        command(
+            "workspace.save",
+            "保存工作区",
+            "文件",
+            "ctrl+alt+shift+z",
+            When::Always,
+        ),
+        command(
+            "workspace.openFolder",
+            "打开文件夹",
+            "文件",
+            "alt+o",
+            When::Always,
+        ),
+        command(
+            "workbench.reopenClosedTab",
+            "恢复关闭的标签页",
+            "文件",
+            "ctrl+shift+t",
+            When::Always,
+        ),
+        command(
+            "workbench.saveAll",
+            "保存全部",
+            "文件",
+            "alt+shift+s",
+            When::Always,
+        ),
+        command(
+            "workbench.closeSaved",
+            "关闭已保存的标签页",
+            "文件",
+            "alt+shift+w",
+            When::Always,
+        ),
+        command(
+            "workbench.closeAll",
+            "关闭所有标签页",
+            "文件",
+            "ctrl+alt+shift+w",
+            When::Always,
+        ),
         // The folder goes into the workspace with Ctrl+Alt+Shift+A: the key that
         // VS Code gives to the block comment is Ctrl+Shift+A, and VS Code's
         // key comes first.
-        command("workspace.addFolder", "把文件夹加进工作区", "文件", "ctrl+alt+shift+a", When::HasWorkspace),
+        command(
+            "workspace.addFolder",
+            "把文件夹加进工作区",
+            "文件",
+            "ctrl+alt+shift+a",
+            When::HasWorkspace,
+        ),
         // Removing a folder from the workspace has no key of its own any
         // more: VS Code gives Ctrl+Shift+R to the refactoring of the code,
         // and the hand that reaches for it wants the refactoring. Taking a
         // folder out of the workspace is a rare thing to do, and it is one
         // keystroke away in the panel of the commands.
-        plain_command("workspace.removeFolder", "把文件夹拿出工作区", "文件", When::HasWorkspace),
-        command("explorer.refresh", "刷新资源管理器", "文件", "ctrl+alt+shift+e", When::Always),
-        command("explorer.collapseAll", "折叠资源管理器中的文件夹", "文件", "ctrl+alt+shift+c", When::Always),
-        command("explorer.newFile", "资源管理器：新建文件", "文件", "ctrl+alt+shift+n", When::Always),
-        command("explorer.newFolder", "资源管理器：新建文件夹", "文件", "ctrl+alt+shift+f", When::Always),
+        plain_command(
+            "workspace.removeFolder",
+            "把文件夹拿出工作区",
+            "文件",
+            When::HasWorkspace,
+        ),
+        command(
+            "explorer.refresh",
+            "刷新资源管理器",
+            "文件",
+            "ctrl+alt+shift+e",
+            When::Always,
+        ),
+        command(
+            "explorer.collapseAll",
+            "折叠资源管理器中的文件夹",
+            "文件",
+            "ctrl+alt+shift+c",
+            When::Always,
+        ),
+        command(
+            "explorer.newFile",
+            "资源管理器：新建文件",
+            "文件",
+            "ctrl+alt+shift+n",
+            When::Always,
+        ),
+        command(
+            "explorer.newFolder",
+            "资源管理器：新建文件夹",
+            "文件",
+            "ctrl+alt+shift+f",
+            When::Always,
+        ),
         // The list of the files that were opened lately. VS Code opens it
         // with Ctrl+R (`workbench.action.openRecent`).
-        command("file.openRecent", "打开最近…", "文件", "ctrl+r", When::Always),
+        command(
+            "file.openRecent",
+            "打开最近…",
+            "文件",
+            "ctrl+r",
+            When::Always,
+        ),
         // The encodings a file can be read with: VS Code reaches that list
         // from the menu too, and gives it no key.
-        plain_command("file.reopenWithEncoding", "以其他编码重新打开…", "文件", When::HasFile),
+        plain_command(
+            "file.reopenWithEncoding",
+            "以其他编码重新打开…",
+            "文件",
+            When::HasFile,
+        ),
     ]
 }
 
@@ -740,17 +957,65 @@ fn the_commands_of_the_explorer() -> Vec<Command> {
         // The keys of the Explorer are the keys of the text while the text has
         // them, and the keys of the tree while the tree does: F2 renames the
         // name at the caret, and the file that is picked in the tree.
-        command("explorer.rename", "资源管理器：重命名", "文件", "f2", When::ExplorerFocus),
-        command("explorer.delete", "资源管理器：删除", "文件", "delete", When::ExplorerFocus),
-        command("explorer.copy", "资源管理器：复制", "文件", "ctrl+c", When::ExplorerFocus),
-        command("explorer.cut", "资源管理器：剪切", "文件", "ctrl+x", When::ExplorerFocus),
-        command("explorer.paste", "资源管理器：粘贴", "文件", "ctrl+v", When::ExplorerFocus),
-        command("explorer.undoDelete", "资源管理器：撤销删除", "文件", "ctrl+z", When::ExplorerFocus),
+        command(
+            "explorer.rename",
+            "资源管理器：重命名",
+            "文件",
+            "f2",
+            When::ExplorerFocus,
+        ),
+        command(
+            "explorer.delete",
+            "资源管理器：删除",
+            "文件",
+            "delete",
+            When::ExplorerFocus,
+        ),
+        command(
+            "explorer.copy",
+            "资源管理器：复制",
+            "文件",
+            "ctrl+c",
+            When::ExplorerFocus,
+        ),
+        command(
+            "explorer.cut",
+            "资源管理器：剪切",
+            "文件",
+            "ctrl+x",
+            When::ExplorerFocus,
+        ),
+        command(
+            "explorer.paste",
+            "资源管理器：粘贴",
+            "文件",
+            "ctrl+v",
+            When::ExplorerFocus,
+        ),
+        command(
+            "explorer.undoDelete",
+            "资源管理器：撤销删除",
+            "文件",
+            "ctrl+z",
+            When::ExplorerFocus,
+        ),
         // Ctrl+A says "everything" in VS Code, and in the tree of the files
         // that is every file of it. While the text has the keyboard, the
         // same key says the whole text (the command `editor.selectAll`).
-        command("explorer.selectAll", "资源管理器：全选", "文件", "ctrl+a", When::ExplorerFocus),
-        command("explorer.copyPath", "资源管理器：复制路径", "文件", "ctrl+alt+shift+p", When::Always),
+        command(
+            "explorer.selectAll",
+            "资源管理器：全选",
+            "文件",
+            "ctrl+a",
+            When::ExplorerFocus,
+        ),
+        command(
+            "explorer.copyPath",
+            "资源管理器：复制路径",
+            "文件",
+            "ctrl+alt+shift+p",
+            When::Always,
+        ),
         command(
             "explorer.copyRelativePath",
             "资源管理器：复制相对路径",
@@ -772,8 +1037,20 @@ fn the_commands_of_the_explorer() -> Vec<Command> {
             "ctrl+alt+shift+t",
             When::ExplorerFocus,
         ),
-        command("explorer.reveal", "资源管理器：定位当前文件", "文件", "alt+shift+e", When::HasFile),
-        command("editor.format", "格式化文档", "编辑", "alt+shift+f", When::HasFile),
+        command(
+            "explorer.reveal",
+            "资源管理器：定位当前文件",
+            "文件",
+            "alt+shift+e",
+            When::HasFile,
+        ),
+        command(
+            "editor.format",
+            "格式化文档",
+            "编辑",
+            "alt+shift+f",
+            When::HasFile,
+        ),
     ]
 }
 
@@ -802,51 +1079,207 @@ fn the_commands_of_the_text() -> Vec<Command> {
             "ctrl+u",
             When::Always,
         ),
-        command("editor.documentPreview", "切换源码与预览", "视图", "ctrl+shift+v", When::HasFile),
-        command("window.exportPicture", "把窗口存成图片", "文件", "ctrl+alt+shift+s", When::Always),
-        command("editor.rename", "重命名", "编辑", "f2", When::HasNameAtCaret),
-        command("editor.codeAction", "代码操作", "编辑", "alt+enter", When::HasFile),
-        command("editor.gotoDefinition", "转到定义", "导航", "f12", When::HasFile),
-        command("editor.gotoTypeDefinition", "转到类型定义", "导航", "ctrl+f12", When::HasFile),
-        command("editor.gotoImplementation", "转到实现", "导航", "ctrl+shift+f12", When::HasFile),
-        command("editor.findReferences", "查找所有引用", "导航", "shift+f12", When::HasFile),
+        command(
+            "editor.documentPreview",
+            "切换源码与预览",
+            "视图",
+            "ctrl+shift+v",
+            When::HasFile,
+        ),
+        command(
+            "window.exportPicture",
+            "把窗口存成图片",
+            "文件",
+            "ctrl+alt+shift+s",
+            When::Always,
+        ),
+        command(
+            "editor.rename",
+            "重命名",
+            "编辑",
+            "f2",
+            When::HasNameAtCaret,
+        ),
+        command(
+            "editor.codeAction",
+            "代码操作",
+            "编辑",
+            "alt+enter",
+            When::HasFile,
+        ),
+        command(
+            "editor.gotoDefinition",
+            "转到定义",
+            "导航",
+            "f12",
+            When::HasFile,
+        ),
+        command(
+            "editor.gotoTypeDefinition",
+            "转到类型定义",
+            "导航",
+            "ctrl+f12",
+            When::HasFile,
+        ),
+        command(
+            "editor.gotoImplementation",
+            "转到实现",
+            "导航",
+            "ctrl+shift+f12",
+            When::HasFile,
+        ),
+        command(
+            "editor.findReferences",
+            "查找所有引用",
+            "导航",
+            "shift+f12",
+            When::HasFile,
+        ),
         // The two keys that walk from one problem to the next. F8 is the
         // key VS Code gives to this, and the single stepping of the
         // debugger is F10 there: the two of them cannot both have F8, and
         // the hand that presses F8 while the code does not run wants to
         // see the next problem.
-        command("editor.nextProblem", "跳到下一个问题", "导航", "f8", When::HasFile),
-        command("editor.previousProblem", "跳到上一个问题", "导航", "shift+f8", When::HasFile),
+        command(
+            "editor.nextProblem",
+            "跳到下一个问题",
+            "导航",
+            "f8",
+            When::HasFile,
+        ),
+        command(
+            "editor.previousProblem",
+            "跳到上一个问题",
+            "导航",
+            "shift+f8",
+            When::HasFile,
+        ),
         // The symbols of the file in front. VS Code opens that list with
         // Ctrl+Shift+O (`editor.action.quickOutline`).
-        command("editor.showOutline", "显示文档大纲", "导航", "ctrl+shift+o", When::HasFile),
-        command("editor.showHover", "显示悬浮提示", "导航", "ctrl+alt+h", When::HasFile),
-        command("editor.signatureHelp", "显示签名提示", "导航", "ctrl+shift+space", When::HasFile),
-        command("navigation.back", "返回上一个位置", "导航", "alt+arrowleft", When::Always),
-        command("navigation.forward", "前进到下一个位置", "导航", "alt+arrowright", When::Always),
-        command("editor.find", "在文件中查找", "编辑", "ctrl+f", When::Always),
-        command("editor.columnSelectDown", "列选择向下", "编辑", "ctrl+shift+alt+arrowdown", When::Always),
-        command("editor.columnSelectUp", "列选择向上", "编辑", "ctrl+shift+alt+arrowup", When::Always),
-        command("editor.columnSelectRight", "列选择向右", "编辑", "ctrl+shift+alt+arrowright", When::Always),
-        command("editor.columnSelectLeft", "列选择向左", "编辑", "ctrl+shift+alt+arrowleft", When::Always),
-        command("editor.addWordCursor", "在下一个同样的词上加光标", "编辑", "ctrl+d", When::Always),
+        command(
+            "editor.showOutline",
+            "显示文档大纲",
+            "导航",
+            "ctrl+shift+o",
+            When::HasFile,
+        ),
+        command(
+            "editor.showHover",
+            "显示悬浮提示",
+            "导航",
+            "ctrl+alt+h",
+            When::HasFile,
+        ),
+        command(
+            "editor.signatureHelp",
+            "显示签名提示",
+            "导航",
+            "ctrl+shift+space",
+            When::HasFile,
+        ),
+        command(
+            "navigation.back",
+            "返回上一个位置",
+            "导航",
+            "alt+arrowleft",
+            When::Always,
+        ),
+        command(
+            "navigation.forward",
+            "前进到下一个位置",
+            "导航",
+            "alt+arrowright",
+            When::Always,
+        ),
+        command(
+            "editor.find",
+            "在文件中查找",
+            "编辑",
+            "ctrl+f",
+            When::Always,
+        ),
+        command(
+            "editor.columnSelectDown",
+            "列选择向下",
+            "编辑",
+            "ctrl+shift+alt+arrowdown",
+            When::Always,
+        ),
+        command(
+            "editor.columnSelectUp",
+            "列选择向上",
+            "编辑",
+            "ctrl+shift+alt+arrowup",
+            When::Always,
+        ),
+        command(
+            "editor.columnSelectRight",
+            "列选择向右",
+            "编辑",
+            "ctrl+shift+alt+arrowright",
+            When::Always,
+        ),
+        command(
+            "editor.columnSelectLeft",
+            "列选择向左",
+            "编辑",
+            "ctrl+shift+alt+arrowleft",
+            When::Always,
+        ),
+        command(
+            "editor.addWordCursor",
+            "在下一个同样的词上加光标",
+            "编辑",
+            "ctrl+d",
+            When::Always,
+        ),
         // The key that changes every place the word appears at once. VS
         // Code gives this key to the same thing: the word under the caret
         // is picked everywhere it is, and the change that is typed then
         // reaches all of those places at once.
-        command("editor.changeAll", "把当前词的所有出现处都改掉", "编辑", "ctrl+f2", When::Always),
+        command(
+            "editor.changeAll",
+            "把当前词的所有出现处都改掉",
+            "编辑",
+            "ctrl+f2",
+            When::Always,
+        ),
         // The two keys that take a word away. The hand that has written a
         // word and found a mistake in it wants the word gone without the
         // arrow keys in between: the control key with the backspace takes
         // the word on the left of the caret, the control key with the
         // delete takes the one on the right.
-        command("editor.deleteWordLeft", "删掉左边的词", "编辑", "ctrl+backspace", When::Always),
-        command("editor.deleteWordRight", "删掉右边的词", "编辑", "ctrl+delete", When::Always),
+        command(
+            "editor.deleteWordLeft",
+            "删掉左边的词",
+            "编辑",
+            "ctrl+backspace",
+            When::Always,
+        ),
+        command(
+            "editor.deleteWordRight",
+            "删掉右边的词",
+            "编辑",
+            "ctrl+delete",
+            When::Always,
+        ),
         // The two keys that open a line. They are the keys VS Code gives
         // them, and they are the ones the hands reach for when a line is
         // wanted in the middle of a block.
-        command("editor.insertLineBelow", "在下面插入一行", "编辑", "ctrl+enter", When::Always),
-        command("editor.insertLineAbove", "在上面插入一行", "编辑", "ctrl+shift+enter", When::Always),
+        command(
+            "editor.insertLineBelow",
+            "在下面插入一行",
+            "编辑",
+            "ctrl+enter",
+            When::Always,
+        ),
+        command(
+            "editor.insertLineAbove",
+            "在上面插入一行",
+            "编辑",
+            "ctrl+shift+enter",
+            When::Always,
+        ),
         // The ends of the lines get a caret each, so that a change can be
         // made at all of them at once. The key is the one VS Code gives to
         // the same thing (`editor.action.insertCursorAtEndOfEachLineSelected`):
@@ -866,17 +1299,41 @@ fn the_commands_of_the_text() -> Vec<Command> {
         // of the document while the document has the keyboard; while the
         // tree of the Explorer has it, the same key says "every file of the
         // tree", the way VS Code says it.
-        command("editor.selectAll", "全选", "编辑", "ctrl+a", When::EditorTextFocus),
+        command(
+            "editor.selectAll",
+            "全选",
+            "编辑",
+            "ctrl+a",
+            When::EditorTextFocus,
+        ),
         // The whole line, with its line break. VS Code gives this key to
         // the same thing (`expandLineSelection`).
-        command("editor.selectLine", "选中整行", "编辑", "ctrl+l", When::EditorTextFocus),
+        command(
+            "editor.selectLine",
+            "选中整行",
+            "编辑",
+            "ctrl+l",
+            When::EditorTextFocus,
+        ),
         // The two keys of the code actions. VS Code keeps them apart: the
         // quick fix is the small thing that puts the line under the caret
         // right, and the refactoring is the bigger thing that changes the
         // code around it. One key for both of them means a list in which
         // the thing wanted has to be looked for.
-        command("editor.quickFix", "快速修复…", "编辑", "ctrl+.", When::HasFile),
-        command("editor.refactor", "重构…", "编辑", "ctrl+shift+r", When::HasFile),
+        command(
+            "editor.quickFix",
+            "快速修复…",
+            "编辑",
+            "ctrl+.",
+            When::HasFile,
+        ),
+        command(
+            "editor.refactor",
+            "重构…",
+            "编辑",
+            "ctrl+shift+r",
+            When::HasFile,
+        ),
         plain_command("editor.openWith", "打开方式…", "编辑", When::Always),
     ]
 }
@@ -894,38 +1351,128 @@ fn the_commands_of_the_editing() -> Vec<Command> {
         // turns the comments of the lines on and off.
         command("editor.indent", "增加缩进", "编辑", "ctrl+]", When::Always),
         command("editor.outdent", "减少缩进", "编辑", "ctrl+[", When::Always),
-        command("editor.toggleComment", "切换行注释", "编辑", "ctrl+/", When::HasFile),
+        command(
+            "editor.toggleComment",
+            "切换行注释",
+            "编辑",
+            "ctrl+/",
+            When::HasFile,
+        ),
         // The block comment is the other one of the two: VS Code gives it
         // Ctrl+Shift+A on Windows and Linux, and Shift+Alt+A on the Mac.
-        command("editor.toggleBlockComment", "切换块注释", "编辑", "ctrl+shift+a", When::HasFile),
+        command(
+            "editor.toggleBlockComment",
+            "切换块注释",
+            "编辑",
+            "ctrl+shift+a",
+            When::HasFile,
+        ),
         // The keys of the lines. Alt+the arrow moves the line, which is what
         // the hand of everybody expects; the control key with it adds a caret
         // above or below.
-        command("editor.moveLineUp", "把行往上移", "编辑", "alt+arrowup", When::Always),
-        command("editor.moveLineDown", "把行往下移", "编辑", "alt+arrowdown", When::Always),
-        command("editor.copyLineUp", "把行往上复制", "编辑", "shift+alt+arrowup", When::Always),
-        command("editor.copyLineDown", "把行往下复制", "编辑", "shift+alt+arrowdown", When::Always),
-        command("editor.joinLines", "把行合并成一行", "编辑", "ctrl+shift+j", When::Always),
+        command(
+            "editor.moveLineUp",
+            "把行往上移",
+            "编辑",
+            "alt+arrowup",
+            When::Always,
+        ),
+        command(
+            "editor.moveLineDown",
+            "把行往下移",
+            "编辑",
+            "alt+arrowdown",
+            When::Always,
+        ),
+        command(
+            "editor.copyLineUp",
+            "把行往上复制",
+            "编辑",
+            "shift+alt+arrowup",
+            When::Always,
+        ),
+        command(
+            "editor.copyLineDown",
+            "把行往下复制",
+            "编辑",
+            "shift+alt+arrowdown",
+            When::Always,
+        ),
+        command(
+            "editor.joinLines",
+            "把行合并成一行",
+            "编辑",
+            "ctrl+shift+j",
+            When::Always,
+        ),
         // The sorting of the lines has no key of its own any more: VS Code
         // gives Ctrl+Shift+L to the command that puts a caret at the end of
         // every line, and the two of them cannot both have the key. The
         // sorting is still one keystroke away, in the panel of the commands.
         plain_command("editor.sortLines", "把行排序", "编辑", When::Always),
-        command("editor.deleteLines", "把行删掉", "编辑", "ctrl+shift+k", When::Always),
-        command("editor.insertCursorAbove", "在上面加一个光标", "编辑", "ctrl+alt+arrowup", When::Always),
-        command("editor.insertCursorBelow", "在下面加一个光标", "编辑", "ctrl+alt+arrowdown", When::Always),
+        command(
+            "editor.deleteLines",
+            "把行删掉",
+            "编辑",
+            "ctrl+shift+k",
+            When::Always,
+        ),
+        command(
+            "editor.insertCursorAbove",
+            "在上面加一个光标",
+            "编辑",
+            "ctrl+alt+arrowup",
+            When::Always,
+        ),
+        command(
+            "editor.insertCursorBelow",
+            "在下面加一个光标",
+            "编辑",
+            "ctrl+alt+arrowdown",
+            When::Always,
+        ),
         // The selection that grows and shrinks. The keys are the ones VS Code
         // gives them: the shift key with the alt key and the arrow.
-        command("editor.expandSelection", "扩展选区", "编辑", "shift+alt+arrowright", When::Always),
-        command("editor.shrinkSelection", "收缩选区", "编辑", "shift+alt+arrowleft", When::Always),
+        command(
+            "editor.expandSelection",
+            "扩展选区",
+            "编辑",
+            "shift+alt+arrowright",
+            When::Always,
+        ),
+        command(
+            "editor.shrinkSelection",
+            "收缩选区",
+            "编辑",
+            "shift+alt+arrowleft",
+            When::Always,
+        ),
         // The three commands of the folds. The first two have the keys that
         // sit next to each other on the keyboard, so that the pair is found
         // by the hand and not by the head. The third one is the key of the
         // region at the caret: it is the key VS Code gives to the fold of
         // one region, and here it folds the region or opens it again.
-        command("editor.foldAll", "折叠全部", "编辑", "ctrl+alt+[", When::HasFile),
-        command("editor.unfoldAll", "展开全部", "编辑", "ctrl+alt+]", When::HasFile),
-        command("editor.toggleFold", "折叠或展开光标所在的区域", "编辑", "ctrl+shift+[", When::HasFile),
+        command(
+            "editor.foldAll",
+            "折叠全部",
+            "编辑",
+            "ctrl+alt+[",
+            When::HasFile,
+        ),
+        command(
+            "editor.unfoldAll",
+            "展开全部",
+            "编辑",
+            "ctrl+alt+]",
+            When::HasFile,
+        ),
+        command(
+            "editor.toggleFold",
+            "折叠或展开光标所在的区域",
+            "编辑",
+            "ctrl+shift+[",
+            When::HasFile,
+        ),
     ]
 }
 
@@ -933,8 +1480,20 @@ fn the_commands_of_the_editing() -> Vec<Command> {
 /// /// window.
 fn the_commands_of_the_panels() -> Vec<Command> {
     vec![
-        command("search.findInFiles", "在工程中搜索", "搜索", "ctrl+shift+f", When::Always),
-        command("search.replaceInFiles", "在工程中替换", "搜索", "ctrl+shift+h", When::Always),
+        command(
+            "search.findInFiles",
+            "在工程中搜索",
+            "搜索",
+            "ctrl+shift+f",
+            When::Always,
+        ),
+        command(
+            "search.replaceInFiles",
+            "在工程中替换",
+            "搜索",
+            "ctrl+shift+h",
+            When::Always,
+        ),
         // The three things the title of the search panel offers. They were
         // commands that nobody could name: the buttons of the panel ran
         // them, but they were not in this table, so they were nowhere in the
@@ -945,20 +1504,74 @@ fn the_commands_of_the_panels() -> Vec<Command> {
         plain_command("search.collapseAll", "折叠所有结果", "搜索", When::Always),
         // The symbols of the whole project. VS Code opens that list with Ctrl+T
         // (`workbench.action.showAllSymbols`).
-        command("workspace.gotoSymbol", "在工作区里找符号", "搜索", "ctrl+t", When::Always),
+        command(
+            "workspace.gotoSymbol",
+            "在工作区里找符号",
+            "搜索",
+            "ctrl+t",
+            When::Always,
+        ),
         // The terminal is opened with the key VS Code opens it with: the
         // key under the escape, which is the one the hand falls on when
         // the command line is wanted.
-        command("terminal.toggle", "打开终端", "终端", "ctrl+`", When::Always),
-        command("terminal.close", "结束终端会话", "终端", "alt+shift+x", When::Always),
-        command("view.toggleBottomPanel", "显示或隐藏底部面板", "视图", "ctrl+j", When::Always),
-        command("view.zenMode", "切换禅模式", "视图", "alt+shift+z", When::Always),
-        command("view.centeredLayout", "切换居中布局", "视图", "alt+shift+c", When::Always),
-        command("view.fullscreen", "切换全屏", "视图", "alt+f11", When::Always),
+        command(
+            "terminal.toggle",
+            "打开终端",
+            "终端",
+            "ctrl+`",
+            When::Always,
+        ),
+        command(
+            "terminal.close",
+            "结束终端会话",
+            "终端",
+            "alt+shift+x",
+            When::Always,
+        ),
+        command(
+            "view.toggleBottomPanel",
+            "显示或隐藏底部面板",
+            "视图",
+            "ctrl+j",
+            When::Always,
+        ),
+        command(
+            "view.zenMode",
+            "切换禅模式",
+            "视图",
+            "alt+shift+z",
+            When::Always,
+        ),
+        command(
+            "view.centeredLayout",
+            "切换居中布局",
+            "视图",
+            "alt+shift+c",
+            When::Always,
+        ),
+        command(
+            "view.fullscreen",
+            "切换全屏",
+            "视图",
+            "alt+f11",
+            When::Always,
+        ),
         // The two panels of the bottom take the keys VS Code gives them:
         // the problems are Ctrl+Shift+M and the output is Ctrl+Shift+U.
-        command("view.problemsPanel", "底部面板：问题", "视图", "ctrl+shift+m", When::Always),
-        command("view.outputPanel", "底部面板：输出", "视图", "ctrl+shift+u", When::Always),
+        command(
+            "view.problemsPanel",
+            "底部面板：问题",
+            "视图",
+            "ctrl+shift+m",
+            When::Always,
+        ),
+        command(
+            "view.outputPanel",
+            "底部面板：输出",
+            "视图",
+            "ctrl+shift+u",
+            When::Always,
+        ),
     ]
 }
 
@@ -969,8 +1582,18 @@ fn the_commands_of_the_terminal() -> Vec<Command> {
         // that a key that is written for VS Code finds the same thing here.
         plain_command("notifications.showList", "显示通知", "通知", When::Always),
         plain_command("notifications.hideList", "隐藏通知", "通知", When::Always),
-        plain_command("notifications.toggleList", "显示或隐藏通知", "通知", When::Always),
-        plain_command("notifications.clearAll", "清除所有通知", "通知", When::Always),
+        plain_command(
+            "notifications.toggleList",
+            "显示或隐藏通知",
+            "通知",
+            When::Always,
+        ),
+        plain_command(
+            "notifications.clearAll",
+            "清除所有通知",
+            "通知",
+            When::Always,
+        ),
         plain_command(
             "notifications.toggleDoNotDisturbMode",
             "切换不打扰模式",
@@ -981,35 +1604,117 @@ fn the_commands_of_the_terminal() -> Vec<Command> {
         // gives Ctrl+Shift+U to the panel of the output, and the box is still
         // one keystroke away, in the panel of the commands.
         plain_command("terminal.runCommand", "运行命令…", "终端", When::Always),
-        command("task.build", "运行构建任务", "终端", "ctrl+shift+b", When::HasFile),
+        command(
+            "task.build",
+            "运行构建任务",
+            "终端",
+            "ctrl+shift+b",
+            When::HasFile,
+        ),
         plain_command("task.run", "运行任务…", "终端", When::HasFile),
         plain_command("task.test", "运行测试任务", "终端", When::HasFile),
         // The two commands of the terminal that have no key of their own,
         // the way they have none in VS Code either.
         plain_command("terminal.new", "新建终端", "终端", When::Always),
-        plain_command("terminal.selectProfile", "选择默认终端…", "终端", When::Always),
+        plain_command(
+            "terminal.selectProfile",
+            "选择默认终端…",
+            "终端",
+            When::Always,
+        ),
     ]
 }
 
 /// The commands of the repository and of the debugger.
 fn the_commands_of_the_repository() -> Vec<Command> {
     vec![
-        command("git.showChanges", "显示源代码管理更改", "源代码管理", "ctrl+shift+g", When::HasRepository),
-        command("git.refreshSidebar", "刷新源代码管理侧栏", "源代码管理", "ctrl+alt+g", When::HasRepository),
-        command("git.stageAllSidebar", "全部暂存", "源代码管理", "ctrl+alt+s", When::HasRepository),
-        command("git.unstageAllSidebar", "全部取消暂存", "源代码管理", "ctrl+alt+z", When::HasRepository),
-        command("git.commitSidebar", "提交暂存的更改", "源代码管理", "ctrl+alt+o", When::HasRepository),
+        command(
+            "git.showChanges",
+            "显示源代码管理更改",
+            "源代码管理",
+            "ctrl+shift+g",
+            When::HasRepository,
+        ),
+        command(
+            "git.refreshSidebar",
+            "刷新源代码管理侧栏",
+            "源代码管理",
+            "ctrl+alt+g",
+            When::HasRepository,
+        ),
+        command(
+            "git.stageAllSidebar",
+            "全部暂存",
+            "源代码管理",
+            "ctrl+alt+s",
+            When::HasRepository,
+        ),
+        command(
+            "git.unstageAllSidebar",
+            "全部取消暂存",
+            "源代码管理",
+            "ctrl+alt+z",
+            When::HasRepository,
+        ),
+        command(
+            "git.commitSidebar",
+            "提交暂存的更改",
+            "源代码管理",
+            "ctrl+alt+o",
+            When::HasRepository,
+        ),
         // The four keys are the same letters the branch view uses inside the
         // panel (B for the branches, F to fetch, U to update, P to push), so
         // that the panel and the command table are said in one voice.
-        command("git.showBranches", "显示分支与远端", "源代码管理", "ctrl+alt+b", When::HasRepository),
-        command("git.fetch", "从远端取回", "源代码管理", "ctrl+alt+f", When::HasRepository),
-        command("git.clone", "克隆仓库", "源代码管理", "ctrl+alt+shift+l", When::Always),
+        command(
+            "git.showBranches",
+            "显示分支与远端",
+            "源代码管理",
+            "ctrl+alt+b",
+            When::HasRepository,
+        ),
+        command(
+            "git.fetch",
+            "从远端取回",
+            "源代码管理",
+            "ctrl+alt+f",
+            When::HasRepository,
+        ),
+        command(
+            "git.clone",
+            "克隆仓库",
+            "源代码管理",
+            "ctrl+alt+shift+l",
+            When::Always,
+        ),
         plain_command("git.openRemote", "打开远程仓库", "源代码管理", When::Always),
-        plain_command("git.closeRemote", "关闭远程仓库", "源代码管理", When::Always),
-        command("git.pull", "从远端更新", "源代码管理", "ctrl+alt+u", When::HasRepository),
-        command("git.push", "推到远端", "源代码管理", "ctrl+alt+p", When::HasRepository),
-        command("debug.toggleBreakpoint", "切换断点", "调试", "f9", When::HasFile),
+        plain_command(
+            "git.closeRemote",
+            "关闭远程仓库",
+            "源代码管理",
+            When::Always,
+        ),
+        command(
+            "git.pull",
+            "从远端更新",
+            "源代码管理",
+            "ctrl+alt+u",
+            When::HasRepository,
+        ),
+        command(
+            "git.push",
+            "推到远端",
+            "源代码管理",
+            "ctrl+alt+p",
+            When::HasRepository,
+        ),
+        command(
+            "debug.toggleBreakpoint",
+            "切换断点",
+            "调试",
+            "f9",
+            When::HasFile,
+        ),
         // F5 is the key of the debugger in VS Code, and it means two things:
         // it starts the program when nothing is running, and it lets the
         // program run on when it is standing at a breakpoint. The command
@@ -1023,19 +1728,67 @@ fn the_commands_of_the_repository() -> Vec<Command> {
         // back out of it is Shift+F11.
         command("debug.stepOver", "单步跳过", "调试", "f10", When::Always),
         command("debug.stepInto", "单步调试", "调试", "f11", When::Always),
-        command("debug.stepOut", "单步跳出", "调试", "shift+f11", When::Always),
+        command(
+            "debug.stepOut",
+            "单步跳出",
+            "调试",
+            "shift+f11",
+            When::Always,
+        ),
         command("debug.stop", "结束调试", "调试", "shift+f5", When::Always),
-        command("debug.evaluate", "调试表达式求值", "调试", "ctrl+shift+i", When::Always),
-        command("debug.console", "调试控制台", "调试", "ctrl+alt+c", When::Always),
-        command("debug.pick", "挑一个调试配置", "调试", "ctrl+alt+l", When::Always),
-        command("debug.restart", "重新启动调试", "调试", "ctrl+shift+f5", When::Always),
-        command("agent.startTurn", "聚焦 AI 对话输入框", "AI", "ctrl+m", When::Always),
-        command("agent.showHistory", "查看 Agent 执行历史", "AI", "ctrl+alt+y", When::Always),
+        command(
+            "debug.evaluate",
+            "调试表达式求值",
+            "调试",
+            "ctrl+shift+i",
+            When::Always,
+        ),
+        command(
+            "debug.console",
+            "调试控制台",
+            "调试",
+            "ctrl+alt+c",
+            When::Always,
+        ),
+        command(
+            "debug.pick",
+            "挑一个调试配置",
+            "调试",
+            "ctrl+alt+l",
+            When::Always,
+        ),
+        command(
+            "debug.restart",
+            "重新启动调试",
+            "调试",
+            "ctrl+shift+f5",
+            When::Always,
+        ),
+        command(
+            "agent.startTurn",
+            "聚焦 AI 对话输入框",
+            "AI",
+            "ctrl+m",
+            When::Always,
+        ),
+        command(
+            "agent.showHistory",
+            "查看 Agent 执行历史",
+            "AI",
+            "ctrl+alt+y",
+            When::Always,
+        ),
         // The panel of the agent has no key of its own in VS Code, because
         // VS Code has no panel of the agent: the key that the problems
         // panel took is given to the problems panel, and the agent goes
         // to the key that VS Code gives to nothing.
-        command("view.agentPanel", "显示或收起 Agent 面板", "视图", "ctrl+shift+y", When::Always),
+        command(
+            "view.agentPanel",
+            "显示或收起 Agent 面板",
+            "视图",
+            "ctrl+shift+y",
+            When::Always,
+        ),
     ]
 }
 
@@ -1050,28 +1803,76 @@ fn the_commands_of_the_agent() -> Vec<Command> {
         // conflict, A and N and Q and 0 decide about a proposed change, C
         // walks the context in and out, X cuts in the explorer), so the ones
         // that need a letter of their own take Shift as well.
-        command("editor.explainSelection", "解释选中的代码", "AI", "ctrl+alt+d", When::HasFile),
-        command("git.reviewChanges", "审查工作区的改动", "AI", "ctrl+alt+w", When::HasRepository),
-        command("git.generateCommitMessage", "写提交信息", "AI", "ctrl+alt+shift+m", When::HasRepository),
-        command("debug.explainStop", "归因这次停住", "AI", "ctrl+alt+i", When::Always),
-        command("terminal.suggestFix", "终端失败怎么办", "AI", "ctrl+alt+shift+t", When::Always),
+        command(
+            "editor.explainSelection",
+            "解释选中的代码",
+            "AI",
+            "ctrl+alt+d",
+            When::HasFile,
+        ),
+        command(
+            "git.reviewChanges",
+            "审查工作区的改动",
+            "AI",
+            "ctrl+alt+w",
+            When::HasRepository,
+        ),
+        command(
+            "git.generateCommitMessage",
+            "写提交信息",
+            "AI",
+            "ctrl+alt+shift+m",
+            When::HasRepository,
+        ),
+        command(
+            "debug.explainStop",
+            "归因这次停住",
+            "AI",
+            "ctrl+alt+i",
+            When::Always,
+        ),
+        command(
+            "terminal.suggestFix",
+            "终端失败怎么办",
+            "AI",
+            "ctrl+alt+shift+t",
+            When::Always,
+        ),
         // The four commands of the extensions: browse the markets, install
         // one, take one away, and read the folders of the extensions again.
-        command("extension.market", "浏览扩展市场…", "扩展", "ctrl+alt+m", When::Always),
-        command("extension.install", "安装扩展…", "扩展", "ctrl+alt+e", When::Always),
-        command("extension.uninstall", "卸载扩展…", "扩展", "ctrl+alt+x", When::Always),
-        command("extension.reload", "重新加载扩展", "扩展", "ctrl+alt+r", When::Always),
+        command(
+            "extension.market",
+            "浏览扩展市场…",
+            "扩展",
+            "ctrl+alt+m",
+            When::Always,
+        ),
+        command(
+            "extension.install",
+            "安装扩展…",
+            "扩展",
+            "ctrl+alt+e",
+            When::Always,
+        ),
+        command(
+            "extension.uninstall",
+            "卸载扩展…",
+            "扩展",
+            "ctrl+alt+x",
+            When::Always,
+        ),
+        command(
+            "extension.reload",
+            "重新加载扩展",
+            "扩展",
+            "ctrl+alt+r",
+            When::Always,
+        ),
     ]
 }
 
 /// A command with its key and its condition.
-fn command(
-    id: &str,
-    title: &str,
-    category: &str,
-    keybinding: &str,
-    when: When,
-) -> Command {
+fn command(id: &str, title: &str, category: &str, keybinding: &str, when: When) -> Command {
     Command::new(id, title, category)
         .with_key(keybinding)
         .expect("the key of a command is written right")
@@ -1261,9 +2062,7 @@ mod tests {
     fn a_command_that_needs_something_it_does_not_have_cannot_be_used() {
         let mut registry = CommandRegistry::new();
         registry
-            .register(
-                Command::new("editor.rename", "重命名", "编辑").when(When::HasNameAtCaret),
-            )
+            .register(Command::new("editor.rename", "重命名", "编辑").when(When::HasNameAtCaret))
             .expect("the command is added");
 
         let empty = Context::default();
@@ -1351,7 +2150,10 @@ mod tests {
     #[test]
     fn the_commands_of_the_editor_do_not_want_the_same_key() {
         let conflicts = default_registry().conflicts();
-        assert!(conflicts.is_empty(), "two commands want one key: {conflicts:?}");
+        assert!(
+            conflicts.is_empty(),
+            "two commands want one key: {conflicts:?}"
+        );
     }
 
     #[test]
@@ -1443,9 +2245,15 @@ mod tests {
 
     #[test]
     fn ctrl_shift_z_is_the_second_key_of_redo_and_not_of_undo() {
-        assert_eq!(the_history_of_the_key(true, false, 'z'), Some(History::Undo));
+        assert_eq!(
+            the_history_of_the_key(true, false, 'z'),
+            Some(History::Undo)
+        );
         assert_eq!(the_history_of_the_key(true, true, 'z'), Some(History::Redo));
-        assert_eq!(the_history_of_the_key(true, false, 'y'), Some(History::Redo));
+        assert_eq!(
+            the_history_of_the_key(true, false, 'y'),
+            Some(History::Redo)
+        );
         // Without the control key the letter is just a letter.
         assert_eq!(the_history_of_the_key(false, false, 'z'), None);
         // And a letter that is neither of the two is not the history.
@@ -1455,7 +2263,9 @@ mod tests {
     #[test]
     fn the_save_as_command_has_the_key_of_vs_code() {
         let registry = default_registry();
-        let save_as = registry.get("workbench.saveAs").expect("save as is a command");
+        let save_as = registry
+            .get("workbench.saveAs")
+            .expect("save as is a command");
         assert_eq!(save_as.key_text().as_deref(), Some("Ctrl+Shift+S"));
     }
 

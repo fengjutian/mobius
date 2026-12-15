@@ -420,7 +420,11 @@ impl NativeApplication {
     /// While one of them is open it takes every key: a path that is typed
     /// into the document is not a path, and a folder that is picked out of the
     /// document is not a folder of the workspace.
-    pub(crate) fn handle_workspace_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_workspace_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         if self.panels_state.add_folder_box.is_some() {
             return self.handle_add_folder_box_key(key, text);
         }
@@ -431,7 +435,11 @@ impl NativeApplication {
     }
 
     /// Gives a key to the box that asks for the path of a folder.
-    pub(crate) fn handle_add_folder_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_add_folder_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut box_) = self.panels_state.add_folder_box.take() else {
             return false;
         };
@@ -516,7 +524,12 @@ impl NativeApplication {
             (Prompt::CloseDirty { tab }, Some('s')) => {
                 self.panels_state.prompt = None;
                 self.save_tab(tab);
-                if self.tabs_state.tabs.index_of(tab).is_some_and(|index| !self.panes[index].is_dirty()) {
+                if self
+                    .tabs_state
+                    .tabs
+                    .index_of(tab)
+                    .is_some_and(|index| !self.panes[index].is_dirty())
+                {
                     self.close_tab_by_id(tab);
                     if self.tabs_state.closing_the_window {
                         // The window is waiting for the rest of the files.
@@ -580,7 +593,8 @@ impl NativeApplication {
     pub(crate) fn compare_the_file_on_disk(&mut self, tab: TabId) {
         let Some(index) = self.tabs_state.tabs.index_of(tab) else {
             return;
-        };        let Some(path) = self.panes[index]
+        };
+        let Some(path) = self.panes[index]
             .document
             .as_ref()
             .map(|document| document.path().to_path_buf())
@@ -618,7 +632,12 @@ impl NativeApplication {
             return;
         };
         if self.panes[index].read_only && self.panes[index].document.is_none() {
-            self.status = Some(self.settings_state.translator.t("git.remote.read_only").to_owned());
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("git.remote.read_only")
+                    .to_owned(),
+            );
             return;
         }
         let path = self.panes[index]
@@ -658,8 +677,11 @@ impl NativeApplication {
                     self.detector.watch(document.path(), document.fingerprint());
                 }
                 // The tab points at the file that was written.
-                self.tabs_state.tabs
-                    .set_the_file_of(tab, path.to_path_buf(), shell::title_of(path));
+                self.tabs_state.tabs.set_the_file_of(
+                    tab,
+                    path.to_path_buf(),
+                    shell::title_of(path),
+                );
                 self.refresh_crumbs_of(index);
                 self.sync_dirty_flags();
                 self.status = Some(format!("已另存为 {}", path.display()));
@@ -674,7 +696,11 @@ impl NativeApplication {
     }
 
     /// Gives a key to the box that asks for the path to write to.
-    pub(crate) fn handle_save_as_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_save_as_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut box_) = self.panels_state.save_as_box.take() else {
             return false;
         };
@@ -763,7 +789,11 @@ impl NativeApplication {
         self.sync_dirty_flags();
 
         let message = format!("冲突已合并，写入 {path}");
-        let session = self.agent_state.agent.as_mut().expect("the session is there");
+        let session = self
+            .agent_state
+            .agent
+            .as_mut()
+            .expect("the session is there");
         session.panel_mut().record_applied(message.clone());
         self.status = Some(message);
         true
@@ -783,7 +813,11 @@ impl NativeApplication {
     /// the document is not a name.
     ///
     /// Returns `true` when the key belonged to the box.
-    pub(crate) fn handle_rename_box_key<T: AsRef<str>>(&mut self, key: &Key<T>, text: Option<&str>) -> bool {
+    pub(crate) fn handle_rename_box_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+        text: Option<&str>,
+    ) -> bool {
         let Some(mut rename) = self.panels_state.rename_box.take() else {
             return false;
         };

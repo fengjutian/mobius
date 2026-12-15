@@ -186,20 +186,12 @@ where
                 }
                 // The editor is asked to do something: it does it and says
                 // that it did.
-                "editor/replaceSelection" => {
-                    session.answer(*id, serde_json::json!({ "ok": true }))
-                }
-                "workspace/writeFile" => {
-                    session.answer(*id, serde_json::json!({ "ok": true }))
-                }
+                "editor/replaceSelection" => session.answer(*id, serde_json::json!({ "ok": true })),
+                "workspace/writeFile" => session.answer(*id, serde_json::json!({ "ok": true })),
                 // The editor is asked to change the text of another file.
-                "workspace/editFile" => {
-                    session.answer(*id, serde_json::json!({ "ok": true }))
-                }
+                "workspace/editFile" => session.answer(*id, serde_json::json!({ "ok": true })),
                 // The editor is asked to put rows into a view of the side bar.
-                "view/setItems" => {
-                    session.answer(*id, serde_json::json!({ "ok": true }))
-                }
+                "view/setItems" => session.answer(*id, serde_json::json!({ "ok": true })),
                 other => session.refuse(*id, -32601, &format!("没有这个方法：{other}")),
             };
             answer.expect("the answer is written");
@@ -261,8 +253,9 @@ fn a_real_host_loads_a_real_extension_and_runs_its_command() {
 
     // The command of the extension is run: the host loads the extension
     // first, and the command runs after it.
-    let extension = extension_host::loaded_of(std::slice::from_ref(&installed), &command.extension_id)
-        .expect("the extension is there");
+    let extension =
+        extension_host::loaded_of(std::slice::from_ref(&installed), &command.extension_id)
+            .expect("the extension is there");
     session
         .run_command(&command.id, &extension, serde_json::Value::Null)
         .expect("the command is asked for");
@@ -445,8 +438,8 @@ fn an_installed_extension_is_really_loaded_and_its_command_really_runs() {
         .join("target")
         .join("extension-host-real-installed");
     let _ = std::fs::remove_dir_all(&target);
-    let installed = mobius_extensions::install(&source, &target, &[])
-        .expect("the extension is installed");
+    let installed =
+        mobius_extensions::install(&source, &target, &[]).expect("the extension is installed");
     assert_eq!(installed.manifest.id(), "codeweaver.one");
     assert!(
         installed.folder.join("main.mjs").is_file(),
@@ -464,8 +457,8 @@ fn an_installed_extension_is_really_loaded_and_its_command_really_runs() {
     assert_eq!(specs.len(), 1);
     assert_eq!(specs[0].folder, installed.folder.display().to_string());
 
-    let mut session = HostSession::start(&node, &[script], &specs[0], "0.10.0")
-        .expect("the real host starts");
+    let mut session =
+        HostSession::start(&node, &[script], &specs[0], "0.10.0").expect("the real host starts");
     let events = until(&mut session, "handshake", |events| {
         answer(events, &Subject::Handshake).is_some()
     });
@@ -475,8 +468,9 @@ fn an_installed_extension_is_really_loaded_and_its_command_really_runs() {
     }
 
     // The command of the installed extension really runs.
-    let extension = extension_host::loaded_of(std::slice::from_ref(&installed), &command.extension_id)
-        .expect("the extension is there");
+    let extension =
+        extension_host::loaded_of(std::slice::from_ref(&installed), &command.extension_id)
+            .expect("the extension is there");
     session
         .run_command(&command.id, &extension, serde_json::Value::Null)
         .expect("the command is asked for");

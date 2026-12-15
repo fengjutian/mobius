@@ -407,9 +407,11 @@ impl NativeApplication {
         self.window_focused
             && self.layout_state.sidebar.selected() == Some(&Section::Builtin(Activity::Search))
             && self.the_modal() == crate::app_modal::Modal::Search
-            && self.search_state.search.as_ref().is_some_and(|panel| {
-                panel.focus() != search::SearchFocus::Results
-            })
+            && self
+                .search_state
+                .search
+                .as_ref()
+                .is_some_and(|panel| panel.focus() != search::SearchFocus::Results)
             && self.caret_blink_epoch.elapsed().as_millis() % 1000 < 500
     }
 

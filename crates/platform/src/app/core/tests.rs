@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[test]
 fn the_wheel_turned_towards_the_user_scrolls_down() {
     let mut app = app_with_body("one\ntwo\nthree\nfour\n");
@@ -14,7 +13,6 @@ fn the_wheel_turned_towards_the_user_scrolls_down() {
     app.scroll_body_by_wheel(1.5, 2);
     assert_eq!(app.view().view.first_line, 1);
 }
-
 
 #[test]
 fn the_layout_that_is_written_out_has_the_numbers_the_checks_need() {
@@ -44,7 +42,6 @@ fn the_layout_that_is_written_out_has_the_numbers_the_checks_need() {
     assert_eq!(numbers["lineHeight"], 20.0);
 }
 
-
 #[test]
 fn the_next_match_walks_through_the_matches() {
     let mut app = app_with_find("one two one");
@@ -56,7 +53,6 @@ fn the_next_match_walks_through_the_matches() {
     assert_eq!(find.current_index(), 1);
 }
 
-
 #[test]
 fn a_click_on_the_button_of_a_rule_turns_the_rule_on_and_off() {
     let mut app = app_with_find("cat catalog cat");
@@ -67,7 +63,10 @@ fn a_click_on_the_button_of_a_rule_turns_the_rule_on_and_off() {
     let body = Rect::new(0.0, 0.0, 1200.0, 800.0);
     let (_, whole_word) = find_rule_buttons(body, false)[1];
     let place = find_rule_buttons(body, false)[1].0;
-    let point = Point { x: place.origin.x + 4.0, y: place.origin.y + 4.0 };
+    let point = Point {
+        x: place.origin.x + 4.0,
+        y: place.origin.y + 4.0,
+    };
     assert_eq!(find_rule_at(body, false, point), Some(whole_word));
 
     app.toggle_the_rule_of_the_search(whole_word);
@@ -75,7 +74,6 @@ fn a_click_on_the_button_of_a_rule_turns_the_rule_on_and_off() {
     assert!(find.whole_word());
     assert_eq!(find.match_count(), 2);
 }
-
 
 #[test]
 fn a_workspace_that_cannot_be_read_says_why() {
@@ -89,7 +87,6 @@ fn a_workspace_that_cannot_be_read_says_why() {
     let said = app.status.clone().expect("the editor says what is wrong");
     assert!(said.contains("JSON"), "got {said}");
 }
-
 
 #[test]
 fn a_project_without_a_workspace_gets_one_of_its_own() {
@@ -107,20 +104,24 @@ fn a_project_without_a_workspace_gets_one_of_its_own() {
     assert_eq!(contents.folders[0].path, ".");
 }
 
-
 #[test]
 fn the_roots_of_a_workspace_cannot_be_changed_without_a_workspace() {
     let mut app = NativeApplication::new(None).expect("the application starts");
 
     assert!(!app.run_named_command("workspace.addFolder"));
-    assert!(app.panels_state.add_folder_box.is_none(), "no box is opened");
+    assert!(
+        app.panels_state.add_folder_box.is_none(),
+        "no box is opened"
+    );
     let said = app.status.clone().expect("the editor says what happened");
     assert!(said.contains("还没有工作区"), "got {said}");
 
     assert!(!app.run_named_command("workspace.removeFolder"));
-    assert!(app.panels_state.remove_root_box.is_none(), "no box is opened");
+    assert!(
+        app.panels_state.remove_root_box.is_none(),
+        "no box is opened"
+    );
 }
-
 
 #[test]
 fn an_on_type_answer_for_another_text_is_not_put_in() {
@@ -140,9 +141,12 @@ fn an_on_type_answer_for_another_text_is_not_put_in() {
     // The answer is about a text that is not the text that is there:
     // the person kept typing.
     assert!(!app.apply_on_type_formatting(edits, before + 1));
-    assert_eq!(app.editor().text(), "fn main( ){}\n", "the text is untouched");
+    assert_eq!(
+        app.editor().text(),
+        "fn main( ){}\n",
+        "the text is untouched"
+    );
 }
-
 
 #[test]
 fn a_place_with_no_name_says_that_there_is_none() {
@@ -152,7 +156,10 @@ fn a_place_with_no_name_says_that_there_is_none() {
     app.pane_mut().editor.set_carets(&[TextOffset(10)]);
 
     app.open_the_rename_box_at_the_caret(None);
-    assert!(app.panels_state.rename_box.is_none(), "there is nothing to rename");
+    assert!(
+        app.panels_state.rename_box.is_none(),
+        "there is nothing to rename"
+    );
     assert!(
         app.status
             .as_ref()
@@ -161,7 +168,6 @@ fn a_place_with_no_name_says_that_there_is_none() {
         "the editor has to say why there is no name"
     );
 }
-
 
 #[test]
 fn the_box_goes_away_when_the_renaming_is_cancelled() {
@@ -178,14 +184,12 @@ fn the_box_goes_away_when_the_renaming_is_cancelled() {
     );
 }
 
-
 #[test]
 fn the_list_of_actions_goes_away_when_it_is_cancelled() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     let uri = "file:///tmp/main.rs";
-    app.language_state.actions = Some(
-        ActionPopup::new(vec![code_action(uri, "one")]).expect("there is a list"),
-    );
+    app.language_state.actions =
+        Some(ActionPopup::new(vec![code_action(uri, "one")]).expect("there is a list"));
 
     app.handle_action_key(&named(NamedKey::Escape));
     assert!(app.language_state.actions.is_none());
@@ -196,7 +200,6 @@ fn the_list_of_actions_goes_away_when_it_is_cancelled() {
             .contains("取消")
     );
 }
-
 
 #[test]
 fn the_letter_u_says_so_when_there_is_nothing_to_unstage() {
@@ -213,7 +216,6 @@ fn the_letter_u_says_so_when_there_is_nothing_to_unstage() {
     assert!(status.contains("没有暂存"), "got {status}");
 }
 
-
 #[test]
 fn a_command_that_needs_something_it_does_not_have_says_why() {
     let mut app = NativeApplication::new(None).expect("the application starts");
@@ -224,7 +226,6 @@ fn a_command_that_needs_something_it_does_not_have_says_why() {
     assert!(status.contains("没有打开的文件"), "got {status}");
 }
 
-
 #[test]
 fn the_development_mode_writes_what_the_editor_says() {
     let (mut app, log) = app_in_development_mode("dev-mode-log");
@@ -234,7 +235,6 @@ fn the_development_mode_writes_what_the_editor_says() {
     let text = fs::read_to_string(&log).expect("the log is read");
     assert!(text.contains("编辑器说了一句话"), "got {text}");
 }
-
 
 #[test]
 fn the_status_is_written_to_the_log_once_per_change() {
@@ -248,14 +248,15 @@ fn the_status_is_written_to_the_log_once_per_change() {
     assert_eq!(text.matches("一句话").count(), 1, "got {text}");
 }
 
-
 #[test]
 fn an_editor_that_is_not_in_development_mode_writes_no_log() {
     let app = NativeApplication::new(None).expect("the application starts");
-    assert!(app.dev_state.dev_log.is_none(), "there is no log without the mode");
+    assert!(
+        app.dev_state.dev_log.is_none(),
+        "there is no log without the mode"
+    );
     assert!(!app.dev_state.dev, "the editor is not in development mode");
 }
-
 
 #[test]
 fn a_condition_that_holds_leaves_the_command_on() {
@@ -277,7 +278,6 @@ fn a_condition_that_holds_leaves_the_command_on() {
     );
 }
 
-
 #[test]
 fn a_condition_that_does_not_hold_turns_the_command_off() {
     let directory = scratch_dir("keybindings-when-not");
@@ -297,13 +297,12 @@ fn a_condition_that_does_not_hold_turns_the_command_off() {
     assert!(said.contains("editorReadonly"), "got {said}");
 }
 
-
 #[test]
 fn the_configuration_of_the_project_says_how_the_program_starts() {
     let (directory, file) = a_project_with_launch(
         "launch-config",
         Some(
-                r#"{ "version": "0.2.0", "configurations": [
+            r#"{ "version": "0.2.0", "configurations": [
                     { "name": "跑测试", "program": "${file}", "args": ["--fast"],
                       "cwd": "${workspaceFolder}", "justMyCode": false }
                 ] }"#,
@@ -327,7 +326,6 @@ fn the_configuration_of_the_project_says_how_the_program_starts() {
     );
 }
 
-
 #[test]
 fn a_command_that_was_run_is_remembered_and_put_back() {
     let directory = scratch_dir("recent-command");
@@ -337,7 +335,11 @@ fn a_command_that_was_run_is_remembered_and_put_back() {
 
     assert!(app.run_named_command("workbench.commandPalette"));
     assert_eq!(
-        app.session_state.recent.commands.first().map(String::as_str),
+        app.session_state
+            .recent
+            .commands
+            .first()
+            .map(String::as_str),
         Some("workbench.commandPalette"),
         "the command that ran is one of the commands that were used lately"
     );
@@ -346,11 +348,15 @@ fn a_command_that_was_run_is_remembered_and_put_back() {
     let mut second = NativeApplication::new(None).unwrap();
     second.set_session_path(session);
     assert_eq!(
-        second.session_state.recent.commands.first().map(String::as_str),
+        second
+            .session_state
+            .recent
+            .commands
+            .first()
+            .map(String::as_str),
         Some("workbench.commandPalette")
     );
 }
-
 
 #[test]
 fn empty_tool_sections_offer_real_commands_instead_of_dead_text() {
@@ -365,15 +371,22 @@ fn empty_tool_sections_offer_real_commands_instead_of_dead_text() {
     app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
     let rows = app.sidebar_rows(panel);
     assert_eq!(rows[0].action, SideBarAction::None);
-    assert_eq!(rows[1].action, SideBarAction::RunCommand("workspace.openFolder".to_owned()));
-    assert_eq!(rows[2].action, SideBarAction::RunCommand("git.clone".to_owned()));
+    assert_eq!(
+        rows[1].action,
+        SideBarAction::RunCommand("workspace.openFolder".to_owned())
+    );
+    assert_eq!(
+        rows[2].action,
+        SideBarAction::RunCommand("git.clone".to_owned())
+    );
     assert!(app.the_actions_of_the_title_bar().is_empty());
     app.layout_state.sidebar.section = Section::Builtin(Activity::Debug);
-    assert!(app.sidebar_rows(panel).iter().any(|row| {
-        row.action == SideBarAction::RunCommand("debug.start".to_owned())
-    }));
+    assert!(
+        app.sidebar_rows(panel)
+            .iter()
+            .any(|row| { row.action == SideBarAction::RunCommand("debug.start".to_owned()) })
+    );
 }
-
 
 #[test]
 fn the_rows_of_a_view_are_replaced_and_not_added_to() {
@@ -402,7 +415,6 @@ fn the_rows_of_a_view_are_replaced_and_not_added_to() {
     assert_eq!(rows[0].title, "只有这一条");
 }
 
-
 #[test]
 fn a_view_that_is_not_there_is_refused() {
     let mut app = an_editor_with_a_view("extension-view-unknown", true);
@@ -416,12 +428,11 @@ fn a_view_that_is_not_there_is_refused() {
     assert!(said.contains("没有这个视图"), "got {said}");
 }
 
-
 #[test]
 fn a_process_without_a_command_is_refused() {
     let mut app = an_editor_with_a_manifest(
         "extension-process-no-command",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "main": "./main.js",
                 "permissions": [ "process.spawn" ] }"#,
@@ -436,12 +447,11 @@ fn a_process_without_a_command_is_refused() {
     assert!(said.contains("command"), "got {said}");
 }
 
-
 #[test]
 fn an_icon_that_is_not_a_picture_is_refused_and_it_is_said() {
     let app = an_editor_with_a_manifest(
         "extension-icon-outside",
-            r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
+        r#"{ "name": "one", "displayName": "One", "version": "1.0.0",
                 "engines": { "codeweaver": ">=0.10.0" },
                 "main": "./main.js",
                 "icon": "../../outside.png" }"#,
@@ -450,7 +460,6 @@ fn an_icon_that_is_not_a_picture_is_refused_and_it_is_said() {
     assert!(status.contains("文件夹"), "got {status}");
 }
 
-
 #[test]
 fn a_view_with_nothing_in_it_says_so() {
     let mut app = an_editor_with_a_view("extension-view-empty", true);
@@ -458,11 +467,14 @@ fn a_view_with_nothing_in_it_says_so() {
     app.layout_state.sidebar.section = the_section_of_the_view();
     let rows = app.sidebar_rows(Rect::new(0.0, 0.0, 220.0, 600.0));
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].title.contains("还没有内容"), "got {}", rows[0].title);
+    assert!(
+        rows[0].title.contains("还没有内容"),
+        "got {}",
+        rows[0].title
+    );
     // The view says **whose** view it is.
     assert!(rows[0].detail.contains("One"), "got {}", rows[0].detail);
 }
-
 
 #[test]
 fn a_row_without_a_command_says_so_when_it_is_pressed() {
@@ -485,7 +497,6 @@ fn a_row_without_a_command_says_so_when_it_is_pressed() {
     let status = app.status.clone().expect("the editor says something");
     assert!(status.contains("没有命令"), "got {status}");
 }
-
 
 #[test]
 fn the_command_of_a_row_is_run() {
@@ -512,7 +523,6 @@ fn the_command_of_a_row_is_run() {
     assert!(status.contains("one.go"), "got {status}");
 }
 
-
 #[test]
 fn a_command_of_a_row_that_is_not_there_is_said() {
     let mut app = an_editor_with_a_view("extension-view-bad-command", true);
@@ -535,7 +545,6 @@ fn a_command_of_a_row_that_is_not_there_is_said() {
     assert!(status.contains("没有这条命令"), "got {status}");
 }
 
-
 #[test]
 fn pressing_the_button_of_a_view_runs_its_command() {
     let mut app = an_editor_with_a_button("extension-button-press");
@@ -546,7 +555,12 @@ fn pressing_the_button_of_a_view_runs_its_command() {
     // it, and the one that is there is pressed.
     let actions = app.the_actions_of_the_title_bar();
     let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
-    let buttons = sidebar::title_buttons(layout.sidebar, &app.sidebar_title(), &actions, &mut measurer);
+    let buttons = sidebar::title_buttons(
+        layout.sidebar,
+        &app.sidebar_title(),
+        &actions,
+        &mut measurer,
+    );
     assert_eq!(buttons.len(), 1);
     let button = &buttons[0];
     app.press_the_side_bar(
@@ -565,7 +579,6 @@ fn pressing_the_button_of_a_view_runs_its_command() {
     assert!(status.contains("扩展宿主没有起来"), "got {status}");
     assert!(status.contains("one.go"), "got {status}");
 }
-
 
 #[test]
 fn the_changes_of_the_working_tree_are_reviewed() {
@@ -587,7 +600,6 @@ fn the_changes_of_the_working_tree_are_reviewed() {
     );
 }
 
-
 #[test]
 fn the_five_questions_have_their_own_commands() {
     let registry = crate::commands::default_registry();
@@ -605,7 +617,6 @@ fn the_five_questions_have_their_own_commands() {
     }
 }
 
-
 #[test]
 fn two_projects_have_two_caches() {
     let directory = scratch_dir("semantic-index-two-projects");
@@ -622,7 +633,6 @@ fn two_projects_have_two_caches() {
     );
 }
 
-
 #[test]
 fn there_is_no_index_of_the_meaning_on_the_first_run() {
     let directory = scratch_dir("semantic-index-first-run");
@@ -635,7 +645,6 @@ fn there_is_no_index_of_the_meaning_on_the_first_run() {
     assert!(index.is_none(), "there is nothing to read");
 }
 
-
 #[test]
 fn there_is_no_index_of_the_meaning_without_a_project() {
     let directory = scratch_dir("semantic-index-no-project");
@@ -645,7 +654,6 @@ fn there_is_no_index_of_the_meaning_without_a_project() {
 
     assert!(index.is_none(), "there is nothing to read");
 }
-
 
 #[test]
 fn the_index_of_the_meaning_is_read_back_from_the_disk() {
@@ -673,7 +681,6 @@ fn the_index_of_the_meaning_is_read_back_from_the_disk() {
     );
     assert!(index.files() >= 1, "the file of the project is in it");
 }
-
 
 #[test]
 fn an_index_of_the_meaning_that_is_damaged_is_said_out_loud() {

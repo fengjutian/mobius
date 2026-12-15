@@ -876,7 +876,8 @@ pub(crate) mod settings {
             Setting {
                 id: LARGE_FILE_MB.to_owned(),
                 title: "大文件的大小上限".to_owned(),
-                description: "超过这个大小的文件不再交给语言服务器，也不再能改，单位是 MB。".to_owned(),
+                description: "超过这个大小的文件不再交给语言服务器，也不再能改，单位是 MB。"
+                    .to_owned(),
                 category: "files".to_owned(),
                 control: Control::Number {
                     value: values.large_file_mb,
@@ -884,7 +885,9 @@ pub(crate) mod settings {
                     max: 4096.0,
                     step: 1.0,
                 },
-                default: Value::Number((crate::large_file::DEFAULT_MAX_BYTES / (1024 * 1024)) as f64),
+                default: Value::Number(
+                    (crate::large_file::DEFAULT_MAX_BYTES / (1024 * 1024)) as f64,
+                ),
             },
             Setting {
                 id: LARGE_FILE_LINES.to_owned(),
@@ -1097,7 +1100,9 @@ pub(crate) mod settings {
                 return None;
             }
             let value = match default {
-                Value::Text(text) if options.iter().any(|choice| choice.value == *text) => text.clone(),
+                Value::Text(text) if options.iter().any(|choice| choice.value == *text) => {
+                    text.clone()
+                }
                 _ => options[0].value.clone(),
             };
             return Some(Control::Choice { value, options });
@@ -2127,7 +2132,13 @@ pub(crate) mod settings {
     }
 
     /// Draws the control that is a switch that is on or off.
-    fn draw_toggle(scene: &mut FrameScene, viewport: Rect, rect: Rect, value: &bool, colors: &Colors) {
+    fn draw_toggle(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        rect: Rect,
+        value: &bool,
+        colors: &Colors,
+    ) {
         let box_rect = Rect::new(rect.max_x() - 16.0, rect.origin.y + 5.0, 16.0, 16.0);
         scene.push_quad(box_rect, colors.input, viewport);
         stroke(scene, viewport, box_rect, colors.border);
@@ -3155,7 +3166,11 @@ pub(crate) mod shortcuts {
         );
         icons::draw(scene, viewport, icon, Icon::Search, colors.placeholder);
         let text = page.search();
-        let shown = if text.is_empty() { "搜索键位" } else { text };
+        let shown = if text.is_empty() {
+            "搜索键位"
+        } else {
+            text
+        };
         let color = if text.is_empty() {
             colors.placeholder
         } else {
@@ -3186,7 +3201,12 @@ pub(crate) mod shortcuts {
             }
             if index == page.selected_index() {
                 scene.push_quad(
-                    Rect::new(rect.origin.x, rect.origin.y, rect.size.width, rect.size.height),
+                    Rect::new(
+                        rect.origin.x,
+                        rect.origin.y,
+                        rect.size.width,
+                        rect.size.height,
+                    ),
                     colors.picked,
                     viewport,
                 );
@@ -3199,7 +3219,12 @@ pub(crate) mod shortcuts {
             if !row.category.is_empty() {
                 scene.push_text(
                     row.category.clone(),
-                    Rect::new(rect.origin.x + 24.0, rect.origin.y + 6.0, group_width + 2.0, 18.0),
+                    Rect::new(
+                        rect.origin.x + 24.0,
+                        rect.origin.y + 6.0,
+                        group_width + 2.0,
+                        18.0,
+                    ),
                     TextStyle {
                         clip: viewport,
                         color: colors.description,

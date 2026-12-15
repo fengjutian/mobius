@@ -152,6 +152,7 @@ impl NativeApplication {
         );
 
         let mut application = NativeApplication {
+            ui: ui_runtime::WindowUiState::default(),
             windows: Vec::new(),
             tabs_state: NativeApplication::the_tabs_state(preparation.tabs),
 

@@ -1209,12 +1209,20 @@ const SIDEBAR_FIELD_INSET: f32 = 8.0;
 const SIDEBAR_CONTROL_HEIGHT: f32 = 22.0;
 const SIDEBAR_DISCLOSURE_WIDTH: f32 = 18.0;
 const SIDEBAR_INLINE_CONTROL_WIDTH: f32 = 22.0;
-const SIDEBAR_AUXILIARY_CONTROLS: [&str; 3] =
-    ["search.sidebar.semantic", "search.sidebar.path", "search.sidebar.type"];
+const SIDEBAR_AUXILIARY_CONTROLS: [&str; 3] = [
+    "search.sidebar.semantic",
+    "search.sidebar.path",
+    "search.sidebar.type",
+];
 
 pub fn sidebar_input_column(area: Rect) -> Rect {
     let x = area.origin.x + SIDEBAR_FIELD_INSET + SIDEBAR_DISCLOSURE_WIDTH;
-    Rect::new(x, area.origin.y, (area.max_x() - SIDEBAR_FIELD_INSET - x).max(0.0), area.size.height)
+    Rect::new(
+        x,
+        area.origin.y,
+        (area.max_x() - SIDEBAR_FIELD_INSET - x).max(0.0),
+        area.size.height,
+    )
 }
 
 pub fn sidebar_boxes_height(panel: &SearchPanel) -> f32 {
@@ -1328,7 +1336,11 @@ fn sidebar_fields(panel: &SearchPanel, area: Rect) -> Vec<(SearchFocus, &RenameB
             let y = area.origin.y
                 + SIDEBAR_FIELD_INSET
                 + index as f32 * (SIDEBAR_FIELD_HEIGHT + BOX_GAP);
-            (focus, text, Rect::new(column.origin.x, y, column.size.width, SIDEBAR_FIELD_HEIGHT))
+            (
+                focus,
+                text,
+                Rect::new(column.origin.x, y, column.size.width, SIDEBAR_FIELD_HEIGHT),
+            )
         })
         .collect()
 }
@@ -1502,7 +1514,11 @@ pub fn draw_sidebar_boxes(
             ),
             TextStyle {
                 clip: button_clip,
-                color: if active { theme.window.list_foreground } else { theme.window.side_bar_detail_foreground },
+                color: if active {
+                    theme.window.list_foreground
+                } else {
+                    theme.window.side_bar_detail_foreground
+                },
                 font_size: 12.0,
                 line_height: 18.0,
                 family: TextFamily::SansSerif,
@@ -2087,7 +2103,16 @@ mod tests {
         let theme = crate::theme::builtin::registry().default_theme().palette;
         let area = Rect::new(48.0, 58.0, 220.0, 600.0);
         let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
-        draw_sidebar_boxes(&mut scene, viewport, &panel, area, true, &mut measurer, &theme, &crate::i18n::Translator::new(crate::i18n::Locale::ZhCn));
+        draw_sidebar_boxes(
+            &mut scene,
+            viewport,
+            &panel,
+            area,
+            true,
+            &mut measurer,
+            &theme,
+            &crate::i18n::Translator::new(crate::i18n::Locale::ZhCn),
+        );
 
         // The ground of the box of the text is at the top of the side bar.
         assert!(
@@ -2658,7 +2683,16 @@ mod tests {
         let theme = crate::theme::builtin::registry().default_theme().palette;
         let area = Rect::new(48.0, 58.0, 220.0, 600.0);
         let viewport = Rect::new(0.0, 0.0, 1280.0, 800.0);
-        draw_sidebar_boxes(&mut scene, viewport, &panel, area, true, &mut measurer, &theme, &crate::i18n::Translator::new(crate::i18n::Locale::ZhCn));
+        draw_sidebar_boxes(
+            &mut scene,
+            viewport,
+            &panel,
+            area,
+            true,
+            &mut measurer,
+            &theme,
+            &crate::i18n::Translator::new(crate::i18n::Locale::ZhCn),
+        );
 
         assert!(
             scene.glyph_runs.iter().any(|run| run.text.contains("rs")),
