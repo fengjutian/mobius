@@ -170,6 +170,11 @@ Git 面板查询、仓库克隆和远程仓库请求是第十批接入者。三�
 - 文本输入、IME preedit 和 IME commit 保留独立路径，不伪装成快捷键；
 - 一次 Action 返回状态变化和失效级别，便于测试。
 
+第一批垂直切片已经落地：命令型 `Action`、带来源的 `DispatchContext` 和包含
+`handled`/`Invalidation` 的 `DispatchOutcome` 构成统一契约。快捷键、命令面板、
+菜单与侧边栏按钮已通过同一个 dispatch 入口执行命令；原有 `run_named_command`
+保留为程序化兼容入口。命令遥测同时记录触发来源。文本输入与 IME 路径未改动。
+
 ## 阶段 4：轻量 Element 协议
 
 先从菜单、设置页或状态栏试点一个内部 Element 协议，至少覆盖：

@@ -417,7 +417,10 @@ impl NativeApplication {
             self.note(&format!("没有这条命令：{id}"));
             return;
         }
-        self.run_named_command(id);
+        self.dispatch_action(
+            app_action::Action::command(id),
+            app_action::DispatchContext::new(app_action::DispatchSource::Sidebar),
+        );
     }
 
     /// Does what the piece of the path under the point says.

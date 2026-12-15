@@ -220,7 +220,22 @@ impl NativeApplication {
         let Some(id) = self.command_of_the_key(key) else {
             return false;
         };
-        self.run_named_command(&id)
+        self.dispatch_action(
+            app_action::Action::command(id),
+            app_action::DispatchContext::new(app_action::DispatchSource::Keybinding),
+        )
+        .handled
+    }
+
+    /// Dispatches a logical UI action through the shared command path.
+    pub(crate) fn dispatch_action(
+        &mut self,
+        action: app_action::Action,
+        dispatch: app_action::DispatchContext,
+    ) -> app_action::DispatchOutcome {
+        match action {
+            app_action::Action::Command(id) => self.dispatch_command(&id, dispatch),
+        }
     }
 
     /// Runs the command with that id.
@@ -228,6 +243,18 @@ impl NativeApplication {
     /// The panel of the commands and the keys both come here: a command is
     /// run the same way either way.
     pub(crate) fn run_named_command(&mut self, id: &str) -> bool {
+        self.dispatch_action(
+            app_action::Action::command(id),
+            app_action::DispatchContext::new(app_action::DispatchSource::Programmatic),
+        )
+        .handled
+    }
+
+    fn dispatch_command(
+        &mut self,
+        id: &str,
+        dispatch: app_action::DispatchContext,
+    ) -> app_action::DispatchOutcome {
         let context = self.command_context();
         let keys = self.command_context_keys(&context);
         if !self.commands.is_enabled_with(id, &context, &keys) {
@@ -245,9 +272,13 @@ impl NativeApplication {
                     _ => format!("命令 {id} 现在用不了"),
                 },
             );
-            return false;
+            return app_action::DispatchOutcome::ignored();
         }
-        self.run_the_command(id)
+        if self.run_the_command_with_source(id, dispatch.source) {
+            app_action::DispatchOutcome::handled(app_invalidation::Invalidation::Layout)
+        } else {
+            app_action::DispatchOutcome::ignored()
+        }
     }
     /// Runs a command that is allowed to run.
     ///
@@ -256,9 +287,15 @@ impl NativeApplication {
     /// offered is run. The command itself still says so when it cannot do
     /// what it promises.
     pub(crate) fn run_the_command(&mut self, id: &str) -> bool {
+        self.run_the_command_with_source(id, app_action::DispatchSource::Programmatic)
+    }
+
+    fn run_the_command_with_source(&mut self, id: &str, source: app_action::DispatchSource) -> bool {
         // The command that ran is written down when the person allows it.
         self.settings_state.telemetry.record(
-            telemetry::Event::new("command.run", telemetry::Kind::Usage).with("command", id),
+            telemetry::Event::new("command.run", telemetry::Kind::Usage)
+                .with("command", id)
+                .with("source", source.telemetry_name()),
         );
         // The command is one of the commands that were used lately: the panel
         // puts it first the next time it is opened with nothing written.

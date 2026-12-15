@@ -286,7 +286,10 @@ impl NativeApplication {
             PaletteCommand::Run(id) => {
                 // The panel goes away when the command runs: the command may
                 // open a panel of its own.
-                self.run_named_command(&id);
+                self.dispatch_action(
+                    app_action::Action::command(id),
+                    app_action::DispatchContext::new(app_action::DispatchSource::CommandPalette),
+                );
                 return true;
             }
         }

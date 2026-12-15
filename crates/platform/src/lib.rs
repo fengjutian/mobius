@@ -160,6 +160,8 @@ mod app_editing;
 mod app_window;
 #[path = "app/invalidation.rs"]
 mod app_invalidation;
+#[path = "app/action.rs"]
+mod app_action;
 #[path = "app/commands.rs"]
 mod app_commands;
 #[path = "app/chrome.rs"]

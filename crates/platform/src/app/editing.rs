@@ -530,7 +530,10 @@ impl NativeApplication {
             if let Some(command) = palette.command_at(cursor, viewport) {
                 let id = command.id.clone();
                 self.search_state.palette = None;
-                self.run_named_command(&id);
+                self.dispatch_action(
+                    app_action::Action::command(id),
+                    app_action::DispatchContext::new(app_action::DispatchSource::CommandPalette),
+                );
             }
             return true;
         }
@@ -577,7 +580,10 @@ impl NativeApplication {
     /// picked, or this item of this menu was.
     pub(crate) fn run_editor_menu_action(&mut self, action: EditorMenuAction) {
         let id = action.command();
-        self.run_named_command(id);
+        self.dispatch_action(
+            app_action::Action::command(id),
+            app_action::DispatchContext::new(app_action::DispatchSource::Menu),
+        );
     }
 
     /// Handles the keys of the menu of the editor.

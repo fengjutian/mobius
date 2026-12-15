@@ -342,7 +342,10 @@ impl NativeApplication {
                             }
                         }
                         Some(menu_bar::TitleBarHit::LayoutCommand(command)) => {
-                            self.run_named_command(command);
+                            self.dispatch_action(
+                                app_action::Action::command(command),
+                                app_action::DispatchContext::new(app_action::DispatchSource::Menu),
+                            );
                         }
                         Some(menu_bar::TitleBarHit::Drag) => { let _ = window.drag_window(); }
                         Some(menu_bar::TitleBarHit::Minimize) => window.set_minimized(true),
