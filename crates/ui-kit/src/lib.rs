@@ -14,6 +14,7 @@ pub mod focus;
 pub mod form;
 pub mod form_controls;
 pub mod grid;
+pub mod hover_overlay;
 pub mod interaction;
 pub mod list;
 pub mod list_state;
