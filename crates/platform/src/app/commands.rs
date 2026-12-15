@@ -242,6 +242,7 @@ impl NativeApplication {
     ///
     /// The panel of the commands and the keys both come here: a command is
     /// run the same way either way.
+    #[cfg(test)]
     pub(crate) fn run_named_command(&mut self, id: &str) -> bool {
         self.dispatch_action(
             app_action::Action::command(id),
