@@ -75,6 +75,7 @@ layout before hit testing.
 | `single_line` | Compute horizontal scrolling and caret geometry for an input |
 | `split_pane` | Lay out two panes and compute divider hit targets and drag fractions |
 | `tabs` | Lay out scrollable tabs, reveal active tabs, and hit close or drop positions |
+| `tab_state` | Manage preview, pinned, dirty, MRU, closing, and cross-group tab state |
 
 ### Fixed-height lists
 

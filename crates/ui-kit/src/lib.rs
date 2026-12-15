@@ -25,6 +25,7 @@ pub mod scroll_view;
 pub mod select;
 pub mod single_line;
 pub mod split_pane;
+pub mod tab_state;
 pub mod table;
 pub mod table_state;
 pub mod tabs;
