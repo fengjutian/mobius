@@ -2839,6 +2839,25 @@ fn clicking_the_close_button_of_a_tab_closes_it() {
 }
 
 #[test]
+fn a_dirty_tabs_marker_sits_before_its_close_button() {
+    let app = NativeApplication::new(None).expect("the application starts");
+    let tab = app.tabs_state.tabs.tabs()[0].clone();
+    let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
+    let strip = shell::TabStrip::layout(
+        &[(tab, true)],
+        0,
+        Rect::new(0.0, 0.0, 300.0, 34.0),
+        &mut measurer,
+    );
+
+    let item = &strip.items[0];
+    let marker = item.dirty_marker.expect("a dirty tab has a marker");
+    assert_eq!(marker.max_x(), item.close.origin.x);
+    assert!(marker.origin.x >= item.rect.origin.x);
+    assert_eq!(marker.origin.y + marker.size.height / 2.0, 17.0);
+}
+
+#[test]
 fn the_view_of_an_extension_is_on_the_activity_bar() {
     let app = an_editor_with_a_view("extension-view-bar", true);
 

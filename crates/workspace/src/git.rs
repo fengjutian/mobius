@@ -132,10 +132,7 @@ pub fn the_group_of(entry: &GitEntry) -> ChangeGroup {
 }
 
 /// The changes of one group, in the order git gave them.
-pub fn the_changes_of_the_group<'a>(
-    entries: &'a [GitEntry],
-    group: ChangeGroup,
-) -> Vec<&'a GitEntry> {
+pub fn the_changes_of_the_group(entries: &[GitEntry], group: ChangeGroup) -> Vec<&GitEntry> {
     entries
         .iter()
         .filter(|entry| the_group_of(entry) == group)

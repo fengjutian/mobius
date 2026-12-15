@@ -1046,6 +1046,8 @@ impl NativeApplication {
         let (secret, variable) = match provider {
             "deepseek" => (agent::DEEPSEEK_KEY, "DEEPSEEK_API_KEY"),
             "minimax-cn" => (agent::MINIMAX_KEY, "MINIMAX_CN_API_KEY"),
+            "kimi" => (agent::KIMI_KEY, "MOONSHOT_API_KEY"),
+            "qwen" => (agent::QWEN_KEY, "DASHSCOPE_API_KEY"),
             _ => ("", "OPENAI_API_KEY"),
         };
         let model = selected

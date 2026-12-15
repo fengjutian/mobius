@@ -303,12 +303,17 @@ pub(crate) mod shell {
         /// A page of the editor is not a file, and it is drawn with the mark of
         /// what it is.
         pub kind: TabKind,
-        /// Whether the tab has changes that are not on disk yet.
-        pub dirty: bool,
         /// Whether the tab is the one on screen.
         pub active: bool,
         /// Where the tab is drawn.
         pub rect: Rect,
+        /// Where the unsaved-changes marker is drawn.
+        ///
+        /// Dirty tabs reserve a separate slot immediately before the close
+        /// button. Keeping this geometry beside the close-button geometry
+        /// prevents the two trailing controls from being painted on top of
+        /// each other.
+        pub dirty_marker: Option<Rect>,
         /// Where the close button of the tab is.
         ///
         /// The button is on the right of the tab, the way VS Code puts it: a tab
@@ -381,13 +386,21 @@ pub(crate) mod shell {
                         [CLOSE_SIZE, CLOSE_SIZE],
                         (CLOSE_ROOM - CLOSE_SIZE) / 2.0,
                     )?;
+                    let dirty_marker = dirty.then(|| {
+                        Rect::new(
+                            close_x - DIRTY_SPACE,
+                            y + (height - DIRTY_SPACE) / 2.0,
+                            DIRTY_SPACE,
+                            DIRTY_SPACE,
+                        )
+                    });
                     Some(TabItem {
                         id: tab.id,
                         title: tab.title.clone(),
                         kind: tab.kind,
-                        dirty: *dirty,
                         active: index == active,
                         rect: Rect::new(x, y, width, height),
+                        dirty_marker,
                         close: Rect::new(close_x, close_y, close_width, close_height),
                     })
                 })

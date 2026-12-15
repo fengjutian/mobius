@@ -1009,6 +1009,7 @@ impl NativeApplication {
 mod tests {
     use super::*;
     use mobius_workspace::git::parse_status;
+    use std::time::SystemTime;
 
     /// The rows of the panel of the changes, for a status that git said.
     fn the_rows_of(status: &str) -> Vec<SideBarRow> {
@@ -1107,6 +1108,50 @@ mod tests {
             titles.iter().filter(|title| **title == "notes.txt").count(),
             1,
             "the file is in the group once: {titles:?}"
+        );
+    }
+
+    /// The source control is read again after a file is saved.
+    ///
+    /// The picture of the changes is a picture of what git knew a moment
+    /// ago. After a file is written, git knows something new, and the side
+    /// bar that still shows the old picture sends the person off to commit
+    /// something they did not look at.
+    #[test]
+    fn the_source_control_is_read_again_after_a_file_is_saved() {
+        if crate::services::git::git_is_blocked() {
+            return;
+        }
+        let directory = crate::testing::scratch_dir("git-sidebar-after-save");
+        let file = directory.join("notes.txt");
+        std::fs::write(&file, "the first line\n").expect("the file is written");
+        git::run(&directory, &["init", "--quiet"]).expect("the repository is made");
+        git::run(&directory, &["config", "user.email", "check@example.com"])
+            .expect("the email is set");
+        git::run(&directory, &["config", "user.name", "check"]).expect("the name is set");
+        git::run(&directory, &["add", "notes.txt"]).expect("the file is added");
+        git::run(&directory, &["commit", "-m", "the first one"]).expect("the commit is made");
+
+        let mut app = NativeApplication::new(Some(file)).expect("the application starts");
+        // The side bar knows what git knows now.
+        let mut status = git::status(&directory).expect("the status is read");
+        // Git is not asked again right away, so the moment the status was
+        // read is put a little further back.
+        status.read_at = Some(SystemTime::now() - Duration::from_secs(2));
+        app.git_state.source_control = Some(status);
+
+        // The file is changed and written.
+        app.editor_mut()
+            .insert("edited ")
+            .expect("the text is changed");
+        let tab = app.tabs_state.tabs.active().expect("a tab is open").id;
+        app.save_tab(tab);
+
+        // The side bar is read again: the picture of the changes was old.
+        app.pump_git_panel_load();
+        assert!(
+            app.git_state.panel_load.is_some(),
+            "the source control is read again after a file is saved"
         );
     }
 }

@@ -479,6 +479,8 @@ pub(crate) mod settings {
         for (id, title) in [
             (crate::agent::DEEPSEEK_KEY, "DeepSeek API Key"),
             (crate::agent::MINIMAX_KEY, "MiniMax API Key"),
+            (crate::agent::KIMI_KEY, "Kimi API Key"),
+            (crate::agent::QWEN_KEY, "Qwen API Key"),
         ] {
             settings.push(Setting {
                 id: id.to_owned(),
@@ -932,12 +934,29 @@ pub(crate) mod settings {
 
     /// The provider settings for AI conversations.
     fn the_ai_chat_settings() -> Vec<Setting> {
-        ai_text_settings(&[
-            (
-                crate::agent::PROVIDER,
-                "AI 对话供应商",
-                "填写 deepseek 或 minimax-cn。留空沿用 ACP 运行时配置。",
-            ),
+        let mut settings = vec![Setting {
+            id: crate::agent::PROVIDER.to_owned(),
+            title: "AI 对话供应商".to_owned(),
+            description: "选择 AI 对话使用的供应商。".to_owned(),
+            category: "ai".to_owned(),
+            control: Control::Choice {
+                options: [
+                    ("deepseek", "DeepSeek"),
+                    ("minimax-cn", "MiniMax"),
+                    ("kimi", "Kimi"),
+                    ("qwen", "Qwen"),
+                ]
+                .into_iter()
+                .map(|(value, title)| Choice {
+                    value: value.to_owned(),
+                    title: title.to_owned(),
+                })
+                .collect(),
+                value: "deepseek".to_owned(),
+            },
+            default: Value::Text("deepseek".to_owned()),
+        }];
+        settings.extend(ai_text_settings(&[
             (
                 crate::agent::BASE_URL,
                 "AI 对话 API 基础地址",
@@ -948,7 +967,8 @@ pub(crate) mod settings {
                 "AI 对话模型",
                 "例如 DeepSeek 的 deepseek-flash 或 MiniMax 的 MiniMax-M3。",
             ),
-        ])
+        ]));
+        settings
     }
 
     fn the_ai_acp_settings() -> Vec<Setting> {
@@ -999,7 +1019,10 @@ pub(crate) mod settings {
         for (name, is_set) in secrets {
             if matches!(
                 name.as_str(),
-                crate::agent::DEEPSEEK_KEY | crate::agent::MINIMAX_KEY
+                crate::agent::DEEPSEEK_KEY
+                    | crate::agent::MINIMAX_KEY
+                    | crate::agent::KIMI_KEY
+                    | crate::agent::QWEN_KEY
             ) {
                 continue;
             }
@@ -1485,6 +1508,12 @@ pub(crate) mod settings {
         /// Whether a box is being written in.
         pub fn is_editing(&self) -> bool {
             self.editing.is_some()
+        }
+
+        /// Whether the control in this visible row is the one being edited.
+        pub fn is_editing_row(&self, row: usize) -> bool {
+            self.editing
+                .is_some_and(|editing| self.visible().get(row) == Some(&editing))
         }
 
         /// The setting whose box is being written in.
@@ -2616,6 +2645,8 @@ pub(crate) mod settings {
                 crate::agent::MODEL,
                 crate::agent::DEEPSEEK_KEY,
                 crate::agent::MINIMAX_KEY,
+                crate::agent::KIMI_KEY,
+                crate::agent::QWEN_KEY,
             ] {
                 assert!(shown(&page, id));
             }
@@ -2624,6 +2655,25 @@ pub(crate) mod settings {
             assert!(!shown(&page, crate::agent::PROVIDER));
             assert!(!shown(&page, crate::agent::DEEPSEEK_KEY));
             assert!(shown(&page, crate::ai_endpoints::COMPLETION_URL));
+        }
+
+        #[test]
+        fn the_chat_provider_is_picked_from_the_supported_providers() {
+            let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+            let provider = page
+                .setting(crate::agent::PROVIDER)
+                .expect("the chat provider is in the list");
+            let Control::Choice { options, value } = &provider.control else {
+                panic!("the chat provider is selected instead of typed");
+            };
+            assert_eq!(value, "deepseek");
+            assert_eq!(
+                options
+                    .iter()
+                    .map(|option| option.value.as_str())
+                    .collect::<Vec<_>>(),
+                ["deepseek", "minimax-cn", "kimi", "qwen"]
+            );
         }
 
         #[test]
@@ -2647,6 +2697,21 @@ pub(crate) mod settings {
         }
 
         #[test]
+        fn the_page_knows_when_a_click_stays_in_the_edited_box() {
+            let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+            select(&mut page, crate::agent::BASE_URL);
+            let edited_row = page
+                .row_of(
+                    page.selected_index()
+                        .expect("the selected setting is visible"),
+                )
+                .expect("the edited setting has a row");
+            assert!(page.begin_editing());
+            assert!(page.is_editing_row(edited_row));
+            assert!(!page.is_editing_row(edited_row + 1));
+        }
+
+        #[test]
         fn a_setting_that_is_not_a_box_is_not_written_in() {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
             select(&mut page, COLOR_THEME);
@@ -2657,7 +2722,7 @@ pub(crate) mod settings {
         #[test]
         fn writing_in_the_search_box_narrows_the_list_down() {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-            assert_eq!(page.visible().len(), 36);
+            assert_eq!(page.visible().len(), 38);
             page.type_text("字号");
             let visible = page.visible();
             assert_eq!(visible.len(), 1);

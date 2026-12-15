@@ -536,7 +536,7 @@ impl NativeApplication {
         };
         let load = self.git_state.panel_load.take().expect("pending Git load");
         if self.git_repository_context() != load.context
-            || self.layout_state.sidebar.selected() != load.sidebar.as_ref()
+            || (!load.quiet && self.layout_state.sidebar.selected() != load.sidebar.as_ref())
         {
             return self.clear_git_loading_status();
         }

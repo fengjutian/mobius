@@ -26,11 +26,22 @@ pub const BASE_URL: &str = "ai.chatBaseUrl";
 pub const MODEL: &str = "ai.chatModel";
 pub const DEEPSEEK_KEY: &str = "ai.deepseekApiKey";
 pub const MINIMAX_KEY: &str = "ai.minimaxApiKey";
+pub const KIMI_KEY: &str = "ai.kimiApiKey";
+pub const QWEN_KEY: &str = "ai.qwenApiKey";
 
 pub fn is_endpoint_setting(id: &str) -> bool {
     matches!(
         id,
-        COMMAND | ARGS | CWD | PROVIDER | BASE_URL | MODEL | DEEPSEEK_KEY | MINIMAX_KEY
+        COMMAND
+            | ARGS
+            | CWD
+            | PROVIDER
+            | BASE_URL
+            | MODEL
+            | DEEPSEEK_KEY
+            | MINIMAX_KEY
+            | KIMI_KEY
+            | QWEN_KEY
     )
 }
 

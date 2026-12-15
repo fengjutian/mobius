@@ -1133,11 +1133,11 @@ impl NativeApplication {
         // clipboard is a command of the editor, and the command would put the
         // text into the document behind the bar; the person meant to paste it
         // into the query they are writing.
-        if self.the_find_bar_takes_the_key_first(&event.logical_key.as_ref()) {
-            if self.handle_find_bar_key(&event.logical_key.as_ref(), event.text.as_deref()) {
-                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
-                return true;
-            }
+        if self.the_find_bar_takes_the_key_first(&event.logical_key.as_ref())
+            && self.handle_find_bar_key(&event.logical_key.as_ref(), event.text.as_deref())
+        {
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+            return true;
         }
         // The key may be the key of a command of the editor. The
         // route does not know the commands one by one: it asks the

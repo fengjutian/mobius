@@ -1513,7 +1513,21 @@ impl NativeApplication {
                 };
                 let layout = settings::layout(area);
                 let mut scope_changed = false;
-                match settings::hit(&page, &layout, cursor) {
+                let hit = settings::hit(&page, &layout, cursor);
+                // Text fields commit on blur. Without this, clicking another
+                // field replaces the editing buffer and silently loses input.
+                let stays_in_the_same_box = match hit {
+                    settings::Hit::Control(row) => page.is_editing_row(row),
+                    _ => false,
+                };
+                if page.is_editing() && !stays_in_the_same_box {
+                    if let Some((name, value)) = page.keep_what_is_written_in_a_secret() {
+                        self.put_a_secret(&name, &value);
+                    } else if let Some((id, value)) = page.keep_what_is_written() {
+                        self.put_the_setting(&id, &value);
+                    }
+                }
+                match hit {
                     settings::Hit::ScopeUser => {
                         page.set_scope(SettingScope::User);
                         scope_changed = true;

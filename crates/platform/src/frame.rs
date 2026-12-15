@@ -1812,16 +1812,11 @@ pub(crate) fn push_tab_bar(
                 family: TextFamily::SansSerif,
             },
         );
-        if item.dirty {
+        if let Some(marker) = item.dirty_marker {
             crate::icons::draw(
                 scene,
                 viewport,
-                Rect::new(
-                    rect.max_x() - shell::TAB_PADDING - 4.0,
-                    rect.origin.y + 8.0,
-                    12.0,
-                    12.0,
-                ),
+                marker,
                 crate::icons::Icon::CircleFilled,
                 theme.window.focus_border,
             );

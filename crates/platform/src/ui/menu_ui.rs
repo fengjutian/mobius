@@ -408,7 +408,11 @@ pub(crate) mod menu_bar {
                     mobius_ui::menu_state::MenuEntry::Item {
                         id: index,
                         label: item.label.clone(),
-                        enabled: item.enabled,
+                        // Keep the established menu-bar behavior: unavailable
+                        // commands can receive the keyboard highlight, while
+                        // command dispatch and painting still treat them as
+                        // disabled.
+                        enabled: true,
                         kind: mobius_ui::menu_state::MenuItemKind::Action,
                     }
                 } else {
