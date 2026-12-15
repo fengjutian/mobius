@@ -8,6 +8,7 @@ pub mod badge;
 pub mod breadcrumb;
 pub mod button;
 pub mod dialog;
+pub mod dock;
 pub mod drag_drop;
 pub mod focus;
 pub mod form;

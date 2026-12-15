@@ -56,6 +56,7 @@ layout before hit testing.
 | `form_controls` | Lay out labeled check/radio indicators and switches |
 | `form` | Track validation/submission and control slider, number, and segmented values |
 | `dialog` | Center constrained modal sections and end-aligned actions |
+| `dock` | Nest tab stacks and constrained splits with docking and layout snapshots |
 | `tooltip` | Place a tooltip around an anchor with flipping and viewport clamping |
 | `toolbar` | Lay out horizontal actions with deterministic overflow |
 | `breadcrumb` | Preserve a path root and suffix while collapsing middle items |
