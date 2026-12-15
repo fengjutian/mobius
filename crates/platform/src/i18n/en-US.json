@@ -334,7 +334,7 @@
   "panel.agent.input_placeholder": "Ask about code, errors, or changes…",
   "panel.agent.running": "Answering",
   "panel.agent.send": "Send ↑",
-  "panel.agent.send_hint": "Enter to send",
+  "panel.agent.send_hint": "Enter to send · Shift+Enter for newline",
   "panel.agent.title": "AI Assistant",
   "panel.bottom.debug_console": "Debug Console",
   "panel.bottom.output": "Output",

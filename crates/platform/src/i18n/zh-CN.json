@@ -334,7 +334,7 @@
   "panel.agent.input_placeholder": "询问代码、解释错误或要求修改…",
   "panel.agent.running": "正在回答",
   "panel.agent.send": "发送  ↑",
-  "panel.agent.send_hint": "Enter 发送",
+  "panel.agent.send_hint": "Enter 发送 · Shift+Enter 换行",
   "panel.agent.title": "AI 对话",
   "panel.bottom.debug_console": "调试控制台",
   "panel.bottom.output": "输出",

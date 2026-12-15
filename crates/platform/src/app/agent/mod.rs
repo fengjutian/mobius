@@ -24,6 +24,9 @@ impl NativeApplication {
             return;
         };
         self.agent_state.agent_history_path = Some(path.clone());
+        let conversation_path = agent_conversations::beside(&path);
+        self.agent_state.conversations = agent_conversations::read(&conversation_path);
+        self.agent_state.conversation_path = Some(conversation_path);
         let history = agent_history::read(&path);
         if history.executions.is_empty() {
             return;
@@ -31,6 +34,78 @@ impl NativeApplication {
         let count = history.executions.len();
         self.agent_state.agent_history = Some(history);
         self.status = Some(format!("恢复了 {count} 次 Agent 执行记录"));
+    }
+
+    fn save_agent_conversations(&mut self) {
+        let Some(path) = self.agent_state.conversation_path.clone() else {
+            return;
+        };
+        if let Err(error) = agent_conversations::write(&path, &self.agent_state.conversations) {
+            self.note(&error);
+        }
+    }
+
+    /// Starts a separate conversation without destroying the previous one.
+    pub fn new_agent_conversation(&mut self, title: &str) -> u64 {
+        let id = self
+            .agent_state
+            .conversations
+            .create(if title.trim().is_empty() {
+                "新对话"
+            } else {
+                title.trim()
+            });
+        self.agent_state.agent = None;
+        self.agent_state.agent_history_text = None;
+        self.agent_state.agent_scroll.set(None);
+        self.save_agent_conversations();
+        id
+    }
+
+    pub fn select_agent_conversation(&mut self, id: u64) -> bool {
+        let selected = self.agent_state.conversations.select(id);
+        if selected {
+            self.agent_state.agent = None;
+            self.agent_state.agent_history_text = None;
+            self.save_agent_conversations();
+        }
+        selected
+    }
+
+    pub fn rename_agent_conversation(&mut self, id: u64, title: &str) -> bool {
+        let changed = self.agent_state.conversations.rename(id, title.trim());
+        if changed {
+            self.save_agent_conversations();
+        }
+        changed
+    }
+
+    pub fn delete_agent_conversation(&mut self, id: u64) -> bool {
+        let changed = self.agent_state.conversations.delete(id);
+        if changed {
+            self.agent_state.agent = None;
+            self.save_agent_conversations();
+        }
+        changed
+    }
+
+    pub fn cycle_agent_mode(&mut self) -> ConversationMode {
+        if self.agent_state.conversations.active().is_none() {
+            self.new_agent_conversation("新对话");
+        }
+        let conversation = self
+            .agent_state
+            .conversations
+            .active_mut()
+            .expect("the conversation was created");
+        conversation.mode = conversation.mode.next();
+        let mode = conversation.mode;
+        self.save_agent_conversations();
+        mode
+    }
+
+    pub fn attach_to_agent_prompt(&mut self, attachment: Attachment) {
+        self.agent_state.pending_attachments.push(attachment);
     }
 
     /// The history of the agent, when it was read back.
@@ -230,7 +305,19 @@ impl NativeApplication {
                 })
                 .collect(),
         };
+        let answer = execution.answer.clone();
         self.remember_the_execution(execution);
+        if !answer.is_empty() {
+            if self.agent_state.conversations.active().is_none() {
+                self.new_agent_conversation("恢复的对话");
+            }
+            self.agent_state
+                .conversations
+                .active_mut()
+                .unwrap()
+                .push(MessageRole::Assistant, answer);
+            self.save_agent_conversations();
+        }
     }
 
     /// The unified diff the agent sent for a path.
@@ -710,14 +797,65 @@ impl NativeApplication {
             return false;
         }
         let context = self.chosen_context();
+        if self.agent_state.conversations.active().is_none() {
+            let title: String = prompt
+                .lines()
+                .next()
+                .unwrap_or("新对话")
+                .chars()
+                .take(48)
+                .collect();
+            self.new_agent_conversation(&title);
+        }
+        let mode = self
+            .agent_state
+            .conversations
+            .active()
+            .map(|item| item.mode)
+            .unwrap_or_default();
+        let instruction = match mode {
+            ConversationMode::Ask => "[Ask 模式：只分析和回答，不调用写入工具，不修改工作区]\n",
+            ConversationMode::Plan => "[Plan 模式：输出结构化计划与验证步骤，等待确认后再修改]\n",
+            ConversationMode::Agent => "",
+        };
+        let mut effective_prompt = format!("{instruction}{prompt}");
+        for attachment in &self.agent_state.pending_attachments {
+            effective_prompt.push_str(&format!(
+                "\n\n[附件 {} · {}]\n{}",
+                attachment.name, attachment.uri, attachment.text
+            ));
+        }
         let Some(session) = self.agent_state.agent.as_mut() else {
             return false;
         };
-        match session.start_prompt_with_context(prompt, &context) {
+        match session.start_prompt_with_context(&effective_prompt, &context) {
             Ok(()) => {
                 // The material has gone out with the question: it is not
                 // added to the next one.
                 self.agent_state.pending_material.clear();
+                let attachments = std::mem::take(&mut self.agent_state.pending_attachments);
+                let conversation = self.agent_state.conversations.active_mut().unwrap();
+                conversation.provider = self
+                    .settings_state
+                    .user_settings
+                    .text(agent::PROVIDER)
+                    .unwrap_or_default()
+                    .to_owned();
+                conversation.model = self
+                    .settings_state
+                    .user_settings
+                    .text(agent::MODEL)
+                    .unwrap_or_default()
+                    .to_owned();
+                let message_id = conversation.push(MessageRole::User, prompt);
+                if let Some(message) = conversation
+                    .messages
+                    .iter_mut()
+                    .find(|message| message.id == message_id)
+                {
+                    message.attachments = attachments;
+                }
+                self.save_agent_conversations();
                 self.agent_state.agent_error = None;
                 // The question is on its way: what it was worth and when it
                 // went out are kept, so that the work can be written down
@@ -918,6 +1056,15 @@ impl NativeApplication {
         let draft = self.agent_state.agent_input.text().to_owned();
         let prompt = draft.trim();
         if !prompt.is_empty() {
+            if self
+                .agent_state
+                .prompt_history
+                .last()
+                .is_none_or(|last| last != prompt)
+            {
+                self.agent_state.prompt_history.push(prompt.to_owned());
+            }
+            self.agent_state.prompt_history_cursor = None;
             self.agent_state.agent_history_text = None;
             self.agent_state.agent_scroll.set(None);
         }
@@ -944,7 +1091,12 @@ impl NativeApplication {
                 self.agent_state.agent_input_focused = false;
                 self.status = Some("键盘已返回编辑器".to_owned());
             }
+            Key::Named(NamedKey::Enter) if self.modifiers.shift_key() => {
+                self.agent_state.agent_input.type_text("\n");
+            }
             Key::Named(NamedKey::Enter) => self.submit_agent_input(),
+            Key::Named(NamedKey::ArrowUp) => self.walk_agent_prompt_history(false),
+            Key::Named(NamedKey::ArrowDown) => self.walk_agent_prompt_history(true),
             Key::Named(NamedKey::Backspace) => self.agent_state.agent_input.backspace(),
             Key::Named(NamedKey::Delete) => self.agent_state.agent_input.delete(),
             Key::Named(NamedKey::ArrowLeft) => self.agent_state.agent_input.left(),
@@ -958,6 +1110,28 @@ impl NativeApplication {
             _ => {}
         }
         true
+    }
+
+    fn walk_agent_prompt_history(&mut self, newer: bool) {
+        let len = self.agent_state.prompt_history.len();
+        if len == 0 {
+            return;
+        }
+        let index = match (self.agent_state.prompt_history_cursor, newer) {
+            (None, false) => len - 1,
+            (None, true) => return,
+            (Some(index), false) => index.saturating_sub(1),
+            (Some(index), true) if index + 1 < len => index + 1,
+            (Some(_), true) => {
+                self.agent_state.prompt_history_cursor = None;
+                self.agent_state.agent_input.set_text("");
+                return;
+            }
+        };
+        self.agent_state.prompt_history_cursor = Some(index);
+        self.agent_state
+            .agent_input
+            .set_text(&self.agent_state.prompt_history[index]);
     }
 
     /// Asks the machine how it is, so that the routing table can decide.

@@ -4052,7 +4052,7 @@ fn push_the_composer_of_the_agent(
             input_box.origin.x + 12.0,
             input_box.origin.y + 9.0,
             input_box.size.width - 24.0,
-            26.0,
+            42.0,
         ),
         TextStyle {
             clip: input_box,
@@ -4072,11 +4072,18 @@ fn push_the_composer_of_the_agent(
     // that a click in an empty box answers at once.
     if input_focused && caret_visible {
         let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        let before = measurer.measure(&question[..caret], 13.0).width;
+        let before_text = &question[..caret];
+        let current_line = before_text.rsplit('\n').next().unwrap_or(before_text);
+        let before = measurer.measure(current_line, 13.0).width;
+        let line = before_text
+            .bytes()
+            .filter(|byte| *byte == b'\n')
+            .count()
+            .min(1) as f32;
         scene.push_quad(
             Rect::new(
                 input_box.origin.x + 12.0 + before,
-                input_box.origin.y + 11.0,
+                input_box.origin.y + 11.0 + line * 20.0,
                 1.5,
                 16.0,
             ),

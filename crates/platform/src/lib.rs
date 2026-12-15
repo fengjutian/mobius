@@ -110,6 +110,8 @@ use command_ui::quick_open;
 use menu_ui::menu_bar;
 use menu_ui::popup_menu_layout;
 use picker_ui::picker_layout;
+#[path = "workbench/agent_conversations.rs"]
+mod agent_conversations;
 #[path = "workbench/agent_history.rs"]
 mod agent_history;
 #[path = "workbench/commit_messages.rs"]
@@ -262,6 +264,9 @@ use list_box::{ListBox, ListItem, Payload as ListPayload};
 use market_box::{MarketBox, MarketItem, MarketState};
 use menu_bar::MenuState;
 use mobius_agent_acp::ToolStatus;
+use mobius_agent_ui::conversation::{
+    Attachment, ConversationMode, ConversationStore, Feedback, MessageRole,
+};
 use mobius_agent_ui::{ContextItem, HunkDecision};
 use mobius_dap::protocol::CompletionItem;
 use mobius_dap::{AdapterConfig, DapError};
@@ -750,6 +755,14 @@ pub struct AgentState {
     agent_history: Option<agent_history::History>,
     /// Where the history of the agent is remembered.
     agent_history_path: Option<PathBuf>,
+    /// Restorable conversations, including branches, mode and model choice.
+    conversations: ConversationStore,
+    conversation_path: Option<PathBuf>,
+    /// Questions sent in this process, used by Up/Down in the composer.
+    prompt_history: Vec<String>,
+    prompt_history_cursor: Option<usize>,
+    /// Files and images attached to the next message.
+    pending_attachments: Vec<Attachment>,
     /// The history of the agent, as it is shown in the panel.
     ///
     /// It is `None` until the person asks to see it: a list that is always
