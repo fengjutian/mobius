@@ -36,8 +36,16 @@ mod tests {
     use super::*;
     #[test]
     fn conversations_round_trip() {
-        let root =
-            std::env::temp_dir().join(format!("mobius-conversations-{}", std::process::id()));
+        let root = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join(format!(
+                "mobius-conversations-{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
         let path = root.join(FILE_NAME);
         let mut store = ConversationStore::default();
         store.create("one");

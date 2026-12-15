@@ -3675,8 +3675,14 @@ fn push_the_conversation_of_the_agent(
             let panel = session.panel();
             let mut body = String::new();
             if let Some(conversation) = conversation {
-                body.push_str(&format!("{} · {}", conversation.title, conversation.mode.label()));
-                if !conversation.model.is_empty() { body.push_str(&format!(" · {}", conversation.model)); }
+                body.push_str(&format!(
+                    "{} · {}",
+                    conversation.title,
+                    conversation.mode.label()
+                ));
+                if !conversation.model.is_empty() {
+                    body.push_str(&format!(" · {}", conversation.model));
+                }
                 body.push('\n');
             }
 
@@ -3698,7 +3704,7 @@ fn push_the_conversation_of_the_agent(
     };
 
     if conversation_started {
-        let style = TextStyle {
+        let base_style = TextStyle {
             clip: content,
             color: if agent.is_none() && agent_error.is_some() && agent_history_text.is_none() {
                 theme.window.error_foreground
@@ -3709,18 +3715,42 @@ fn push_the_conversation_of_the_agent(
             line_height: 20.0,
             family: TextFamily::SansSerif,
         };
-        let height = renderer.wrapped_text_height(&body, content.size.width, style);
+        let blocks = mobius_agent_ui::rich_text::parse(&body);
+        let rendered: Vec<(String, TextStyle, bool)> = blocks
+            .iter()
+            .map(|block| rich_agent_block(block, content, base_style, theme))
+            .collect();
+        let height: f32 = rendered
+            .iter()
+            .map(|(text, style, _)| {
+                renderer.wrapped_text_height(text, content.size.width - 12.0, *style) + 6.0
+            })
+            .sum();
         let limit = (height - content.size.height).max(0.0);
         scroll_limit.set(limit);
         let offset = scroll.get().unwrap_or(limit).min(limit);
         scroll.set((offset < limit).then_some(offset));
-        let bounds = Rect::new(
-            content.origin.x,
-            content.origin.y - offset,
-            content.size.width,
-            height,
-        );
-        scene.push_text(body, bounds, style);
+        let mut y = content.origin.y - offset;
+        for (text, style, code) in rendered {
+            let block_height = renderer
+                .wrapped_text_height(&text, content.size.width - 12.0, style)
+                .max(style.line_height);
+            let bounds = Rect::new(content.origin.x, y, content.size.width, block_height + 4.0);
+            if code {
+                scene.push_rounded_quad(bounds, theme.window.widget_background, content, 4.0);
+            }
+            scene.push_text(
+                text,
+                Rect::new(
+                    bounds.origin.x + if code { 6.0 } else { 0.0 },
+                    bounds.origin.y + 2.0,
+                    bounds.size.width - if code { 12.0 } else { 0.0 },
+                    block_height,
+                ),
+                style,
+            );
+            y += block_height + 6.0;
+        }
     } else {
         scroll_limit.set(0.0);
         scroll.set(None);
@@ -3749,6 +3779,82 @@ fn push_the_conversation_of_the_agent(
                 family: TextFamily::SansSerif,
             },
         );
+    }
+}
+
+fn rich_agent_block(
+    block: &mobius_agent_ui::rich_text::Block,
+    clip: Rect,
+    base: TextStyle,
+    theme: &theme::Palette,
+) -> (String, TextStyle, bool) {
+    use mobius_agent_ui::rich_text::Block;
+    let inline = |parts: &[mobius_agent_ui::rich_text::Inline]| {
+        parts
+            .iter()
+            .map(|part| match part {
+                mobius_agent_ui::rich_text::Inline::Text(text)
+                | mobius_agent_ui::rich_text::Inline::Strong(text)
+                | mobius_agent_ui::rich_text::Inline::Emphasis(text)
+                | mobius_agent_ui::rich_text::Inline::Code(text) => text.clone(),
+                mobius_agent_ui::rich_text::Inline::Link { label, target } => {
+                    format!("{label} ({target})")
+                }
+                mobius_agent_ui::rich_text::Inline::File { label, path, line } => format!(
+                    "{label} ({}{})",
+                    path,
+                    line.map(|line| format!(":{line}")).unwrap_or_default()
+                ),
+            })
+            .collect::<String>()
+    };
+    match block {
+        Block::Heading(level, parts) => (
+            inline(parts),
+            TextStyle {
+                font_size: 18.0 - (*level as f32 - 1.0) * 2.0,
+                line_height: 24.0 - (*level as f32 - 1.0) * 2.0,
+                color: theme.window.text_strong,
+                ..base
+            },
+            false,
+        ),
+        Block::Code(language, text) => (
+            if language.is_empty() {
+                text.clone()
+            } else {
+                format!("{language}\n{text}")
+            },
+            TextStyle {
+                clip,
+                family: TextFamily::Monospace,
+                color: theme.window.input_foreground,
+                ..base
+            },
+            true,
+        ),
+        Block::Quote(parts) => (
+            format!("│ {}", inline(parts)),
+            TextStyle {
+                color: theme.window.text_quiet,
+                ..base
+            },
+            false,
+        ),
+        Block::ListItem(ordered, parts) => (
+            format!("{} {}", if *ordered { "1." } else { "•" }, inline(parts)),
+            base,
+            false,
+        ),
+        Block::Rule => (
+            "────────────────".to_owned(),
+            TextStyle {
+                color: theme.window.side_bar_border,
+                ..base
+            },
+            false,
+        ),
+        Block::Paragraph(parts) => (inline(parts), base, false),
     }
 }
 

@@ -28,6 +28,7 @@
 | [ADR-0013](0013-inference-backend.md) | 推理后端是一个接口，本地/远程按任务路由，重负载出进程 | 已接受 |
 | [ADR-0014](0014-context-builder.md) | 上下文由快照构建，前缀稳定以便复用 KV cache | 已接受 |
 | [ADR-0015](0015-secrets.md) | 机密是本机的，用账号加密存，出本机前换成名字 | 已接受 |
+| [ADR-0016](0016-agent-conversation-workflow.md) | Agent 对话是可恢复、可分支的开发工作流 | 已接受 |
 
 GPU 与 AI 的执行顺序、验收数字与红线见 [路线图](../GPU_AI_ROADMAP.md)。
 

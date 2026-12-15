@@ -199,6 +199,121 @@ impl NativeApplication {
         self.status = Some(message);
     }
 
+    /// Applies every approved Agent proposal as one workspace undo unit.
+    pub(crate) fn apply_all_agent_diffs(&mut self) -> bool {
+        let proposals = match self.agent_state.agent.as_ref() {
+            Some(session) => session.panel().pending_diffs.clone(),
+            None => return false,
+        };
+        let patches = self
+            .agent_state
+            .agent
+            .as_ref()
+            .unwrap()
+            .panel()
+            .patches
+            .clone();
+        let open_path = self.open_path().map(PathBuf::from);
+        let root = the_roots_of_the_project(open_path.as_deref())
+            .into_iter()
+            .next();
+        let Some(root) = root else {
+            self.status = Some("没有工作区，无法应用多文件变更".to_owned());
+            return false;
+        };
+        let mut plans = Vec::new();
+        for proposal in proposals {
+            let approved = self
+                .agent_state
+                .agent
+                .as_ref()
+                .unwrap()
+                .panel()
+                .approved_hunks(&proposal.path);
+            if approved.is_empty() {
+                continue;
+            }
+            let path = {
+                let candidate = PathBuf::from(&proposal.path);
+                if candidate.is_absolute() {
+                    candidate
+                } else {
+                    root.join(candidate)
+                }
+            };
+            let current = if let Some(index) = self.open_pane_for_search_path(&path) {
+                self.panes[index].editor.text()
+            } else {
+                match self.workspace.open(&path) {
+                    Ok(document) => document.saved_text().to_owned(),
+                    Err(error) => {
+                        self.status = Some(error.to_string());
+                        return false;
+                    }
+                }
+            };
+            let base = proposal
+                .base_text
+                .clone()
+                .unwrap_or_else(|| current.clone());
+            let patch = patches
+                .get(&proposal.path)
+                .map(String::as_str)
+                .unwrap_or_default();
+            let outcome = diff_review::apply_proposal(
+                &proposal,
+                patch,
+                &base,
+                proposal.base_version.unwrap_or(0),
+                &current,
+                proposal.base_version.unwrap_or(0),
+                &approved,
+            );
+            match outcome {
+                diff_review::ApplyOutcome::Applied { text, .. } => {
+                    plans.push((path, current, text))
+                }
+                diff_review::ApplyOutcome::DoesNotFit { line, .. } => {
+                    self.status = Some(format!("{} 第 {line} 行无法应用", proposal.path));
+                    return false;
+                }
+                diff_review::ApplyOutcome::Conflict { .. } => {
+                    self.status = Some(format!("{} 与当前内容冲突，请先处理冲突", proposal.path));
+                    return false;
+                }
+            }
+        }
+        if plans.is_empty() {
+            return false;
+        }
+        let mut entries = Vec::new();
+        for (path, original, text) in plans {
+            match self.apply_one_bulk_edit(
+                &path,
+                &original,
+                vec![(TextOffset(0)..TextOffset(original.len()), text)],
+            ) {
+                Ok(Some(entry)) => entries.push(entry),
+                Ok(None) => {}
+                Err(error) => {
+                    self.status = Some(format!("多文件变更未完成：{error}"));
+                    return false;
+                }
+            }
+        }
+        let files = entries.len();
+        let mark = self.the_mark_of_the_open_documents();
+        self.workspace_undo
+            .push(workspace_undo::UndoGroup::with_mark(entries, Some(mark)));
+        self.sync_dirty_flags();
+        let message = format!("已原子应用 {files} 个文件，Ctrl+Z 可整组撤销");
+        if let Some(session) = self.agent_state.agent.as_mut() {
+            session.panel_mut().record_applied(message.clone());
+        }
+        self.status = Some(message);
+        true
+    }
+
     /// Asks the agent to write the message of the commit.
     ///
     /// The staged changes are the ones that are committed, so they are the

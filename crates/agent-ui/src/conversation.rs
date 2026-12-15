@@ -86,6 +86,28 @@ pub struct Conversation {
     #[serde(default)]
     pub messages: Vec<Message>,
     pub active_leaf: Option<u64>,
+    #[serde(default)]
+    pub plan: Vec<PlanStep>,
+    #[serde(default)]
+    pub validation: Vec<ValidationEvidence>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    pub id: u64,
+    pub title: String,
+    #[serde(default)]
+    pub completed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValidationEvidence {
+    pub command: String,
+    pub success: bool,
+    pub summary: String,
+    pub recorded_at_ms: u64,
 }
 
 impl Conversation {
@@ -101,6 +123,8 @@ impl Conversation {
             model: String::new(),
             messages: Vec::new(),
             active_leaf: None,
+            plan: Vec::new(),
+            validation: Vec::new(),
         }
     }
 
@@ -179,6 +203,42 @@ impl Conversation {
         }
         result.reverse();
         result
+    }
+
+    pub fn set_plan(&mut self, titles: impl IntoIterator<Item = String>) {
+        self.plan = titles
+            .into_iter()
+            .map(|title| PlanStep {
+                id: next_id(),
+                title,
+                completed: false,
+            })
+            .collect();
+        self.updated_at_ms = now_ms();
+    }
+
+    pub fn complete_plan_step(&mut self, id: u64) -> bool {
+        let Some(step) = self.plan.iter_mut().find(|step| step.id == id) else {
+            return false;
+        };
+        step.completed = true;
+        self.updated_at_ms = now_ms();
+        true
+    }
+
+    pub fn record_validation(
+        &mut self,
+        command: impl Into<String>,
+        success: bool,
+        summary: impl Into<String>,
+    ) {
+        self.validation.push(ValidationEvidence {
+            command: command.into(),
+            success,
+            summary: summary.into(),
+            recorded_at_ms: now_ms(),
+        });
+        self.updated_at_ms = now_ms();
     }
 }
 

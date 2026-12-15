@@ -104,6 +104,19 @@ impl NativeApplication {
         mode
     }
 
+    pub fn set_agent_model(&mut self, provider: &str, model: &str) -> bool {
+        if provider.trim().is_empty() || model.trim().is_empty() { return false; }
+        if self.agent_state.conversations.active().is_none() { self.new_agent_conversation("新对话"); }
+        let conversation = self.agent_state.conversations.active_mut().unwrap();
+        conversation.provider = provider.trim().to_owned();
+        conversation.model = model.trim().to_owned();
+        self.save_agent_conversations();
+        // A running ACP process owns its provider configuration. Start a new
+        // process lazily for the next turn so the per-conversation choice is real.
+        self.agent_state.agent = None;
+        true
+    }
+
     pub fn attach_to_agent_prompt(&mut self, attachment: Attachment) {
         self.agent_state.pending_attachments.push(attachment);
     }
@@ -111,37 +124,142 @@ impl NativeApplication {
     pub fn show_agent_conversations(&mut self) {
         let mut body = String::from("对话\n");
         for conversation in self.agent_state.conversations.conversations.iter().rev() {
-            let active = if Some(conversation.id) == self.agent_state.conversations.active_id { "●" } else { " " };
-            body.push_str(&format!("\n{active} {} · {} · {} 条消息", conversation.title, conversation.mode.label(), conversation.messages.len()));
+            let active = if Some(conversation.id) == self.agent_state.conversations.active_id {
+                "●"
+            } else {
+                " "
+            };
+            body.push_str(&format!(
+                "\n{active} {} · {} · {} 条消息",
+                conversation.title,
+                conversation.mode.label(),
+                conversation.messages.len()
+            ));
         }
         self.agent_state.agent_history_text = Some(body);
         self.agent_state.agent_panel_open = true;
     }
 
     pub fn copy_last_agent_answer(&mut self) -> bool {
-        let answer = self.agent_state.conversations.active().and_then(|conversation| conversation.active_messages().into_iter().rev().find(|message| message.role == MessageRole::Assistant)).map(|message| message.text.clone());
-        let Some(answer) = answer else { return false; };
-        match clipboard::set_text(&answer) { Ok(()) => { self.status = Some("已复制回答".to_owned()); true }, Err(error) => { self.status = Some(error); false } }
+        let answer = self
+            .agent_state
+            .conversations
+            .active()
+            .and_then(|conversation| {
+                conversation
+                    .active_messages()
+                    .into_iter()
+                    .rev()
+                    .find(|message| message.role == MessageRole::Assistant)
+            })
+            .map(|message| message.text.clone());
+        let Some(answer) = answer else {
+            return false;
+        };
+        match clipboard::set_text(&answer) {
+            Ok(()) => {
+                self.status = Some("已复制回答".to_owned());
+                true
+            }
+            Err(error) => {
+                self.status = Some(error);
+                false
+            }
+        }
     }
 
     pub fn rate_last_agent_answer(&mut self, helpful: bool) -> bool {
-        let id = self.agent_state.conversations.active().and_then(|conversation| conversation.active_messages().into_iter().rev().find(|message| message.role == MessageRole::Assistant)).map(|message| message.id);
-        let Some(id) = id else { return false; };
-        let changed = self.agent_state.conversations.active_mut().is_some_and(|conversation| conversation.set_feedback(id, if helpful { Feedback::Helpful } else { Feedback::NotHelpful }));
-        if changed { self.save_agent_conversations(); }
+        let id = self
+            .agent_state
+            .conversations
+            .active()
+            .and_then(|conversation| {
+                conversation
+                    .active_messages()
+                    .into_iter()
+                    .rev()
+                    .find(|message| message.role == MessageRole::Assistant)
+            })
+            .map(|message| message.id);
+        let Some(id) = id else {
+            return false;
+        };
+        let changed = self
+            .agent_state
+            .conversations
+            .active_mut()
+            .is_some_and(|conversation| {
+                conversation.set_feedback(
+                    id,
+                    if helpful {
+                        Feedback::Helpful
+                    } else {
+                        Feedback::NotHelpful
+                    },
+                )
+            });
+        if changed {
+            self.save_agent_conversations();
+        }
         changed
     }
 
     pub fn regenerate_last_agent_answer(&mut self) -> bool {
         let prompt = {
-            let Some(conversation) = self.agent_state.conversations.active_mut() else { return false; };
-            let Some(answer) = conversation.active_messages().into_iter().rev().find(|message| message.role == MessageRole::Assistant).map(|message| message.id) else { return false; };
-            let Some(question_id) = conversation.regenerate_from(answer) else { return false; };
-            conversation.messages.iter().find(|message| message.id == question_id && message.role == MessageRole::User).map(|message| message.text.clone())
+            let Some(conversation) = self.agent_state.conversations.active_mut() else {
+                return false;
+            };
+            let Some(answer) = conversation
+                .active_messages()
+                .into_iter()
+                .rev()
+                .find(|message| message.role == MessageRole::Assistant)
+                .map(|message| message.id)
+            else {
+                return false;
+            };
+            let Some(question_id) = conversation.regenerate_from(answer) else {
+                return false;
+            };
+            conversation
+                .messages
+                .iter()
+                .find(|message| message.id == question_id && message.role == MessageRole::User)
+                .map(|message| message.text.clone())
         };
-        let Some(prompt) = prompt else { return false; };
+        let Some(prompt) = prompt else {
+            return false;
+        };
         self.save_agent_conversations();
         self.start_agent_turn_with_prompt(prompt)
+    }
+
+    /// Persists a test/diagnostic result and feeds a failure back into the
+    /// running conversation so the Agent can iterate on evidence, not prose.
+    pub fn record_agent_validation(&mut self, command: &str, success: bool, summary: &str) {
+        if self.agent_state.conversations.active().is_none() {
+            self.new_agent_conversation("验证");
+        }
+        self.agent_state
+            .conversations
+            .active_mut()
+            .unwrap()
+            .record_validation(command, success, summary);
+        if let Some(session) = self.agent_state.agent.as_mut() {
+            session.panel_mut().record_check(format!(
+                "{} · {} · {}",
+                if success { "通过" } else { "失败" },
+                command,
+                summary
+            ));
+        }
+        self.save_agent_conversations();
+        if !success {
+            let feedback = format!(
+                "验证失败。命令：{command}\n结果：{summary}\n请根据这个结构化反馈修复，并再次给出验证步骤。"
+            );
+            let _ = self.start_agent_turn_with_prompt(feedback);
+        }
     }
 
     /// The history of the agent, when it was read back.
@@ -532,6 +650,17 @@ impl NativeApplication {
 
         // Ctrl+Alt+Enter writes the approved blocks into the buffer.
         if control && alt && matches!(key, Key::Named(NamedKey::Enter)) {
+            let approved_files = self.agent_state.agent.as_ref().map_or(0, |session| {
+                session
+                    .panel()
+                    .pending_diffs
+                    .iter()
+                    .filter(|proposal| !session.panel().approved_hunks(&proposal.path).is_empty())
+                    .count()
+            });
+            if approved_files > 1 {
+                return self.apply_all_agent_diffs();
+            }
             if self.panels_state.pending_diff.is_some() {
                 self.apply_pending_diff();
                 return true;
@@ -582,9 +711,19 @@ impl NativeApplication {
                 'q' => self.decide_whole_file(HunkDecision::Rejected),
                 // Ctrl+Alt+C picks the next piece of context in and out.
                 'c' => self.cycle_agent_context(),
-                'm' => { let mode = self.cycle_agent_mode(); self.status = Some(format!("AI 模式：{}", mode.label())); true },
-                'h' => { self.show_agent_conversations(); true },
-                'x' => { self.new_agent_conversation("新对话"); true },
+                'm' => {
+                    let mode = self.cycle_agent_mode();
+                    self.status = Some(format!("AI 模式：{}", mode.label()));
+                    true
+                }
+                'h' => {
+                    self.show_agent_conversations();
+                    true
+                }
+                'x' => {
+                    self.new_agent_conversation("新对话");
+                    true
+                }
                 'r' => self.regenerate_last_agent_answer(),
                 'y' => self.copy_last_agent_answer(),
                 'u' => self.rate_last_agent_answer(true),
@@ -795,15 +934,17 @@ impl NativeApplication {
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
         };
-        let Some(provider) = setting(agent::PROVIDER) else {
+        let selected = self.agent_state.conversations.active();
+        let provider = selected.filter(|item| !item.provider.is_empty()).map(|item| item.provider.as_str()).or_else(|| setting(agent::PROVIDER));
+        let Some(provider) = provider else {
             return Ok(Vec::new());
         };
         let (secret, variable) = match provider {
             "deepseek" => (agent::DEEPSEEK_KEY, "DEEPSEEK_API_KEY"),
             "minimax-cn" => (agent::MINIMAX_KEY, "MINIMAX_CN_API_KEY"),
-            _ => return Err("AI 对话供应商请填写 deepseek 或 minimax-cn。".to_owned()),
+            _ => ("", "OPENAI_API_KEY"),
         };
-        let model = setting(agent::MODEL).ok_or("请填写 AI 对话模型。")?;
+        let model = selected.filter(|item| !item.model.is_empty()).map(|item| item.model.as_str()).or_else(|| setting(agent::MODEL)).ok_or("请填写 AI 对话模型。")?;
         let mut env = vec![
             (
                 "CODEWEAVER_ACP_RUNTIME_ID".to_owned(),
@@ -816,7 +957,7 @@ impl NativeApplication {
                 setting(agent::BASE_URL).unwrap_or_default().to_owned(),
             ),
         ];
-        if let Some(key) = self.settings_state.secrets.get(secret) {
+        if !secret.is_empty() && let Some(key) = self.settings_state.secrets.get(secret) {
             env.push((variable.to_owned(), key.trim().to_owned()));
         } else if std::env::var(variable)
             .ok()

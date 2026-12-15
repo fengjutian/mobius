@@ -97,9 +97,8 @@ Content-Length）。`Content-Length` 按**字节**计数，多字节字符跨 ch
   `AcpAgentServer`，只替换 backend，因此测的是生产帧格式与生产事件形状。
 - 端点字段是 **camelCase**（`sessionId`、`agentInfo`、`stopReason`），Rust 侧
   用 `#[serde(rename_all = "camelCase")]` 映射，字段名保持项目的 snake_case 风格。
-- 目前 Agent 面板只能**展示**：回复文本、工具调用、待审批提示。Diff 预览与
-  "审批后写入 Buffer"属于阶段 2，届时 `agent-ui` 要开始依赖 `editor-core`
-  的事务接口。
+- Agent 面板现已支持上下文选择、权限审批、Diff 分块审批、冲突处理与版本化写入。
+  多会话、分支消息、富文本和多文件撤销组的后续决策见 [ADR-0016](0016-agent-conversation-workflow.md)。
 
 ## 被否决的方案
 

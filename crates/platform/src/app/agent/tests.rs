@@ -178,6 +178,49 @@ fn the_agent_input_edits_text_and_escape_returns_the_keyboard() {
 }
 
 #[test]
+fn shift_enter_adds_a_line_and_prompt_history_can_be_recalled() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.focus_agent_input();
+    app.handle_agent_input_key(&character("h"), Some("first"));
+    app.modifiers = ModifiersState::SHIFT;
+    app.handle_agent_input_key(&named(NamedKey::Enter), None);
+    app.modifiers = ModifiersState::default();
+    app.handle_agent_input_key(&character("s"), Some("second"));
+    assert_eq!(app.agent_state.agent_input.text(), "first\nsecond");
+
+    app.agent_state
+        .prompt_history
+        .push("older question".to_owned());
+    app.agent_state.agent_input.set_text("");
+    app.handle_agent_input_key(&named(NamedKey::ArrowUp), None);
+    assert_eq!(app.agent_state.agent_input.text(), "older question");
+}
+
+#[test]
+fn conversations_are_managed_without_losing_the_others() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    let first = app.new_agent_conversation("First");
+    let second = app.new_agent_conversation("Second");
+    assert!(app.select_agent_conversation(first));
+    assert!(app.rename_agent_conversation(first, "Renamed"));
+    assert_eq!(
+        app.agent_state.conversations.active().unwrap().title,
+        "Renamed"
+    );
+    assert!(app.delete_agent_conversation(first));
+    assert_eq!(app.agent_state.conversations.active_id, Some(second));
+}
+
+#[test]
+fn conversation_mode_cycles_through_ask_plan_and_agent() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.new_agent_conversation("Modes");
+    assert_eq!(app.cycle_agent_mode(), ConversationMode::Ask);
+    assert_eq!(app.cycle_agent_mode(), ConversationMode::Plan);
+    assert_eq!(app.cycle_agent_mode(), ConversationMode::Agent);
+}
+
+#[test]
 fn an_empty_agent_question_is_not_sent() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.focus_agent_input();
