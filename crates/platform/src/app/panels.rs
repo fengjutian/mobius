@@ -91,9 +91,18 @@ impl NativeApplication {
         // The bell of the messages is in the bar at the bottom of the window.
         let layout = self.window_layout(size);
         let bar = self.status_bar_text();
-        if let Some(bell) = bar.the_bell(layout.status_bar)
-            && bell.contains(cursor)
-        {
+        let mut status = status_bar::StatusBarElement::new(&bar, &self.theme.palette);
+        crate::ui_element::Element::layout(
+            &mut status,
+            &mut crate::ui_element::LayoutContext {
+                viewport: Rect::new(0.0, 0.0, size.width, size.height),
+            },
+            layout.status_bar,
+        );
+        if matches!(
+            crate::ui_element::Element::hit_test(&status, cursor),
+            Some(status_bar::Hit::Bell)
+        ) {
             self.toggle_the_list_of_the_messages();
             return true;
         }

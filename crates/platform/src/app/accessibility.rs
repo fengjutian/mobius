@@ -122,11 +122,16 @@ impl NativeApplication {
                 layout.agent_panel,
             ));
         }
-        let status = self.status.clone().unwrap_or_default();
-        parts.push(
-            accessibility::Node::new(accessibility::Role::StatusBar, "状态栏", layout.status_bar)
-                .with_value(status),
+        let status = self.status_bar_text();
+        let mut status = status_bar::StatusBarElement::new(&status, &self.theme.palette);
+        crate::ui_element::Element::layout(
+            &mut status,
+            &mut crate::ui_element::LayoutContext {
+                viewport: Rect::new(0.0, 0.0, layout.size.width, layout.size.height),
+            },
+            layout.status_bar,
         );
+        parts.push(crate::ui_element::Element::accessibility(&status));
 
         accessibility::Node::new(
             accessibility::Role::Window,
