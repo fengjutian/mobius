@@ -97,7 +97,11 @@ impl GitStatus {
     /// A file that is changed in the staging area and in the working tree
     /// is one file, even though it is two changes.
     pub fn file_count(&self) -> usize {
-        let mut paths: Vec<&str> = self.entries.iter().map(|entry| entry.path.as_str()).collect();
+        let mut paths: Vec<&str> = self
+            .entries
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect();
         paths.sort_unstable();
         paths.dedup();
         paths.len()
@@ -1495,7 +1499,10 @@ mod tests {
 
             assert_eq!(entries.len(), 1, "the file is one change: {line}");
             assert_eq!(entries[0].path, "notes.txt");
-            assert_eq!(entries[0].state, CONFLICT, "the file is in conflict: {line}");
+            assert_eq!(
+                entries[0].state, CONFLICT,
+                "the file is in conflict: {line}"
+            );
             assert!(!entries[0].staged, "a conflict is not staged: {line}");
             assert!(entries[0].is_conflict(), "the file is in conflict: {line}");
             assert_eq!(

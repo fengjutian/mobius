@@ -41,6 +41,7 @@ pub struct ListState<Id> {
     cursor: Option<usize>,
     anchor: Option<usize>,
     selected: Vec<Id>,
+    wrap: bool,
 }
 
 impl<Id: Clone + Eq> ListState<Id> {
@@ -51,7 +52,12 @@ impl<Id: Clone + Eq> ListState<Id> {
             cursor: None,
             anchor: None,
             selected: Vec::new(),
+            wrap: false,
         }
+    }
+
+    pub fn set_wrap(&mut self, wrap: bool) {
+        self.wrap = wrap;
     }
 
     pub fn items(&self) -> &[ListItem<Id>] {
@@ -197,12 +203,16 @@ impl<Id: Clone + Eq> ListState<Id> {
         let target = match direction {
             Direction::Start => 0,
             Direction::End => enabled.len() - 1,
-            Direction::Previous | Direction::Up | Direction::Left => {
-                position.unwrap_or(1).saturating_sub(1)
-            }
-            Direction::Next | Direction::Down | Direction::Right => {
-                position.map_or(0, |value| (value + 1).min(enabled.len() - 1))
-            }
+            Direction::Previous | Direction::Up | Direction::Left => match position {
+                Some(0) if self.wrap => enabled.len() - 1,
+                Some(value) => value.saturating_sub(1),
+                None => 0,
+            },
+            Direction::Next | Direction::Down | Direction::Right => match position {
+                Some(value) if value + 1 == enabled.len() && self.wrap => 0,
+                Some(value) => (value + 1).min(enabled.len() - 1),
+                None => 0,
+            },
             Direction::PageUp => position.unwrap_or(0).saturating_sub(page_size.max(1)),
             Direction::PageDown => {
                 position.map_or(0, |value| (value + page_size.max(1)).min(enabled.len() - 1))
@@ -296,6 +306,17 @@ mod tests {
             ListItem::new(60, "Delta"),
         ]);
         assert_eq!(list.selected(), &[30, 50]);
+        assert_eq!(list.cursor(), Some(0));
+    }
+
+    #[test]
+    fn optional_wrapping_cycles_at_both_ends() {
+        let mut list = ListState::new(items(), SelectionMode::Single);
+        list.set_wrap(true);
+        list.move_cursor(Direction::Start, false, 1);
+        list.move_cursor(Direction::Up, false, 1);
+        assert_eq!(list.cursor(), Some(4));
+        list.move_cursor(Direction::Down, false, 1);
         assert_eq!(list.cursor(), Some(0));
     }
 }

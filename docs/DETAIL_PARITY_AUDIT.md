@@ -11,6 +11,7 @@
   对比视图开着时打字会写进背后的文档；命令面板回车会静默执行一条屏幕上没有高亮的命令；
   查找框里 Ctrl+V 会把内容粘进正文；查找栏的「替换当前」有实现无入口；
   Git 的 `MM` 文件只显示已暂存那一半；冲突文件被算成已暂存且保存后侧边栏不刷新。
+  **这 6 条已于 2026-12-15 全部修复并补了单元测试**，逐条怎么修的见[第三节](#p0--正确性会做错事先修)。
 - **能力层已经追平甚至更好**：LSP、DAP、ACP、扩展宿主、任务、终端都在；
   提交说明历史按仓库持久化比 VS Code 还强。差的是「同一个动作之后屏幕长什么样、
   谁排在最上面、焦点落在哪、输入框里显示什么文字」。
@@ -400,8 +401,25 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 
 ### P0 · 正确性（会做错事，先修）
 
-**修复状态（2026-12-15）**：P0-1 / P0-3 / P0-4 已修并补了单元测试；
-P0-2 / P0-5 / P0-6 在修。下表是修复前的证据。
+**修复状态：6 条全部已修（2026-12-15），每条都补了单元测试。**
+下面这张表记的是**修复前**的证据。
+
+| 编号 | 问题 | 怎么修的 | 修在哪 |
+|---|---|---|---|
+| P0-1 | **对比视图（磁盘 vs 缓冲区）开着时，打字会写进背后的文档** | 加统一键盘闸门：`the_key_goes_to_the_text` 开头问 `the_text_may_receive_the_key()`，有面板开着时文档不再收键。其余 27 种模态的键本来就在上游被接管，闸门对它们是空操作 | `crates/platform/src/app/modal.rs`（`the_text_may_receive_the_key`）、`crates/platform/src/app/window_events.rs`（闸门） |
+| P0-2 | **命令面板回车静默执行看不见的命令** | 给列表加滚动视口：ui-kit 的 `CommandPalette` 增加 `visible_rows` / `first_visible`，`move_cursor` 调 `reveal()` 让窗口跟随光标；平台层只画窗口内的行，高亮用窗口内序号，点击位置换算回全局下标。**外加一道兜底：Enter 拒绝执行窗口外的命令** | `crates/ui-kit/src/command_palette.rs`、`crates/ui-kit/src/picker.rs`（`visible_window`）、`crates/platform/src/ui/command_ui.rs` |
+| P0-3 | **查找框里 Ctrl+V 粘贴进文档正文** | 查找栏在命令派发**之前**被问一次（`the_find_bar_takes_the_key_first`），Ctrl+V 由查找栏吃掉，剪贴板文字进查询框。有别的模态同时开着时仍让模态优先 | `crates/platform/src/app/search/mod.rs`、`crates/platform/src/app/window_events.rs` |
+| P0-4 | **查找栏的「替换当前」有实现、无入口** | 替换字段里按回车即替换当前匹配（VS Code 的做法，`findController.ts:1164-1173`）。替换后 `FindBar::search` 重跑，光标自然落到下一处，「改一处→看一处→改下一处」的循环接通 | `crates/platform/src/app/search/mod.rs` |
+| P0-5 | **`MM` 文件只显示已暂存那一半；冲突文件被算成已暂存** | 数据层把 porcelain 的两个字母读成两半：`MM` → **两条**记录（暂存 + 未暂存）；unmerged（`U`/`AA`/`DD`）→ 独立的冲突记录且 `staged = false`。面板改成三组：暂存的更改 / 更改 / 冲突。`parse_status` 抽成纯函数，不装 git 也能测 | `crates/workspace/src/git.rs`、`crates/platform/src/app/chrome.rs` |
+| P0-6 | **保存文件后源代码管理侧边栏不刷新** | 侧边栏改成按「文件的修改时间晚于上次读 git 的时刻」判断是否过期，过期就安静地重读一次（不覆盖保存提示、不切走侧边栏）。每秒最多读一次，时钟偏移的未来时间忽略 | `crates/platform/src/app/git/mod.rs`（`refresh_the_source_control_when_a_file_was_written`，由每帧的 `pump_git_panel_load` 驱动） |
+
+**验证**：`cargo test -p mobius-ui` 166 通过 · `cargo test -p mobius-workspace` 235 通过 ·
+`cargo test -p mobius-platform` 1879 通过 1 失败 1 忽略 ·
+`cargo clippy -p mobius-ui -p mobius-workspace -p mobius-platform --all-targets` 零警告。
+
+> 那 1 条失败是 `settings_ui::settings::tests::the_search_box_can_be_emptied`：
+> 它把设置项数量写死成 36，而另一个并发改动加了两项设置，变成 38。
+> 与本次修复无关（本次没有动设置界面），归另一个会话。
 
 | # | 问题 | 证据 | 后果 |
 |---|---|---|---|

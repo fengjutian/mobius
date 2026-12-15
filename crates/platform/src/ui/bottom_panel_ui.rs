@@ -1739,7 +1739,11 @@ pub(crate) mod task_picker {
     //! narrow the list down.
 
     use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-    use mobius_ui::TextMeasurer;
+    use mobius_ui::{
+        TextMeasurer,
+        action::Direction,
+        list_state::{ListItem, ListState, SelectionMode},
+    };
     use winit::keyboard::{Key, NamedKey};
 
     use crate::picker_layout::{self, HEADER_HEIGHT, ITEM_HEIGHT, PADDING};
@@ -1782,8 +1786,8 @@ pub(crate) mod task_picker {
         rows: Vec<TaskRow>,
         /// The rows that are shown now, as places in `rows`.
         shown: Vec<usize>,
-        /// Which of the shown rows is picked.
-        selected: usize,
+        /// Shared selection and keyboard navigation state.
+        selection: ListState<usize>,
     }
 
     impl TaskPicker {
@@ -1793,7 +1797,7 @@ pub(crate) mod task_picker {
                 input: RenameBox::message("任务"),
                 rows,
                 shown: Vec::new(),
-                selected: 0,
+                selection: ListState::new([], SelectionMode::Single),
             };
             picker.filter();
             picker
@@ -1809,12 +1813,12 @@ pub(crate) mod task_picker {
 
         /// Which of the shown tasks is picked.
         pub fn selected(&self) -> usize {
-            self.selected
+            self.selection.cursor().unwrap_or(0)
         }
 
         /// The number of the task that is picked, as a place in every task.
         pub fn the_number_of_the_picked(&self) -> Option<usize> {
-            self.shown.get(self.selected).copied()
+            self.selection.selected().first().copied()
         }
 
         /// The task at that place on the screen.
@@ -1876,7 +1880,7 @@ pub(crate) mod task_picker {
             let needle = self.input.text().trim();
             if needle.is_empty() {
                 self.shown = (0..self.rows.len()).collect();
-                self.selected = 0;
+                self.sync_selection();
                 return;
             }
             let mut scored: Vec<(i32, usize)> = self
@@ -1893,27 +1897,27 @@ pub(crate) mod task_picker {
                 .collect();
             scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
             self.shown = scored.into_iter().map(|(_, index)| index).collect();
-            self.selected = 0;
+            self.sync_selection();
+        }
+
+        fn sync_selection(&mut self) {
+            self.selection.set_items(
+                self.shown
+                    .iter()
+                    .map(|index| ListItem::new(*index, self.rows[*index].label.clone())),
+            );
+            self.selection.set_wrap(true);
+            self.selection.move_cursor(Direction::Start, false, 1);
         }
 
         /// Picks the task after this one.
         pub fn select_next(&mut self) {
-            if self.shown.is_empty() {
-                return;
-            }
-            self.selected = (self.selected + 1) % self.shown.len();
+            self.selection.move_cursor(Direction::Down, false, 1);
         }
 
         /// Picks the task before this one.
         pub fn select_previous(&mut self) {
-            if self.shown.is_empty() {
-                return;
-            }
-            self.selected = if self.selected == 0 {
-                self.shown.len() - 1
-            } else {
-                self.selected - 1
-            };
+            self.selection.move_cursor(Direction::Up, false, 1);
         }
     }
 
@@ -2142,7 +2146,11 @@ pub(crate) mod profile_picker {
     //! is said to be one.
 
     use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-    use mobius_ui::TextMeasurer;
+    use mobius_ui::{
+        TextMeasurer,
+        action::Direction,
+        list_state::{ListItem, ListState, SelectionMode},
+    };
     use winit::keyboard::{Key, NamedKey};
 
     use crate::picker_layout::{self, HEADER_HEIGHT, ITEM_HEIGHT, PADDING};
@@ -2186,8 +2194,8 @@ pub(crate) mod profile_picker {
         rows: Vec<ProfileRow>,
         /// The rows that are shown now, as places in `rows`.
         shown: Vec<usize>,
-        /// Which of the shown rows is picked.
-        selected: usize,
+        /// Shared selection and keyboard navigation state.
+        selection: ListState<usize>,
     }
 
     impl ProfilePicker {
@@ -2198,7 +2206,7 @@ pub(crate) mod profile_picker {
                 input: RenameBox::message("终端 profile"),
                 rows,
                 shown: Vec::new(),
-                selected: 0,
+                selection: ListState::new([], SelectionMode::Single),
             };
             picker.filter();
             picker
@@ -2214,13 +2222,13 @@ pub(crate) mod profile_picker {
 
         /// Which of the shown profiles is picked.
         pub fn selected(&self) -> usize {
-            self.selected
+            self.selection.cursor().unwrap_or(0)
         }
 
         /// The number of the profile that is picked, as a place in every
         /// profile.
         pub fn the_number_of_the_picked(&self) -> Option<usize> {
-            self.shown.get(self.selected).copied()
+            self.selection.selected().first().copied()
         }
 
         /// The profile at that place on the screen.
@@ -2271,7 +2279,7 @@ pub(crate) mod profile_picker {
             let needle = self.input.text().trim();
             if needle.is_empty() {
                 self.shown = (0..self.rows.len()).collect();
-                self.selected = 0;
+                self.sync_selection();
                 return;
             }
             let mut scored: Vec<(i32, usize)> = self
@@ -2288,27 +2296,27 @@ pub(crate) mod profile_picker {
                 .collect();
             scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
             self.shown = scored.into_iter().map(|(_, index)| index).collect();
-            self.selected = 0;
+            self.sync_selection();
+        }
+
+        fn sync_selection(&mut self) {
+            self.selection.set_items(
+                self.shown
+                    .iter()
+                    .map(|index| ListItem::new(*index, self.rows[*index].label.clone())),
+            );
+            self.selection.set_wrap(true);
+            self.selection.move_cursor(Direction::Start, false, 1);
         }
 
         /// Picks the profile after this one.
         pub fn select_next(&mut self) {
-            if self.shown.is_empty() {
-                return;
-            }
-            self.selected = (self.selected + 1) % self.shown.len();
+            self.selection.move_cursor(Direction::Down, false, 1);
         }
 
         /// Picks the profile before this one.
         pub fn select_previous(&mut self) {
-            if self.shown.is_empty() {
-                return;
-            }
-            self.selected = if self.selected == 0 {
-                self.shown.len() - 1
-            } else {
-                self.selected - 1
-            };
+            self.selection.move_cursor(Direction::Up, false, 1);
         }
     }
 

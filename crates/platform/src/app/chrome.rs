@@ -631,19 +631,21 @@ impl NativeApplication {
                         // staged can be taken back, the half that is not can
                         // be staged, and a conflict is settled by putting it
                         // into the staging area.
-                        let (what, action) = match group {
-                            ChangeGroup::Staged => (
-                                "取消暂存",
-                                SideBarAction::UnstageGitPath(entry.path.clone()),
-                            ),
-                            ChangeGroup::Unstaged => (
-                                "暂存",
-                                SideBarAction::StageGitPath(entry.path.clone()),
-                            ),
-                            ChangeGroup::Conflicts => (
-                                "标记为已解决",
-                                SideBarAction::StageGitPath(entry.path.clone()),
-                            ),
+                        let action = match group {
+                            ChangeGroup::Staged => {
+                                SideBarAction::UnstageGitPath(entry.path.clone())
+                            }
+                            ChangeGroup::Unstaged => {
+                                SideBarAction::StageGitPath(entry.path.clone())
+                            }
+                            ChangeGroup::Conflicts => {
+                                SideBarAction::StageGitPath(entry.path.clone())
+                            }
+                        };
+                        let what = match group {
+                            ChangeGroup::Staged => "取消暂存",
+                            ChangeGroup::Unstaged => "暂存",
+                            ChangeGroup::Conflicts => "标记为已解决",
                         };
                         rows.push(sidebar::Row {
                             title: what.to_owned(),
