@@ -1404,9 +1404,24 @@ pub(crate) mod settings {
             if needle.is_empty() {
                 return true;
             }
+            if needle == "@modified" {
+                return setting.is_changed();
+            }
+            if let Some(extension) = needle.strip_prefix("@ext:") {
+                return setting.category == "extensions"
+                    && (extension.is_empty() || setting.id.to_lowercase().contains(extension));
+            }
+            let choice_matches = match &setting.control {
+                Control::Choice { options, .. } => options.iter().any(|option| {
+                    option.title.to_lowercase().contains(needle)
+                        || option.value.to_lowercase().contains(needle)
+                }),
+                _ => false,
+            };
             setting.title.to_lowercase().contains(needle)
                 || setting.id.to_lowercase().contains(needle)
                 || setting.description.to_lowercase().contains(needle)
+                || choice_matches
         }
 
         /// The setting that is picked.
@@ -1616,6 +1631,10 @@ pub(crate) mod settings {
                     self.box_ = RenameBox::message("设置");
                     self.box_.set_text(value);
                 }
+                Control::Number { value, .. } => {
+                    self.box_ = RenameBox::message("数字");
+                    self.box_.set_text(&value.to_string());
+                }
                 Control::Secret { .. } => {
                     self.box_ = RenameBox::message("机密");
                     self.box_.set_text("");
@@ -1693,10 +1712,14 @@ pub(crate) mod settings {
             let text = self.box_.text().to_owned();
             self.editing = None;
             let setting = self.settings.get_mut(index)?;
-            if !setting.control.set(&Value::Text(text.clone())) {
+            let value = match &setting.control {
+                Control::Number { .. } => Value::Number(text.trim().parse().ok()?),
+                _ => Value::Text(text),
+            };
+            if !setting.control.set(&value) {
                 return None;
             }
-            Some((setting.id.clone(), Value::Text(text)))
+            Some((setting.id.clone(), value))
         }
 
         /// Keeps what is written in the box of a **secret**.
@@ -2955,6 +2978,38 @@ pub(crate) mod settings {
                 page.value_of(crate::ai_endpoints::COMPLETION_URL),
                 Some(Value::Text("http://127.0.0.1:11434".to_owned())),
                 "the setting has the text that was written"
+            );
+        }
+
+        #[test]
+        fn a_number_can_be_typed_directly() {
+            let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+            select(&mut page, FONT_SIZE);
+            assert!(page.begin_editing());
+            page.backspace_in_the_box();
+            page.backspace_in_the_box();
+            page.type_in_the_box("20");
+            let (id, value) = page.keep_what_is_written().unwrap();
+            assert_eq!(id, FONT_SIZE);
+            assert_eq!(value, Value::Number(20.0));
+        }
+
+        #[test]
+        fn search_matches_modified_settings_and_choice_labels() {
+            let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+            assert!(page.set_value(FONT_SIZE, &Value::Number(18.0)));
+            page.type_text("@modified");
+            assert!(
+                page.visible()
+                    .iter()
+                    .any(|index| page.settings()[*index].id == FONT_SIZE)
+            );
+            page.clear_search();
+            page.type_text("MiniMax M3");
+            assert!(
+                page.visible()
+                    .iter()
+                    .any(|index| page.settings()[*index].id == crate::agent::MODEL)
             );
         }
 

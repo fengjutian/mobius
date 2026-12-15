@@ -154,6 +154,22 @@ impl UserSettings {
         self.write()
     }
 
+    /// Writes several related settings as one file replacement.
+    pub fn set_all(
+        &mut self,
+        values: impl IntoIterator<Item = (String, Value)>,
+    ) -> Result<(), String> {
+        let previous = self.values.clone();
+        for (key, value) in values {
+            self.values.insert(key, value);
+        }
+        if let Err(error) = self.write() {
+            self.values = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Takes a setting out of the file.
     pub fn remove(&mut self, key: &str) -> Result<(), String> {
         self.values.remove(key);

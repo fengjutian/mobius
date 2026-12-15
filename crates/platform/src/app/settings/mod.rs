@@ -1209,13 +1209,17 @@ impl NativeApplication {
                 (agent::BASE_URL, SettingValue::Text(String::new())),
                 (agent::MODEL, SettingValue::Text(model.to_owned())),
             ];
+            let mut settings = UserSettings::read(self.settings_state.settings_path.clone());
+            if let Err(error) = settings.set_all(
+                linked
+                    .iter()
+                    .map(|(id, value)| ((*id).to_owned(), value.to_json())),
+            ) {
+                self.status = Some(error);
+                return;
+            }
+            self.settings_state.user_settings = settings;
             for (linked_id, linked_value) in linked {
-                if let Err(error) =
-                    self.write_the_setting_of_the_user(linked_id, linked_value.to_json())
-                {
-                    self.status = Some(error);
-                    return;
-                }
                 if let Some(page) = self.settings_state.settings_page.as_mut() {
                     page.set_value(linked_id, &linked_value);
                     page.mark_saved(linked_id);

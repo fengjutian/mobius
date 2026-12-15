@@ -135,6 +135,7 @@ impl EndpointSettings {
 }
 
 fn discover_bundled_from(roots: &[PathBuf]) -> Option<EndpointSettings> {
+    let node = executable_on_path("node")?;
     const SERVER: &str = "dist/runners/acp-server.js";
     for root in roots {
         let sibling = root
@@ -150,13 +151,25 @@ fn discover_bundled_from(roots: &[PathBuf]) -> Option<EndpointSettings> {
                 continue;
             }
             return Some(EndpointSettings {
-                program: "node".to_owned(),
+                program: node.to_string_lossy().into_owned(),
                 args: vec![server.to_string_lossy().into_owned()],
                 cwd: lab,
             });
         }
     }
     None
+}
+
+fn executable_on_path(name: &str) -> Option<PathBuf> {
+    let path = env::var_os("PATH")?;
+    let names: &[&str] = if cfg!(windows) {
+        &["node.exe", "node.cmd", "node.bat"]
+    } else {
+        &[name]
+    };
+    env::split_paths(&path)
+        .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
+        .find(|candidate| candidate.is_file())
 }
 
 /// The agent session shown in the panel.
@@ -397,7 +410,7 @@ mod tests {
         std::fs::write(&server, "").unwrap();
 
         let endpoint = discover_bundled_from(&[editor]).expect("the sibling runtime is found");
-        assert_eq!(endpoint.program, "node");
+        assert!(std::path::Path::new(&endpoint.program).is_file());
         assert_eq!(endpoint.args, [server.to_string_lossy().into_owned()]);
         assert_eq!(endpoint.cwd, lab);
 
