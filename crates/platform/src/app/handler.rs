@@ -331,6 +331,11 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
             WindowEvent::MouseWheel { delta, .. } => {
                 self.on_the_wheel(&window, delta);
             }
+            WindowEvent::DroppedFile(path) if self.agent_state.agent_input_focused => {
+                if self.attach_file_to_agent_prompt(&path) {
+                    self.invalidate_window(&window, app_invalidation::Invalidation::Layout);
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 self.on_a_key(&window, event);
             }

@@ -51,6 +51,9 @@ mod tests {
         store.create("one");
         write(&path, &store).unwrap();
         assert_eq!(read(&path), store);
+        store.create("two");
+        write(&path, &store).unwrap();
+        assert_eq!(read(&path), store);
         let _ = fs::remove_dir_all(root);
     }
 }

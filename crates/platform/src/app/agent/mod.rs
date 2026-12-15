@@ -105,8 +105,12 @@ impl NativeApplication {
     }
 
     pub fn set_agent_model(&mut self, provider: &str, model: &str) -> bool {
-        if provider.trim().is_empty() || model.trim().is_empty() { return false; }
-        if self.agent_state.conversations.active().is_none() { self.new_agent_conversation("新对话"); }
+        if provider.trim().is_empty() || model.trim().is_empty() {
+            return false;
+        }
+        if self.agent_state.conversations.active().is_none() {
+            self.new_agent_conversation("新对话");
+        }
         let conversation = self.agent_state.conversations.active_mut().unwrap();
         conversation.provider = provider.trim().to_owned();
         conversation.model = model.trim().to_owned();
@@ -119,6 +123,65 @@ impl NativeApplication {
 
     pub fn attach_to_agent_prompt(&mut self, attachment: Attachment) {
         self.agent_state.pending_attachments.push(attachment);
+    }
+
+    pub fn attach_file_to_agent_prompt(&mut self, path: &Path) -> bool {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.display().to_string());
+        let mime = match path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            _ => "text/plain",
+        }
+        .to_owned();
+        let text = if mime.starts_with("text/") {
+            match self.workspace.open(path) {
+                Ok(document) => document.saved_text().to_owned(),
+                Err(error) => {
+                    self.status = Some(error.to_string());
+                    return false;
+                }
+            }
+        } else {
+            String::new()
+        };
+        self.attach_to_agent_prompt(Attachment {
+            name,
+            uri: path.to_string_lossy().to_string(),
+            mime,
+            text,
+        });
+        self.status = Some(format!("已附加 {}", path.display()));
+        true
+    }
+
+    fn attach_mentions_in(&mut self, prompt: &str) {
+        let open_path = self.open_path().map(PathBuf::from);
+        let root = the_roots_of_the_project(open_path.as_deref())
+            .into_iter()
+            .next();
+        let Some(root) = root else {
+            return;
+        };
+        let mentions: Vec<PathBuf> = prompt
+            .split_whitespace()
+            .filter_map(|word| word.strip_prefix('@'))
+            .filter(|name| !name.is_empty())
+            .map(|name| root.join(name.trim_matches(['`', ',', ';'])))
+            .collect();
+        for path in mentions {
+            let _ = self.attach_file_to_agent_prompt(&path);
+        }
     }
 
     pub fn show_agent_conversations(&mut self) {
@@ -935,7 +998,10 @@ impl NativeApplication {
                 .filter(|value| !value.is_empty())
         };
         let selected = self.agent_state.conversations.active();
-        let provider = selected.filter(|item| !item.provider.is_empty()).map(|item| item.provider.as_str()).or_else(|| setting(agent::PROVIDER));
+        let provider = selected
+            .filter(|item| !item.provider.is_empty())
+            .map(|item| item.provider.as_str())
+            .or_else(|| setting(agent::PROVIDER));
         let Some(provider) = provider else {
             return Ok(Vec::new());
         };
@@ -944,7 +1010,11 @@ impl NativeApplication {
             "minimax-cn" => (agent::MINIMAX_KEY, "MINIMAX_CN_API_KEY"),
             _ => ("", "OPENAI_API_KEY"),
         };
-        let model = selected.filter(|item| !item.model.is_empty()).map(|item| item.model.as_str()).or_else(|| setting(agent::MODEL)).ok_or("请填写 AI 对话模型。")?;
+        let model = selected
+            .filter(|item| !item.model.is_empty())
+            .map(|item| item.model.as_str())
+            .or_else(|| setting(agent::MODEL))
+            .ok_or("请填写 AI 对话模型。")?;
         let mut env = vec![
             (
                 "CODEWEAVER_ACP_RUNTIME_ID".to_owned(),
@@ -957,7 +1027,9 @@ impl NativeApplication {
                 setting(agent::BASE_URL).unwrap_or_default().to_owned(),
             ),
         ];
-        if !secret.is_empty() && let Some(key) = self.settings_state.secrets.get(secret) {
+        if !secret.is_empty()
+            && let Some(key) = self.settings_state.secrets.get(secret)
+        {
             env.push((variable.to_owned(), key.trim().to_owned()));
         } else if std::env::var(variable)
             .ok()
@@ -1240,6 +1312,7 @@ impl NativeApplication {
         let draft = self.agent_state.agent_input.text().to_owned();
         let prompt = draft.trim();
         if !prompt.is_empty() {
+            self.attach_mentions_in(prompt);
             if self
                 .agent_state
                 .prompt_history

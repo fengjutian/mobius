@@ -517,6 +517,12 @@ impl NativeApplication {
                 said.push_str(&format!("（{errors} 个错误，{warnings} 个警告）"));
             }
             self.status = Some(said);
+            if self.agent_state.conversations.active().is_some() {
+                let success = matches!(state, TaskState::Finished(0)) && errors == 0;
+                let summary = self.tasks_state.task_output.lines.iter().rev().take(20).cloned().collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+                let command = self.tasks_state.task_title.clone();
+                self.record_agent_validation(&command, success, &summary);
+            }
             // The task that was waiting for this one runs now.
             if !self.tasks_state.queue.is_empty() {
                 self.start_the_next_task();

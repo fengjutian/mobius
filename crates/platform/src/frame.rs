@@ -206,6 +206,10 @@ impl<'a> Chrome<'a> {
         self.agent.conversations.active()
     }
 
+    fn agent_attachment_count(&self) -> usize {
+        self.agent.pending_attachments.len()
+    }
+
     /// Where the conversation is scrolled to.
     fn agent_scroll(&self) -> &'a std::cell::Cell<Option<f32>> {
         &self.agent.agent_scroll
@@ -1105,6 +1109,11 @@ fn push_the_agent_of_the_window(
             chrome.agent_input(),
             chrome.agent_input_focused(),
             chrome.agent_caret_visible,
+            chrome
+                .active_conversation()
+                .map(|conversation| conversation.mode.label())
+                .unwrap_or("Agent"),
+            chrome.agent_attachment_count(),
             // The composition of the input method is in the box that has the
             // keyboard, which is this one while it is focused.
             if chrome.agent_input_focused() {
@@ -3431,6 +3440,8 @@ pub(crate) fn push_agent_panel(
     input: &RenameBox,
     input_focused: bool,
     caret_visible: bool,
+    mode: &str,
+    attachment_count: usize,
     // The text of the input method that is not committed yet. It is written at
     // the caret of the box, because that is where the box would put it: a
     // composition that is not shown is a box that looks like it did not hear
@@ -3486,6 +3497,8 @@ pub(crate) fn push_agent_panel(
         input,
         input_focused,
         caret_visible,
+        mode,
+        attachment_count,
         preedit,
         theme,
         translator,
@@ -3697,10 +3710,30 @@ fn push_the_conversation_of_the_agent(
                 (body, true)
             }
         }
-        (None, None) => match agent_error {
-            Some(error) => (error.to_owned(), true),
-            None => (String::new(), false),
-        },
+        (None, None) => {
+            if let Some(conversation) =
+                conversation.filter(|conversation| !conversation.messages.is_empty())
+            {
+                let mut body = format!("# {}\n\n{}", conversation.title, conversation.mode.label());
+                for message in conversation.active_messages() {
+                    let speaker = match message.role {
+                        mobius_agent_ui::conversation::MessageRole::User => {
+                            translator.t("panel.agent.you")
+                        }
+                        mobius_agent_ui::conversation::MessageRole::Assistant => "AI",
+                        mobius_agent_ui::conversation::MessageRole::System => "System",
+                        mobius_agent_ui::conversation::MessageRole::Tool => "Tool",
+                    };
+                    body.push_str(&format!("\n\n## {speaker}\n{}", message.text));
+                }
+                (body, true)
+            } else {
+                match agent_error {
+                    Some(error) => (error.to_owned(), true),
+                    None => (String::new(), false),
+                }
+            }
+        }
     };
 
     if conversation_started {
@@ -4108,6 +4141,8 @@ fn push_the_composer_of_the_agent(
     input: &RenameBox,
     input_focused: bool,
     caret_visible: bool,
+    mode: &str,
+    attachment_count: usize,
     preedit: &str,
     theme: &theme::Palette,
     translator: &i18n::Translator,
@@ -4219,8 +4254,12 @@ fn push_the_composer_of_the_agent(
         },
         input_box,
     );
+    let mut hint = format!("{mode} · {}", translator.t("panel.agent.send_hint"));
+    if attachment_count > 0 {
+        hint.push_str(&format!(" · {attachment_count} attachments"));
+    }
     scene.push_text(
-        translator.t("panel.agent.send_hint").to_owned(),
+        hint,
         Rect::new(
             input_box.origin.x + 12.0,
             input_box.max_y() - 28.0,

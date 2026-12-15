@@ -221,6 +221,16 @@ fn conversation_mode_cycles_through_ask_plan_and_agent() {
 }
 
 #[test]
+fn a_model_choice_belongs_to_the_conversation() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.new_agent_conversation("Models");
+    assert!(app.set_agent_model("custom", "coder-large"));
+    let conversation = app.agent_state.conversations.active().unwrap();
+    assert_eq!(conversation.provider, "custom");
+    assert_eq!(conversation.model, "coder-large");
+}
+
+#[test]
 fn an_empty_agent_question_is_not_sent() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.focus_agent_input();
