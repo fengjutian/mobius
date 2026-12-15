@@ -149,6 +149,52 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 
 ---
 
+### 2.2 设置界面（Settings）
+
+**差距不在「有没有功能」，而在每个动作的中间步骤数量。** VS Code 是三段式
+（搜索过滤 → 定位到行 → 行内操作），我们是两段式（搜索 → 直接改值）。代价是
+过滤前缀、结果计数、齿轮菜单、重置入口四样全无，而数值/文本控件退化成
+「只能靠方向键和 Enter」。
+
+| # | 动作/场景 | VS Code 的行为 | 我们的行为 | 性质 | 频次 | 补法建议 |
+|---|---|---|---|---|---|---|
+| 16 | **改数字（字号、缩进宽度、语法高亮上限）** | `InputBox` 且 `type: 'number'`，整数 step=1，可直接键入并校验。`vscode-main/src/vs/workbench/contrib/preferences/browser/settingsTree.ts:2010,2045,2048-2052` | `draw_number` 画的是**只读文本框**，值还被 `round() as i64` 截断（`crates/platform/src/ui/settings_ui.rs:2158-2186`）；唯一改法是 ←/→ 调 step（`crates/platform/src/app/settings/mod.rs:915-924`），点击无反应（`:1525-1531` → `open_choices` 对 Number 返回 false，`settings_ui.rs:1348-1350`），Enter 也无反应（`begin_editing` 只允许 Text/Secret，`:1460-1483`） | 不同 | 0.3–1 次/天 | 给 Number 加可键入的编辑态（点一下进编辑，Enter 提交，保留 ←/→ 步进） |
+| 12 | **切换作用域后列表里的值** | 切 target 会重建整个模型，每行按新 target 重算 `isConfigured` 与显示值。`vscode-main/src/vs/workbench/contrib/preferences/browser/settingsEditor2.ts:951-956,1474-1479`、`settingsTreeModels.ts:322-323,776` | `reload_the_settings_page` **只覆盖该层文件里显式写了值的项**，没写的一律 `continue`（`crates/platform/src/app/settings/mod.rs:1410-1412`）→ Folder 层里仍显示着 User 层的值 | 不同 | 0.3–1 次/天 | 切 scope 时按 target 重算整张表的显示值（未配置回落默认值） |
+| 1 | 搜 `@modified` | `parseQuery` 把 `@modified` 解析成 tag（`settingsTreeModels.ts:1291-1294`，正则表 `:1260-1264`），筛选菜单第一项就是 "Modified"（`settingsSearchMenu.ts:127-131`） | `belongs()` 只做 `contains`（`settings_ui.rs:1276-1291`），`@modified` 被当普通字符 | 缺失 | 0.1–0.3 次/天 | 在 `belongs()` 前加 `@modified`/`@ext:`/`@tag:` 前缀解析 |
+| 3 | 搜枚举值 | 搜索会匹配枚举的字符串值（`preferencesSearch.ts:265-289`）与单值字符串（`:290-307`） | 只匹配 title / id / description（`settings_ui.rs:1288-1290`），枚举选项文案搜不到 | 缺失 | 0.2–0.5 次/天 | 在 `belongs()` 里补对 `Control::Choice.options[].title/value` 的匹配 |
+| 5 | 命中计数 / 搜不到时 | 头部有计数徽章「N Settings Found」，零结果时显示 "No Settings Found" + "Clear Filters" 链接（`settingsEditor2.ts:912,2184-2234,1069-1082`） | `visible()` 为空就不画任何东西，无任何提示（`settings_ui.rs:1994-2097`） | 缺失 | 1–3 次/天 | 搜索框右侧加计数徽标，空结果显示「没有匹配的设置」 |
+| 6 | 点某一行的齿轮菜单 | 齿轮点开的是上下文菜单：`Reset Setting` + `Copy Setting ID` + `Copy Setting as JSON` + `Copy Setting as URL`（`settingsTree.ts:2245-2263`） | `Page` 结构里没有任何行级菜单字段（`settings_ui.rs:1136-1155`），`Hit` 枚举也没有菜单项（`:1669-1689`）；单文件重查 `gear|reset|CopySetting` 只命中键位页的文档注释（`:2868-2870`） | 缺失 | 0.1 次/天 | 给 `Page` 加 `menu: Option<usize>` 状态，行右侧画齿轮 |
+| 7 | 把某项重置回默认值 | 「Reset Setting」把 `value: undefined, manualReset: true` 抛给配置服务（`settingsTree.ts:2246-2258`） | `Setting.default` 只喂给 `is_changed()` 画蓝条（`settings_ui.rs:318,323-325`）；`UserSettings::remove` 存在（`config/user_settings.rs:158-159`）却没有任何 UI 路径调用它 | 缺失 | 0.1–0.2 次/天 | 齿轮菜单第 1 项接 `UserSettings::remove` |
+| 17 | 改文本（AI 端点、模型名） | 文本框是真正的 input，点击即可聚焦并直接输入（`settingsTree.ts` 的 `SettingTextRenderer`） | 点击文本框**完全无反应**（`app/settings/mod.rs:1518-1531`）；必须先选中行再按 Enter 才开始写（`settings_ui.rs:1460-1483`） | 不同 | 0.1–0.3 次/天 | 点击 Text 控件时直接 `begin_editing()` |
+| 21 | 在搜索框按 Enter | Enter 把焦点**移到第一条结果**，第二次 Enter 才进编辑（`preferences.contribution.ts:699-717`） | Enter 直接对当前选中行**开始编辑**（`app/settings/mod.rs:925-931`）——搜完按 Enter 立刻改起了值 | 不同 | 1–3 次/天 | 引入「搜索框聚焦 / 行聚焦」两态，Enter 先把焦点给行 |
+| 19 | 左侧分类树层级 / 计数 / 搜索后折叠 | 三层 TOC + 顶层 "Commonly Used"，每项带**随搜索实时变化的计数**（`settingsLayout.ts:64-124`、`tocTree.ts:82-99,130-140`）；搜索时树切换为结果模型并展开（`settingsEditor2.ts:1951,1966,2069-2075`） | 一层扁平分类（`settings_ui.rs:1193-1202`，绘制 `:1962-1990`），无子分类、无计数、无「常用」分组；搜索时树**不变** | 不同 | 0.5–1 次/天 | 给 `categories()` 带上随搜索刷新的命中计数 |
+| 20 | ↑/↓ 在搜索框翻历史搜索 | ↑ = 上一次搜索、↓ = 下一次；搜索框是带历史的 `SuggestEnabledInputWithHistory`（`settingsEditor2.ts:841-877`） | ↑/↓ **永远是移动行选中**（`settings_ui.rs:1312-1320`），无搜索历史 | 缺失 | 0.2–0.5 次/天 | 加搜索历史栈，搜索框聚焦时先翻历史 |
+| 8 | 从设置页打开 settings.json | 标题栏右侧有 "Open Settings (JSON)" 按钮（`preferences.contribution.ts:1409-1436`） | 只能在命令面板里打命令（`workbench/commands.rs:749-754`），设置页头部无此按钮（`settings_ui.rs:1859-1948`） | 不同 | 0.1 次/天 | 在 `draw_header` 右侧加「打开 settings.json」图标按钮 |
+| 13 | 作用域标签上的计数 | 每个作用域 tab 显示该项设置数，如 "User (12)"（`preferencesWidgets.ts:308-326`） | 三个作用域只是纯文字标签（`settings_ui.rs:1908-1948`），无计数 | 缺失 | 0.3 次/天 | 给三个标签各算一个「该层已配置数」 |
+| 14 | 某项在别的作用域也改过 | 行内出现 "Modified in" / "Also modified in" 链接（`settingsEditorSettingIndicators.ts:403-411,434-448`） | 无跨作用域标记；非用户层只是把 ACP 端点类设置**藏起来**（`settings_ui.rs:1277-1279`） | 缺失 | 0.1 次/天 | 行内加「也在工作区改过」的链接，点击切 scope |
+| 18 | 改枚举（颜色主题、自动保存） | `SelectBox` 下拉，每个选项带自己的说明文字（`settingsTree.ts:1900-1916,1961-1966`） | 自绘浮层只画选项标题（`settings_ui.rs:1812-1856`），无选项说明 | 不同 | 0.2 次/天 | 给 `Choice` 加 `description` 字段并在浮层里显示 |
+| 2 | 用「筛选」按钮切换过滤条件 | 搜索框右侧有筛选下拉，共 12 项（Modified / Extension ID / Feature / Tag / Language / Setting ID / …）（`settingsSearchMenu.ts:124-216`） | `draw_header` 只画搜索框和三个作用域文字（`settings_ui.rs:1859-1948`） | 缺失 | 0.1 次/天 | 加筛选下拉按钮，复刻 `settingsSearchMenu.ts:124-216` |
+| 4 | 搜紧凑写法 `editorformatonp` | 按字母数字归一化做连续子串匹配，再退化为分词匹配（`preferencesSearch.ts:199-206,209-229`） | 纯 `String::contains`（`settings_ui.rs:1288-1290`），紧凑写法命中不了 | 不同 | 0.1–0.3 次/天 | 搜索前把 needle 与 id 去掉 `.`/`_`/大小写后做一次包含判断 |
+| 24 | 切换界面语言后设置文案 | 每条文案都走 `nls.localize`（`preferencesWidgets.ts:254-257`） | `localize_catalog` 只翻译 **12 个**设置 id（`settings_ui.rs:328-343`），其余 20 项标题/描述是写死的中文；分类标题只覆盖 10 个（`:362-377`） | 不同 | 1 次/天 | 把内置设置的标题/描述搬进 i18n 资源文件 |
+| 11 | 设置 ID 显示在哪 | 只在 title 的 tooltip 里（`settingsTree.ts:1028-1033`），行内不占一行 | 行内第三行用 11px 灰字常驻显示 ID（`settings_ui.rs:2065-2075`） | **多余** | 1 次/天 | 去掉行内 ID 行，改成 title hover 提示 |
+| 26 | 行的密度 | 两栏：左标题+描述、右控件，ID 在 tooltip（`settingsTree.ts:941-947`） | 每行固定 68px，行内三行文字（`settings_ui.rs:1587,2042-2075`） | 不同 | 1 次/天 | 去掉行内 ID 行、行高压到两行文字的量级 |
+| 25 | 机密（secrets）类设置 | VS Code 设置界面里**没有** secrets 这一类（`preferences/` 全目录检索零命中），机密走 `SecretStorage` 扩展 API | 有独立的「机密」分类，值用圆点遮罩，文件是 `secrets.json`（`settings_ui.rs:100,992-1030,2294-2370`；`crates/workspace/src/secrets.rs:40`） | **多余** | 0.1–0.3 次/天 | 保留（这是比 VS Code 多的能力）；补一个「在 secrets.json 里打开」入口 |
+| 9 | 看「已修改」标记 | 行左侧 2px 实线竖条，只在 `.is-configured` 时显示（`settingsEditor2.css:413-428`、`settingsTree.ts:942-945`） | 行左侧 2px 蓝色竖条（`settings_ui.rs:2030-2041`），但无 hover 说明 | 相同 | 1 次/天 | 保持；可补一句 hover 文案 |
+| 10 | 改动后还能不能看出原值 | 不内联显示默认值，只用蓝条表示「已改」（`settingsTree.ts:1028-1033`） | 同样不内联显示默认值（`settings_ui.rs:2030-2041`） | 相同 | 1 次/天 | 已对齐，两边都不显示默认值 |
+| 15 | 改布尔值 | `Toggle` 渲染成复选框，改描述文字也能点（`settingsTree.ts:2086,2139-2145`） | 16×16 方框 + 勾图标，点击即翻转（`settings_ui.rs:2142-2154`），空格也翻转（`app/settings/mod.rs:932-936`） | 相同 | 0.5–1 次/天 | 保持 |
+| 22 | 按 Esc | 搜索框内 Esc = 清空搜索结果（`preferences.contribution.ts:622-642`）；编辑中 Esc = 取消（`settingsWidgets.ts:667-674`） | Esc = 清空搜索框（`app/settings/mod.rs:911`）；编辑中取消（`:872`）；下拉打开时关下拉（`:897`） | 相同 | 1 次/天 | 保持 |
+| 23 | 改完之后什么时候落盘 | 改值即抛 `onDidChangeSetting`，当场写目标文件（`settingsTree.ts:1050`） | `put_the_setting` → `write_the_setting` → `UserSettings::set` → `write()` 当场写盘（`app/settings/mod.rs:1126,1290`；`config/user_settings.rs:152-155`） | 相同 | 1 次/天 | 保持 |
+
+**本面优先级前三**：#16 数字控件不可键入（一次改动要按十次方向键，点击无反应——
+不只是细节不同，是动作成本高一个量级）、#12 切换作用域后残留上一层的值
+（用户会在错误的前提下改项目级设置，属于**行为正确性**问题）、
+#1/#3/#5 搜索只有关键字子串（没有「常用设置」分组，用户每次进设置页都必然要搜，
+这三样缺失是叠加放大的）。
+
+> **已经对齐、不要重做**：布尔控件、修改标记、立即落盘、Esc 清搜索这四项两边行为序列一致。
+
+---
+
 ## 三、优先级重排
 
 > 待填。

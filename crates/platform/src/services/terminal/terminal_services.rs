@@ -271,7 +271,7 @@ pub(crate) mod shell {
     use std::path::Path;
 
     use mobius_render::{Point, Rect};
-    use mobius_ui::TextMeasurer;
+    use mobius_ui::{TextMeasurer, tabs::TabStripLayout};
     use mobius_workbench::{Tab, TabId, TabKind};
 
     /// The padding on both sides of the text of a tab.
@@ -340,33 +340,48 @@ pub(crate) mod shell {
             strip: Rect,
             measurer: &mut dyn TextMeasurer,
         ) -> TabStrip {
-            let mut items = Vec::new();
-            let mut x = strip.origin.x;
-            for (index, (tab, dirty)) in tabs.iter().enumerate() {
-                let width = TAB_PADDING * 2.0
+            let widths = tabs.iter().map(|(tab, dirty)| {
+                TAB_PADDING * 2.0
                     + CLOSE_ROOM
                     + measurer.measure(&tab.title, 13.0).width
                     + if *dirty { DIRTY_SPACE } else { 0.0 }
-                    + page_icon_room(tab.kind);
-                if x + width > strip.origin.x + strip.size.width {
-                    break;
-                }
-                items.push(TabItem {
-                    id: tab.id,
-                    title: tab.title.clone(),
-                    kind: tab.kind,
-                    dirty: *dirty,
-                    active: index == active,
-                    rect: Rect::new(x, strip.origin.y, width, strip.size.height),
-                    close: Rect::new(
-                        x + width - CLOSE_ROOM + (CLOSE_ROOM - CLOSE_SIZE) / 2.0,
-                        strip.origin.y + (strip.size.height - CLOSE_SIZE) / 2.0,
-                        CLOSE_SIZE,
-                        CLOSE_SIZE,
-                    ),
-                });
-                x += width;
-            }
+                    + page_icon_room(tab.kind)
+            });
+            let layout = TabStripLayout::new(
+                [
+                    strip.origin.x,
+                    strip.origin.y,
+                    strip.size.width,
+                    strip.size.height,
+                ],
+                widths,
+                0.0,
+            );
+            let strip_right = strip.origin.x + strip.size.width;
+            let items = tabs
+                .iter()
+                .enumerate()
+                .map_while(|(index, (tab, dirty))| {
+                    let [x, y, width, height] = layout.tab_bounds(index)?;
+                    if x + width > strip_right {
+                        return None;
+                    }
+                    let [close_x, close_y, close_width, close_height] = layout.close_bounds(
+                        index,
+                        [CLOSE_SIZE, CLOSE_SIZE],
+                        (CLOSE_ROOM - CLOSE_SIZE) / 2.0,
+                    )?;
+                    Some(TabItem {
+                        id: tab.id,
+                        title: tab.title.clone(),
+                        kind: tab.kind,
+                        dirty: *dirty,
+                        active: index == active,
+                        rect: Rect::new(x, y, width, height),
+                        close: Rect::new(close_x, close_y, close_width, close_height),
+                    })
+                })
+                .collect();
             TabStrip { items }
         }
 
