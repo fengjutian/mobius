@@ -64,6 +64,7 @@ layout before hit testing.
 | `progress` | Clamp determinate progress into a track |
 | `drag_drop` | Resolve drag thresholds, insertion slots, and edge scrolling |
 | `multi_split` | Normalize and lay out any number of resizable panes |
+| `overlay` | Order, dismiss, capture, and restore focus across floating UI layers |
 | `grid` | Resolve fixed, intrinsic, and fractional row/column tracks |
 | `table` | Virtualize fixed-height rows and resize table columns |
 | `table_state` | Select stable rows, sort, pin/reorder columns, and edit cells |
