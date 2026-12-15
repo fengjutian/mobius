@@ -184,6 +184,24 @@ impl<CommandId: Clone + Eq, ContextKey: Clone + Eq> CommandRegistry<CommandId, C
         })
     }
 
+    pub fn label(&self, id: &CommandId) -> Option<&str> {
+        self.commands
+            .iter()
+            .find(|command| &command.id == id)
+            .map(|command| command.label.as_str())
+    }
+
+    /// Returns the highest-priority active binding for shortcut presentation.
+    pub fn shortcut(&self, id: &CommandId) -> Option<&[KeyChord]> {
+        self.bindings
+            .iter()
+            .filter(|binding| {
+                &binding.command == id && binding.when.iter().all(|key| self.context.contains(key))
+            })
+            .max_by_key(|binding| binding.priority)
+            .map(|binding| binding.sequence.as_slice())
+    }
+
     pub fn execute(&self, id: &CommandId) -> Option<CommandId> {
         self.status(id)
             .is_some_and(|status| status.enabled)
