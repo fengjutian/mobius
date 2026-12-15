@@ -115,6 +115,9 @@ impl<CommandId: Clone + Eq, ContextKey: Clone + Eq> CommandRegistry<CommandId, C
     pub fn commands(&self) -> &[Command<CommandId, ContextKey>] {
         &self.commands
     }
+    pub fn bindings(&self) -> &[Keybinding<CommandId, ContextKey>] {
+        &self.bindings
+    }
 
     pub fn set_sequence_timeout(&mut self, timeout_ms: u64) {
         self.sequence_timeout_ms = timeout_ms;
@@ -150,6 +153,17 @@ impl<CommandId: Clone + Eq, ContextKey: Clone + Eq> CommandRegistry<CommandId, C
         }
         self.bindings.push(binding);
         true
+    }
+
+    pub fn replace_bindings(
+        &mut self,
+        bindings: impl IntoIterator<Item = Keybinding<CommandId, ContextKey>>,
+    ) {
+        self.bindings.clear();
+        for binding in bindings {
+            self.bind(binding);
+        }
+        self.cancel_pending();
     }
 
     pub fn set_context(&mut self, active: impl IntoIterator<Item = ContextKey>) {

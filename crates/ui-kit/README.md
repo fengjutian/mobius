@@ -52,6 +52,7 @@ layout before hit testing.
 | `command` | Share context-aware command state, key sequences, priorities, and conflicts |
 | `command_palette` | Search commands, collect arguments, rank recents, and track async execution |
 | `context_menu` | Build nested command menus with live state, shortcuts, and recent actions |
+| `keybinding_editor` | Record, override, disable, validate, import, and apply shortcuts |
 | `text_input` | Lay out single-line input text, selection, caret, and trailing actions |
 | `text_field` | Edit UTF-8 text with selections, word movement, IME preedit, and undo/redo |
 | `quick_pick` | Compose an input, virtualized result rows, and an optional footer |
