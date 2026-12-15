@@ -360,10 +360,10 @@ pub(crate) mod menu_bar {
     pub struct MenuState {
         /// Which of the menus is open.
         menu: usize,
-        /// Which of its things is picked.
-        selected: usize,
         /// The things of the menu, as they are shown now.
         items: Vec<Item>,
+        /// Shared keyboard and pointer selection semantics.
+        model: mobius_ui::menu_state::MenuState<usize>,
     }
 
     impl MenuState {
@@ -378,7 +378,7 @@ pub(crate) mod menu_bar {
             context: &Context,
             translator: &Translator,
         ) -> Self {
-            let items = MENUS
+            let items: Vec<Item> = MENUS
                 .get(menu)
                 .map(|menu| menu.entries)
                 .unwrap_or(&[])
@@ -403,11 +403,21 @@ pub(crate) mod menu_bar {
                     command: entry.command,
                 })
                 .collect();
-            Self {
-                menu,
-                selected: 0,
-                items,
-            }
+            let entries = items.iter().enumerate().map(|(index, item)| {
+                if item.command.is_some() {
+                    mobius_ui::menu_state::MenuEntry::Item {
+                        id: index,
+                        label: item.label.clone(),
+                        enabled: item.enabled,
+                        kind: mobius_ui::menu_state::MenuItemKind::Action,
+                    }
+                } else {
+                    mobius_ui::menu_state::MenuEntry::Separator
+                }
+            });
+            let mut model = mobius_ui::menu_state::MenuState::new(entries);
+            model.move_cursor(mobius_ui::action::Direction::Start);
+            Self { menu, items, model }
         }
 
         /// Which of the menus is open.
@@ -422,41 +432,25 @@ pub(crate) mod menu_bar {
 
         /// The command of the thing that is picked.
         pub fn selected_command(&self) -> Option<&'static str> {
-            self.items.get(self.selected).and_then(|item| item.command)
+            self.model
+                .cursor()
+                .and_then(|index| self.items.get(index))
+                .and_then(|item| item.command)
         }
 
         /// Which of the things is picked.
         pub fn selected(&self) -> usize {
-            self.selected
+            self.model.cursor().unwrap_or(0)
         }
 
         /// Picks the thing after this one.
         pub fn select_next(&mut self) {
-            self.select(1);
+            self.model.move_cursor(mobius_ui::action::Direction::Down);
         }
 
         /// Picks the thing before this one.
         pub fn select_previous(&mut self) {
-            self.select(-1);
-        }
-
-        /// Moves the pick over the things that can be picked.
-        ///
-        /// The line that separates two things is never picked: there is nothing
-        /// there to run.
-        fn select(&mut self, step: isize) {
-            let count = self.items.len();
-            if count == 0 {
-                return;
-            }
-            let mut index = self.selected as isize;
-            for _ in 0..count {
-                index = (index + step).rem_euclid(count as isize);
-                if self.items[index as usize].command.is_some() {
-                    self.selected = index as usize;
-                    return;
-                }
-            }
+            self.model.move_cursor(mobius_ui::action::Direction::Up);
         }
     }
 

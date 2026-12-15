@@ -3,6 +3,7 @@
 // Part of `NativeApplication`; the parts live in `crates/platform/src/app/`.
 
 use super::*;
+use mobius_workspace::git::{ChangeGroup, GitEntry, the_changes_of_the_group};
 
 impl NativeApplication {
     /// The area the messages float over: everything above the status bar.
@@ -201,7 +202,7 @@ impl NativeApplication {
                 .git_state
                 .source_control
                 .as_ref()
-                .map(|status| status.entries.len())
+                .map(|status| status.file_count())
                 .unwrap_or(0),
             debug: self
                 .debug_state
@@ -599,12 +600,12 @@ impl NativeApplication {
             Some(status) => {
                 let root = self.the_repository_of_the_open_file();
                 let mut rows = Vec::new();
-                for (staged, title) in [(true, "暂存的更改"), (false, "更改")] {
-                    let entries: Vec<_> = status
-                        .entries
-                        .iter()
-                        .filter(|entry| entry.staged == staged)
-                        .collect();
+                for (group, title) in [
+                    (ChangeGroup::Staged, "暂存的更改"),
+                    (ChangeGroup::Unstaged, "更改"),
+                    (ChangeGroup::Conflicts, "冲突"),
+                ] {
+                    let entries = the_changes_of_the_group(&status.entries, group);
                     if entries.is_empty() {
                         continue;
                     }
@@ -626,17 +627,31 @@ impl NativeApplication {
                             selected: false,
                             rect: Rect::new(0.0, 0.0, 0.0, 0.0),
                         });
+                        // What can be done with the change: the half that is
+                        // staged can be taken back, the half that is not can
+                        // be staged, and a conflict is settled by putting it
+                        // into the staging area.
+                        let (what, action) = match group {
+                            ChangeGroup::Staged => (
+                                "取消暂存",
+                                SideBarAction::UnstageGitPath(entry.path.clone()),
+                            ),
+                            ChangeGroup::Unstaged => (
+                                "暂存",
+                                SideBarAction::StageGitPath(entry.path.clone()),
+                            ),
+                            ChangeGroup::Conflicts => (
+                                "标记为已解决",
+                                SideBarAction::StageGitPath(entry.path.clone()),
+                            ),
+                        };
                         rows.push(sidebar::Row {
-                            title: if staged { "取消暂存" } else { "暂存" }.to_owned(),
+                            title: what.to_owned(),
                             detail: entry.path.clone(),
                             depth: 2,
                             directory: false,
                             expanded: false,
-                            action: if staged {
-                                SideBarAction::UnstageGitPath(entry.path.clone())
-                            } else {
-                                SideBarAction::StageGitPath(entry.path.clone())
-                            },
+                            action,
                             selected: false,
                             rect: Rect::new(0.0, 0.0, 0.0, 0.0),
                         });

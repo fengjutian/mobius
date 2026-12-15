@@ -3,6 +3,8 @@
 // Part of `NativeApplication`; the parts live in `crates/platform/src/app/`.
 
 use super::*;
+use mobius_workspace::git::{ChangeGroup, the_changes_of_the_group};
+use std::time::SystemTime;
 
 type LoadedGitPanel = (GitStatus, Option<String>, Option<GitPanel>);
 const GIT_PANEL_LOADING: &str = "正在读取 Git 状态…";
@@ -11,6 +13,11 @@ pub(super) struct GitPanelLoad {
     context: (Option<PathBuf>, Option<PathBuf>),
     sidebar: Option<Section>,
     view: Option<GitView>,
+    /// Whether the load keeps quiet about itself.
+    ///
+    /// A load that follows a save is not worth a word in the status bar:
+    /// the person is told that the file was saved, and that is the news.
+    quiet: bool,
     result: Receiver<std::result::Result<LoadedGitPanel, String>>,
 }
 
@@ -448,13 +455,15 @@ impl NativeApplication {
         // find bar give up their place to the panel of the changes.
         self.panels_state.rename_box = None;
         self.find = None;
-        self.start_git_panel_load(Some(view));
+        self.start_git_panel_load(Some(view), false);
     }
 
-    fn start_git_panel_load(&mut self, view: Option<GitView>) {
+    fn start_git_panel_load(&mut self, view: Option<GitView>, quiet: bool) {
         let context = self.git_repository_context();
         if context == (None, None) {
-            self.status = Some("这个文件不在任何工程里".to_owned());
+            if !quiet {
+                self.status = Some("这个文件不在任何工程里".to_owned());
+            }
             return;
         }
         let sidebar = self.layout_state.sidebar.selected().cloned();
@@ -498,15 +507,25 @@ impl NativeApplication {
                     context,
                     sidebar,
                     view,
+                    quiet,
                     result,
                 });
-                self.status = Some(GIT_PANEL_LOADING.to_owned());
+                if !quiet {
+                    self.status = Some(GIT_PANEL_LOADING.to_owned());
+                }
             }
-            Err(error) => self.status = Some(format!("无法启动 Git 查询：{error}")),
+            Err(error) => {
+                if !quiet {
+                    self.status = Some(format!("无法启动 Git 查询：{error}"));
+                }
+            }
         }
     }
 
     pub(crate) fn pump_git_panel_load(&mut self) -> bool {
+        // The picture of the changes is old when a file was written after
+        // git was asked about it: the side bar has to be read again.
+        self.refresh_the_source_control_when_a_file_was_written();
         let Some(load) = self.git_state.panel_load.as_ref() else {
             return false;
         };
@@ -523,7 +542,7 @@ impl NativeApplication {
         }
         match result {
             Ok((status, branch, panel)) => {
-                let count = status.entries.len();
+                let count = status.file_count();
                 self.git_state.source_control = Some(status);
                 self.git_state.current_branch = branch;
                 if let Some(panel) = panel {
@@ -534,11 +553,15 @@ impl NativeApplication {
                     self.take_the_keyboard_from_the_terminal();
                     self.git_state.git = Some(panel);
                     self.status = Some(format!("Git 面板已加载：{count} 个文件有改动"));
-                } else {
+                } else if !load.quiet {
                     self.status = Some(format!("源代码管理已刷新：{count} 个文件有改动"));
                 }
             }
-            Err(error) => self.status = Some(format!("git 问不了：{error}")),
+            Err(error) => {
+                if !load.quiet {
+                    self.status = Some(format!("git 问不了：{error}"));
+                }
+            }
         }
         true
     }
@@ -624,7 +647,61 @@ impl NativeApplication {
             .sidebar
             .show(Section::Builtin(Activity::SourceControl));
         self.git_state.source_control = None;
-        self.start_git_panel_load(None);
+        self.start_git_panel_load(None, false);
+    }
+
+    /// Reads what git knows again when a file was written since it was asked.
+    ///
+    /// The panel of the changes is a picture of what git knew a moment ago.
+    /// After a file is written, git knows something new and the picture is
+    /// old: the side bar would show a state of the repository that is not
+    /// the state of the disk, and the person would commit the wrong thing.
+    ///
+    /// The check is cheap: the files that are open are only looked at, and
+    /// the moment the status was read is remembered in the status itself.
+    /// Git is not asked again and again: a file whose time lies in the
+    /// future (a clock that is not the same everywhere) is left alone, and
+    /// there is one reading per second at the most.
+    fn refresh_the_source_control_when_a_file_was_written(&mut self) {
+        if self.git_state.panel_load.is_some() {
+            // A reading is already on its way: it will say what is true.
+            return;
+        }
+        let Some(read_at) = self
+            .git_state
+            .source_control
+            .as_ref()
+            .and_then(|status| status.read_at)
+        else {
+            return;
+        };
+        let now = SystemTime::now();
+        if now
+            .duration_since(read_at)
+            .is_ok_and(|since| since < Duration::from_secs(1))
+        {
+            // Git was asked a moment ago. It is not asked again right away.
+            return;
+        }
+        if !self.a_file_was_written_after(read_at, now) {
+            return;
+        }
+        self.start_git_panel_load(None, true);
+    }
+
+    /// Whether a file that is open was written after the given moment.
+    ///
+    /// The time of the file is only taken when it is there: a file that is
+    /// gone has nothing to compare, and a time in the future is a clock
+    /// that is not the same everywhere.
+    fn a_file_was_written_after(&self, read_at: SystemTime, now: SystemTime) -> bool {
+        self.panes.iter().any(|pane| {
+            pane.document.as_ref().is_some_and(|document| {
+                std::fs::metadata(document.path())
+                    .and_then(|metadata| metadata.modified())
+                    .is_ok_and(|modified| modified > read_at && modified <= now)
+            })
+        })
     }
 
     /// Stages every unstaged entry currently shown in the source-control side bar.
@@ -638,10 +715,8 @@ impl NativeApplication {
             .source_control
             .as_ref()
             .map(|status| {
-                status
-                    .entries
-                    .iter()
-                    .filter(|entry| !entry.staged)
+                the_changes_of_the_group(&status.entries, ChangeGroup::Unstaged)
+                    .into_iter()
                     .map(|entry| entry.path.clone())
                     .collect()
             })
@@ -697,10 +772,8 @@ impl NativeApplication {
             .source_control
             .as_ref()
             .map(|status| {
-                status
-                    .entries
-                    .iter()
-                    .filter(|entry| entry.staged)
+                the_changes_of_the_group(&status.entries, ChangeGroup::Staged)
+                    .into_iter()
                     .map(|entry| entry.path.clone())
                     .collect()
             })
