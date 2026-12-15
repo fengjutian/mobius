@@ -59,7 +59,7 @@ layout before hit testing.
 | `dock` | Nest tab stacks and constrained splits with docking and layout snapshots |
 | `tooltip` | Place a tooltip around an anchor with flipping and viewport clamping |
 | `hover_overlay` | Delay and safely transit pointer-driven tooltips, popovers, and submenus |
-| `toolbar` | Lay out horizontal actions with deterministic overflow |
+| `toolbar` | Lay out, prioritize, navigate, refresh, and activate grouped commands |
 | `breadcrumb` | Preserve a path root and suffix while collapsing middle items |
 | `badge` | Size compact labels and removable chips |
 | `progress` | Clamp determinate progress into a track |
