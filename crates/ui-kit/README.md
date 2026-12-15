@@ -71,6 +71,7 @@ layout before hit testing.
 | `table_state` | Select stable rows, sort, pin/reorder columns, and edit cells |
 | `virtual_tree` | Combine expandable source rows with variable-height virtualization |
 | `toast_stack` | Stack variable-size notifications from a viewport corner |
+| `notification` | Manage toast timing, deduplication, actions, progress, DND, and history |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `list_state` | Navigate and select stable list items with multi-select and type-ahead |

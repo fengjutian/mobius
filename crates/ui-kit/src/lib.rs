@@ -21,6 +21,7 @@ pub mod list_state;
 pub mod measure;
 pub mod menu_state;
 pub mod multi_split;
+pub mod notification;
 pub mod overlay;
 pub mod picker;
 pub mod popup_menu;
