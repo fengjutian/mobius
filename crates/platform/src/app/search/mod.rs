@@ -624,7 +624,10 @@ impl NativeApplication {
             QuickOpenCommand::Run(id) => {
                 // The picker goes away when the command runs: the command may
                 // open a panel of its own.
-                self.run_named_command(&id);
+                self.dispatch_action(
+                    app_action::Action::command(id),
+                    app_action::DispatchContext::new(app_action::DispatchSource::QuickOpen),
+                );
                 return true;
             }
             QuickOpenCommand::GoTo { line, column } => {
@@ -659,7 +662,10 @@ impl NativeApplication {
                     return;
                 }
                 QuickOpenCommand::Run(id) => {
-                    self.run_named_command(&id);
+                    self.dispatch_action(
+                        app_action::Action::command(id),
+                        app_action::DispatchContext::new(app_action::DispatchSource::QuickOpen),
+                    );
                     return;
                 }
                 QuickOpenCommand::GoTo { line, column } => {

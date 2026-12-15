@@ -23,6 +23,7 @@ impl Action {
 pub(crate) enum DispatchSource {
     Keybinding,
     CommandPalette,
+    QuickOpen,
     Menu,
     Sidebar,
     Programmatic,
@@ -33,6 +34,7 @@ impl DispatchSource {
         match self {
             Self::Keybinding => "keybinding",
             Self::CommandPalette => "command_palette",
+            Self::QuickOpen => "quick_open",
             Self::Menu => "menu",
             Self::Sidebar => "sidebar",
             Self::Programmatic => "programmatic",
@@ -91,5 +93,6 @@ mod tests {
             DispatchSource::CommandPalette.telemetry_name(),
             "command_palette"
         );
+        assert_eq!(DispatchSource::QuickOpen.telemetry_name(), "quick_open");
     }
 }

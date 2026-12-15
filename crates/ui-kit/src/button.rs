@@ -1,20 +1,13 @@
 //! Button content geometry, expanded hit targets, and visual interaction state.
 
+pub use crate::interaction::VisualState as ButtonVisualState;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonAlignment {
     Start,
     #[default]
     Center,
     End,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ButtonVisualState {
-    Idle,
-    Focused,
-    Hovered,
-    Pressed,
-    Disabled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,17 +31,14 @@ impl Default for ButtonInteraction {
 
 impl ButtonInteraction {
     pub fn visual_state(self) -> ButtonVisualState {
-        if !self.enabled {
-            ButtonVisualState::Disabled
-        } else if self.pressed {
-            ButtonVisualState::Pressed
-        } else if self.hovered {
-            ButtonVisualState::Hovered
-        } else if self.focused {
-            ButtonVisualState::Focused
-        } else {
-            ButtonVisualState::Idle
+        crate::interaction::InteractionState {
+            enabled: self.enabled,
+            focused: self.focused,
+            hovered: self.hovered,
+            pressed: self.pressed,
+            ..Default::default()
         }
+        .visual_state()
     }
 }
 

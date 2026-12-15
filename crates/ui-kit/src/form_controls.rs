@@ -1,14 +1,6 @@
 //! Geometry and interaction state for checkboxes, radio buttons, and switches.
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ControlVisualState {
-    Disabled,
-    Pressed,
-    Hovered,
-    Focused,
-    #[default]
-    Idle,
-}
+pub use crate::interaction::VisualState as ControlVisualState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ControlInteraction {
@@ -31,17 +23,14 @@ impl Default for ControlInteraction {
 
 impl ControlInteraction {
     pub fn visual_state(self) -> ControlVisualState {
-        if !self.enabled {
-            ControlVisualState::Disabled
-        } else if self.pressed {
-            ControlVisualState::Pressed
-        } else if self.hovered {
-            ControlVisualState::Hovered
-        } else if self.focused {
-            ControlVisualState::Focused
-        } else {
-            ControlVisualState::Idle
+        crate::interaction::InteractionState {
+            enabled: self.enabled,
+            focused: self.focused,
+            hovered: self.hovered,
+            pressed: self.pressed,
+            ..Default::default()
         }
+        .visual_state()
     }
 }
 

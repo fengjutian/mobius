@@ -1177,7 +1177,10 @@ impl NativeApplication {
                 let command = menu.items().get(index).and_then(|item| item.command);
                 self.tabs_state.app_menu = None;
                 if let Some(id) = command {
-                    self.run_named_command(id);
+                    self.dispatch_action(
+                        app_action::Action::command(id),
+                        app_action::DispatchContext::new(app_action::DispatchSource::Menu),
+                    );
                 }
             }
             menu_bar::Hit::Separator => {}
@@ -1234,7 +1237,10 @@ impl NativeApplication {
                 let command = menu.selected_command();
                 self.tabs_state.app_menu = None;
                 if let Some(id) = command {
-                    self.run_named_command(id);
+                    self.dispatch_action(
+                        app_action::Action::command(id),
+                        app_action::DispatchContext::new(app_action::DispatchSource::Menu),
+                    );
                 }
             }
             _ => self.tabs_state.app_menu = Some(menu),
