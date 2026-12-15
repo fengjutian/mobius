@@ -935,6 +935,14 @@ fn the_commands_of_the_panels() -> Vec<Command> {
     vec![
         command("search.findInFiles", "在工程中搜索", "搜索", "ctrl+shift+f", When::Always),
         command("search.replaceInFiles", "在工程中替换", "搜索", "ctrl+shift+h", When::Always),
+        // The three things the title of the search panel offers. They were
+        // commands that nobody could name: the buttons of the panel ran
+        // them, but they were not in this table, so they were nowhere in the
+        // panel of the commands and no key could be bound to them. VS Code
+        // gives them no key either, and it does show them.
+        plain_command("search.refresh", "刷新搜索结果", "搜索", When::Always),
+        plain_command("search.clearResults", "清除搜索结果", "搜索", When::Always),
+        plain_command("search.collapseAll", "折叠所有结果", "搜索", When::Always),
         // The symbols of the whole project. VS Code opens that list with Ctrl+T
         // (`workbench.action.showAllSymbols`).
         command("workspace.gotoSymbol", "在工作区里找符号", "搜索", "ctrl+t", When::Always),
@@ -1404,6 +1412,13 @@ mod tests {
             // The zoom is reset from the panel of the commands: VS Code does
             // it with the number pad, and this editor cannot say that key.
             "view.zoomReset",
+            // The three things the title of the search panel offers have no
+            // key either, the way they have none in VS Code: they are one
+            // click away in the panel, and the key of a search is for the
+            // search itself.
+            "search.refresh",
+            "search.clearResults",
+            "search.collapseAll",
         ];
         assert!(
             registry.all().iter().all(|command| {

@@ -397,3 +397,68 @@ fn the_keys_of_the_third_round_are_the_keys_of_vs_code() {
     let add = registry.get("workspace.addFolder").expect("the command is in the table");
     assert_eq!(add.key_text().as_deref(), Some("Ctrl+Alt+Shift+A"));
 }
+
+
+#[test]
+fn every_command_of_the_table_has_somebody_to_run_it() {
+    // The table of the commands and the families that run the commands are
+    // two files. A command that is written down in the first one and in
+    // neither of the others says "还不知道怎么跑" to the person who pressed
+    // its key, and nothing else says so: the button of the panel of the
+    // commands runs the command, and the command says it cannot be run.
+    // This is the net under that.
+    //
+    // The arms are looked for as `"<id>" =>`: an id that is only named in
+    // a comment of the file is not an arm.
+    let dispatcher = include_str!("../commands.rs");
+    for command in commands::default_registry().all() {
+        let arm = format!("\"{}\" =>", command.id);
+        assert!(
+            dispatcher.contains(&arm),
+            "命令 {} 在命令表里，却没有人接它",
+            command.id
+        );
+    }
+}
+
+
+#[test]
+fn every_button_of_the_title_bar_names_a_command_of_the_table() {
+    // The buttons of the title bar of the side bar run commands. A button
+    // that names a command the table does not have does nothing when it is
+    // pressed, and the table is also where the panel of the commands and
+    // the keys are read from: a command that is not in it is nowhere.
+    let path = scratch("title-bar-commands.txt");
+    fs::write(&path, "one\n").unwrap();
+    let mut app = NativeApplication::new(Some(path)).expect("the application starts");
+    let registry = commands::default_registry();
+
+    for activity in Activity::ALL {
+        app.layout_state.sidebar.section = Section::Builtin(activity);
+        for action in app.the_actions_of_the_title_bar() {
+            assert!(
+                registry.get(&action.command).is_some(),
+                "{} 的按钮指向命令 {}，而命令表里没有它",
+                activity.label(),
+                action.command
+            );
+        }
+    }
+}
+
+
+#[test]
+fn the_three_things_of_the_title_of_the_search_are_commands_of_the_table() {
+    // They are run by the buttons of the panel, and they are in the table
+    // as well, so they are in the panel of the commands and a key can be
+    // bound to them.
+    let registry = commands::default_registry();
+    for id in ["search.refresh", "search.clearResults", "search.collapseAll"] {
+        let command = registry.get(id).expect("the command is in the table");
+        assert_eq!(
+            command.key_text(),
+            None,
+            "VS Code gives them no key either"
+        );
+    }
+}

@@ -89,20 +89,19 @@ impl<TabId: Clone + Eq> TabState<TabId> {
                 false
             };
         }
-        if tab.preview {
-            if let Some(index) = self
+        if tab.preview
+            && let Some(index) = self
                 .tabs
                 .iter()
                 .position(|candidate| candidate.preview && !candidate.pinned && !candidate.dirty)
-            {
-                let old = self.tabs.remove(index);
-                self.remove_identity(&old.id);
-                self.tabs.insert(index, tab.clone());
-                if activate {
-                    self.activate(&tab.id);
-                }
-                return true;
+        {
+            let old = self.tabs.remove(index);
+            self.remove_identity(&old.id);
+            self.tabs.insert(index, tab.clone());
+            if activate {
+                self.activate(&tab.id);
             }
+            return true;
         }
         if tab.pinned || tab.dirty {
             tab.preview = false;
@@ -368,10 +367,10 @@ impl<TabId: Clone + Eq> TabState<TabId> {
         for id in &ids {
             self.remove_identity(id);
         }
-        if self.active.is_none() {
-            if let Some(id) = self.tabs.first().map(|tab| tab.id.clone()) {
-                self.activate(&id);
-            }
+        if self.active.is_none()
+            && let Some(id) = self.tabs.first().map(|tab| tab.id.clone())
+        {
+            self.activate(&id);
         }
         Some(TabTransfer { tabs, active })
     }

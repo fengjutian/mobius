@@ -1,5 +1,6 @@
 //! Renderer-independent layout helpers for menus, lists, trees, and inputs.
 
+pub mod accessibility;
 pub mod action;
 pub mod anchored_popup;
 pub mod badge;

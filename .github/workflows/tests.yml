@@ -63,6 +63,64 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
 
+  # The checks that need no desktop and nothing outside this repository.
+  #
+  # They are in the pull request on purpose: a check that only runs when
+  # somebody asks for it is a check that is not a gate. The checks that do
+  # take the desktop are in `window-regression`, where they stay: they open
+  # the editor and drive it with the mouse and the keyboard.
+  #
+  # The three of them here are the ones that need nothing but the
+  # repository: the checks of git, the checks of the filter of the problems
+  # and of the marks of git, and the drill of the faults. The other checks
+  # of the group without a desktop need a real language server, a real
+  # debugger, the real extension host or the real agent endpoint, and they
+  # are run on a machine that has them.
+  headless-regression:
+    name: The checks that do not take the desktop
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+
+      - name: The checks of git
+        shell: pwsh
+        run: pwsh -File tools/git-unit-check.ps1
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
+      - name: The checks of the filter of the problems and of the marks of git
+        shell: pwsh
+        run: pwsh -File tools/problem-filter-git-unit-check.ps1
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
+      - name: The drill of the faults
+        shell: pwsh
+        run: pwsh -File tools/fault-drill-check.ps1 -Report .dev-logs/fault-drill.txt
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          # A runner has no card: the software adapter is the path that
+          # works without one.
+          CODEWEAVER_ADAPTER: software
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-regression-reports
+          path: .dev-logs
+          if-no-files-found: warn
+
   portable-core:
     name: Portable core (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
