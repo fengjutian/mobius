@@ -1209,6 +1209,7 @@ mod states {
                 prompt_history: Vec::new(),
                 prompt_history_cursor: None,
                 pending_attachments: Vec::new(),
+                agent_links: std::cell::RefCell::new(Vec::new()),
                 agent_history_text: None,
                 agent_panel_open: false,
                 agent_turn: None,

@@ -210,6 +210,10 @@ impl<'a> Chrome<'a> {
         self.agent.pending_attachments.len()
     }
 
+    fn agent_links(&self) -> &'a std::cell::RefCell<Vec<AgentLink>> {
+        &self.agent.agent_links
+    }
+
     /// Where the conversation is scrolled to.
     fn agent_scroll(&self) -> &'a std::cell::Cell<Option<f32>> {
         &self.agent.agent_scroll
@@ -1106,6 +1110,7 @@ fn push_the_agent_of_the_window(
             chrome.agent_error(),
             chrome.agent_history_text(),
             chrome.active_conversation(),
+            chrome.agent_links(),
             chrome.agent_input(),
             chrome.agent_input_focused(),
             chrome.agent_caret_visible,
@@ -3437,6 +3442,7 @@ pub(crate) fn push_agent_panel(
     agent_error: Option<&str>,
     agent_history_text: Option<&str>,
     conversation: Option<&mobius_agent_ui::conversation::Conversation>,
+    links: &std::cell::RefCell<Vec<AgentLink>>,
     input: &RenameBox,
     input_focused: bool,
     caret_visible: bool,
@@ -3484,6 +3490,7 @@ pub(crate) fn push_agent_panel(
         agent_error,
         agent_history_text,
         conversation,
+        links,
         conflict,
         scroll,
         scroll_limit,
@@ -3676,6 +3683,7 @@ fn push_the_conversation_of_the_agent(
     agent_error: Option<&str>,
     agent_history_text: Option<&str>,
     conversation: Option<&mobius_agent_ui::conversation::Conversation>,
+    links: &std::cell::RefCell<Vec<AgentLink>>,
     conflict: Option<&ConflictView>,
     scroll: &std::cell::Cell<Option<f32>>,
     scroll_limit: &std::cell::Cell<f32>,
@@ -3749,13 +3757,14 @@ fn push_the_conversation_of_the_agent(
             family: TextFamily::SansSerif,
         };
         let blocks = mobius_agent_ui::rich_text::parse(&body);
-        let rendered: Vec<(String, TextStyle, bool)> = blocks
+        links.borrow_mut().clear();
+        let rendered: Vec<(String, TextStyle, bool, Option<(String, Option<usize>)>)> = blocks
             .iter()
             .map(|block| rich_agent_block(block, content, base_style, theme))
             .collect();
         let height: f32 = rendered
             .iter()
-            .map(|(text, style, _)| {
+            .map(|(text, style, _, _)| {
                 renderer.wrapped_text_height(text, content.size.width - 12.0, *style) + 6.0
             })
             .sum();
@@ -3764,7 +3773,7 @@ fn push_the_conversation_of_the_agent(
         let offset = scroll.get().unwrap_or(limit).min(limit);
         scroll.set((offset < limit).then_some(offset));
         let mut y = content.origin.y - offset;
-        for (text, style, code) in rendered {
+        for (text, style, code, target) in rendered {
             let block_height = renderer
                 .wrapped_text_height(&text, content.size.width - 12.0, style)
                 .max(style.line_height);
@@ -3782,6 +3791,9 @@ fn push_the_conversation_of_the_agent(
                 ),
                 style,
             );
+            if let Some((path, line)) = target {
+                links.borrow_mut().push(AgentLink { bounds, path, line });
+            }
             y += block_height + 6.0;
         }
     } else {
@@ -3820,8 +3832,16 @@ fn rich_agent_block(
     clip: Rect,
     base: TextStyle,
     theme: &theme::Palette,
-) -> (String, TextStyle, bool) {
+) -> (String, TextStyle, bool, Option<(String, Option<usize>)>) {
     use mobius_agent_ui::rich_text::Block;
+    let target = |parts: &[mobius_agent_ui::rich_text::Inline]| {
+        parts.iter().find_map(|part| match part {
+            mobius_agent_ui::rich_text::Inline::File { path, line, .. } => {
+                Some((path.clone(), *line))
+            }
+            _ => None,
+        })
+    };
     let inline = |parts: &[mobius_agent_ui::rich_text::Inline]| {
         parts
             .iter()
@@ -3851,6 +3871,7 @@ fn rich_agent_block(
                 ..base
             },
             false,
+            target(parts),
         ),
         Block::Code(language, text) => (
             if language.is_empty() {
@@ -3865,6 +3886,7 @@ fn rich_agent_block(
                 ..base
             },
             true,
+            None,
         ),
         Block::Quote(parts) => (
             format!("│ {}", inline(parts)),
@@ -3873,11 +3895,13 @@ fn rich_agent_block(
                 ..base
             },
             false,
+            target(parts),
         ),
         Block::ListItem(ordered, parts) => (
             format!("{} {}", if *ordered { "1." } else { "•" }, inline(parts)),
             base,
             false,
+            target(parts),
         ),
         Block::Rule => (
             "────────────────".to_owned(),
@@ -3886,8 +3910,9 @@ fn rich_agent_block(
                 ..base
             },
             false,
+            None,
         ),
-        Block::Paragraph(parts) => (inline(parts), base, false),
+        Block::Paragraph(parts) => (inline(parts), base, false, target(parts)),
     }
 }
 

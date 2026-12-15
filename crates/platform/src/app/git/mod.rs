@@ -241,17 +241,21 @@ impl NativeApplication {
                     root.join(candidate)
                 }
             };
-            let (current, current_version) = if let Some(index) = self.open_pane_for_search_path(&path) {
-                (self.panes[index].editor.text(), self.panes[index].editor.version())
-            } else {
-                match self.workspace.open(&path) {
-                    Ok(document) => (document.saved_text().to_owned(), 0),
-                    Err(error) => {
-                        self.status = Some(error.to_string());
-                        return false;
+            let (current, current_version) =
+                if let Some(index) = self.open_pane_for_search_path(&path) {
+                    (
+                        self.panes[index].editor.text(),
+                        self.panes[index].editor.version(),
+                    )
+                } else {
+                    match self.workspace.open(&path) {
+                        Ok(document) => (document.saved_text().to_owned(), 0),
+                        Err(error) => {
+                            self.status = Some(error.to_string());
+                            return false;
+                        }
                     }
-                }
-            };
+                };
             let base = proposal
                 .base_text
                 .clone()
@@ -297,9 +301,17 @@ impl NativeApplication {
                 Ok(None) => {}
                 Err(error) => {
                     if !entries.is_empty() {
-                        self.workspace_undo.push(workspace_undo::UndoGroup::new(entries));
+                        self.workspace_undo
+                            .push(workspace_undo::UndoGroup::new(entries));
                         let rolled_back = self.undo_the_workspace_change();
-                        self.status = Some(format!("多文件变更未完成：{error}；已应用部分{}", if rolled_back { "已回滚" } else { "回滚失败，请检查工作区" }));
+                        self.status = Some(format!(
+                            "多文件变更未完成：{error}；已应用部分{}",
+                            if rolled_back {
+                                "已回滚"
+                            } else {
+                                "回滚失败，请检查工作区"
+                            }
+                        ));
                     } else {
                         self.status = Some(format!("多文件变更未完成：{error}"));
                     }

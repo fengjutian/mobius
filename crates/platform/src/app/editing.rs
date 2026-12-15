@@ -869,6 +869,21 @@ impl NativeApplication {
                 }
                 return;
             }
+            let link = self
+                .agent_state
+                .agent_links
+                .borrow()
+                .iter()
+                .find(|link| link.bounds.contains(cursor))
+                .cloned();
+            if let Some(link) = link {
+                if self.open_file(Path::new(&link.path))
+                    && let Some(line) = link.line
+                {
+                    self.go_to_the_line(line.saturating_sub(1) as u32, None);
+                }
+                return;
+            }
             self.focus_agent_input();
             let (_, send) = agent_composer_bounds(layout.agent_panel);
             if send.contains(cursor) && !self.agent_state.agent_input.text().trim().is_empty() {

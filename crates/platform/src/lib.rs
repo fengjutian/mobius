@@ -763,6 +763,7 @@ pub struct AgentState {
     prompt_history_cursor: Option<usize>,
     /// Files and images attached to the next message.
     pending_attachments: Vec<Attachment>,
+    agent_links: std::cell::RefCell<Vec<AgentLink>>,
     /// The history of the agent, as it is shown in the panel.
     ///
     /// It is `None` until the person asks to see it: a list that is always
@@ -808,6 +809,13 @@ pub struct AgentState {
     device_state_asked_at: Option<Instant>,
     /// How to start the agent endpoint, when it is configured explicitly.
     endpoint: Option<EndpointSettings>,
+}
+
+#[derive(Clone, Debug)]
+struct AgentLink {
+    bounds: Rect,
+    path: String,
+    line: Option<usize>,
 }
 
 /// 资源管理器：目录树、选中与拖动、剪贴板与就地改名。

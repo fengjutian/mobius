@@ -519,7 +519,19 @@ impl NativeApplication {
             self.status = Some(said);
             if self.agent_state.conversations.active().is_some() {
                 let success = matches!(state, TaskState::Finished(0)) && errors == 0;
-                let summary = self.tasks_state.task_output.lines.iter().rev().take(20).cloned().collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+                let summary = self
+                    .tasks_state
+                    .task_output
+                    .lines
+                    .iter()
+                    .rev()
+                    .take(20)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 let command = self.tasks_state.task_title.clone();
                 self.record_agent_validation(&command, success, &summary);
             }
