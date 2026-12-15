@@ -915,7 +915,11 @@ impl NativeApplication {
         }
         EndpointSettings::from_user_settings(&self.settings_state.user_settings)?
             .or_else(EndpointSettings::from_env)
-            .ok_or_else(|| "请在设置 → 用户 → AI 中填写 ACP 启动命令和启动参数。".to_owned())
+            .or_else(EndpointSettings::discover_bundled)
+            .ok_or_else(|| {
+                "没有找到 ACP 运行时。请在设置 → 用户 → AI Advanced 中选择启动命令和启动参数。"
+                    .to_owned()
+            })
     }
 
     /// Shows or hides the panel of the agent.

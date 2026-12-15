@@ -103,6 +103,50 @@ impl EndpointSettings {
             .unwrap_or_else(|_| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         Some(EndpointSettings { program, args, cwd })
     }
+
+    /// Finds the Hermes ACP runtime shipped next to the editor checkout.
+    ///
+    /// A development build commonly runs from `editor/target/...` while the
+    /// runtime lives in the sibling `codeweaver-hermes-lab` repository. The
+    /// user setting remains authoritative; this is only the zero-config
+    /// fallback when no command was saved.
+    pub fn discover_bundled() -> Option<Self> {
+        let mut roots = Vec::new();
+        if let Ok(cwd) = env::current_dir() {
+            roots.extend(cwd.ancestors().map(PathBuf::from));
+        }
+        if let Ok(executable) = env::current_exe()
+            && let Some(folder) = executable.parent()
+        {
+            roots.extend(folder.ancestors().map(PathBuf::from));
+        }
+        discover_bundled_from(&roots)
+    }
+}
+
+fn discover_bundled_from(roots: &[PathBuf]) -> Option<EndpointSettings> {
+    const SERVER: &str = "dist/runners/acp-server.js";
+    for root in roots {
+        let sibling = root
+            .parent()
+            .map(|parent| parent.join("codeweaver-hermes-lab"));
+        for lab in [
+            root.join("codeweaver-hermes-lab"),
+            sibling.unwrap_or_default(),
+            root.to_path_buf(),
+        ] {
+            let server = lab.join(SERVER);
+            if !server.is_file() {
+                continue;
+            }
+            return Some(EndpointSettings {
+                program: "node".to_owned(),
+                args: vec![server.to_string_lossy().into_owned()],
+                cwd: lab,
+            });
+        }
+    }
+    None
 }
 
 /// The agent session shown in the panel.
@@ -326,6 +370,28 @@ pub(crate) fn session_status_key(session: Option<&AgentSession>) -> &'static str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bundled_runtime_is_found_in_a_sibling_repository() {
+        let base = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join(format!("mobius-acp-discovery-{}", std::process::id()));
+        let editor = base.join("editor");
+        let lab = base.join("codeweaver-hermes-lab");
+        let server = lab.join("dist/runners/acp-server.js");
+        std::fs::create_dir_all(server.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&editor).unwrap();
+        std::fs::write(&server, "").unwrap();
+
+        let endpoint = discover_bundled_from(&[editor]).expect("the sibling runtime is found");
+        assert_eq!(endpoint.program, "node");
+        assert_eq!(endpoint.args, [server.to_string_lossy().into_owned()]);
+        assert_eq!(endpoint.cwd, lab);
+
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn the_time_is_written_in_the_shape_that_can_be_read() {
