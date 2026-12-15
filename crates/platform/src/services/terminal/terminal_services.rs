@@ -318,9 +318,19 @@ pub(crate) mod shell {
     }
 
     /// The tabs of the window, and where they are.
-    #[derive(Clone, Debug, Default)]
+    #[derive(Clone, Debug)]
     pub struct TabStrip {
         pub items: Vec<TabItem>,
+        layout: TabStripLayout,
+    }
+
+    impl Default for TabStrip {
+        fn default() -> Self {
+            Self {
+                items: Vec::new(),
+                layout: TabStripLayout::new([0.0; 4], [], 0.0),
+            }
+        }
     }
 
     impl TabStrip {
@@ -382,14 +392,14 @@ pub(crate) mod shell {
                     })
                 })
                 .collect();
-            TabStrip { items }
+            TabStrip { items, layout }
         }
 
         /// The tab that was clicked, if one was.
         pub fn hit(&self, point: Point) -> Option<TabId> {
-            self.items
-                .iter()
-                .find(|item| item.rect.contains(point))
+            self.layout
+                .tab_at([point.x, point.y])
+                .and_then(|index| self.items.get(index))
                 .map(|item| item.id)
         }
 
@@ -398,9 +408,20 @@ pub(crate) mod shell {
         /// The button is checked before the tab itself: a click on the button is
         /// not a click that says "show me this file".
         pub fn hit_close(&self, point: Point) -> Option<TabId> {
+            self.layout
+                .close_at(
+                    [point.x, point.y],
+                    [CLOSE_SIZE, CLOSE_SIZE],
+                    (CLOSE_ROOM - CLOSE_SIZE) / 2.0,
+                )
+                .and_then(|index| self.items.get(index))
+                .map(|item| item.id)
+        }
+
+        /// The visible tab before which a dragged tab should be inserted.
+        pub fn insertion_before(&self, pointer_x: f32) -> Option<TabId> {
             self.items
-                .iter()
-                .find(|item| item.close.contains(point))
+                .get(self.layout.insertion_index(pointer_x))
                 .map(|item| item.id)
         }
     }

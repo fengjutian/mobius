@@ -1055,10 +1055,8 @@ impl NativeApplication {
             return;
         };
         let before = strip
-            .items
-            .iter()
-            .find(|item| point.x < item.rect.origin.x + item.rect.size.width * 0.5)
-            .and_then(|item| self.tabs_state.tabs.index_of(item.id));
+            .insertion_before(point.x)
+            .and_then(|tab| self.tabs_state.tabs.index_of(tab));
         let columns = self.groups.len();
         if let Some(index) = self.tabs_state.tabs.index_of(tab)
             && self.groups.move_tab(index, column, before)
