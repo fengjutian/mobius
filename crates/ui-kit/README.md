@@ -69,6 +69,7 @@ layout before hit testing.
 | `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |
 | `scroll_view` | Clamp two-axis pixel scrolling, reveal content, and lay out overlay scrollbars |
 | `tree` | Track expanded and visible rows from preorder depths |
+| `tree_state` | Manage stable nodes, lazy loading, filtering, checks, and drop targets |
 | `measure` | Supply text measurements and UTF-8 byte boundaries |
 | `single_line` | Compute horizontal scrolling and caret geometry for an input |
 | `split_pane` | Lay out two panes and compute divider hit targets and drag fractions |

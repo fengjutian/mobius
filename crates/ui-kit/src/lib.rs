@@ -33,6 +33,7 @@ pub mod toast_stack;
 pub mod toolbar;
 pub mod tooltip;
 pub mod tree;
+pub mod tree_state;
 pub mod variable_list;
 pub mod virtual_tree;
 
