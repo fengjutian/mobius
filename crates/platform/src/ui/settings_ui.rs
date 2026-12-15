@@ -1446,12 +1446,16 @@ pub(crate) mod settings {
             let Some(setting) = self.settings.get(index) else {
                 return false;
             };
-            if !matches!(setting.control, Control::Choice { .. }) {
+            let Control::Choice { value, options } = &setting.control else {
                 return false;
-            }
+            };
+            let choice = options
+                .iter()
+                .position(|option| option.value == *value)
+                .unwrap_or(0);
             self.open = Some(Open {
                 setting: index,
-                choice: 0,
+                choice,
             });
             true
         }
@@ -1544,6 +1548,15 @@ pub(crate) mod settings {
                 return false;
             };
             setting.control.set(value)
+        }
+
+        /// Restores one control to the catalog value it had before a scope
+        /// file overrode it.
+        pub fn reset_value(&mut self, id: &str) -> bool {
+            let Some(setting) = self.settings.iter_mut().find(|setting| setting.id == id) else {
+                return false;
+            };
+            setting.control.set(&setting.default.clone())
         }
 
         /// The value of a setting.

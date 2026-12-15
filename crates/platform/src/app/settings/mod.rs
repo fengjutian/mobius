@@ -1168,6 +1168,7 @@ impl NativeApplication {
                     // the panel. The next send performs the full validation;
                     // the stale message must not survive a successful save.
                     self.agent_state.agent_error = None;
+                    self.agent_state.agent = None;
                 }
             }
             Err(reason) => {
@@ -1181,6 +1182,44 @@ impl NativeApplication {
     /// The value is in force at once: a setting that has to be confirmed
     /// before it counts is a setting nobody changes.
     pub(crate) fn put_the_setting(&mut self, id: &str, value: &SettingValue) {
+        let written = self.write_the_setting(id, value);
+        if written.is_err() {
+            // The control was changed optimistically by the click. Put it
+            // back before reloading the persisted scope so the UI cannot
+            // claim that a failed write succeeded.
+            if let Some(page) = self.settings_state.settings_page.as_mut() {
+                page.reset_value(id);
+            }
+            self.reload_the_settings_page();
+            return;
+        }
+        if id == agent::PROVIDER
+            && let SettingValue::Text(provider) = value
+        {
+            let model = match provider.as_str() {
+                "deepseek" => "deepseek-flash",
+                "minimax-cn" => "MiniMax-M3",
+                "kimi" => "kimi-k2.5",
+                "qwen" => "qwen3-coder-plus",
+                _ => "",
+            };
+            let linked = [
+                (agent::BASE_URL, SettingValue::Text(String::new())),
+                (agent::MODEL, SettingValue::Text(model.to_owned())),
+            ];
+            for (linked_id, linked_value) in linked {
+                if let Err(error) = self.write_the_setting_of_the_user(
+                    linked_id,
+                    linked_value.to_json(),
+                ) {
+                    self.status = Some(error);
+                    return;
+                }
+                if let Some(page) = self.settings_state.settings_page.as_mut() {
+                    page.set_value(linked_id, &linked_value);
+                }
+            }
+        }
         match id {
             settings::FONT_SIZE => {
                 if let Some(pixels) = value.number() {
@@ -1344,11 +1383,11 @@ impl NativeApplication {
         if let Some(now) = now {
             self.status = Some(format!("{id}：{now}"));
         }
-        let written = self.write_the_setting(id, value);
-        if written.is_ok() && agent::is_endpoint_setting(id) {
+        if agent::is_endpoint_setting(id) {
             // Endpoint errors describe the configuration at the time a send
             // was attempted. A successful change invalidates that snapshot.
             self.agent_state.agent_error = None;
+            self.agent_state.agent = None;
         }
         // The file of the settings is written again, so the sizes at which
         // the editor gives up on a file are read out of it once more.
@@ -1357,7 +1396,7 @@ impl NativeApplication {
         // models are put in force after the file is written: a person who
         // wrote down where the model is wants to use it now, and not after a
         // restart.
-        if written.is_ok() && is_an_endpoint_of_a_model(id) {
+        if is_an_endpoint_of_a_model(id) {
             self.apply_the_endpoints_of_the_models();
         }
     }
@@ -1414,9 +1453,12 @@ impl NativeApplication {
         value: impl Into<serde_json::Value>,
     ) -> Result<(), String> {
         let mut settings = UserSettings::read(self.settings_state.settings_path.clone());
-        let result = settings.set(id, value.into());
+        settings.set(id, value.into())?;
+        // Only publish the new in-memory snapshot after it is durable. This
+        // prevents the UI and Agent runtime from observing a value that will
+        // disappear on restart.
         self.settings_state.user_settings = settings;
-        result
+        Ok(())
     }
 
     /// Puts the values of the file of the scope into the page.
@@ -1562,6 +1604,8 @@ impl NativeApplication {
                 };
                 let layout = settings::layout(area);
                 let mut scope_changed = false;
+                let mut pending_setting = None;
+                let mut pending_secret = None;
                 let hit = settings::hit(&page, &layout, cursor);
                 // Text fields commit on blur. Without this, clicking another
                 // field replaces the editing buffer and silently loses input.
@@ -1581,11 +1625,24 @@ impl NativeApplication {
                         // not be interpreted as deleting the existing key;
                         // Enter still explicitly saves an empty value.
                         page.cancel_the_writing();
-                    } else if let Some((name, value)) = page.keep_what_is_written_in_a_secret() {
-                        self.put_a_secret(&name, &value);
+                    } else if let Some(secret) = page.keep_what_is_written_in_a_secret() {
+                        pending_secret = Some(secret);
                     } else if let Some((id, value)) = page.keep_what_is_written() {
+                        pending_setting = Some((id, value));
+                    }
+                }
+                // Commit a blurred field before a scope click changes where
+                // that field belongs. The page must be installed while the
+                // write runs so `write_the_setting` can read the real scope.
+                if pending_setting.is_some() || pending_secret.is_some() {
+                    self.settings_state.settings_page = Some(page);
+                    if let Some((name, value)) = pending_secret.take() {
+                        self.put_a_secret(&name, &value);
+                    }
+                    if let Some((id, value)) = pending_setting.take() {
                         self.put_the_setting(&id, &value);
                     }
+                    page = self.settings_state.settings_page.take().unwrap();
                 }
                 match hit {
                     settings::Hit::ScopeUser => {
@@ -1612,7 +1669,7 @@ impl NativeApplication {
                         );
                         if is_a_switch {
                             if let Some((id, value)) = page.toggle_selected() {
-                                self.put_the_setting(&id, &value);
+                                pending_setting = Some((id, value));
                             }
                         } else if !page.begin_editing() {
                             page.open_choices();
@@ -1622,13 +1679,16 @@ impl NativeApplication {
                         if let Some(open) = page.open() {
                             page.move_in_choices(choice as isize - open.choice as isize);
                             if let Some((id, value)) = page.pick_choice() {
-                                self.put_the_setting(&id, &value);
+                                pending_setting = Some((id, value));
                             }
                         }
                     }
                     settings::Hit::Search | settings::Hit::Nothing => {}
                 }
                 self.settings_state.settings_page = Some(page);
+                if let Some((id, value)) = pending_setting {
+                    self.put_the_setting(&id, &value);
+                }
                 if scope_changed {
                     self.reload_the_settings_page();
                 }

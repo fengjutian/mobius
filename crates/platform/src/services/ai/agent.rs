@@ -73,11 +73,21 @@ impl EndpointSettings {
             })?,
             None => Vec::new(),
         };
-        let cwd = settings
+        let configured_cwd = settings
             .text(CWD)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
+            .map(PathBuf::from);
+        if args.is_empty()
+            && let Some(mut bundled) = Self::discover_bundled()
+        {
+            bundled.program = program.to_owned();
+            if let Some(cwd) = configured_cwd {
+                bundled.cwd = cwd;
+            }
+            return Ok(Some(bundled));
+        }
+        let cwd = configured_cwd
             .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         Ok(Some(Self {
             program: program.to_owned(),
