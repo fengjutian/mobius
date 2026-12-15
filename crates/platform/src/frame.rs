@@ -728,6 +728,13 @@ pub(crate) fn build_scene(
         theme,
     );
 
+    // A modal confirmation is the last thing painted. This is also important
+    // for exported screenshots, which rebuild the complete scene instead of
+    // copying the already presented surface.
+    if let Some(prompt) = chrome.prompt {
+        push_prompt(&mut scene, viewport, prompt, &mut ui_measurer, theme);
+    }
+
     scene
 }
 
@@ -1297,11 +1304,6 @@ fn push_the_boxes_of_the_window(
     ui_measurer: &mut RendererMeasurer,
     theme: &theme::Palette,
 ) {
-    // The question the window is asking is drawn last, over everything.
-    if let Some(prompt) = chrome.prompt {
-        push_prompt(scene, viewport, size, prompt, theme);
-    }
-
     push_find_bar(
         scene,
         size,
@@ -1840,48 +1842,151 @@ pub(crate) fn push_tab_bar(
 pub(crate) fn push_prompt(
     scene: &mut FrameScene,
     viewport: Rect,
-    size: Size,
     text: &str,
+    measurer: &mut dyn mobius_ui::TextMeasurer,
     theme: &theme::Palette,
 ) {
-    let width = (size.width * 0.6).clamp(320.0, 720.0);
-    let height = 132.0;
-    let box_rect = Rect::new(
-        (size.width - width) / 2.0,
-        (size.height - height) / 2.0,
-        width,
-        height,
+    let mut lines = text.lines();
+    let title = lines.next().unwrap_or("需要确认");
+    let actions: Vec<&str> = lines
+        .flat_map(|line| line.split(" · "))
+        .filter(|label| !label.trim().is_empty())
+        .collect();
+    let action_widths: Vec<f32> = actions
+        .iter()
+        .map(|label| {
+            let measured = measurer.measure(label, 12.0);
+            mobius_ui::button::ButtonLayout::ideal_size(
+                [measured.width, 18.0],
+                None,
+                [12.0, 7.0],
+                0.0,
+            )[0]
+        })
+        .collect();
+    let style = mobius_ui::dialog::DialogStyle {
+        preferred_width: 600.0,
+        max_width: 720.0,
+        title_height: 30.0,
+        footer_height: 32.0,
+        ..Default::default()
+    };
+    let layout = mobius_ui::dialog::DialogLayout::new(
+        [
+            viewport.origin.x,
+            viewport.origin.y,
+            viewport.size.width,
+            viewport.size.height,
+        ],
+        28.0,
+        &action_widths,
+        style,
     );
-    // The window behind the question is dimmed, so the question is the thing
-    // the eye goes to.
-    scene.push_quad(viewport, theme.window.panel_background, viewport);
-    scene.push_quad(box_rect, theme.window.widget_background, viewport);
-    scene.push_quad(
+    let panel = crate::button_ui::rect(layout.panel_bounds());
+    let title_bounds = crate::button_ui::rect(layout.title_bounds());
+    let body = crate::button_ui::rect(layout.body_bounds());
+
+    scene.push_overlay_quad(
+        viewport,
+        Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.58,
+        },
+        viewport,
+    );
+    scene.push_overlay_quad(
         Rect::new(
-            box_rect.origin.x,
-            box_rect.origin.y,
-            box_rect.size.width,
-            3.0,
+            panel.origin.x + 4.0,
+            panel.origin.y + 6.0,
+            panel.size.width,
+            panel.size.height,
         ),
+        Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.32,
+        },
+        viewport,
+    );
+    scene.push_overlay_quad(panel, theme.window.widget_background, viewport);
+    for edge in [
+        Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 1.0),
+        Rect::new(panel.origin.x, panel.max_y() - 1.0, panel.size.width, 1.0),
+        Rect::new(panel.origin.x, panel.origin.y, 1.0, panel.size.height),
+        Rect::new(panel.max_x() - 1.0, panel.origin.y, 1.0, panel.size.height),
+    ] {
+        scene.push_overlay_quad(edge, theme.window.widget_border, viewport);
+    }
+    scene.push_overlay_quad(
+        Rect::new(panel.origin.x, panel.origin.y, 3.0, panel.size.height),
         theme.window.focus_border,
         viewport,
     );
     scene.push_text(
-        text.to_owned(),
-        Rect::new(
-            box_rect.origin.x + 20.0,
-            box_rect.origin.y + 18.0,
-            (box_rect.size.width - 40.0).max(1.0),
-            44.0,
-        ),
+        title.to_owned(),
+        title_bounds,
         TextStyle {
             clip: viewport,
             color: theme.window.panel_title_active_foreground,
-            font_size: 14.0,
-            line_height: 20.0,
+            font_size: 16.0,
+            line_height: title_bounds.size.height,
             family: TextFamily::SansSerif,
         },
     );
+    scene.push_text(
+        "请选择如何处理，然后再关闭。".to_owned(),
+        body,
+        TextStyle {
+            clip: viewport,
+            color: theme.window.description_foreground,
+            font_size: 13.0,
+            line_height: body.size.height,
+            family: TextFamily::SansSerif,
+        },
+    );
+    for (index, label) in actions.iter().enumerate() {
+        let Some(bounds) = layout.action_bounds(index) else {
+            continue;
+        };
+        let bounds = crate::button_ui::rect(bounds);
+        let measured = measurer.measure(label, 12.0);
+        let button = crate::button_ui::layout(
+            bounds,
+            [measured.width, 18.0],
+            None,
+            [12.0, 7.0],
+            0.0,
+            mobius_ui::button::ButtonAlignment::Center,
+        );
+        let primary = index == 0;
+        scene.push_overlay_quad(
+            bounds,
+            if primary {
+                theme.window.focus_border
+            } else {
+                theme.window.button_background
+            },
+            viewport,
+        );
+        scene.push_overlay_text(
+            (*label).to_owned(),
+            crate::button_ui::rect(button.label_bounds()),
+            TextStyle {
+                clip: bounds,
+                color: if primary {
+                    theme.window.editor_background
+                } else {
+                    theme.window.button_foreground
+                },
+                font_size: 12.0,
+                line_height: 18.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+    }
 }
 
 /// The place a page of the editor takes in a column.

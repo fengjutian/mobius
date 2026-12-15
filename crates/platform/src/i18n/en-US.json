@@ -428,6 +428,7 @@
   "settings.auto_save_delay.title": "Auto Save Delay",
   "settings.category.debug": "Debug",
   "settings.category.ai": "AI",
+  "settings.category.ai_advanced": "AI Advanced",
   "settings.category.extensions": "Extensions",
   "settings.category.files": "Files",
   "settings.category.general": "General",

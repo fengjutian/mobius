@@ -1050,11 +1050,17 @@ impl NativeApplication {
             "qwen" => (agent::QWEN_KEY, "DASHSCOPE_API_KEY"),
             _ => ("", "OPENAI_API_KEY"),
         };
-        let model = selected
+        let configured_model = selected
             .filter(|item| !item.model.is_empty())
             .map(|item| item.model.as_str())
-            .or_else(|| setting(agent::MODEL))
-            .ok_or("请填写 AI 对话模型。")?;
+            .or_else(|| setting(agent::MODEL));
+        let model = configured_model.unwrap_or(match provider {
+            "deepseek" => "deepseek-flash",
+            "minimax-cn" => "MiniMax-M3",
+            "kimi" => "kimi-k2.5",
+            "qwen" => "qwen3-coder-plus",
+            _ => return Err("不支持这个 AI 对话供应商。".to_owned()),
+        });
         let mut env = vec![
             (
                 "CODEWEAVER_ACP_RUNTIME_ID".to_owned(),

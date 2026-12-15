@@ -428,6 +428,7 @@
   "settings.auto_save_delay.title": "自动保存的等待时间",
   "settings.category.debug": "调试",
   "settings.category.ai": "AI",
+  "settings.category.ai_advanced": "AI 高级设置",
   "settings.category.extensions": "扩展",
   "settings.category.files": "文件",
   "settings.category.general": "常规",

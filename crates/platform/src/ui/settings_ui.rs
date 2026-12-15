@@ -369,6 +369,7 @@ pub(crate) mod settings {
             "debug" => "settings.category.debug",
             "telemetry" => "settings.category.telemetry",
             "ai" => "settings.category.ai",
+            "ai_advanced" => "settings.category.ai_advanced",
             "secrets" => "settings.category.secrets",
             EXTENSIONS => "settings.category.extensions",
             _ => "settings.scope.other",
@@ -956,7 +957,7 @@ pub(crate) mod settings {
             },
             default: Value::Text("deepseek".to_owned()),
         }];
-        settings.extend(ai_text_settings(&[
+        let mut advanced = ai_text_settings(&[
             (
                 crate::agent::BASE_URL,
                 "AI 对话 API 基础地址",
@@ -967,12 +968,16 @@ pub(crate) mod settings {
                 "AI 对话模型",
                 "例如 DeepSeek 的 deepseek-flash 或 MiniMax 的 MiniMax-M3。",
             ),
-        ]));
+        ]);
+        for setting in &mut advanced {
+            setting.category = "ai_advanced".to_owned();
+        }
+        settings.extend(advanced);
         settings
     }
 
     fn the_ai_acp_settings() -> Vec<Setting> {
-        ai_text_settings(&[
+        let mut settings = ai_text_settings(&[
             (
                 crate::agent::COMMAND,
                 "ACP 启动命令",
@@ -988,7 +993,11 @@ pub(crate) mod settings {
                 "ACP 工作目录",
                 "留空时使用当前文件所在目录，未打开文件时使用编辑器的工作目录。",
             ),
-        ])
+        ]);
+        for setting in &mut settings {
+            setting.category = "ai_advanced".to_owned();
+        }
+        settings
     }
 
     fn ai_text_settings(rows: &[(&str, &str, &str)]) -> Vec<Setting> {
@@ -1302,6 +1311,29 @@ pub(crate) mod settings {
             }
             if let Some(category) = category
                 && setting.category != category
+            {
+                return false;
+            }
+            let provider = self
+                .setting(crate::agent::PROVIDER)
+                .and_then(|setting| match &setting.control {
+                    Control::Choice { value, .. } => Some(value.as_str()),
+                    _ => None,
+                })
+                .unwrap_or("deepseek");
+            let key_for_provider = match provider {
+                "minimax-cn" => crate::agent::MINIMAX_KEY,
+                "kimi" => crate::agent::KIMI_KEY,
+                "qwen" => crate::agent::QWEN_KEY,
+                _ => crate::agent::DEEPSEEK_KEY,
+            };
+            if matches!(
+                setting.id.as_str(),
+                crate::agent::DEEPSEEK_KEY
+                    | crate::agent::MINIMAX_KEY
+                    | crate::agent::KIMI_KEY
+                    | crate::agent::QWEN_KEY
+            ) && setting.id != key_for_provider
             {
                 return false;
             }
@@ -2579,15 +2611,19 @@ pub(crate) mod settings {
         fn the_kinds_of_settings_are_the_ones_that_have_settings() {
             let page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
             let categories = page.categories();
-            assert_eq!(categories.len(), 6);
+            assert_eq!(categories.len(), 7);
             assert_eq!(categories[0], ("general".to_owned(), "常规".to_owned()));
             assert_eq!(categories[1], ("text".to_owned(), "文本编辑器".to_owned()));
             assert_eq!(categories[2], ("files".to_owned(), "文件".to_owned()));
             assert_eq!(categories[3], ("telemetry".to_owned(), "遥测".to_owned()));
             assert_eq!(categories[4], ("ai".to_owned(), "AI".to_owned()));
+            assert_eq!(
+                categories[5],
+                ("ai_advanced".to_owned(), "AI 高级设置".to_owned())
+            );
             // The limits of the modules of the extensions are of their own kind:
             // they are about the extensions, and not about the editor itself.
-            assert_eq!(categories[5], ("extensions".to_owned(), "扩展".to_owned()));
+            assert_eq!(categories[6], ("extensions".to_owned(), "扩展".to_owned()));
         }
 
         #[test]
@@ -2637,18 +2673,22 @@ pub(crate) mod settings {
                     .any(|&index| page.settings()[index].id == id)
             };
             for id in [crate::agent::COMMAND, crate::agent::ARGS, crate::agent::CWD] {
-                assert!(shown(&page, id));
+                assert!(!shown(&page, id));
             }
             for id in [
                 crate::agent::PROVIDER,
                 crate::agent::BASE_URL,
                 crate::agent::MODEL,
                 crate::agent::DEEPSEEK_KEY,
+            ] {
+                assert!(shown(&page, id));
+            }
+            for id in [
                 crate::agent::MINIMAX_KEY,
                 crate::agent::KIMI_KEY,
                 crate::agent::QWEN_KEY,
             ] {
-                assert!(shown(&page, id));
+                assert!(!shown(&page, id));
             }
             page.set_scope(Scope::Workspace);
             assert!(!shown(&page, crate::agent::COMMAND));
@@ -2722,7 +2762,7 @@ pub(crate) mod settings {
         #[test]
         fn writing_in_the_search_box_narrows_the_list_down() {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-            assert_eq!(page.visible().len(), 38);
+            assert_eq!(page.visible().len(), 35);
             page.type_text("字号");
             let visible = page.visible();
             assert_eq!(visible.len(), 1);
