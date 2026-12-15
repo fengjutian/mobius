@@ -399,7 +399,20 @@ pub(crate) mod activity_bar {
 
     pub fn draw_settings(scene: &mut FrameScene, viewport: Rect, bar: Rect, theme: &Palette) {
         let item = settings_rect(bar);
-        let icon = activity_icon_rect(item);
+        let button = crate::button_ui::layout(
+            item,
+            [0.0; 2],
+            Some([ICON_SIZE, ICON_SIZE]),
+            [0.0; 2],
+            0.0,
+            mobius_ui::button::ButtonAlignment::Center,
+        );
+        let mut icon = crate::button_ui::rect(
+            button
+                .icon_bounds()
+                .expect("the settings button has an icon"),
+        );
+        icon.origin.x += ICON_OPTICAL_OFFSET_X;
         // The settings button is drawn like an icon that is not picked.
         icons::draw(
             scene,
@@ -1313,28 +1326,39 @@ pub(crate) mod sidebar {
         // what the person can do with the section that is on screen.
         for button in buttons {
             if let Some(icon) = title_icon(&button.command) {
-                let size = 16.0;
-                let x = button.rect.origin.x + (button.rect.size.width - size) / 2.0;
-                let y = button.rect.origin.y + (button.rect.size.height - size) / 2.0;
+                let layout = crate::button_ui::layout(
+                    button.rect,
+                    [0.0; 2],
+                    Some([16.0, 16.0]),
+                    [0.0; 2],
+                    0.0,
+                    ButtonAlignment::Center,
+                );
                 icons::draw(
                     scene,
                     panel,
-                    Rect::new(x, y, size, size),
+                    crate::button_ui::rect(
+                        layout.icon_bounds().expect("the title button has an icon"),
+                    ),
                     icon,
                     theme.window.side_bar_title_foreground,
                 );
                 continue;
             }
             // The ground of a button: it is a shade of the panel of its own.
+            let measured = measurer.measure(&button.title, 12.0);
+            let layout = crate::button_ui::layout(
+                button.rect,
+                [measured.width, 16.0],
+                None,
+                [7.0, 2.0],
+                0.0,
+                ButtonAlignment::Center,
+            );
             scene.push_quad(button.rect, theme.window.side_bar_border, viewport);
             scene.push_text(
                 button.title.clone(),
-                Rect::new(
-                    button.rect.origin.x + 7.0,
-                    button.rect.origin.y + 2.0,
-                    (button.rect.size.width - 10.0).max(1.0),
-                    16.0,
-                ),
+                crate::button_ui::rect(layout.label_bounds()),
                 TextStyle {
                     clip: viewport,
                     // The color of the title of the section.

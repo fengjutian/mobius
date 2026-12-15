@@ -1129,6 +1129,16 @@ impl NativeApplication {
             self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
+        // The find bar has the keyboard while it is open. The paste of the
+        // clipboard is a command of the editor, and the command would put the
+        // text into the document behind the bar; the person meant to paste it
+        // into the query they are writing.
+        if self.the_find_bar_takes_the_key_first(&event.logical_key.as_ref()) {
+            if self.handle_find_bar_key(&event.logical_key.as_ref(), event.text.as_deref()) {
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+                return true;
+            }
+        }
         // The key may be the key of a command of the editor. The
         // route does not know the commands one by one: it asks the
         // registry.
@@ -1198,6 +1208,12 @@ impl NativeApplication {
 
     /// The key was not taken by a panel: the text of the document gets it.
     pub(crate) fn the_key_goes_to_the_text(&mut self, window: &Window, event: KeyEvent) {
+        // A panel that is open takes the keyboard with it. What is typed
+        // while the comparison of the file with the disk is on the screen
+        // is not typed into the file behind it.
+        if !self.the_text_may_receive_the_key() {
+            return;
+        }
         let scale_factor = window.scale_factor();
         // The layout is measured from the text on screen, so it has
         // to be current before the caret is moved.

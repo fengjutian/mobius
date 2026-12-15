@@ -13,21 +13,48 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     process::Command,
+    time::SystemTime,
 };
 
+/// The state of a file that is in conflict.
+///
+/// Git writes `U` for a file that both sides changed and that git cannot
+/// decide about. The letter is the one VS Code gives it, and the panel
+/// shows the file in a group of its own.
+pub const CONFLICT: &str = "U";
+
 /// One file that git knows has changed.
+///
+/// A file that is changed in the staging area and in the working tree is
+/// two entries: one for the change that is staged and one for the change
+/// that is not. Git writes both of them in one line (`MM`), but they are
+/// two different changes, and the person has to see both of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitEntry {
     /// The path of the file, relative to the root of the repository.
     pub path: String,
     /// What happened to the file: `M` (changed), `A` (added), `??` (not
     /// under version control), `D` (removed)...
+    ///
+    /// A file that is in conflict has `U`: git cannot say which of the two
+    /// sides is the right one.
     pub state: String,
     /// Whether the change is in the staging area.
+    ///
+    /// A file that is in conflict is never staged: a conflict is not a
+    /// change that is ready to be committed.
     pub staged: bool,
 }
 
 impl GitEntry {
+    /// Whether the file is in conflict.
+    ///
+    /// Git cannot say which of the two sides is the right one, so the file
+    /// is in a group of its own and it is not a change that is staged.
+    pub fn is_conflict(&self) -> bool {
+        self.state == CONFLICT
+    }
+
     /// What happened to the file, in words.
     ///
     /// The letters of git are for git: the panel says what happened in the
@@ -39,7 +66,7 @@ impl GitEntry {
             "D" => "删除",
             "R" => "改名",
             "C" => "复制",
-            "U" => "冲突",
+            CONFLICT => "冲突",
             "M" => "改了",
             other => other,
         };
@@ -56,6 +83,63 @@ impl GitEntry {
 pub struct GitStatus {
     /// The files, in the order git gave them.
     pub entries: Vec<GitEntry>,
+    /// The moment the status was read.
+    ///
+    /// A file that was written after this moment is a file that git has
+    /// not been asked about: the picture of the changes is old. It is
+    /// `None` when git was never asked.
+    pub read_at: Option<SystemTime>,
+}
+
+impl GitStatus {
+    /// How many files changed.
+    ///
+    /// A file that is changed in the staging area and in the working tree
+    /// is one file, even though it is two changes.
+    pub fn file_count(&self) -> usize {
+        let mut paths: Vec<&str> = self.entries.iter().map(|entry| entry.path.as_str()).collect();
+        paths.sort_unstable();
+        paths.dedup();
+        paths.len()
+    }
+}
+
+/// The groups the changes of a repository are told apart into.
+///
+/// The changes that are in the staging area, the changes that are not and
+/// the files that are in conflict are three groups. A file that is changed
+/// in the staging area and in the working tree stands in two of them: the
+/// two halves are two different changes, and both of them are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeGroup {
+    /// The changes that are in the staging area.
+    Staged,
+    /// The changes that are not in the staging area.
+    Unstaged,
+    /// The files that are in conflict.
+    Conflicts,
+}
+
+/// The group a change is told apart into.
+pub fn the_group_of(entry: &GitEntry) -> ChangeGroup {
+    if entry.is_conflict() {
+        ChangeGroup::Conflicts
+    } else if entry.staged {
+        ChangeGroup::Staged
+    } else {
+        ChangeGroup::Unstaged
+    }
+}
+
+/// The changes of one group, in the order git gave them.
+pub fn the_changes_of_the_group<'a>(
+    entries: &'a [GitEntry],
+    group: ChangeGroup,
+) -> Vec<&'a GitEntry> {
+    entries
+        .iter()
+        .filter(|entry| the_group_of(entry) == group)
+        .collect()
 }
 
 /// One branch of the repository.
@@ -244,7 +328,28 @@ pub fn repository_root_from_directory(path: &Path) -> Option<PathBuf> {
 
 /// Reads what git knows about the files of the repository.
 pub fn status(root: &Path) -> Result<GitStatus, String> {
+    // The moment the status is read is remembered: a file that is written
+    // after it is a file that git has not been asked about yet.
+    let read_at = SystemTime::now();
     let output = run(root, &["status", "--porcelain"])?;
+    Ok(GitStatus {
+        entries: parse_status(&output),
+        read_at: Some(read_at),
+    })
+}
+
+/// Reads the files that changed out of what git said.
+///
+/// The reading is a pure calculation: git is not asked anything, and the
+/// words of git are turned into the files that changed. That way the rules
+/// of the reading can be checked without a repository and without git.
+///
+/// Git writes two letters for every file: the first one says what happened
+/// in the staging area, the second one says what happened in the working
+/// tree. A file that is changed in both places is two changes, and it is
+/// two entries here: the person has to see the half that is staged and the
+/// half that is not.
+pub fn parse_status(output: &str) -> Vec<GitEntry> {
     let mut entries = Vec::new();
     for line in output.lines() {
         // Every line is two letters of state and the path of the file.
@@ -260,20 +365,58 @@ pub fn status(root: &Path) -> Result<GitStatus, String> {
             Some((_, new)) => new.trim(),
             None => path,
         };
-        let state = if staged_state == '?' {
-            "??".to_owned()
-        } else if staged_state == ' ' {
-            worktree_state.to_string()
-        } else {
-            staged_state.to_string()
-        };
-        entries.push(GitEntry {
-            path: path.to_owned(),
-            state,
-            staged: staged_state != ' ' && staged_state != '?',
-        });
+        // A file that git does not know yet is not a change: it is a file
+        // that is not under version control.
+        if staged_state == '?' {
+            entries.push(GitEntry {
+                path: path.to_owned(),
+                state: "??".to_owned(),
+                staged: false,
+            });
+            continue;
+        }
+        // A file that both sides changed is in conflict: git cannot say
+        // which side is the right one, and the file is not a change that is
+        // ready to be committed.
+        if is_unmerged(staged_state, worktree_state) {
+            entries.push(GitEntry {
+                path: path.to_owned(),
+                state: CONFLICT.to_owned(),
+                staged: false,
+            });
+            continue;
+        }
+        // The change that is in the staging area and the change that is not
+        // are two changes of the same file: the file stands in the panel
+        // twice, once in each group.
+        if staged_state != ' ' {
+            entries.push(GitEntry {
+                path: path.to_owned(),
+                state: staged_state.to_string(),
+                staged: true,
+            });
+        }
+        if worktree_state != ' ' {
+            entries.push(GitEntry {
+                path: path.to_owned(),
+                state: worktree_state.to_string(),
+                staged: false,
+            });
+        }
     }
-    Ok(GitStatus { entries })
+    entries
+}
+
+/// Whether the two letters of a file say that the file is in conflict.
+///
+/// Git writes `U` when the two sides changed the same file, and `AA` or
+/// `DD` when the two sides added the file or deleted it. All of them are
+/// the same thing to the person: git cannot say which side is right.
+fn is_unmerged(staged_state: char, worktree_state: char) -> bool {
+    staged_state == 'U'
+        || worktree_state == 'U'
+        || (staged_state == 'A' && worktree_state == 'A')
+        || (staged_state == 'D' && worktree_state == 'D')
 }
 
 /// The letters that git writes next to the files that changed.
@@ -322,7 +465,7 @@ fn letter_of(state: &str) -> &'static str {
         "R" => "R",
         "C" => "C",
         "??" => "U",
-        "U" => "!",
+        CONFLICT => "!",
         _ => "",
     }
 }
@@ -1324,6 +1467,121 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
+    /// A file that is changed in the staging area and in the working tree
+    /// is two changes, and both of them are seen.
+    ///
+    /// Git writes both of them in one line (`MM`), but the half that is
+    /// staged and the half that is not are two different changes: the
+    /// person has to be able to stage the one and leave the other alone.
+    #[test]
+    fn a_file_that_is_changed_twice_is_two_changes() {
+        let entries = parse_status("MM notes.txt\n");
+
+        assert_eq!(entries.len(), 2, "the file is two changes: {entries:?}");
+        assert_eq!(entries[0].path, "notes.txt");
+        assert_eq!(entries[0].state, "M");
+        assert!(entries[0].staged, "the first half is staged");
+        assert_eq!(entries[1].path, "notes.txt");
+        assert_eq!(entries[1].state, "M");
+        assert!(!entries[1].staged, "the second half is not staged");
+    }
+
+    /// A file that is in conflict is not a change that is staged.
+    ///
+    /// Git cannot say which of the two sides is the right one, so the file
+    /// is in a group of its own and it is never in the group of the
+    /// changes that are staged.
+    #[test]
+    fn a_file_that_is_in_conflict_is_not_staged() {
+        for line in ["UU notes.txt", "AA notes.txt", "DD notes.txt"] {
+            let entries = parse_status(&format!("{line}\n"));
+
+            assert_eq!(entries.len(), 1, "the file is one change: {line}");
+            assert_eq!(entries[0].path, "notes.txt");
+            assert_eq!(entries[0].state, CONFLICT, "the file is in conflict: {line}");
+            assert!(!entries[0].staged, "a conflict is not staged: {line}");
+            assert!(entries[0].is_conflict(), "the file is in conflict: {line}");
+            assert_eq!(
+                the_group_of(&entries[0]),
+                ChangeGroup::Conflicts,
+                "the file is in the group of the conflicts: {line}"
+            );
+        }
+    }
+
+    /// A file that is changed only in the working tree is one change.
+    ///
+    /// This is the ordinary case, and it must not change: a file that is
+    /// not staged is in the group of the changes that are not staged, and
+    /// it is there once.
+    #[test]
+    fn a_file_that_is_changed_only_in_the_working_tree_is_one_change() {
+        let entries = parse_status(" M notes.txt\n");
+
+        assert_eq!(entries.len(), 1, "the file is one change: {entries:?}");
+        assert_eq!(entries[0].path, "notes.txt");
+        assert_eq!(entries[0].state, "M");
+        assert!(!entries[0].staged, "the change is not staged");
+        assert_eq!(
+            the_group_of(&entries[0]),
+            ChangeGroup::Unstaged,
+            "the change is in the group of the changes that are not staged"
+        );
+    }
+
+    /// The changes of a file that is changed twice are in two groups.
+    ///
+    /// The panel shows the two halves of the file apart: the half that is
+    /// staged can be taken back, the half that is not can be staged.
+    #[test]
+    fn the_two_halves_of_a_file_are_in_two_groups() {
+        let entries = parse_status("MM notes.txt\n");
+
+        let staged = the_changes_of_the_group(&entries, ChangeGroup::Staged);
+        let unstaged = the_changes_of_the_group(&entries, ChangeGroup::Unstaged);
+        let conflicts = the_changes_of_the_group(&entries, ChangeGroup::Conflicts);
+
+        assert_eq!(staged.len(), 1, "the staged half is there");
+        assert_eq!(unstaged.len(), 1, "the half that is not staged is there");
+        assert!(conflicts.is_empty(), "the file is not in conflict");
+        assert_eq!(staged[0].path, "notes.txt");
+        assert_eq!(unstaged[0].path, "notes.txt");
+    }
+
+    /// A file that is not under version control is not a change of its own.
+    ///
+    /// It is a file that git does not know yet, and it is in the group of
+    /// the changes that are not staged.
+    #[test]
+    fn a_file_that_git_does_not_know_yet_is_not_staged() {
+        let entries = parse_status("?? new.txt\n");
+
+        assert_eq!(entries.len(), 1, "the file is one change: {entries:?}");
+        assert_eq!(entries[0].state, "??");
+        assert!(!entries[0].staged, "the file is not staged");
+        assert_eq!(
+            the_group_of(&entries[0]),
+            ChangeGroup::Unstaged,
+            "the file is in the group of the changes that are not staged"
+        );
+    }
+
+    /// A file that is only staged is one change, in the group of the
+    /// changes that are staged.
+    #[test]
+    fn a_file_that_is_only_staged_is_one_change() {
+        let entries = parse_status("M  notes.txt\n");
+
+        assert_eq!(entries.len(), 1, "the file is one change: {entries:?}");
+        assert_eq!(entries[0].state, "M");
+        assert!(entries[0].staged, "the change is staged");
+        assert_eq!(
+            the_group_of(&entries[0]),
+            ChangeGroup::Staged,
+            "the change is in the group of the changes that are staged"
+        );
+    }
+
     #[test]
     fn the_diff_of_a_file_says_what_changed() {
         let Some(directory) = repository("git-diff") else {
@@ -1951,6 +2209,7 @@ index f384549..67ca403 100644
                     staged: false,
                 },
             ],
+            read_at: None,
         };
 
         let badges = badges(root, &status);
@@ -1988,6 +2247,7 @@ index f384549..67ca403 100644
                     staged: false,
                 },
             ],
+            read_at: None,
         };
 
         let badges = badges(root, &status);

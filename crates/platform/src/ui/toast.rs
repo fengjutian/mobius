@@ -602,10 +602,22 @@ fn draw_one(scene: &mut FrameScene, viewport: Rect, box_: &ToastBox, theme: &Pal
         );
     }
     // The cross that closes the message.
+    let close_button = crate::button_ui::layout(
+        box_.close,
+        [0.0; 2],
+        Some([ICON, ICON]),
+        [0.0; 2],
+        0.0,
+        ButtonAlignment::Center,
+    );
     crate::icons::draw_overlay(
         scene,
         viewport,
-        box_.close,
+        rect_of(
+            close_button
+                .icon_bounds()
+                .expect("the toast close button has an icon"),
+        ),
         crate::icons::Icon::Close,
         theme.window.text_faint,
     );

@@ -1,5 +1,27 @@
 # 与 VS Code 的交互细节对齐审计
 
+## 结论先行
+
+**判断：差距不在能力层，在交互层；而且不是「细节打磨」，是若干处会做错事的实现问题。**
+
+- 本次审了 **7 个面**（命令面板、快速打开、查找替换、设置、Git 面板、编辑器内交互、
+  浮层与焦点），逐条对照 vendored 的 VS Code 源码，共 **158 条**差异条目，
+  每条两侧都有 `file:line`。
+- 其中 **6 条是正确性问题**，不是体验问题：
+  对比视图开着时打字会写进背后的文档；命令面板回车会静默执行一条屏幕上没有高亮的命令；
+  查找框里 Ctrl+V 会把内容粘进正文；查找栏的「替换当前」有实现无入口；
+  Git 的 `MM` 文件只显示已暂存那一半；冲突文件被算成已暂存且保存后侧边栏不刷新。
+- **能力层已经追平甚至更好**：LSP、DAP、ACP、扩展宿主、任务、终端都在；
+  提交说明历史按仓库持久化比 VS Code 还强。差的是「同一个动作之后屏幕长什么样、
+  谁排在最上面、焦点落在哪、输入框里显示什么文字」。
+- **根因是结构性的**：`crates/ui-kit` 51 个模块（约 416 KB）与整个应用层只有
+  **46 处**引用；`crates/platform/src/ui/` 另有 18 个手写文件（约 790 KB）。
+  两套并行，同一类交互在不同面板各写一遍，行为必然分叉。
+- **最划算的一条**：命令面板、快速打开、查找这三面共用同一条
+  「输入 → 浮层 → 焦点」链路，差距整整齐齐落在这条链路上。先修这条链路，
+  一次能消掉三四个面上的差异。
+- 优先级与补法见[第三节](#三优先级重排)。
+
 ## 这份审计要回答什么
 
 [实现差距清单](VSCODE_PARITY_GAPS.md) 的 28 批全部标为「✅ 已补」，但用起来仍然不像
@@ -338,11 +360,133 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 | 25 | 当前行高亮 | `renderLineHighlight` 默认 `'line'`，整行高亮（`vscode-main/src/vs/editor/common/config/editorOptions.ts:6812-6824`） | 有，整行一条淡底色（`crates/platform/src/editor/editor_view.rs:657-658,703-724`） | 相同 | — | 已对齐 |
 | 29 | 当前行的行号 | 用 `editorLineNumber.activeForeground` 变色，不加粗（`vscode-main/src/vs/editor/common/core/editorColorRegistry.ts`） | 同样是变色不加粗（`crates/platform/src/editor/gutter.rs:202-208`） | 相同 | — | 已对齐 |
 
+### 2.7 浮层 / 焦点 / Esc 层级（横切面）
+
+**差距集中在焦点这一侧，不在浮层这一侧。** 浮层的开/关、Esc 关最上层、点外部关浮层
+这些我们基本都有且行为接近；真正缺的是「这个浮层是从哪儿来的、关掉后回哪儿去」。
+
+| # | 动作/场景 | VS Code 的行为 | 我们的行为 | 性质 | 频次 | 补法建议 |
+|---|---|---|---|---|---|---|
+| 3 | **对比视图（磁盘 vs 缓冲区）开着时按普通字符键** | 浮层内的输入框/视图吃掉按键，底层不接收 | `Modal::Compare` 在表里（`crates/platform/src/app/modal.rs:167-169`），但键盘闸门**只处理 Esc**（`crates/platform/src/app/window_events.rs:973-980`），其余键一路落到 `the_key_goes_to_the_text`（`:1199-1200`），而该函数**不检查** `a_modal_is_open()` → **字符被打进背后的文档** | 不同 | 每月 1–5 次 | 在 `the_key_goes_to_the_text` 开头加 `if self.a_modal_is_open() { return; }` |
+| 8 | **浮层/面板关闭后焦点回到哪** | 记住来源并**还原到同一个元素**：quick input 记 `previousFocusElement` 并 `.focus()`（`vscode-main/src/vs/platform/quickinput/browser/quickInputController.ts:939-950`）；右键菜单记 `focusToReturn = getActiveElement()`（`vscode-main/src/vs/platform/contextview/browser/contextMenuHandler.ts:27,51`），`onHide` 时还原（`:146-159`） | `Overlay` 有 `restore_focus` 字段与 `OverlayEvent::RestoreFocus`（`crates/ui-kit/src/overlay.rs:59,205-207`），但 platform **从不设置**它（`crates/platform/src/app/window_events.rs:26-32,93-97,126-130` 建 overlay 时都留 `None`）；`FocusManager`/`push_scope`/`pop_scope`（`crates/ui-kit/src/focus.rs:148-189`）在整个 `crates/platform` 里**零引用**。实际「恢复」只是 `the_keyboard()` 的粗粒度推断（`crates/platform/src/app/window_events.rs:1682-1697`） | 缺失 | **每天 20–50 次** | 把 `FocusManager` 接进 platform：开浮层 `push_scope` 记焦点，关时 `pop_scope` 还原 |
+| 13 | 模态浮层打开时底层能否收键盘 | 结构性阻断：quick input 打开时底层 `container.inert = true`（`vscode-main/src/vs/platform/quickinput/browser/quickInputController.ts:920-922`）；右键菜单渲染时插透明挡板挡鼠标（`vscode-main/src/vs/platform/contextview/browser/contextMenuHandler.ts:74`） | 指针层有 `Blocked(modal)`（`crates/ui-kit/src/overlay.rs:267-274`），但键盘层靠**顺序逐个询问**（`crates/platform/src/app/window_events.rs:888-897`）而非统一闸门 | 不同 | 每天 0–1 次 | 加统一闸门 `if self.a_modal_is_open() { return; }` |
+| 1 | 浮层层级模型 | context view 是**单槽替换**：`show()` 若已有可见视图先 `hide`（`vscode-main/src/vs/base/browser/ui/contextview/contextview.ts:479-485`），服务只存一个 `openContextView`（`vscode-main/src/vs/platform/contextview/browser/contextViewService.ts:14,53-63`）；quick input 是**另一套独立 overlay**（`quickInputController.ts:920-922` 给底加 `inert`） | 两套并行系统：`the_modal()` 是一张**硬编码扁平优先级表**，28 个 Modal 类型按固定顺序取第一个非空（`crates/platform/src/app/modal.rs:112-201`），另有独立的 `OverlayManager`（`crates/ui-kit/src/overlay.rs:99-103`）只管 Esc 与指针 | 不同 | 每天 5–15 次 | 把 `the_modal()` 换成真正的栈（push/pop + 父指针），与 `OverlayManager` 合并 |
+| 2 | 未保存提示框开着时的焦点环 | 模态打开时底层编辑器失去焦点，浮层自己是焦点 | `Prompt` **不在** `Modal` 枚举里（`crates/platform/src/app/modal.rs:16-77` 无 `Prompt` 变体），`the_modal()` 返回 `None` → `a_modal_is_open()` 为假 → `workbench_focus_bounds` 仍把焦点环画在提示框**后面的编辑器**上（`crates/platform/src/app/window_events.rs:1682-1697`） | 不同 | 每天 0–1 次 | 给 `Modal` 加 `Prompt` 变体并纳入 `the_modal()` |
+| 4 | quick pick 列表里按 Esc | 分层：列表**有选中**时 Esc 只清选中并 `stopPropagation`（`vscode-main/src/vs/base/browser/ui/list/listWidget.ts:426-434`），没有选中才冒泡到关闭整个控件（`vscode-main/src/vs/workbench/browser/actions/quickAccessActions.ts:31-40`） | 命令面板 Esc 直接 `PaletteCommand::Close`（`crates/platform/src/ui/command_ui.rs:387`），快速打开 Esc 直接 `Command::Close`（`:1295`）；面板也不支持多选（`:935-941`） | 不同 | 每天 0–3 次 | 给面板加「已选中项」层，Esc 先清选中再关 |
+| 5 | 命令面板与快速打开是不是同一个控件 | **同一个** quick access 控件：命令面板 = `quickAccess.show(PREFIX)`（`vscode-main/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts:289`），即在同一个框里加 `>` 前缀 | **两个独立面板**：`search_state.palette` 与 `search_state.quick_open` 是两个字段（`crates/platform/src/app/core/mod.rs:1120-1121`），且快速打开自己还有 `>` 模式（`crates/platform/src/app/search/mod.rs:608-624`） | **多余** | 每天 2–6 次 | 合并成一个控件，用 `>` 前缀切模式 |
+| 9 | 焦点环与 hover 怎么区分 | 焦点是**被聚焦控件**上的 1px 边框 `focusBorder`（`vscode-main/src/vs/platform/theme/common/colors/baseColors.ts:37-39`）；列表用**不同 token** 区分「键盘焦点」（`listFocusBackground`/`listFocusOutline`，`vscode-main/src/vs/platform/theme/common/colors/listColors.ts:17-27`）与「鼠标悬停」（`listInactiveFocusBackground`/`listHoverBackground`，`:57-67`） | 焦点环是**一块区域矩形**（tab_bar / sidebar / bottom_panel），模态打开时直接不画（`crates/platform/src/app/window_events.rs:1682-1697`）；菜单里键盘游标与鼠标 hover 共用同一个 `selected` 下标（`crates/platform/src/app/editing.rs:612-627`；`crates/ui-kit/src/menu_state.rs:120-155`），视觉上无法区分 | 不同 | 每天 30–100 次 | 区分 `keyboard_cursor` 与 `hover_index` 两个状态，绘制时用两套 token |
+| 10 | 菜单打开后的键盘键集 | 菜单继承 `ActionBar`（`vscode-main/src/vs/base/browser/ui/menu/menu.ts:106`），支持 ↑↓、**Home/End** 首尾、**Tab** 移到下一项（不跳出菜单）、Esc 取消（`vscode-main/src/vs/base/browser/ui/actionbar/actionbar.ts:156-174`）；子菜单用 **→/Enter** 打开，关闭子菜单时焦点回父菜单（`menu.ts:820-823,843-845`） | 只处理 Esc/↑/↓/Enter，其余键被 `_ =>` 吞掉（`crates/platform/src/app/editing.rs:612-627`）；无 Home/End、无 Tab、无左右键子菜单（全仓无 submenu 实现） | 缺失 | 每天 2–5 次 | 补 Home/End/Tab，并给菜单加子菜单状态 |
+| 11 | Tab 在浮层里往哪走 | 查找框：Tab → 切到「区分大小写」开关（`vscode-main/src/vs/editor/contrib/find/browser/findWidget.ts:905-913,945-955`）；quick pick 列表：Tab → 移到列表项内下一个可聚焦元素（`vscode-main/src/vs/base/browser/ui/list/listWidget.ts:627-676`）；菜单：Tab → 下一项 | 查找栏 Tab = `find.toggle_field()`，在查找/替换两个字段间切换（`crates/platform/src/app/search/mod.rs:181`）；命令面板、快速打开、菜单**都没有 Tab 分支**（`crates/platform/src/ui/command_ui.rs:386-415,1288-1312`；`crates/platform/src/app/editing.rs:612-627`），Tab 被静默吞掉；`crates/ui-kit` 全库无 `NamedKey::Tab` 处理 | 不同 | 每天 5–15 次 | 查找栏 Tab 改成切到「区分大小写」开关；面板/菜单补 Tab |
+| 12 | 窗口失去焦点时浮层还在不在 | quick input 失焦即隐藏（`vscode-main/src/vs/platform/quickinput/browser/quickInputController.ts:373-378`；`focusTracker` 实现在 `vscode-main/src/vs/base/browser/dom.ts:1440-1510`）；右键菜单同样在窗口 blur 时隐藏（`vscode-main/src/vs/platform/contextview/browser/contextMenuHandler.ts:107`） | `UiEvent::FocusLost` 只释放指针捕获，**不关任何浮层**（`crates/platform/src/ui/runtime.rs:44-47`；`crates/platform/src/app/window_events.rs:448-450`） | 缺失 | 每天 0–2 次 | `FocusLost` 时关掉所有 transient 浮层 |
+| 6 | 查找框里按 Esc | 直接关闭查找组件并把焦点交回编辑器：`CloseFindWidgetCommand` 绑 Escape（`vscode-main/src/vs/editor/contrib/find/browser/findController.ts:1071-1081`）→ `closeFindWidget()` → `this._editor.focus()`（`:246-252`）；查找输入框自身**不拦** Esc（`vscode-main/src/vs/editor/contrib/find/browser/findWidget.ts:893-930`） | Esc 关闭查找栏（`crates/platform/src/app/search/mod.rs:163-166`），`self.find` 置空后 `the_keyboard()` 回到 `Keyboard::Text`（`crates/platform/src/app/modal.rs:239-255`） | 相同 | — | 已对齐。**注意**：VS Code 查找框的 Esc **没有**「先清空再关闭」这一层，是一次关掉——两边一致 |
+| 7 | 设置页搜索框里按 Esc | 只清搜索结果，不关页面：`SETTINGS_EDITOR_COMMAND_CLEAR_SEARCH_RESULTS` 绑 Escape 且 `when: CONTEXT_SETTINGS_SEARCH_FOCUS`（`vscode-main/src/vs/workbench/contrib/preferences/browser/preferences.contribution.ts:623-641`） | `page.clear_search()`（`crates/platform/src/app/settings/mod.rs:923-924`） | 相同 | — | 已对齐 |
+
+> **一处死代码**：`FocusManager`、`push_scope`、`pop_scope`（`crates/ui-kit/src/focus.rs:148-189`）
+> 与 `Overlay::restore_focus`（`crates/ui-kit/src/overlay.rs:59`）都写好了，
+> 却在 `crates/platform` 里**零引用**。差距清单若把这些标为「已补」，
+> 建议在清单里区分「有模块」与「已接入」。
+
 ---
 
 ## 三、优先级重排
 
-> 待填。
+### 排序判据
+
+1. **正确性优先**：会做错事、显示错的值、或**静默失真**（不报错、让人以为自己做对了）
+   ——这一档与频次无关，放最前。
+2. **频次 × 感知强度**：用户一天碰几次 × 看不看得见。碰一次就看见的排前面。
+3. **改动成本**：一个切片能做完的优先；一次能消掉一类差异的优先于逐条补。
+4. **结构优先于条目**：能一次性让行为归一的改动，优先于在每处各打一个补丁。
+
+### P0 · 正确性（会做错事，先修）
+
+| # | 问题 | 证据 | 后果 |
+|---|---|---|---|
+| 1 | **对比视图（磁盘 vs 缓冲区）开着时，打字会写进背后的文档** | `crates/platform/src/app/modal.rs:167-169`（`Modal::Compare` 在表里）；`crates/platform/src/app/window_events.rs:973-980`（键盘闸门**只处理 Esc**）；`:1199-1200`（`the_key_goes_to_the_text` **不检查** `a_modal_is_open()`） | 外部改文件后打开对比，手滑打字 → **字符被写进用户文件**。这是本次审计里唯一会直接损坏文件的一类 |
+| 2 | **命令面板列表只画 10 行，光标却在全部结果里循环** → 回车静默执行一条看不见的命令 | `crates/ui-kit/src/picker.rs:4,21-22`（`MAX_VISIBLE_ROWS = 10`）、`crates/ui-kit/src/command_palette.rs:166-180`（对全部 `matches` 取模循环）、`crates/platform/src/ui/command_ui.rs:580`（`rows.iter().take(VISIBLE)`）、`:325-326`（`selected()` 取原始光标）、`:388-399`（Enter → `choose(selected)` → 执行 `matches[index]`） | 默认注册 173 条命令（`crates/platform/src/workbench/commands.rs:594-613`），空查询即溢出。**按 11 次 ↓ 再回车，会执行一条屏幕上没有任何高亮的命令** |
+| 3 | **查找框开着时 Ctrl+V 粘贴进文档正文** | `crates/platform/src/workbench/commands.rs:1065`（`editor.paste` = `ctrl+v`，`When::Always`）；`crates/platform/src/app/window_events.rs:1135`（命令派发）早于 `:1185`（`handle_find_bar_key`）；`crates/platform/src/app/editing.rs:2462-2492`（写进编辑器） | 「复制一个词 → Ctrl+F → Ctrl+V」是标准动作，现在会把词粘进文档而不是查找框 |
+| 4 | **查找栏的「替换当前」有实现、无入口** | `crates/platform/src/editor/find.rs:250-261,402`（`replace_current` 存在，唯一调用点是自己的单测）；`app/commands.rs`、`app/window_events.rs`、`workbench/commands.rs`、`app/search/mod.rs`、`ui/search.rs`、`app/editing.rs` 逐文件单路径检索均无命中 | 「改一处 → 看一处 → 再改下一处」这个基本循环断了，只能一次全改或手动改 |
+| 5 | **一个文件同时有暂存和未暂存改动时，未暂存的那半在面板里看不见** | `crates/workspace/src/git.rs:263-274`（porcelain 的两个字母被压成一个 `MM` → `M`, staged=true）；`crates/platform/src/app/chrome.rs:602-607`（按 `entry.staged` 二分，只出现在「暂存的更改」） | 用户以为改动已全部暂存 → **错误提交** |
+| 6 | **冲突文件被算成「已暂存」，混进暂存分组；保存文件后源代码管理侧边栏不刷新** | `crates/workspace/src/git.rs:263-274`（`UU` → state=`U`, staged=true）、`:42`（只在标签写「冲突」）；`crates/platform/src/app/layout/mod.rs:179-183`、`app/session/mod.rs:678-681`、`app/git/mod.rs:622-628`（只在切页/开工程/自己操作后重读） | 冲突被悄悄提交；保存后侧边栏显示旧状态 → **基于过期信息提交** |
+
+### P1 · 高频体感（每天都在眼前）
+
+| # | 问题 | 证据 | 为什么排这里 |
+|---|---|---|---|
+| 6 | **查找时不动光标、不选区、不滚动** | `crates/platform/src/editor/find.rs:149-155,200-225`（只更新匹配列表与高亮）；`crates/platform/src/app/core/tests.rs:46-54`（只断言 `current_index` 变化） | VS Code 每敲一个字就跳到并选中匹配（`findModel.ts:234-236,255-265`）。我们的体感是「编辑器在闪，但没把我带过去」。**一处改动覆盖三条**（查找、Enter 下一个、当前匹配高亮） |
+| 7 | **补全不自动弹出** | `crates/platform/src/app/language/mod.rs:2682-2695,1140-1143`（只有服务器声明的触发字符才弹） | VS Code 打字就弹（`suggestModel.ts:395-398`，10ms 去抖）。**一天 100–500 次**的期望落空 |
+| 8 | **Ctrl+P 与 Ctrl+Shift+P 是两个面板；命令面板打开时整窗铺底变白** | `crates/platform/src/app/panels.rs:892-913` 与 `app/session/mod.rs:903-908`（两个独立模型）；`crates/platform/src/ui/command_ui.rs:476-483`（先把整个 viewport 铺成不透明 `panel_background`） | VS Code 是**一个** quick input widget，前缀只是输入框里的一个字（`quickAccess.ts:214-228`）。这一个结构差异同时造成外观、焦点归属、Esc 层级三类问题，**合并它比逐条修划算** |
+| 9 | **命令面板排序把匹配质量放在 MRU 之上** | `crates/ui-kit/src/command_palette.rs:153-162,267-283`（先按 `fuzzy_score`，MRU 只在同分时当次级键） | VS Code 是命中集合内按 MRU 排（`commandsQuickAccess.ts:147-175`）。体感是「常用的命令被一条更字面匹配但没用过的挤下去」 |
+| 10 | **设置页数字控件不可键入** | `crates/platform/src/ui/settings_ui.rs:2158-2186`（只读文本框）；`crates/platform/src/app/settings/mod.rs:915-924`（只能 ←/→）、`:1525-1531`（点击无反应）；`settings_ui.rs:1460-1483`（`begin_editing` 只允许 Text/Secret） | 改字号/缩进是设置页最高频动作，现在一次改动要按十次方向键 |
+| 11 | **快速打开缺命中高亮、文件图标、描述列只画目录、最近打开不置顶** | `crates/platform/src/ui/command_ui.rs:1702-1727`（右侧画整条路径含文件名，左边已画过文件名）；单文件 grep `highlight\|icon\|separator\|range` 零命中；`:1237-1266`（查询非空时 `recent` 不参与排序） | 每天 20–50 次开文件，每次都在眼前。ui-kit 里已有带区间的 `fuzzy_match`（`crates/ui-kit/src/quick_pick_state.rs:328-369`）只是没接上 |
+| 12 | **Git 面板用中文词代替 git 字母，颜色只按「暂存与否」两分；资源管理器角标只有一种颜色** | `crates/workspace/src/git.rs:30-51`（`GitEntry::label()` 返回中文词）；`crates/platform/src/services/source_control/git.rs:850-854`；`crates/platform/src/ui/workbench_chrome.rs:1759-1766` | 资源管理器里用的是正确的 M/A/U/`!` 字母，SCM 面板里却换成中文——**同一处产品自相矛盾**，改动量小但每天被看见几十次 |
+| 13 | **浮层关闭后焦点不回到来源处** | `crates/ui-kit/src/focus.rs:148-189`（`FocusManager`/`push_scope`/`pop_scope`）与 `crates/ui-kit/src/overlay.rs:59,205-207`（`Overlay::restore_focus`、`OverlayEvent::RestoreFocus`）**都写好了，但 `crates/platform` 里零引用**；platform 建 overlay 时一律留 `None`（`crates/platform/src/app/window_events.rs:26-32,93-97,126-130`），实际「恢复」只是 `the_keyboard()` 的区域级推断（`:1682-1697`） | **成本最低的一条，建议第一个做**：`FocusManager` 现成可用，开浮层 `push_scope` 记焦点、关时 `pop_scope` 还原。一次改动消掉「关掉浮层后焦点跳回编辑器/侧栏而不是我刚点的地方」这类每天 20–50 次的别扭感 |
+
+### P2 · 行为补齐（VS Code 有明确参照，我们没有）
+
+按面分批，一次一批：
+
+- **查找替换**：查找框做成真输入框——接管 Ctrl+V 与方向键（`crates/platform/src/frame.rs:2143-2206` 是画出来的假光标）；
+  补「只在选区中查找」Alt+L；`$1` 反向引用（搜索面板已支持，编辑器查找栏是字面替换）；
+  关闭后保留 query 与三个开关（`crates/platform/src/app/search/mod.rs:163-166` 全清零）；
+  大小写折叠改成 Unicode（编辑器只折 ASCII、面板折 Unicode，同一产品两套语义）。
+- **设置**：`@modified` 前缀、枚举值匹配、结果计数与空结果提示、齿轮菜单（重置/复制 ID/复制 JSON）、
+  作用域切换时按 target 重算或补「在别处改过」标记、编号类设置项搬进 i18n。
+- **命令面板**：命中字符高亮、分组分隔线、空结果提示、PageUp/PageDown/Ctrl+Home/Ctrl+End、
+  行尾齿轮、不可用命令不列出、关面板时还原焦点（`crates/platform/src/app/panels.rs:897` 清了终端焦点但不还原）。
+- **快速打开**：`path:line:col` 范围查询（现在 "main.rs:10" 直接空结果）、`:` 模式改成单条摘要 + 实时预览并装饰目标行、
+  `@` 模式改用模糊打分并支持 `@:kind`、Ctrl+Enter 后台接受。
+- **Git**：丢弃能力（现在整个产品没有 `git clean`）+ 强制模态确认、行内 hover 按钮 + 多选批量、
+  行号槽「暂存这一处」按钮、点文件开 diff 视图（现在打开原文件，删除的文件点了没反应）、
+  状态栏分支可点 + ahead/behind、提交框常驻 + Ctrl+Enter、暂存区为空时的模态询问、
+  「初始化仓库」入口、全屏面板与侧边栏的键位统一。
+- **编辑器内**：hover 走 markdown（复用 `crates/ui/src/document_preview.rs:10` 已有的 `pulldown_cmark`）+ 动作链接、
+  正文竖滚动条、`scrollBeyondLastLine`、Home 到首个非空白、缩进参考线跟随 tabSize 并高亮活动层、
+  光标形状/次级光标取色/光标闪烁样式、匹配括号按 `'always'` 语义、空格渲染、滚轮灵敏度。
+
+### P3 · 结构收敛（让行为归一，而不是每处另写）
+
+- **把 39 个零引用组件按面接进运行路径**。当前 `crates/ui-kit` 51 个模块、约 416 KB，
+  与整个应用层只有 46 处引用；`crates/platform/src/ui/` 另有 18 个手写文件共约 790 KB。
+  两边并行意味着同一类交互有两套实现，行为必然分叉。
+- **优先接 `tooltip` / `hover_overlay`**：整条提示通道在运行路径里**完全不存在**
+  （全仓库 `tooltip` 仅 2 处命中，都在 `crates/platform/src/app/tests.rs` 的 `tooltip: None` 默认值里）。
+  而 ui-kit 侧模型已经齐了——`TooltipLayout` 带箭头与方位（`crates/ui-kit/src/tooltip.rs`）、
+  `HoverOverlayState` 带延迟、安全转场与子菜单安全三角（`crates/ui-kit/src/hover_overlay.rs`）。
+  Git 角标 hover、命令面板齿轮、查找框说明都依赖它。
+- **接 `text_field` / `text_input`**：查找框、设置页文本框、命令面板输入框共用一个真输入框模型，
+  一次解决 Ctrl+V、方向键、假光标三类问题。
+- **接 `notification` / `toast_stack`**：现在 `crates/platform/src/ui/toast.rs` 自带 `Toast`/`Toasts`/`ToastBox`，
+  与 ui-kit 的 `notification`/`toast_stack` 并存。
+- **接 `context_menu` / `drag_drop` / `accessibility` / `clipboard` / `menu_state` / `badge`**：
+  这几处平台已经自己写了一套（见第一节 B 类），接组件层的收益是让同一类行为只有一处定义。
+- **架构上这条路是通的**：ui-kit 位于 `crates/ui` 之下、只依赖 `text`，
+  `platform -> ui -> ui-kit` 已在依赖图里（`docs/ARCHITECTURE.md:29`），
+  `crates/ui/src/lib.rs:15` 已经在再导出全部模块。接组件不需要新的依赖方向。
+
+### 一条横向结论
+
+**命令面板、快速打开、查找这三面共用同一条「输入 → 浮层 → 焦点」链路，
+而差距恰好整整齐齐落在这条链路上**：假输入框、整窗铺底、光标越界、Esc 层级、
+焦点不还原、列表不滚动，都是同一条链路的症状。
+所以**先修这条链路，比逐个面补更划算**——一次改动能同时消掉三四个面上的差异。
+
+### 对差距清单的三点修正
+
+1. `docs/VSCODE_PARITY_GAPS.md:354` 写「**这份清单里没有剩下的事了**」。
+   就本次审的 7 个面而言，共 **158 条**差异条目属于清单查不出来的类型
+   （「有实现但行为不等价」或「完全没做」），而清单的判据是功能存在性，
+   静态检索本来就查不出这类差异。清单应补一层判据：**同一个动作在两边是不是同一串结果**。
+   分面分布：命令面板 21 · 设置 26 · 快速打开 20 · 查找替换 28 · Git 面板 20 ·
+   编辑器内交互 30 · 浮层与焦点 13。
+2. 清单 `:703` 说「VS Code 是在每个文件下面把几处改动直接摊开，每一处旁边有个按钮」——
+   **不准确**。VS Code 的树只到文件一级，改动细节在点文件后打开的 diff 编辑器里摊开
+   （`vscode-main/src/vs/workbench/contrib/scm/browser/scmViewPane.ts:531-587,629-717`；
+   `vscode-main/extensions/git/package.json:2877-2883`）。两侧都摊开，位置不同。
+3. 清单 `:624-645` 记的 8 条命令面板取舍是准确的，但那份记录被写在文末
+   「这次是怎么做的」里，读者很容易当成「已知且接受」。实际它们是**行为分叉的清单**，
+   不是设计说明——尤其 #3（排序把匹配质量放在 MRU 之上）与 #9（所有跑过的命令都进 MRU）
+   这两条，改起来成本很低，收益是每天都感觉得到。
 
 ---
 

@@ -174,6 +174,16 @@ impl NativeApplication {
                     self.status = Some(format!("选中了 {count} 处"));
                 } else if self.modifiers.shift_key() {
                     find.previous_match();
+                } else if find.field() == FindField::Replacement {
+                    // The person is writing the text that replaces what was
+                    // found: enter replaces the match that is current. The
+                    // search runs again afterwards, so the bar is already at
+                    // the next match.
+                    if find.replace_current(&mut self.panes[front_tab(&self.groups)].editor) {
+                        self.status = Some("替换了一处".to_owned());
+                    } else {
+                        self.status = Some("没有可替换的地方".to_owned());
+                    }
                 } else {
                     find.next_match();
                 }
@@ -184,6 +194,16 @@ impl NativeApplication {
             }
             Key::Named(NamedKey::Space) => {
                 find.type_text(&self.panes[front_tab(&self.groups)].editor, " ")
+            }
+            Key::Character(letter) if self.modifiers.control_key() => {
+                // The paste of the clipboard: the text goes into the field
+                // the person is writing into, and not into the document
+                // behind the bar.
+                if letter.as_ref().eq_ignore_ascii_case("v") {
+                    self.paste_into_the_find_bar(&mut find);
+                } else {
+                    handled = false;
+                }
             }
             Key::Character(character) if !self.modifiers.control_key() => {
                 let character = character.as_ref();
@@ -207,6 +227,58 @@ impl NativeApplication {
             self.find = Some(find);
         }
         handled
+    }
+
+    /// Whether the key asks for the text of the clipboard to be pasted.
+    ///
+    /// The letter is taken from the virtual key code as well: a machine with
+    /// a Chinese input method does not name the keys that are pressed with
+    /// Ctrl, so the key arrives without a name.
+    pub(crate) fn the_key_is_the_paste_of_the_clipboard<T: AsRef<str>>(
+        &self,
+        key: &Key<T>,
+    ) -> bool {
+        self.modifiers.control_key()
+            && !self.modifiers.alt_key()
+            && !self.modifiers.shift_key()
+            && key_letter(key).is_some_and(|letter| letter.eq_ignore_ascii_case(&'v'))
+    }
+
+    /// Whether the find bar takes the key before the commands of the editor.
+    ///
+    /// The paste of the clipboard is a command of the editor, and the command
+    /// would put the text into the document behind the bar. The bar has the
+    /// keyboard while it is open, so it is asked first.
+    ///
+    /// A panel that is open is asked before the bar: the panel is on top of
+    /// the window, and the bar is behind it.
+    pub(crate) fn the_find_bar_takes_the_key_first<T: AsRef<str>>(&self, key: &Key<T>) -> bool {
+        self.find.is_some()
+            && !self.a_modal_is_open()
+            && self.the_key_is_the_paste_of_the_clipboard(key)
+    }
+
+    /// Puts the text of the clipboard into the field of the find bar.
+    ///
+    /// The text goes into the field the person is writing into: the document
+    /// behind the bar is not what they meant.
+    fn paste_into_the_find_bar(&mut self, find: &mut FindBar) {
+        let text = match clipboard::text() {
+            Ok(Some(text)) => text,
+            Ok(None) => {
+                self.status = Some("剪贴板里没有文字".to_owned());
+                return;
+            }
+            Err(reason) => {
+                self.status = Some(format!("读不到剪贴板：{reason}"));
+                return;
+            }
+        };
+        // Windows writes the line breaks of the clipboard the way Windows
+        // writes them; the text of the query uses one line break.
+        let text = text.replace("\r\n", "\n");
+        find.type_text(&self.panes[front_tab(&self.groups)].editor, &text);
+        self.status = Some(format!("粘贴了 {} 个字", text.chars().count()));
     }
 
     /// Opens the find bar and searches for what the editor has selected.

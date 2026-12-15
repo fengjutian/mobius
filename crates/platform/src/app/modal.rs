@@ -209,6 +209,19 @@ impl NativeApplication {
         self.the_modal() != Modal::None
     }
 
+    /// Whether the text of the document may receive the key.
+    ///
+    /// A panel that is open takes the keyboard with it: what is typed while
+    /// a panel is on the screen is not typed into the document behind it.
+    ///
+    /// The panels that take every key of their own are asked before this one,
+    /// so the answer is only about the panels that do not: the comparison of
+    /// the file with the disk takes the escape key and nothing else, and
+    /// without this question the letters would go into the file behind it.
+    pub(crate) fn the_text_may_receive_the_key(&self) -> bool {
+        !self.a_modal_is_open()
+    }
+
     /// Gives the keyboard to a box.
     ///
     /// The panels that hold a key give up theirs: a box nobody can see is

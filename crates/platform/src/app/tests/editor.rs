@@ -1158,3 +1158,50 @@ fn ctrl_shift_enter_opens_a_line_above_the_caret() {
 
     assert_eq!(app.editor().text(), "one\n\ntwo\n");
 }
+
+#[test]
+fn the_paste_of_the_clipboard_goes_into_the_find_bar_and_not_into_the_document() {
+    let mut app = app_with_find("one two");
+    let before = app.editor().text().to_owned();
+
+    // Ctrl+V is the key of the paste command of the editor, and the command
+    // would put the text into the document behind the bar. The bar has the
+    // keyboard while it is open, so it is asked first.
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.the_key_is_the_paste_of_the_clipboard(&character("v")));
+    assert!(
+        app.the_find_bar_takes_the_key_first(&character("v")),
+        "the bar is asked before the command"
+    );
+    assert!(
+        app.handle_find_bar_key(&character("v"), None),
+        "the bar takes the key"
+    );
+    assert_eq!(
+        app.editor().text(),
+        before,
+        "the document behind the bar is not written into"
+    );
+}
+
+#[test]
+fn enter_in_the_field_of_the_replacement_replaces_the_match_that_is_current() {
+    let mut app = app_with_find("one two");
+
+    // The bar writes what is searched for.
+    app.handle_find_bar_key(&character("t"), Some("t"));
+    app.handle_find_bar_key(&character("w"), Some("w"));
+    app.handle_find_bar_key(&character("o"), Some("o"));
+    // Tab moves to the field that says what replaces what was found.
+    app.handle_find_bar_key(&named(NamedKey::Tab), None);
+    app.handle_find_bar_key(&character("x"), Some("x"));
+    // Enter replaces the match that is current.
+    app.handle_find_bar_key(&named(NamedKey::Enter), None);
+
+    assert_eq!(app.editor().text(), "one x");
+    assert_eq!(
+        app.find.as_ref().expect("the bar is open").query(),
+        "two",
+        "the text that was searched for is not touched"
+    );
+}

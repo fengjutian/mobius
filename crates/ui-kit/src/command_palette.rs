@@ -1,6 +1,7 @@
 //! Search, arguments, recency, and asynchronous execution for command palettes.
 
 use crate::command::CommandRegistry;
+use crate::picker::{MAX_VISIBLE_ROWS, visible_window};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaletteMetadata<CommandId> {
@@ -49,6 +50,10 @@ pub struct CommandPalette<CommandId> {
     matches: Vec<PaletteMatch<CommandId>>,
     query: String,
     cursor: Option<usize>,
+    /// How many rows the caller shows at once.
+    visible_rows: usize,
+    /// The match that is the first one of the window that is shown.
+    first_visible: usize,
     recent: Vec<CommandId>,
     recent_limit: usize,
     awaiting_argument: Option<CommandId>,
@@ -66,6 +71,8 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
             matches: Vec::new(),
             query: String::new(),
             cursor: None,
+            visible_rows: MAX_VISIBLE_ROWS,
+            first_visible: 0,
             recent: Vec::new(),
             recent_limit,
             awaiting_argument: None,
@@ -83,6 +90,44 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
     pub const fn cursor(&self) -> Option<usize> {
         self.cursor
     }
+
+    /// How many rows the panel shows at once.
+    ///
+    /// The caller says how many rows it draws: the list of the matches is
+    /// longer than the panel, and the window of the list follows the match
+    /// that is picked, so that the match that is picked is always one of the
+    /// rows that are on the screen.
+    pub fn visible_rows(&self) -> usize {
+        self.visible_rows
+    }
+
+    /// The match that is the first one of the window that is shown.
+    pub fn first_visible(&self) -> usize {
+        self.first_visible
+    }
+
+    /// The matches that are on the screen now.
+    pub fn visible_range(&self) -> std::ops::Range<usize> {
+        let start = self.first_visible.min(self.matches.len());
+        let end = (start + self.visible_rows.max(1)).min(self.matches.len());
+        start..end
+    }
+
+    /// Whether that match is on the screen now.
+    pub fn is_visible(&self, index: usize) -> bool {
+        self.visible_range().contains(&index)
+    }
+
+    /// Says how many rows the panel shows at once.
+    ///
+    /// The window follows the match that is picked right away, so that the
+    /// match that is picked does not go off the screen when the window gets
+    /// smaller.
+    pub fn set_visible_rows(&mut self, rows: usize) {
+        self.visible_rows = rows.max(1);
+        self.reveal();
+    }
+
     pub fn recent(&self) -> &[CommandId] {
         &self.recent
     }
@@ -161,11 +206,15 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
                 .then_with(|| left.source_order.cmp(&right.source_order))
         });
         self.cursor = (!self.matches.is_empty()).then_some(0);
+        // The list is a new list: the match that is picked and the window that
+        // is shown both go back to the top.
+        self.first_visible = 0;
     }
 
     pub fn move_cursor(&mut self, forward: bool) -> Option<usize> {
         if self.matches.is_empty() {
             self.cursor = None;
+            self.first_visible = 0;
             return None;
         }
         let current = self
@@ -176,6 +225,7 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
         } else {
             current.checked_sub(1).unwrap_or(self.matches.len() - 1)
         });
+        self.reveal();
         self.cursor
     }
 
@@ -188,6 +238,7 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
             return None;
         }
         self.cursor = Some(index);
+        self.reveal();
         if let Some(hint) = self
             .metadata
             .iter()
@@ -255,6 +306,25 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
             token,
         }
     }
+
+    /// Brings the match that is picked into the window that is shown.
+    ///
+    /// The window moves down when the match that is picked goes past its
+    /// bottom, and up when it goes over its top. This is what VS Code does
+    /// with its own list.
+    fn reveal(&mut self) {
+        let Some(cursor) = self.cursor else {
+            self.first_visible = 0;
+            return;
+        };
+        let window = visible_window(
+            self.matches.len(),
+            self.visible_rows,
+            cursor,
+            self.first_visible,
+        );
+        self.first_visible = window.start;
+    }
 }
 
 fn recent_position<Id: Eq>(recent: &[Id], id: &Id) -> usize {
@@ -297,6 +367,22 @@ mod tests {
             registry.register(Command {
                 id,
                 label: label.into(),
+                visible_when: vec![],
+                enabled_when: vec![],
+                disabled_when: vec![],
+                checked_when: None,
+            });
+        }
+        registry
+    }
+
+    /// A registry with more commands than the panel shows at once.
+    fn a_long_registry(count: usize) -> CommandRegistry<usize, usize> {
+        let mut registry = CommandRegistry::default();
+        for id in 0..count {
+            registry.register(Command {
+                id,
+                label: format!("Command {id}"),
                 visible_when: vec![],
                 enabled_when: vec![],
                 disabled_when: vec![],
@@ -385,5 +471,98 @@ mod tests {
         assert_eq!(palette.matches().len(), 1);
         assert!(!palette.matches()[0].enabled);
         assert_eq!(palette.choose(0), None);
+    }
+
+    #[test]
+    fn the_picked_command_is_always_on_the_screen() {
+        let registry = a_long_registry(30);
+        let mut palette = CommandPalette::new([], 5);
+        palette.set_visible_rows(10);
+        palette.search("", &registry);
+        assert_eq!(palette.matches().len(), 30);
+        assert_eq!(palette.visible_range(), 0..10);
+
+        // Down: the window follows the cursor to the bottom of the list.
+        for _ in 0..29 {
+            palette.move_cursor(true);
+            let cursor = palette.cursor().expect("a command is picked");
+            assert!(
+                palette.is_visible(cursor),
+                "the command {cursor} is not on the screen: {:?}",
+                palette.visible_range()
+            );
+            assert_eq!(
+                palette.first_visible(),
+                cursor.saturating_sub(9),
+                "the window follows the cursor"
+            );
+        }
+        assert_eq!(palette.cursor(), Some(29));
+        assert_eq!(palette.visible_range(), 20..30);
+
+        // Up: the window goes back to the top with the cursor.
+        for _ in 0..29 {
+            palette.move_cursor(false);
+            let cursor = palette.cursor().expect("a command is picked");
+            assert!(
+                palette.is_visible(cursor),
+                "the command {cursor} is not on the screen: {:?}",
+                palette.visible_range()
+            );
+        }
+        assert_eq!(palette.cursor(), Some(0));
+        assert_eq!(palette.first_visible(), 0, "the window is at the top again");
+        assert_eq!(palette.visible_range(), 0..10);
+    }
+
+    #[test]
+    fn the_cursor_wraps_around_and_the_window_goes_with_it() {
+        let registry = a_long_registry(30);
+        let mut palette = CommandPalette::new([], 5);
+        palette.set_visible_rows(10);
+        palette.search("", &registry);
+        for _ in 0..29 {
+            palette.move_cursor(true);
+        }
+        assert_eq!(palette.cursor(), Some(29));
+        // Past the end of the list the cursor comes back to the top, and the
+        // window comes back with it.
+        palette.move_cursor(true);
+        assert_eq!(palette.cursor(), Some(0));
+        assert_eq!(palette.visible_range(), 0..10);
+    }
+
+    #[test]
+    fn searching_again_puts_the_cursor_and_the_window_at_the_top() {
+        let registry = a_long_registry(30);
+        let mut palette = CommandPalette::new([], 5);
+        palette.set_visible_rows(10);
+        palette.search("", &registry);
+        for _ in 0..15 {
+            palette.move_cursor(true);
+        }
+        assert!(palette.first_visible() > 0, "the window has moved down");
+
+        palette.search("Command 2", &registry);
+        assert_eq!(palette.cursor(), Some(0), "the cursor is at the top");
+        assert_eq!(palette.first_visible(), 0, "the window is at the top");
+        assert!(palette.is_visible(0), "the cursor is on the screen");
+    }
+
+    #[test]
+    fn a_command_that_is_off_the_screen_is_not_visible() {
+        let registry = a_long_registry(30);
+        let mut palette = CommandPalette::new([], 5);
+        palette.set_visible_rows(10);
+        palette.search("", &registry);
+        assert!(palette.is_visible(0));
+        assert!(!palette.is_visible(10));
+
+        for _ in 0..10 {
+            palette.move_cursor(true);
+        }
+        assert_eq!(palette.cursor(), Some(10));
+        assert!(palette.is_visible(10), "the window followed the cursor");
+        assert!(!palette.is_visible(0));
     }
 }

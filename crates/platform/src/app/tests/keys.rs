@@ -480,3 +480,24 @@ fn the_three_things_of_the_title_of_the_search_are_commands_of_the_table() {
         assert_eq!(command.key_text(), None, "VS Code gives them no key either");
     }
 }
+
+#[test]
+fn a_panel_that_is_open_takes_the_keyboard_from_the_document() {
+    let mut app = app_with_body("one two");
+    assert!(
+        app.the_text_may_receive_the_key(),
+        "nothing is open, so the document has the keyboard"
+    );
+
+    // The comparison of the file with the disk is on the screen. It takes the
+    // escape key and nothing else, and without the question the letters
+    // would be typed into the file behind it.
+    app.panels_state.compare = Some(Compare {
+        path: "one.txt".to_owned(),
+        rows: Vec::new(),
+    });
+    assert!(
+        !app.the_text_may_receive_the_key(),
+        "the panel has the keyboard, not the document"
+    );
+}

@@ -1,9 +1,38 @@
 //! Geometry and hit testing for a centered, fixed-height picker panel.
 
+use std::ops::Range;
+
 pub const ITEM_HEIGHT: f32 = 24.0;
 pub const MAX_VISIBLE_ROWS: usize = 10;
 pub const PADDING: f32 = 8.0;
 pub const HEADER_HEIGHT: f32 = 36.0;
+
+/// The window of the rows that are shown, as a place in the whole list.
+///
+/// The window keeps the row that is picked inside it: when the picked row
+/// goes past its bottom the window moves down, and when it goes over its top
+/// the window moves up. It moves one row at a time, and it never reaches past
+/// the end of the list, so the window is always as full as the list allows.
+pub fn visible_window(total: usize, visible: usize, selected: usize, first: usize) -> Range<usize> {
+    if total == 0 {
+        return 0..0;
+    }
+    let visible = visible.max(1);
+    let selected = selected.min(total - 1);
+    let last = total.saturating_sub(visible);
+    let first = first.min(last);
+    let first = if selected >= first + visible {
+        // The picked row went past the bottom of the window: it follows.
+        (selected + 1 - visible).min(last)
+    } else if selected < first {
+        // The picked row went over the top of the window: it follows back.
+        selected
+    } else {
+        first
+    };
+    let end = (first + visible).min(total);
+    first..end
+}
 
 pub struct PickerLayout {
     bounds: [f32; 4],
@@ -70,5 +99,23 @@ mod tests {
             long.row_at([80.0, long.first_row_y() + 10.0 * ITEM_HEIGHT]),
             None
         );
+    }
+
+    #[test]
+    fn the_window_keeps_the_picked_row_on_the_screen() {
+        // The window is at the top to begin with.
+        assert_eq!(visible_window(30, 10, 0, 0), 0..10);
+        // The picked row is still on the screen: the window does not move.
+        assert_eq!(visible_window(30, 10, 9, 0), 0..10);
+        // The picked row goes past the bottom: the window follows it down.
+        assert_eq!(visible_window(30, 10, 10, 0), 1..11);
+        assert_eq!(visible_window(30, 10, 15, 6), 6..16);
+        // The picked row goes over the top: the window goes back with it.
+        assert_eq!(visible_window(30, 10, 5, 6), 5..15);
+        // The window never reaches past the end of the list.
+        assert_eq!(visible_window(30, 10, 29, 20), 20..30);
+        // A list that is shorter than the window is shown whole.
+        assert_eq!(visible_window(3, 10, 2, 0), 0..3);
+        assert_eq!(visible_window(0, 10, 0, 0), 0..0);
     }
 }

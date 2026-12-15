@@ -108,9 +108,8 @@ pub(crate) mod bottom_panel {
     }
 
     pub fn hit(panel: Rect, point: Point) -> Option<Action> {
-        buttons(panel).find_map(|(action, rect)| {
-            crate::button_ui::hit(rect, point).then_some(action)
-        })
+        buttons(panel)
+            .find_map(|(action, rect)| crate::button_ui::hit(rect, point).then_some(action))
     }
 
     pub fn content(panel: Rect) -> Rect {
@@ -151,14 +150,19 @@ pub(crate) mod bottom_panel {
                 Action::Select(Tab::Problems) if problems > 0 => format!("问题 {problems}"),
                 Action::Select(tab) => tab.label().to_owned(),
                 Action::Hide => {
+                    let button = crate::button_ui::layout(
+                        rect,
+                        [0.0; 2],
+                        Some([16.0, 16.0]),
+                        [0.0; 2],
+                        0.0,
+                        ButtonAlignment::Center,
+                    );
                     crate::icons::draw(
                         scene,
                         rect,
-                        Rect::new(
-                            rect.origin.x + (rect.size.width - 16.0) / 2.0,
-                            rect.origin.y + (rect.size.height - 16.0) / 2.0,
-                            16.0,
-                            16.0,
+                        crate::button_ui::rect(
+                            button.icon_bounds().expect("the hide button has an icon"),
                         ),
                         crate::icons::Icon::Close,
                         theme.window.text_muted,

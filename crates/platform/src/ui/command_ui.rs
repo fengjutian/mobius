@@ -210,8 +210,6 @@ pub(crate) mod command_palette {
         rows: Vec<PaletteRow>,
         /// The rows that are shown now, as places in `rows`.
         shown: Vec<usize>,
-        /// Which of the shown rows is picked.
-        selected: usize,
         /// Headless search, navigation, recency, and execution lifecycle.
         model: mobius_ui::command_palette::CommandPalette<String>,
         model_registry: mobius_ui::command::CommandRegistry<String, String>,
@@ -288,11 +286,14 @@ pub(crate) mod command_palette {
             let mut model = mobius_ui::command_palette::CommandPalette::new(metadata, 100);
             model.set_recent(recent.iter().cloned());
             model.search("", &model_registry);
+            // The panel shows a window of the commands: the window follows the
+            // command that is picked, so that the command that is picked is
+            // always one of the commands that are on the screen.
+            model.set_visible_rows(VISIBLE);
             let mut palette = Self {
                 input: RenameBox::message("命令"),
                 rows,
                 shown: Vec::new(),
-                selected: 0,
                 model,
                 model_registry,
             };
@@ -308,22 +309,54 @@ pub(crate) mod command_palette {
                 .collect()
         }
 
+        /// The commands that are on the screen now.
+        ///
+        /// The list of the commands is longer than the panel: the panel shows a
+        /// window of it, and the window follows the command that is picked.
+        pub fn window_rows(&self) -> Vec<&PaletteRow> {
+            self.model
+                .visible_range()
+                .filter_map(|index| {
+                    let row = *self.shown.get(index)?;
+                    self.rows.get(row)
+                })
+                .collect()
+        }
+
+        /// How many commands are on the screen now.
+        pub fn window_len(&self) -> usize {
+            self.model.visible_range().len()
+        }
+
+        /// Which of the commands is the first one that is on the screen.
+        pub fn first_visible(&self) -> usize {
+            self.model.first_visible()
+        }
+
         pub fn command_at(&self, point: Point, viewport: Rect) -> Option<&Command> {
-            let count = self.shown.len();
-            let row = picker_layout::layout(viewport, WIDTH, count).row_at([point.x, point.y])?;
-            let entry = self.rows.get(*self.shown.get(row)?)?;
+            let row = picker_layout::layout(viewport, WIDTH, self.window_len())
+                .row_at([point.x, point.y])?;
+            // The row under the pointer is a place in the window; the place in
+            // the whole list is the first of the window plus that place.
+            let index = self.first_visible() + row;
+            let entry = self.rows.get(*self.shown.get(index)?)?;
             entry.enabled.then_some(&entry.command)
         }
 
         pub fn panel_bounds(&self, viewport: Rect) -> Rect {
             let [x, y, width, height] =
-                picker_layout::layout(viewport, WIDTH, self.shown.len()).bounds();
+                picker_layout::layout(viewport, WIDTH, self.window_len()).bounds();
             Rect::new(x, y, width, height)
         }
 
         /// Which of the shown commands is picked.
         pub fn selected(&self) -> usize {
             self.model.cursor().unwrap_or(0)
+        }
+
+        /// Which of the commands that are on the screen is picked.
+        pub fn selected_in_window(&self) -> usize {
+            self.selected().saturating_sub(self.first_visible())
         }
 
         /// The command that is picked.
@@ -387,6 +420,11 @@ pub(crate) mod command_palette {
                 Key::Named(NamedKey::Escape) => return PaletteCommand::Close,
                 Key::Named(NamedKey::Enter) => {
                     let selected = self.selected();
+                    // A command that is not on the screen is not run: the person
+                    // cannot see it, and cannot know what is being run.
+                    if !self.model.is_visible(selected) {
+                        return PaletteCommand::None;
+                    }
                     let Some(mobius_ui::command_palette::PaletteEvent::Execute {
                         command,
                         token,
@@ -441,19 +479,16 @@ pub(crate) mod command_palette {
                 .iter()
                 .filter_map(|entry| self.rows.iter().position(|row| row.command.id == entry.id))
                 .collect();
-            self.selected = self.model.cursor().unwrap_or(0);
         }
 
         /// Picks the command after this one.
         pub fn select_next(&mut self) {
             self.model.move_cursor(true);
-            self.selected = self.model.cursor().unwrap_or(0);
         }
 
         /// Picks the command before this one.
         pub fn select_previous(&mut self) {
             self.model.move_cursor(false);
-            self.selected = self.model.cursor().unwrap_or(0);
         }
     }
 
@@ -468,7 +503,7 @@ pub(crate) mod command_palette {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        let rows = palette.rows();
+        let rows = palette.window_rows();
         let layout = picker_layout::layout(viewport, WIDTH, rows.len());
         let [x, y, width, height] = layout.bounds();
         let panel = Rect::new(x, y, width, height);
@@ -548,7 +583,7 @@ pub(crate) mod command_palette {
             viewport,
             panel,
             &rows,
-            palette.selected,
+            palette.selected_in_window(),
             layout.first_row_y(),
             measurer,
             theme,
@@ -561,6 +596,9 @@ pub(crate) mod command_palette {
     /// its own header, and the picker of the files draws them when the box asks
     /// for commands. The rows are drawn over the text of the window, because the
     /// picker floats over the document.
+    ///
+    /// The rows that are given are the rows that are on the screen: the caller
+    /// says how many fit, and which of them is the one that is picked.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_rows(
         scene: &mut FrameScene,
@@ -577,7 +615,7 @@ pub(crate) mod command_palette {
             viewport,
             crate::ui_painter::PaintLayer::Overlay,
         );
-        for (index, row) in rows.iter().take(VISIBLE).enumerate() {
+        for (index, row) in rows.iter().enumerate() {
             let y = first_y + index as f32 * ITEM_HEIGHT;
             if index == selected {
                 // The row that is picked is the one that stands out.
@@ -689,6 +727,32 @@ pub(crate) mod command_palette {
         /// The translator the tests use: the language of the editor itself.
         fn translator() -> Translator {
             Translator::new(i18n::Locale::ZhCn)
+        }
+
+        /// A registry with more commands than the panel shows at once.
+        fn a_long_registry(count: usize) -> CommandRegistry {
+            let mut registry = CommandRegistry::new();
+            for number in 0..count {
+                registry
+                    .register(Command::new(
+                        &format!("test.command{number}"),
+                        &format!("命令 {number}"),
+                        "测试",
+                    ))
+                    .expect("the command is added");
+            }
+            registry
+        }
+
+        /// A panel that shows more commands than fit on the screen.
+        fn a_long_palette() -> CommandPalette {
+            CommandPalette::open(
+                &a_long_registry(25),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            )
         }
 
         #[test]
@@ -876,6 +940,85 @@ pub(crate) mod command_palette {
                 vec!["editor.rename", "terminal.open", "editor.format"],
                 "the command that was used lately comes first, the rest keep the order of their groups"
             );
+        }
+
+        #[test]
+        fn the_window_of_the_commands_follows_the_cursor() {
+            let mut palette = a_long_palette();
+            assert_eq!(
+                palette.rows().len(),
+                25,
+                "the list is longer than the panel"
+            );
+            assert_eq!(
+                palette.window_len(),
+                VISIBLE,
+                "the panel shows only what fits on the screen"
+            );
+            assert_eq!(palette.first_visible(), 0, "the window is at the top");
+
+            for _ in 0..15 {
+                palette.handle_key(&Key::<&str>::Named(NamedKey::ArrowDown), None, false);
+            }
+            assert_eq!(palette.selected(), 15);
+            assert_eq!(
+                palette.first_visible(),
+                6,
+                "the window followed the cursor down the list"
+            );
+            assert_eq!(
+                palette.window_len(),
+                VISIBLE,
+                "the panel is the same height it was"
+            );
+            assert!(
+                palette.selected_in_window() < palette.window_len(),
+                "the command that is picked is on the screen"
+            );
+        }
+
+        #[test]
+        fn the_enter_key_runs_the_command_that_is_highlighted() {
+            let mut palette = a_long_palette();
+            // The cursor walks past the bottom of the panel: the window follows
+            // it, so the command that is picked is still on the screen.
+            for _ in 0..15 {
+                palette.handle_key(&Key::<&str>::Named(NamedKey::ArrowDown), None, false);
+            }
+            let highlighted = palette.selected_in_window();
+            assert!(
+                highlighted < palette.window_len(),
+                "the command that is picked is on the screen"
+            );
+            let seen = palette.window_rows()[highlighted].command.id.clone();
+
+            let command = palette.handle_key(&Key::<&str>::Named(NamedKey::Enter), None, false);
+            assert_eq!(
+                command,
+                PaletteCommand::Run(seen),
+                "the enter key runs the command that is highlighted"
+            );
+        }
+
+        #[test]
+        fn a_click_picks_the_command_that_is_under_the_pointer() {
+            let mut palette = a_long_palette();
+            for _ in 0..15 {
+                palette.handle_key(&Key::<&str>::Named(NamedKey::ArrowDown), None, false);
+            }
+            let viewport = Rect::new(0.0, 0.0, 1200.0, 800.0);
+            let panel = palette.panel_bounds(viewport);
+            let first_y = panel.origin.y + PADDING + HEADER_HEIGHT;
+            // The third row of the window that is on the screen.
+            let point = Point {
+                x: panel.origin.x + 20.0,
+                y: first_y + 2.0 * ITEM_HEIGHT + 4.0,
+            };
+            let command = palette
+                .command_at(point, viewport)
+                .expect("a command is under the pointer");
+            let expected = palette.window_rows()[2].command.id.clone();
+            assert_eq!(command.id, expected, "the click picks the row it is on");
         }
     }
 }
@@ -1745,7 +1888,13 @@ pub(crate) mod quick_open {
             return;
         };
         let rows = commands.rows();
-        let rows = rows.into_iter().skip(first).collect::<Vec<_>>();
+        // Only the rows that fit in the picker are drawn: the picker shows a
+        // window of the list, and the command that is picked is in it.
+        let rows = rows
+            .into_iter()
+            .skip(first)
+            .take(VISIBLE_ROWS)
+            .collect::<Vec<_>>();
         crate::command_palette::draw_rows(
             scene,
             viewport,
