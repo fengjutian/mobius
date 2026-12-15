@@ -3758,7 +3758,7 @@ fn push_the_conversation_of_the_agent(
         };
         let blocks = mobius_agent_ui::rich_text::parse(&body);
         links.borrow_mut().clear();
-        let rendered: Vec<(String, TextStyle, bool, Option<(String, Option<usize>)>)> = blocks
+        let rendered: Vec<RichAgentBlock> = blocks
             .iter()
             .map(|block| rich_agent_block(block, content, base_style, theme))
             .collect();
@@ -3827,12 +3827,14 @@ fn push_the_conversation_of_the_agent(
     }
 }
 
+type RichAgentBlock = (String, TextStyle, bool, Option<(String, Option<usize>)>);
+
 fn rich_agent_block(
     block: &mobius_agent_ui::rich_text::Block,
     clip: Rect,
     base: TextStyle,
     theme: &theme::Palette,
-) -> (String, TextStyle, bool, Option<(String, Option<usize>)>) {
+) -> RichAgentBlock {
     use mobius_agent_ui::rich_text::Block;
     let target = |parts: &[mobius_agent_ui::rich_text::Inline]| {
         parts.iter().find_map(|part| match part {

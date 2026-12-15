@@ -14,6 +14,14 @@
 - 渲染器接收 `FrameScene`，业务状态由调用方管理。避免每帧调用会物化完整文本的 `Buffer::text()`。
 - 外部文本修改走版本化事务。一次语义编辑作为一个撤销单元。IME 预编辑留在视图，确认输入才写入缓冲区。
 
+## UI 组件规则
+
+- `crates/ui-kit` 是项目唯一的通用 UI 组件库。以后新增按钮、输入框、菜单、列表、树、标签页、弹窗、工具栏、提示、滚动容器、选择器等可复用组件时，必须在 `crates/ui-kit` 中实现或扩展，禁止在 `platform`、功能 crate 或页面代码中另建重复组件。
+- 修改已有界面时，优先把重复的组件状态、布局、测量、命中测试、焦点、键盘导航和无障碍语义迁移到 `crates/ui-kit`，再由使用方组合；不要继续扩展旧的局部组件实现。
+- `crates/ui-kit` 保持渲染器和平台无关，不依赖 winit、wgpu、文件系统、进程、网络或具体业务服务。组件通过输入数据计算状态、语义与几何，应用层负责绘制、系统事件转换和业务动作执行。
+- 编辑器正文专用排版继续放在 `crates/ui`；`crates/ui` 统一重导出 `crates/ui-kit` 的公共组件，`platform` 通过 `mobius_ui` 使用它们。只有无法通用化的业务组合与绘制适配可以保留在 `platform`。
+- 替换现有组件时保持交互兼容，并为迁入 `crates/ui-kit` 的状态转换、布局边界和命中测试补充单元测试。
+
 ## 验证
 
 从仓库根目录运行相关包的测试，例如 `cargo test --manifest-path Cargo.toml -p mobius-text`。跨 crate 修改可运行 `cargo test --manifest-path Cargo.toml --workspace` 与 `cargo clippy --manifest-path Cargo.toml --workspace --all-targets`。

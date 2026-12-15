@@ -37,23 +37,38 @@ VS Code。本审计换判据，补上清单没有回答的那一问：
 `crates/ui`（crate 名 `mobius-editor-ui`）把全部 51 个模块再导出给 `crates/platform`
 （`crates/ui/src/lib.rs:15`）。
 
-逐模块核对 `crates/platform`、`crates/workbench`、`crates/agent-ui` 的**真实引用**：
+逐模块核对 `crates/platform`、`crates/workbench`、`crates/agent-ui` 的**真实引用**
+（严格按 `mobius_ui::<模块>` 路径前缀计数——宽松匹配会把自己写的同名方法算进来）：
 
-**已接入运行路径 16 个**：
-`anchored_popup` `command` `command_palette` `focus` `list` `overlay` `picker`
-`popup_menu` `scroll_view` `select` `single_line` `split_pane` `tabs` `theme`
-`tree` `variable_list`
+**真实接入 12 个，全部 46 处引用**：
 
-**未接入 35 个**：
+| 模块 | 引用数 | 模块 | 引用数 |
+|---|---|---|---|
+| `overlay` | 12 | `split_pane` | 3 |
+| `list` | 7 | `single_line` | 2 |
+| `command` | 7 | `picker` | 2 |
+| `popup_menu` | 4 | `tree` | 2 |
+| `command_palette` | 4 | `variable_list` | 1 |
+| | | `anchored_popup` | 1 |
+| | | `scroll_view` | 1 |
+
+**零引用 39 个**：
 `accessibility` `action` `animation` `badge` `breadcrumb` `button` `clipboard`
-`context_menu` `dialog` `dock` `drag_drop` `form` `form_controls` `grid`
+`context_menu` `dialog` `dock` `drag_drop` `focus` `form` `form_controls` `grid`
 `hover_overlay` `interaction` `keybinding_editor` `list_state` `measure`
 `menu_state` `multi_split` `notification` `progress` `quick_pick`
-`quick_pick_state` `tab_state` `table` `table_state` `text_field` `text_input`
-`toast_stack` `toolbar` `tooltip` `tree_state` `virtual_tree`
+`quick_pick_state` `select` `tab_state` `table` `table_state` `tabs` `text_field`
+`text_input` `theme` `toast_stack` `toolbar` `tooltip` `tree_state` `virtual_tree`
 
-对这 35 个逐个做**二次核实**（按行为关键词而不是类型名——类型名对不上不代表功能缺失），
-结论分成两类。**这一点修正了「各处自己另写一套」的笼统说法：实际是两类并存。**
+注意 `focus`、`theme`、`tabs`、`select` 也在这张零引用表里——它们在应用层都有同名
+的**自己的**实现（`app/tabs.rs`、`crate::theme`），与 ui-kit 的同名模块无关。
+
+一个 416 KB、51 个模块的组件库，与整个应用层之间**总共只有 46 处引用**。
+组件层基本是一套与运行路径平行的、几乎没被使用的平行实现。
+
+对这 39 个零引用模块逐个做**二次核实**（按行为关键词而不是类型名——类型名对不上
+不代表功能缺失），结论分成两类。**这一点修正了「各处自己另写一套」的笼统说法：
+实际是两类并存。**
 
 ### A 类：平台压根没有这个概念——组件层是「未来件」
 
@@ -90,7 +105,47 @@ VS Code。本审计换判据，补上清单没有回答的那一问：
 
 ## 二、各面的行为差异
 
-> 待填：命令面板 / 快速打开 / 查找替换 / 设置 / Git 面板 / 编辑器内交互 / 浮层与焦点。
+### 2.1 命令面板（Ctrl+Shift+P）
+
+**差距不在「有没有」，在排序与反馈链路。** VS Code 是「命中集合 → MRU 排序 → 分组
+分隔线 → 命中高亮」的完整链路；我们只有前半段的模糊打分，而且把匹配质量放在了
+MRU 之上——所以体感最强的差异是「常用的那条命令被一条更字面匹配、但从没用过的
+命令挤下去」。
+
+| # | 动作/场景 | VS Code 的行为 | 我们的行为 | 性质 | 频次 | 补法建议 |
+|---|---|---|---|---|---|---|
+| 5 | **列表超过 10 行后的键盘导航** | 列表高度是窗口高 40%，可滚动；上下键移动时 `tree.reveal()` 把选中项滚进视野。`vscode-main/src/vs/platform/quickinput/browser/quickInputController.ts:1053`、`quickInputList.ts:1271-1284` | 最多只画 10 行（`MAX_VISIBLE_ROWS = 10`，`crates/ui-kit/src/picker.rs:4,21-22`、`crates/platform/src/ui/command_ui.rs:580`），但光标在**全部**结果里循环（`crates/ui-kit/src/command_palette.rs:166-180`）——第 11 行往下高亮消失，**回车会执行一条看不见的命令** | 不同 | 几十次 | 给列表加滚动视口并让光标带动滚动。**本面唯一带「静默错误执行」性质的缺陷，最该先修** |
+| 3 | **打完字之后列表怎么排** | 标签/别名命中的命令**按 MRU 排序**，匹配质量不参与排序；未命中的靠 tf-idf 落到末尾的「similar commands」组。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:147-175,203-204` | 先按 `fuzzy_score` 降序排，MRU 只在同分时当次级键——命中最像的那条永远压过常用的那条。`crates/ui-kit/src/command_palette.rs:153-162,267-283` | 不同 | 几十次（每次打字） | 改成「命中集合内 MRU 优先、label 兜底」，匹配分只用于剪枝 |
+| 6 | **匹配字符高亮** | 命中区间写进 `commandPick.highlights`，渲染时作为 `matches` 传给 `setLabel`。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:94-108`、`quickInputList.ts:513-514,524` | `draw_rows` 用单一 `TextStyle` 画标题，无分段着色。`crates/platform/src/ui/command_ui.rs:619-634` | 缺失 | 几十次（每次输入） | 把命中区间从匹配层回传，渲染时按区间着色 |
+| 11 | **打错字 / 无结果** | 无结果时插入一条 `No matching commands`。`vscode-main/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts:85-88`、`vscode-main/src/vs/platform/quickinput/browser/pickerQuickAccess.ts:190-202` | `matches` 为空只剩输入框，**列表区空白**，无任何提示。`crates/ui-kit/src/command_palette.rs:140-142`、`crates/platform/src/ui/command_ui.rs:518-522` | 缺失 | 每天几次 | 空结果插一条「没有匹配的命令」 |
+| 7 | **空查询/有查询时的分组** | 四种分隔线：`recently used` / `similar commands` / `commonly used` / `other commands`。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:218,223,229,236` | `PaletteRow` 只有 `command` + `enabled` 两个字段，绘制时没有分隔行。`crates/platform/src/ui/command_ui.rs:186-191,580-657` | 缺失 | 几十次 | 加一条「分隔线」行类型 |
+| 9 | **「用过」的定义** | 只有在面板里被**回车选中**才写历史（`accept` 里 `commandsHistory.push`，全仓唯一 push 点）。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:297-300` | 任何方式跑命令都写：`run_the_command_with_source` 无条件 `remember_the_command(id)`。`crates/platform/src/app/commands.rs:302-315`、`crates/platform/src/app/session/mod.rs:325-328` | 不同 | 几十次 | 只在面板里 accept 时记 MRU |
+| 10 | **MRU 容量与落盘** | 默认 50 条，可配 `workbench.commandPalette.history`；只在关机时落盘。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:403,429-436,516-525` | 固定 20 条（`crates/platform/src/workbench/recent.rs:28,51`），且每跑一条命令整份写一次 `recent.json`（`crates/platform/src/app/session/mod.rs:327`） | 不同 | 几十次 | 容量提到 50 并可配；写盘合并到会话保存 |
+| 4 | **过滤规则（多词/空格/大小写）** | `WORD_FILTER = or(matchesBaseContiguousSubString, matchesWords)`：整串必须**连续命中**，或按**词首**命中。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:56`、`vscode-main/src/vs/base/common/filters.ts:89-97,350-377` | `fuzzy_score` 逐字符**子序列**匹配，空格也要在 label 里找到并占分。`crates/ui-kit/src/command_palette.rs:267-283` | 不同 | 几十次 | 换成「连续子串 OR 词首」两段判定 |
+| 14 | **键盘：翻页 / 首尾 / 跨分组** | PageDown/PageUp 翻页，Ctrl+Home/Ctrl+End 到首尾，Alt+↓/↑ 跨分隔线。`vscode-main/src/vs/platform/quickinput/browser/quickInputActions.ts:103-125,178-194` | 只处理 Esc / Enter / ↑ / ↓，其余键全落进输入框；PageUp/PageDown 无反应。`crates/platform/src/ui/command_ui.rs:386-415` | 缺失 | 偶尔一次 | 接 PageUp/PageDown/Ctrl+Home/Ctrl+End |
+| 15 | **Esc 之后焦点回到哪** | 关闭时把焦点还给打开前的那个元素。`vscode-main/src/vs/platform/quickinput/browser/quickInputController.ts:939-949` | 开面板时清掉终端/控制台的键盘焦点，关闭时只关覆盖层，**不还原**。`crates/platform/src/app/panels.rs:897`、`crates/platform/src/app/debug/mod.rs:207-210`、`crates/platform/src/app/search/mod.rs:282-288` | 不同 | 偶尔一次（终端用户） | 记住打开前的焦点并在关闭时还原 |
+| 1 | **打开面板后输入框的样子** | 输入框里有 `>` 前缀，光标落在 `>` 之后；占位文案 "Type the name of a command to run."。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:51`、`vscode-main/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts:289` | 左侧是静态标签「命令」，输入框本身为空，空时显示占位「（还没有写）」；没有 `>`。`crates/platform/src/ui/command_ui.rs:292,498-519` | 不同 | 几十次 | 输入框内加 `>` 前缀、光标置其后 |
+| 8 | **前置条件不满足的命令** | 只取 `getEnabledMenuItems(MenuId.CommandPalette, ...)`，按 `command.precondition` 过滤，不满足的**根本不出现**。`vscode-main/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts:231`、`vscode-main/src/vs/platform/actions/common/menuService.ts:405-408` | 全部命令都列出，不可用的画成暗色。`crates/platform/src/ui/command_ui.rs:252,589-595` | 不同 | 偶尔一次 | 改用「不可用即不列出」 |
+| 17 | **分类怎么呈现** | 分类是 label 的一部分，拼成一行同色文字 `Category: Title`。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:237-240,258`、`quickInputList.ts:524` | 分类单独画成 12px 暗色、标题 14px 正常色，两段并排。`crates/platform/src/ui/command_ui.rs:596-634` | 不同 | 几十次 | 合成一行「分类: 标题」，同字号同色 |
+| 12 | **每行右侧的齿轮按钮** | 每条命令挂一个齿轮，点开是「Configure Keybinding」。`vscode-main/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts:133-140` | 行内只有标题、分类、快捷键文本，无行内按钮。`crates/platform/src/ui/command_ui.rs:599-656` | 缺失 | 偶尔一次 | 行尾加齿轮，点了跳快捷键设置 |
+| 13 | **清理历史 / 移出最近使用** | 有 `Clear Command History` 命令；每条最近使用的命令行尾有「Remove from Recently Used」× 按钮。`vscode-main/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts:293-326`、`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:281-287,319-325` | 两者都没有。`crates/platform/src/workbench/commands.rs:594-613`、`crates/platform/src/ui/command_ui.rs:186-191` | 缺失 | 极少 | 加一条清历史命令 + 行内 × 按钮 |
+| 19 | **同名命令** | 同名时把 `commandId` 作为 description 显示在行尾。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:134-144` | `PaletteRow` 没有 description 字段，同名命令在列表里看不出区别。`crates/platform/src/ui/command_ui.rs:186-191` | 缺失 | 极少 | 行尾加 detail 字段放 commandId |
+| 18 | **相似命令兜底（tf-idf）** | filter 长度 ≥3 时对未命中的命令跑 tf-idf，阈值 0.5、最多 5 条，落在「similar commands」组。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:53-54,119-131,364-365` | 关键词只有命令 id 一项，没有 tf-idf，没有相似组。`crates/platform/src/ui/command_ui.rs:279-285` | 缺失 | 偶尔一次 | 先不做；等 #3 的匹配改造一起考虑 |
+| 16 | **打开/关闭面板时的状态栏** | 打开只是 show 一个 picker，不写状态栏。`vscode-main/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts:288-290` | 打开写「写几个字找命令，上下键挑，回车就跑，Esc 取消」，Esc 写「关掉了命令面板」。`crates/platform/src/app/panels.rs:907-911`、`crates/platform/src/app/search/mod.rs:286`、`crates/platform/src/app/chrome.rs:284` | **多余** | 几十次 | 去掉这两条状态栏文案 |
+| 2 | 空查询时最近用过的命令排在哪 | 用过 `commandsHistory.peek` 的命令排在最前，其余按 label 排序。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:162-175,204` | 空查询所有命令 score=0，排序键为 score → recent 位置 → source_order，最近用过的同样排最前。`crates/ui-kit/src/command_palette.rs:132-134,153-162` | 相同 | — | 已对齐 |
+| 20 | 行尾显示快捷键 | 行尾显示 keybinding。`vscode-main/src/vs/platform/quickinput/browser/commandsQuickAccess.ts:274-277,295`、`quickInputList.ts:526-527` | 行尾右对齐显示 keybinding 文本。`crates/platform/src/ui/command_ui.rs:635-656` | 相同 | — | 已对齐 |
+| 21 | ↑/↓ 到头之后 | `shouldLoop = true`，到底回到头。`vscode-main/src/vs/platform/quickinput/browser/quickInputList.ts:929-935,1271-1288` | `move_cursor` 取模循环，同样绕回。`crates/ui-kit/src/command_palette.rs:166-180` | 相同 | — | 已对齐 |
+
+**本面优先级前三**：#5 列表滚动与光标跟随（唯一会执行看不见的命令）、
+#3 排序改为 MRU 优先（最高频的体感差异）、
+#6 匹配高亮 + #11 空结果提示（成本低、每次输入都兑现）。
+#9 与 #10 是同一处改动的两面，一起做收益最高。
+
+> **对差距清单的修正**：`docs/VSCODE_PARITY_GAPS.md` 说「这份清单里没有剩下的事了」，
+> 就命令面板这一个面而言这句话不成立——#5/#6/#7/#11/#12/#13/#14 属于
+> 「有实现但行为不等价」或「完全没做」，而清单的判据是功能存在性，
+> 静态检索本来就查不出这类差异。
+
 
 ---
 
