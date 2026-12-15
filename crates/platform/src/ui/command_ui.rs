@@ -212,11 +212,9 @@ pub(crate) mod command_palette {
         shown: Vec<usize>,
         /// Which of the shown rows is picked.
         selected: usize,
-        /// The commands that were used lately, the newest first.
-        ///
-        /// They come before the others when nothing has been written: the person
-        /// reaches for the same command every day.
-        recent: Vec<String>,
+        /// Headless search, navigation, recency, and execution lifecycle.
+        model: mobius_ui::command_palette::CommandPalette<String>,
+        model_registry: mobius_ui::command::CommandRegistry<String, String>,
     }
 
     impl CommandPalette {
@@ -262,15 +260,43 @@ pub(crate) mod command_palette {
                     .cmp(&right.command.category)
                     .then_with(|| left.command.title.cmp(&right.command.title))
             });
+            let mut model_registry = mobius_ui::command::CommandRegistry::default();
+            let mut model_context = Vec::new();
+            let mut metadata = Vec::new();
+            for row in &rows {
+                let enabled_key = format!("enabled:{}", row.command.id);
+                if row.enabled {
+                    model_context.push(enabled_key.clone());
+                }
+                model_registry.register(mobius_ui::command::Command {
+                    id: row.command.id.clone(),
+                    label: row.command.title.clone(),
+                    visible_when: Vec::new(),
+                    enabled_when: vec![enabled_key],
+                    disabled_when: Vec::new(),
+                    checked_when: None,
+                });
+                metadata.push(mobius_ui::command_palette::PaletteMetadata {
+                    id: row.command.id.clone(),
+                    category: (!row.command.category.is_empty())
+                        .then(|| row.command.category.clone()),
+                    keywords: vec![row.command.id.clone()],
+                    argument_hint: None,
+                });
+            }
+            model_registry.set_context(model_context);
+            let mut model = mobius_ui::command_palette::CommandPalette::new(metadata, 100);
+            model.set_recent(recent.iter().cloned());
+            model.search("", &model_registry);
             let mut palette = Self {
                 input: RenameBox::message("命令"),
                 rows,
                 shown: Vec::new(),
                 selected: 0,
-                recent: recent.to_vec(),
+                model,
+                model_registry,
             };
-            // The commands that were used lately come first.
-            palette.shown = palette.in_the_order_of_use();
+            palette.sync_shown();
             palette
         }
 
@@ -291,13 +317,13 @@ pub(crate) mod command_palette {
 
         /// Which of the shown commands is picked.
         pub fn selected(&self) -> usize {
-            self.selected
+            self.model.cursor().unwrap_or(0)
         }
 
         /// The command that is picked.
         pub fn selected_command(&self) -> Option<&Command> {
             self.shown
-                .get(self.selected)
+                .get(self.selected())
                 .and_then(|index| self.rows.get(*index))
                 .map(|row| &row.command)
         }
@@ -354,10 +380,17 @@ pub(crate) mod command_palette {
             match key {
                 Key::Named(NamedKey::Escape) => return PaletteCommand::Close,
                 Key::Named(NamedKey::Enter) => {
-                    let Some(command) = self.selected_command() else {
+                    let selected = self.selected();
+                    let Some(mobius_ui::command_palette::PaletteEvent::Execute {
+                        command,
+                        token,
+                        ..
+                    }) = self.model.choose(selected)
+                    else {
                         return PaletteCommand::None;
                     };
-                    return PaletteCommand::Run(command.id.clone());
+                    self.model.finish_execution(token, Ok(()));
+                    return PaletteCommand::Run(command);
                 }
                 Key::Named(NamedKey::ArrowDown) => {
                     self.select_next();
@@ -386,76 +419,35 @@ pub(crate) mod command_palette {
         /// matches the word best comes first, and the commands that were used
         /// lately come before the others when nothing has been written.
         fn filter(&mut self) {
-            let needle = self.input.text().trim();
-            if needle.is_empty() {
-                // Nothing has been written: the commands that were used lately
-                // come first, and the rest keep the order of their groups.
-                self.shown = self.in_the_order_of_use();
-                self.selected = 0;
-                return;
-            }
-            let mut scored: Vec<(i32, usize)> = self
-                .rows
-                .iter()
-                .enumerate()
-                .filter_map(|(index, row)| {
-                    let score = crate::fuzzy::the_best_score_of(
-                        [
-                            row.command.title.as_str(),
-                            row.command.id.as_str(),
-                            row.command.category.as_str(),
-                        ],
-                        needle,
-                    )?;
-                    Some((score, index))
-                })
-                .collect();
-            // The sort is stable: the commands that match the word equally well
-            // keep the order of their groups.
-            scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
-            self.shown = scored.into_iter().map(|(_, index)| index).collect();
-            self.selected = 0;
+            self.model
+                .search(self.input.text().trim(), &self.model_registry);
+            self.sync_shown();
         }
 
         /// The commands in the order they are shown when nothing has been written.
         ///
         /// The commands that were used lately come first, the newest first. The
         /// rest keep the order of their groups.
-        fn in_the_order_of_use(&self) -> Vec<usize> {
-            let mut order: Vec<usize> = Vec::with_capacity(self.rows.len());
-            for id in &self.recent {
-                if let Some(index) = self.rows.iter().position(|row| &row.command.id == id)
-                    && !order.contains(&index)
-                {
-                    order.push(index);
-                }
-            }
-            for index in 0..self.rows.len() {
-                if !order.contains(&index) {
-                    order.push(index);
-                }
-            }
-            order
+        fn sync_shown(&mut self) {
+            self.shown = self
+                .model
+                .matches()
+                .iter()
+                .filter_map(|entry| self.rows.iter().position(|row| row.command.id == entry.id))
+                .collect();
+            self.selected = self.model.cursor().unwrap_or(0);
         }
 
         /// Picks the command after this one.
         pub fn select_next(&mut self) {
-            if self.shown.is_empty() {
-                return;
-            }
-            self.selected = (self.selected + 1) % self.shown.len();
+            self.model.move_cursor(true);
+            self.selected = self.model.cursor().unwrap_or(0);
         }
 
         /// Picks the command before this one.
         pub fn select_previous(&mut self) {
-            if self.shown.is_empty() {
-                return;
-            }
-            self.selected = if self.selected == 0 {
-                self.shown.len() - 1
-            } else {
-                self.selected - 1
-            };
+            self.model.move_cursor(false);
+            self.selected = self.model.cursor().unwrap_or(0);
         }
     }
 

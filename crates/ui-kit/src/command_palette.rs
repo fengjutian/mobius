@@ -17,6 +17,8 @@ pub struct PaletteMatch<CommandId> {
     pub category: Option<String>,
     pub score: i32,
     pub recent: bool,
+    pub enabled: bool,
+    source_order: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +86,15 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
     pub fn recent(&self) -> &[CommandId] {
         &self.recent
     }
+    pub fn set_recent(&mut self, recent: impl IntoIterator<Item = CommandId>) {
+        self.recent.clear();
+        for id in recent {
+            if !self.recent.contains(&id) {
+                self.recent.push(id);
+            }
+        }
+        self.recent.truncate(self.recent_limit);
+    }
     pub fn awaiting_argument(&self) -> Option<&CommandId> {
         self.awaiting_argument.as_ref()
     }
@@ -105,13 +116,10 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
         self.query = query.into();
         let needle = self.query.trim().to_lowercase();
         self.matches.clear();
-        for command in registry.commands() {
+        for (source_order, command) in registry.commands().iter().enumerate() {
             let Some(status) = registry.status(&command.id).filter(|status| status.visible) else {
                 continue;
             };
-            if !status.enabled {
-                continue;
-            }
             let metadata = self.metadata.iter().find(|item| item.id == command.id);
             let category = metadata.and_then(|item| item.category.clone());
             let haystacks = std::iter::once(command.label.as_str())
@@ -138,6 +146,8 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
                 category,
                 score,
                 recent: self.recent.contains(&command.id),
+                enabled: status.enabled,
+                source_order,
             });
         }
         self.matches.sort_by(|left, right| {
@@ -148,7 +158,7 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
                     recent_position(&self.recent, &left.id)
                         .cmp(&recent_position(&self.recent, &right.id))
                 })
-                .then_with(|| left.label.cmp(&right.label))
+                .then_with(|| left.source_order.cmp(&right.source_order))
         });
         self.cursor = (!self.matches.is_empty()).then_some(0);
     }
@@ -174,6 +184,9 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
             return None;
         }
         let id = self.matches.get(index)?.id.clone();
+        if !self.matches[index].enabled {
+            return None;
+        }
         self.cursor = Some(index);
         if let Some(hint) = self
             .metadata
@@ -357,11 +370,20 @@ mod tests {
     }
 
     #[test]
-    fn disabled_commands_are_not_search_results() {
-        let mut registry = registry();
-        registry.unregister(&"open");
+    fn disabled_commands_are_listed_but_cannot_execute() {
+        let mut registry = CommandRegistry::default();
+        registry.register(Command {
+            id: "open",
+            label: "Open File".into(),
+            visible_when: vec![],
+            enabled_when: vec!["editor"],
+            disabled_when: vec![],
+            checked_when: None,
+        });
         let mut palette = CommandPalette::new([], 2);
         palette.search("open", &registry);
-        assert!(palette.matches().is_empty());
+        assert_eq!(palette.matches().len(), 1);
+        assert!(!palette.matches()[0].enabled);
+        assert_eq!(palette.choose(0), None);
     }
 }
