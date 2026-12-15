@@ -86,6 +86,7 @@
 | 第 25 批 | L-1 下一个/上一个标签页 · L-2 切到上一个用过的文件 · L-3 Ctrl+0 让给侧栏 | ✅ 已补 |
 | 第 26 批 | N-1 Ctrl+A 全选 · N-2 Ctrl+Shift+A 块注释 · N-3 Ctrl+N 新建文件 · N-4 Ctrl+L 选中整行 · N-5 Shift+Alt+I 每行末尾加光标 | ✅ 已补 |
 | 第 27 批 | O-1 Ctrl+R 打开最近 · O-2 Ctrl+T 工作区符号 · O-3 Ctrl+Shift+O 文档大纲 · O-4 Ctrl+1 跳到第一栏 | ✅ 已补 |
+| 第 28 批 | P-1 搜索面板标题上的三个按钮命令进了命令表（命令面板里能搜到、键能绑） | ✅ 已补 |
 
 ## P0：有数据风险，或者会让人以为自己做了其实没做
 
@@ -287,6 +288,40 @@ VS Code 源码（`vscode-main/`）核过行为，不是照着印象补的。
 > 文件夹（那一批这个键没了）。现在加文件夹按 Ctrl+Alt+Shift+A，拿走文件夹走命令面板
 > （Ctrl+Shift+P → `workspace.removeFolder` → 回车），和
 > [tools/command-check.ps1](../tools/command-check.ps1) 走的是同一条路。
+
+---
+
+## 第 28 批：搜索面板标题上的那三个按钮（2026-12-15）
+
+这一批不是比键位比出来的，是**写命令 id 的地方有三份、其中一份漏了**造成的：
+命令表（[workbench/commands.rs](../crates/platform/src/workbench/commands.rs)）、
+分派表（[app/commands.rs](../crates/platform/src/app/commands.rs)）、
+以及菜单与侧栏按钮里的 id。漏掉命令表的那一份，命令就跑得起来、却**没人能叫出它的名字**。
+
+| # | 差距 | 原来的现状（证据） | 现在 | VS Code 参考 |
+|---|---|---|---|---|
+| P-1 | **搜索面板标题上的三个按钮跑的是「叫不出名字」的命令** | 标题栏的三个按钮指向 `search.refresh` / `search.clearResults` / `search.collapseAll`（[app/chrome.rs](../crates/platform/src/app/chrome.rs) 的 `the_actions_of_the_title_bar`），分派表里也接住了它们（`run_a_command_of_the_tools`）；但**命令表里没有这三个 id**——命令面板搜不到，也绑不了键 | ✅ 三条命令进了命令表（分类「搜索」，**无键**：VS Code 也给它们无键），中英文标题都补了 i18n | `vs/workbench/contrib/search/common/constants.ts:35,39,42`（`search.action.refreshSearchResults` / `search.action.collapseSearchResults` / `search.action.clearSearchResults`）；`vs/workbench/contrib/search/browser/searchActionsTopBar.ts:142` 的 `f1: true` 说明它们在 VS Code 的命令面板里是**看得见的** |
+
+> id 沿用本项目自己的写法（`search.findInFiles` 就是本项目的写法，
+> VS Code 那边叫 `workbench.action.findInFiles`），不是抄 VS Code 的 id。
+
+> 顺带做的三件事：
+> ① **命令表有条不变式，被守住了**。命令表里的命令都得有键；没有键的要进
+>    `without_a_key` 那张名单并写明理由（[workbench/commands.rs](../crates/platform/src/workbench/commands.rs)）。
+>    这三条进了名单，理由和 VS Code 一样：它们是面板标题上一键可达的，
+>    而搜索的键是留给搜索本身的。
+> ② **三条无窗口测试**，命令表和别处以后不会再走散
+>    （[app/tests/keys.rs](../crates/platform/src/app/tests/keys.rs)）：
+>    - `every_command_of_the_table_has_somebody_to_run_it`——命令表里每条命令
+>      都得在分派表里有对应的臂。写了却没人接的命令，用户按了只会看到
+>      「还不知道怎么跑」，而**这个兜底分支以前没有任何测试看着**。
+>    - `every_button_of_the_title_bar_names_a_command_of_the_table`——侧栏标题上的
+>      每个按钮都得指向命令表里有的命令。这一条正是本批那个差距的网。
+>    - `the_three_things_of_the_title_of_the_search_are_commands_of_the_table`。
+> ③ **CI 多了一道门**：[.github/workflows/tests.yml](../.github/workflows/tests.yml)
+>    加了 `headless-regression` 这个 job，PR 每次都跑三个**不抢桌面**的检查
+>    （git 的单元检查、问题筛选与 git 标记的检查、故障演练）。这组检查原来
+>    只在手动触发的工作流里跑，而那个工作流不跑就是「没有证据」。
 
 ---
 

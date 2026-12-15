@@ -3,6 +3,7 @@
 pub mod accessibility;
 pub mod action;
 pub mod anchored_popup;
+pub mod animation;
 pub mod badge;
 pub mod breadcrumb;
 pub mod button;

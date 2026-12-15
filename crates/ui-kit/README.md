@@ -42,6 +42,7 @@ layout before hit testing.
 | `focus` | Navigate focus order, skip disabled entries, trap modal scopes, and restore focus |
 | `action` | Express renderer- and platform-independent semantic component actions |
 | `accessibility` | Describe roles, states, values, focus ancestry, and live announcements |
+| `animation` | Drive easing, tween, spring, visibility, caret, and progress animations |
 | `popup_menu` | Position an anchored menu and map pointer coordinates to rows |
 | `menu_state` | Navigate and activate actions, checks, radio groups, and submenus |
 | `anchored_popup` | Place a floating panel below an anchor or flip it above |
