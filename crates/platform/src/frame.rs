@@ -202,6 +202,10 @@ impl<'a> Chrome<'a> {
         self.agent.agent_input_focused
     }
 
+    fn active_conversation(&self) -> Option<&'a mobius_agent_ui::conversation::Conversation> {
+        self.agent.conversations.active()
+    }
+
     /// Where the conversation is scrolled to.
     fn agent_scroll(&self) -> &'a std::cell::Cell<Option<f32>> {
         &self.agent.agent_scroll
@@ -1097,6 +1101,7 @@ fn push_the_agent_of_the_window(
             chrome.agent(),
             chrome.agent_error(),
             chrome.agent_history_text(),
+            chrome.active_conversation(),
             chrome.agent_input(),
             chrome.agent_input_focused(),
             chrome.agent_caret_visible,
@@ -3422,6 +3427,7 @@ pub(crate) fn push_agent_panel(
     agent: Option<&AgentSession>,
     agent_error: Option<&str>,
     agent_history_text: Option<&str>,
+    conversation: Option<&mobius_agent_ui::conversation::Conversation>,
     input: &RenameBox,
     input_focused: bool,
     caret_visible: bool,
@@ -3466,6 +3472,7 @@ pub(crate) fn push_agent_panel(
         agent,
         agent_error,
         agent_history_text,
+        conversation,
         conflict,
         scroll,
         scroll_limit,
@@ -3655,6 +3662,7 @@ fn push_the_conversation_of_the_agent(
     agent: Option<&AgentSession>,
     agent_error: Option<&str>,
     agent_history_text: Option<&str>,
+    conversation: Option<&mobius_agent_ui::conversation::Conversation>,
     conflict: Option<&ConflictView>,
     scroll: &std::cell::Cell<Option<f32>>,
     scroll_limit: &std::cell::Cell<f32>,
@@ -3666,6 +3674,11 @@ fn push_the_conversation_of_the_agent(
         (None, Some(session)) => {
             let panel = session.panel();
             let mut body = String::new();
+            if let Some(conversation) = conversation {
+                body.push_str(&format!("{} · {}", conversation.title, conversation.mode.label()));
+                if !conversation.model.is_empty() { body.push_str(&format!(" · {}", conversation.model)); }
+                body.push('\n');
+            }
 
             push_the_context_of_the_agent(&mut body, panel, translator);
             push_the_proposals_of_the_agent(&mut body, panel, translator);

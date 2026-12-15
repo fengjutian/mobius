@@ -108,6 +108,42 @@ impl NativeApplication {
         self.agent_state.pending_attachments.push(attachment);
     }
 
+    pub fn show_agent_conversations(&mut self) {
+        let mut body = String::from("对话\n");
+        for conversation in self.agent_state.conversations.conversations.iter().rev() {
+            let active = if Some(conversation.id) == self.agent_state.conversations.active_id { "●" } else { " " };
+            body.push_str(&format!("\n{active} {} · {} · {} 条消息", conversation.title, conversation.mode.label(), conversation.messages.len()));
+        }
+        self.agent_state.agent_history_text = Some(body);
+        self.agent_state.agent_panel_open = true;
+    }
+
+    pub fn copy_last_agent_answer(&mut self) -> bool {
+        let answer = self.agent_state.conversations.active().and_then(|conversation| conversation.active_messages().into_iter().rev().find(|message| message.role == MessageRole::Assistant)).map(|message| message.text.clone());
+        let Some(answer) = answer else { return false; };
+        match clipboard::set_text(&answer) { Ok(()) => { self.status = Some("已复制回答".to_owned()); true }, Err(error) => { self.status = Some(error); false } }
+    }
+
+    pub fn rate_last_agent_answer(&mut self, helpful: bool) -> bool {
+        let id = self.agent_state.conversations.active().and_then(|conversation| conversation.active_messages().into_iter().rev().find(|message| message.role == MessageRole::Assistant)).map(|message| message.id);
+        let Some(id) = id else { return false; };
+        let changed = self.agent_state.conversations.active_mut().is_some_and(|conversation| conversation.set_feedback(id, if helpful { Feedback::Helpful } else { Feedback::NotHelpful }));
+        if changed { self.save_agent_conversations(); }
+        changed
+    }
+
+    pub fn regenerate_last_agent_answer(&mut self) -> bool {
+        let prompt = {
+            let Some(conversation) = self.agent_state.conversations.active_mut() else { return false; };
+            let Some(answer) = conversation.active_messages().into_iter().rev().find(|message| message.role == MessageRole::Assistant).map(|message| message.id) else { return false; };
+            let Some(question_id) = conversation.regenerate_from(answer) else { return false; };
+            conversation.messages.iter().find(|message| message.id == question_id && message.role == MessageRole::User).map(|message| message.text.clone())
+        };
+        let Some(prompt) = prompt else { return false; };
+        self.save_agent_conversations();
+        self.start_agent_turn_with_prompt(prompt)
+    }
+
     /// The history of the agent, when it was read back.
     pub fn agent_history(&self) -> Option<&agent_history::History> {
         self.agent_state.agent_history.as_ref()
@@ -546,6 +582,13 @@ impl NativeApplication {
                 'q' => self.decide_whole_file(HunkDecision::Rejected),
                 // Ctrl+Alt+C picks the next piece of context in and out.
                 'c' => self.cycle_agent_context(),
+                'm' => { let mode = self.cycle_agent_mode(); self.status = Some(format!("AI 模式：{}", mode.label())); true },
+                'h' => { self.show_agent_conversations(); true },
+                'x' => { self.new_agent_conversation("新对话"); true },
+                'r' => self.regenerate_last_agent_answer(),
+                'y' => self.copy_last_agent_answer(),
+                'u' => self.rate_last_agent_answer(true),
+                'd' => self.rate_last_agent_answer(false),
                 // Ctrl+Alt+K keeps the buffer's side of a conflict,
                 // Ctrl+Alt+J takes the agent's.
                 'k' => self.settle_conflict(mobius_diff::Choice::Ours),
