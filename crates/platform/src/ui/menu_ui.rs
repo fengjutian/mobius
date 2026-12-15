@@ -696,12 +696,6 @@ pub(crate) mod menu_bar {
             .stroke(rect, color, 1.0);
     }
 
-    /// Draws a frame of one pixel around a place, in the round of the floats.
-    fn overlay_frame(scene: &mut FrameScene, viewport: Rect, rect: Rect, color: Color) {
-        crate::ui_painter::UiPainter::new(scene, viewport, crate::ui_painter::PaintLayer::Overlay)
-            .stroke(rect, color, 1.0);
-    }
-
     /// Draws the menu that is open under its title.
     ///
     /// The menu floats over the window: it is what the person is looking at, and
@@ -715,9 +709,11 @@ pub(crate) mod menu_bar {
         theme: &Palette,
     ) {
         let rect = menu_rect(bar, menu, viewport, measurer);
-        scene.push_overlay_quad(rect, theme.window.menu_background, viewport);
+        let mut painter =
+            crate::ui_painter::UiPainter::new(scene, rect, crate::ui_painter::PaintLayer::Overlay);
+        painter.fill(rect, theme.window.menu_background);
         // The menu has a line around it, the way VS Code's menu has.
-        overlay_frame(scene, viewport, rect, theme.window.menu_border);
+        painter.stroke(rect, theme.window.menu_border, 1.0);
         let heights = heights(menu);
         let mut y = rect.origin.y + PADDING;
         for (index, item) in menu.items().iter().enumerate() {
@@ -725,7 +721,7 @@ pub(crate) mod menu_bar {
             let row = Rect::new(rect.origin.x, y, rect.size.width, height);
             if item.command.is_none() {
                 // The line that separates two things.
-                scene.push_overlay_quad(
+                painter.fill(
                     Rect::new(
                         rect.origin.x + PADDING,
                         y + height / 2.0,
@@ -733,14 +729,13 @@ pub(crate) mod menu_bar {
                         1.0,
                     ),
                     theme.window.menu_separator_background,
-                    viewport,
                 );
                 y += height;
                 continue;
             }
             let picked = index == menu.selected();
             if picked {
-                scene.push_overlay_quad(row, theme.window.menu_selection_background, viewport);
+                painter.fill(row, theme.window.menu_selection_background);
             }
             // A thing that cannot be used now is written dim: it is there, but it
             // is not for now.
@@ -760,7 +755,7 @@ pub(crate) mod menu_bar {
             // fit is cut and marked, and never quietly cut in the middle.
             let room = (row.size.width - keys_width - PADDING * 2.0 - 16.0).max(20.0);
             let label = fitted(measurer, &item.label, 13.0, room);
-            scene.push_overlay_text(
+            painter.text_style(
                 label,
                 Rect::new(row.origin.x + PADDING + 4.0, y + 4.0, room, 20.0),
                 TextStyle {
@@ -773,7 +768,7 @@ pub(crate) mod menu_bar {
             );
             if let Some(keys) = item.keys.as_ref() {
                 let width = measurer.measure(keys, 12.0).width;
-                scene.push_overlay_text(
+                painter.text_style(
                     keys.clone(),
                     Rect::new(
                         row.origin.x + row.size.width - width - PADDING - 4.0,
@@ -1394,22 +1389,27 @@ pub(crate) mod explorer_menu {
     pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &ExplorerMenu, theme: &Palette) {
         let layout = menu_layout(menu, viewport);
         let rect = popup_menu_layout::rect(layout.bounds());
+        let mut painter = crate::ui_painter::UiPainter::new(
+            scene,
+            viewport,
+            crate::ui_painter::PaintLayer::Overlay,
+        );
         // The ground of the menu: it opens over the tree of files, so it is a
         // block of colour of its own.
-        scene.push_overlay_quad(rect, theme.window.menu_background, viewport);
+        painter.fill(rect, theme.window.menu_background);
         // The line along the top of the menu.
-        scene.push_overlay_quad(
+        painter.fill(
             Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
             theme.window.menu_border,
-            viewport,
         );
         for (index, action) in menu.actions.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
             if Some(index) == menu.selected {
                 // The thing that is picked is the one that stands out.
-                scene.push_overlay_quad(row, theme.window.menu_selection_background, rect);
+                let mut row_painter = painter.clipped(rect);
+                row_painter.fill(row, theme.window.menu_selection_background);
             }
-            scene.push_overlay_text(
+            painter.text_style(
                 action.label(),
                 Rect::new(
                     row.origin.x + 10.0,
@@ -1675,22 +1675,27 @@ pub(crate) mod editor_menu {
     pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &EditorMenu, theme: &Palette) {
         let layout = menu_layout(menu, viewport);
         let rect = popup_menu_layout::rect(layout.bounds());
+        let mut painter = crate::ui_painter::UiPainter::new(
+            scene,
+            viewport,
+            crate::ui_painter::PaintLayer::Overlay,
+        );
         // The ground of the menu: it opens over the text of the editor, so it is
         // a block of colour of its own.
-        scene.push_overlay_quad(rect, theme.window.menu_background, viewport);
+        painter.fill(rect, theme.window.menu_background);
         // The line along the top of the menu.
-        scene.push_overlay_quad(
+        painter.fill(
             Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
             theme.window.menu_border,
-            viewport,
         );
         for (index, action) in ACTIONS.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
             // The thing that is picked is the one that stands out.
             if index == menu.selected {
-                scene.push_overlay_quad(row, theme.window.menu_selection_background, rect);
+                let mut row_painter = painter.clipped(rect);
+                row_painter.fill(row, theme.window.menu_selection_background);
             }
-            scene.push_overlay_text(
+            painter.text_style(
                 action.label(),
                 Rect::new(
                     row.origin.x + 10.0,
@@ -1861,22 +1866,27 @@ pub(crate) mod tab_menu {
     pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &TabMenu, theme: &Palette) {
         let layout = menu_layout(menu, viewport);
         let rect = popup_menu_layout::rect(layout.bounds());
+        let mut painter = crate::ui_painter::UiPainter::new(
+            scene,
+            viewport,
+            crate::ui_painter::PaintLayer::Overlay,
+        );
         // The ground of the menu: it opens over the row of tabs, so it is a
         // block of colour of its own.
-        scene.push_overlay_quad(rect, theme.window.menu_background, viewport);
+        painter.fill(rect, theme.window.menu_background);
         // The line along the top of the menu.
-        scene.push_overlay_quad(
+        painter.fill(
             Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
             theme.window.menu_border,
-            viewport,
         );
         for (index, action) in ACTIONS.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
             // The thing that is picked is the one that stands out.
             if index == menu.selected {
-                scene.push_overlay_quad(row, theme.window.menu_selection_background, rect);
+                let mut row_painter = painter.clipped(rect);
+                row_painter.fill(row, theme.window.menu_selection_background);
             }
-            scene.push_overlay_text(
+            painter.text_style(
                 action.label(),
                 Rect::new(
                     row.origin.x + 10.0,

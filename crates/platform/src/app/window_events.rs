@@ -102,6 +102,35 @@ impl NativeApplication {
         }
     }
 
+    fn sync_app_menu_overlay(&mut self, window: &Window) {
+        let id = ui_runtime::UiOverlayId::APP_MENU;
+        let Some(menu) = self.tabs_state.app_menu.as_ref() else {
+            self.ui.overlays.close(&id);
+            return;
+        };
+        let size = self.window_size(window.scale_factor());
+        let viewport = Rect::new(0.0, 0.0, size.width, size.height);
+        let bar = self.window_layout(size).menu_bar;
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
+        let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+        let bounds = menu_bar::menu_rect(bar, menu, viewport, &mut measurer);
+        let bounds = [
+            bounds.origin.x,
+            bounds.origin.y,
+            bounds.size.width,
+            bounds.size.height,
+        ];
+        if !self.ui.overlays.update_bounds(&id, bounds) {
+            self.ui.overlays.open(mobius_ui::overlay::Overlay::new(
+                id,
+                mobius_ui::overlay::OverlayKind::Menu,
+                bounds,
+            ));
+        }
+    }
+
     fn context_menu_route_is_internal(route: &ui_runtime::UiRoute) -> bool {
         route.overlay_events.iter().any(|event| {
             matches!(event, mobius_ui::overlay::OverlayEvent::Routed(id)
@@ -109,6 +138,7 @@ impl NativeApplication {
                     ui_runtime::UiOverlayId::EXPLORER_MENU,
                     ui_runtime::UiOverlayId::EDITOR_MENU,
                     ui_runtime::UiOverlayId::TAB_MENU,
+                    ui_runtime::UiOverlayId::APP_MENU,
                 ].contains(id))
         })
     }
@@ -128,9 +158,29 @@ impl NativeApplication {
             } else if *id == ui_runtime::UiOverlayId::TAB_MENU {
                 self.tabs_state.tab_menu = None;
                 closed = true;
+            } else if *id == ui_runtime::UiOverlayId::APP_MENU {
+                self.tabs_state.app_menu = None;
+                closed = true;
             }
         }
         closed
+    }
+
+    fn app_menu_route_returns_to_title_bar(
+        &self,
+        route: &ui_runtime::UiRoute,
+        window: &Window,
+    ) -> bool {
+        let app_menu_closed = route.overlay_events.iter().any(|event| {
+            matches!(event, mobius_ui::overlay::OverlayEvent::Closed(id)
+                if *id == ui_runtime::UiOverlayId::APP_MENU)
+        });
+        app_menu_closed
+            && self.cursor.is_some_and(|point| {
+                self.window_layout(self.window_size(window.scale_factor()))
+                    .menu_bar
+                    .contains(point)
+            })
     }
     /// The window is asked to close.
     pub(crate) fn on_the_window_is_closed(
@@ -426,6 +476,7 @@ impl NativeApplication {
     ) {
         self.sync_command_palette_overlay(window);
         self.sync_context_menu_overlays(window);
+        self.sync_app_menu_overlay(window);
         if state == ElementState::Released
             && let Some(point) = self.cursor
         {
@@ -465,9 +516,11 @@ impl NativeApplication {
             });
             self.apply_command_palette_overlay_close(&route);
             self.apply_context_menu_overlay_close(&route);
+            let return_to_title_bar = self.app_menu_route_returns_to_title_bar(&route, window);
             if route.consumed
                 && !Self::command_palette_route_is_internal(&route)
                 && !Self::context_menu_route_is_internal(&route)
+                && !return_to_title_bar
             {
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
@@ -803,6 +856,7 @@ impl NativeApplication {
     pub(crate) fn on_a_key(&mut self, window: &Window, event: KeyEvent) {
         self.sync_command_palette_overlay(window);
         self.sync_context_menu_overlays(window);
+        self.sync_app_menu_overlay(window);
         if event.logical_key == Key::Named(NamedKey::Escape) {
             let route = self.ui.route(&ui_event::UiEvent::KeyDown {
                 chord: mobius_ui::command::KeyChord::new(

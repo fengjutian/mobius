@@ -15,6 +15,7 @@ impl UiOverlayId {
     pub(crate) const EXPLORER_MENU: Self = Self(2);
     pub(crate) const EDITOR_MENU: Self = Self(3);
     pub(crate) const TAB_MENU: Self = Self(4);
+    pub(crate) const APP_MENU: Self = Self(5);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
