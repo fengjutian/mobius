@@ -539,6 +539,9 @@ impl NativeApplication {
             if let Some(command) = palette.command_at(cursor, viewport) {
                 let id = command.id.clone();
                 self.search_state.palette = None;
+                self.ui
+                    .overlays
+                    .close(&ui_runtime::UiOverlayId::COMMAND_PALETTE);
                 self.dispatch_action(
                     app_action::Action::command(id),
                     app_action::DispatchContext::new(app_action::DispatchSource::CommandPalette),

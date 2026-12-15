@@ -10,6 +10,10 @@ use super::ui_event::UiEvent;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct UiOverlayId(pub(crate) u64);
 
+impl UiOverlayId {
+    pub(crate) const COMMAND_PALETTE: Self = Self(1);
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UiRoute {
     pub(crate) consumed: bool,

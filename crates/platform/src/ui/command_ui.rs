@@ -315,6 +315,12 @@ pub(crate) mod command_palette {
             entry.enabled.then_some(&entry.command)
         }
 
+        pub fn panel_bounds(&self, viewport: Rect) -> Rect {
+            let [x, y, width, height] =
+                picker_layout::layout(viewport, WIDTH, self.shown.len()).bounds();
+            Rect::new(x, y, width, height)
+        }
+
         /// Which of the shown commands is picked.
         pub fn selected(&self) -> usize {
             self.model.cursor().unwrap_or(0)
@@ -462,75 +468,80 @@ pub(crate) mod command_palette {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        // The ground of the panel: it covers the whole window.
-        scene.push_quad(viewport, theme.window.panel_background, viewport);
-
         let rows = palette.rows();
         let layout = picker_layout::layout(viewport, WIDTH, rows.len());
         let [x, y, width, height] = layout.bounds();
         let panel = Rect::new(x, y, width, height);
-        scene.push_quad(panel, theme.window.quick_input_background, viewport);
-        // The line on the top of the box: it says that the box has the focus.
-        scene.push_quad(
-            Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 2.0),
-            theme.window.focus_border,
-            viewport,
-        );
+        // The ground of the panel: it covers the whole window.
+        {
+            let mut painter = crate::ui_painter::UiPainter::new(
+                scene,
+                viewport,
+                crate::ui_painter::PaintLayer::Content,
+            );
+            painter.fill(viewport, theme.window.panel_background);
 
-        // The line the text is written in.
-        let header = Rect::new(
-            panel.origin.x + PADDING,
-            panel.origin.y + PADDING,
-            panel.size.width - PADDING * 2.0,
-            HEADER_HEIGHT,
-        );
-        let label = "命令";
-        let label_width = measurer.measure(label, 13.0).width;
-        scene.push_text(
-            label.to_owned(),
-            Rect::new(
-                header.origin.x,
-                header.origin.y + 6.0,
-                label_width + 4.0,
-                20.0,
-            ),
-            TextStyle {
-                clip: viewport,
-                // The name of the box is said in the quiet colour of the theme.
-                color: theme.window.description_foreground,
-                font_size: 13.0,
-                line_height: 20.0,
-                family: TextFamily::SansSerif,
-            },
-        );
-        let text = palette.input().text();
-        let shown_text = if text.is_empty() {
-            "（还没有写）"
-        } else {
-            text
-        };
-        scene.push_text(
-            shown_text.to_owned(),
-            Rect::new(
-                header.origin.x + label_width + 8.0,
-                header.origin.y + 4.0,
-                (header.size.width - label_width - 16.0).max(1.0),
-                24.0,
-            ),
-            TextStyle {
-                clip: header,
-                color: if text.is_empty() {
-                    // The text that is not written yet is a hint, not a text.
-                    theme.window.input_placeholder_foreground
-                } else {
-                    theme.window.input_foreground
+            painter.fill(panel, theme.window.quick_input_background);
+            // The line on the top of the box: it says that the box has the focus.
+            painter.fill(
+                Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 2.0),
+                theme.window.focus_border,
+            );
+
+            // The line the text is written in.
+            let header = Rect::new(
+                panel.origin.x + PADDING,
+                panel.origin.y + PADDING,
+                panel.size.width - PADDING * 2.0,
+                HEADER_HEIGHT,
+            );
+            let label = "命令";
+            let label_width = measurer.measure(label, 13.0).width;
+            painter.text_style(
+                label.to_owned(),
+                Rect::new(
+                    header.origin.x,
+                    header.origin.y + 6.0,
+                    label_width + 4.0,
+                    20.0,
+                ),
+                TextStyle {
+                    clip: viewport,
+                    // The name of the box is said in the quiet colour of the theme.
+                    color: theme.window.description_foreground,
+                    font_size: 13.0,
+                    line_height: 20.0,
+                    family: TextFamily::SansSerif,
                 },
-                font_size: 14.0,
-                line_height: 20.0,
-                family: TextFamily::SansSerif,
-            },
-        );
-
+            );
+            let text = palette.input().text();
+            let shown_text = if text.is_empty() {
+                "（还没有写）"
+            } else {
+                text
+            };
+            painter.text_style(
+                shown_text.to_owned(),
+                Rect::new(
+                    header.origin.x + label_width + 8.0,
+                    header.origin.y + 4.0,
+                    (header.size.width - label_width - 16.0).max(1.0),
+                    24.0,
+                ),
+                TextStyle {
+                    clip: header,
+                    color: if text.is_empty() {
+                        // The text that is not written yet is a hint, not a text.
+                        theme.window.input_placeholder_foreground
+                    } else {
+                        theme.window.input_foreground
+                    },
+                    font_size: 14.0,
+                    line_height: 20.0,
+                    family: TextFamily::SansSerif,
+                },
+            );
+        }
         // The commands.
         draw_rows(
             scene,
@@ -561,14 +572,18 @@ pub(crate) mod command_palette {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
+        let mut painter = crate::ui_painter::UiPainter::new(
+            scene,
+            viewport,
+            crate::ui_painter::PaintLayer::Overlay,
+        );
         for (index, row) in rows.iter().take(VISIBLE).enumerate() {
             let y = first_y + index as f32 * ITEM_HEIGHT;
             if index == selected {
                 // The row that is picked is the one that stands out.
-                scene.push_overlay_quad(
+                painter.fill(
                     Rect::new(panel.origin.x, y, panel.size.width, ITEM_HEIGHT),
                     theme.window.quick_input_list_focus_background,
-                    viewport,
                 );
             }
             // A command that cannot be used is drawn dim: it is there, but it is
@@ -589,7 +604,7 @@ pub(crate) mod command_palette {
                 measurer.measure(&group, 12.0).width
             };
             if !group.is_empty() {
-                scene.push_overlay_text(
+                painter.text_style(
                     group,
                     Rect::new(left, y + 5.0, group_width + 2.0, 16.0),
                     TextStyle {
@@ -601,7 +616,7 @@ pub(crate) mod command_palette {
                     },
                 );
             }
-            scene.push_overlay_text(
+            painter.text_style(
                 row.command.title.clone(),
                 Rect::new(
                     left + group_width + if group_width > 0.0 { 6.0 } else { 0.0 },
@@ -620,7 +635,7 @@ pub(crate) mod command_palette {
             if let Some(keybinding) = row.command.keybinding.as_ref() {
                 let keys = keybinding.text();
                 let width = measurer.measure(&keys, 12.0).width;
-                scene.push_overlay_text(
+                painter.text_style(
                     keys,
                     Rect::new(
                         panel.origin.x + panel.size.width - width - PADDING - 4.0,

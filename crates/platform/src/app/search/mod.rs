@@ -280,10 +280,16 @@ impl NativeApplication {
         match command {
             PaletteCommand::None => {}
             PaletteCommand::Close => {
+                self.ui
+                    .overlays
+                    .close(&ui_runtime::UiOverlayId::COMMAND_PALETTE);
                 self.status = Some("关掉了命令面板".to_owned());
                 return true;
             }
             PaletteCommand::Run(id) => {
+                self.ui
+                    .overlays
+                    .close(&ui_runtime::UiOverlayId::COMMAND_PALETTE);
                 // The panel goes away when the command runs: the command may
                 // open a panel of its own.
                 self.dispatch_action(

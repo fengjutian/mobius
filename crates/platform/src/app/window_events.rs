@@ -9,6 +9,51 @@ use winit::dpi::PhysicalPosition;
 use winit::event::{KeyEvent, Modifiers};
 
 impl NativeApplication {
+    fn sync_command_palette_overlay(&mut self, window: &Window) {
+        let id = ui_runtime::UiOverlayId::COMMAND_PALETTE;
+        let bounds = self.search_state.palette.as_ref().map(|palette| {
+            let size = self.window_size(window.scale_factor());
+            palette.panel_bounds(Rect::new(0.0, 0.0, size.width, size.height))
+        });
+        if let Some(bounds) = bounds {
+            let bounds = [
+                bounds.origin.x,
+                bounds.origin.y,
+                bounds.size.width,
+                bounds.size.height,
+            ];
+            if !self.ui.overlays.update_bounds(&id, bounds) {
+                let mut overlay = mobius_ui::overlay::Overlay::new(
+                    id,
+                    mobius_ui::overlay::OverlayKind::Modal,
+                    bounds,
+                );
+                overlay.dismiss = mobius_ui::overlay::DismissPolicy::TRANSIENT;
+                self.ui.overlays.open(overlay);
+            }
+        } else {
+            self.ui.overlays.close(&id);
+        }
+    }
+
+    fn command_palette_route_is_internal(route: &ui_runtime::UiRoute) -> bool {
+        route.overlay_events.iter().any(|event| {
+            matches!(event, mobius_ui::overlay::OverlayEvent::Routed(id)
+                if *id == ui_runtime::UiOverlayId::COMMAND_PALETTE)
+        })
+    }
+
+    fn apply_command_palette_overlay_close(&mut self, route: &ui_runtime::UiRoute) -> bool {
+        let closed = route.overlay_events.iter().any(|event| {
+            matches!(event, mobius_ui::overlay::OverlayEvent::Closed(id)
+                if *id == ui_runtime::UiOverlayId::COMMAND_PALETTE)
+        });
+        if closed {
+            self.search_state.palette = None;
+            self.status = Some("关闭了命令面板".to_owned());
+        }
+        closed
+    }
     /// The window is asked to close.
     pub(crate) fn on_the_window_is_closed(
         &mut self,
@@ -301,6 +346,7 @@ impl NativeApplication {
         state: ElementState,
         button: MouseButton,
     ) {
+        self.sync_command_palette_overlay(window);
         if state == ElementState::Released
             && let Some(point) = self.cursor
         {
@@ -316,6 +362,7 @@ impl NativeApplication {
                 position: [point.x, point.y],
                 button,
             });
+            self.apply_command_palette_overlay_close(&route);
             if route.consumed {
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
@@ -336,7 +383,8 @@ impl NativeApplication {
                 position: [point.x, point.y],
                 button,
             });
-            if route.consumed {
+            self.apply_command_palette_overlay_close(&route);
+            if route.consumed && !Self::command_palette_route_is_internal(&route) {
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
             }
@@ -669,6 +717,7 @@ impl NativeApplication {
 
     /// A key was pressed. The panel that is on top takes it; otherwise the text does.
     pub(crate) fn on_a_key(&mut self, window: &Window, event: KeyEvent) {
+        self.sync_command_palette_overlay(window);
         if event.logical_key == Key::Named(NamedKey::Escape) {
             let route = self.ui.route(&ui_event::UiEvent::KeyDown {
                 chord: mobius_ui::command::KeyChord::new(
@@ -677,6 +726,7 @@ impl NativeApplication {
                 ),
                 repeat: event.repeat,
             });
+            self.apply_command_palette_overlay_close(&route);
             if route.consumed {
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return;
