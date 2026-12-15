@@ -48,6 +48,16 @@ use crate::protocol::{
     SetVariableResult, StackFrame, Thread, Variable,
 };
 
+type Wake = Arc<dyn Fn() + Send + Sync>;
+type WakeSlot = Arc<Mutex<Option<Wake>>>;
+
+fn notify(slot: &WakeSlot) {
+    let callback = slot.lock().expect("the wake lock is not poisoned").clone();
+    if let Some(callback) = callback {
+        callback();
+    }
+}
+
 /// Something went wrong while talking to the adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum DapError {
@@ -465,6 +475,8 @@ pub struct Client {
     hello: Receiver<Result<Value, DapError>>,
     reader: Option<JoinHandle<()>>,
     child: Option<Child>,
+    /// Wakes the owner after protocol data has been dispatched.
+    wake: WakeSlot,
 }
 
 /// The channels the reader thread writes to.
@@ -483,6 +495,7 @@ struct Senders {
     evaluations: Sender<Result<EvaluateResult, DapError>>,
     watch_evaluations: Sender<Result<EvaluateResult, DapError>>,
     completions: Sender<Result<Vec<CompletionItem>, DapError>>,
+    wake: WakeSlot,
 }
 
 impl Client {
@@ -517,6 +530,7 @@ impl Client {
         let (evaluation_sender, evaluations) = channel();
         let (watch_evaluation_sender, watch_evaluations) = channel();
         let (completion_sender, completions) = channel();
+        let wake = Arc::new(Mutex::new(None::<Wake>));
         let senders = Senders {
             hello: hello_sender,
             events: event_sender,
@@ -531,6 +545,7 @@ impl Client {
             evaluations: evaluation_sender,
             watch_evaluations: watch_evaluation_sender,
             completions: completion_sender,
+            wake: Arc::clone(&wake),
         };
         let pending: Arc<Mutex<HashMap<i64, Pending>>> = Arc::new(Mutex::new(HashMap::new()));
         let next_seq = Arc::new(Mutex::new(1));
@@ -581,7 +596,13 @@ impl Client {
             running,
             reader: Some(reader),
             child: Some(child),
+            wake,
         })
+    }
+
+    /// Installs the callback that wakes the owner when adapter data arrives.
+    pub fn set_wake(&mut self, wake: Wake) {
+        *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
     }
 
     /// Whether the adapter has said that it is ready for the breakpoints.
@@ -1215,12 +1236,14 @@ fn read_loop(
         };
         for text in frames.push(&buffer[..read]) {
             dispatch(&text, &pending, &senders, &thread_state, &ready, &stdin);
+            notify(&senders.wake);
         }
     }
     running.store(false, Ordering::SeqCst);
     let _ = senders.events.send(DapEvent::Disconnected {
         reason: "调试适配器退出了".to_owned(),
     });
+    notify(&senders.wake);
 }
 
 /// Gives one message of the adapter to whoever is waiting for it.

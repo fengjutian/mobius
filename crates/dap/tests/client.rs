@@ -10,11 +10,32 @@
 //! so the client has to dig the list out of the body of the answer.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mobius_dap::handshake::Handshake;
 use mobius_dap::protocol::{BreakpointRequest, LaunchRequest, Variable};
 use mobius_dap::{AdapterConfig, Client, DapEvent};
+
+#[test]
+fn adapter_output_wakes_the_owner_after_it_is_dispatched() {
+    let config = AdapterConfig::new(env!("CARGO_BIN_EXE_fake-dap-adapter"), Vec::new());
+    let mut client = Client::start(&config).expect("the adapter starts");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    client.set_wake(Arc::new(move || {
+        let _ = sender.send(());
+    }));
+
+    client.initialize().expect("the handshake goes through");
+
+    receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("adapter output wakes the owner");
+    assert!(
+        !client.drain_hello().is_empty(),
+        "the answer was dispatched before the wake"
+    );
+}
 
 /// Starts the fake adapter and says hello to it.
 fn client() -> Client {

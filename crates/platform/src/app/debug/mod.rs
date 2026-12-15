@@ -883,7 +883,10 @@ impl NativeApplication {
         }
         warning.extend(notes);
         match Debugger::start_with(&config, request) {
-            Ok(debugger) => {
+            Ok(mut debugger) => {
+                if let Some(wake) = self.background_wake() {
+                    debugger.set_wake(wake);
+                }
                 self.debug_state.debug = Some(debugger);
                 self.debug_state.console = None;
                 self.select_bottom_tab(BottomTab::DebugConsole);

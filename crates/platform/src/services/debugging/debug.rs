@@ -659,6 +659,11 @@ impl ExceptionBreaks {
 }
 
 impl Debugger {
+    /// Installs the callback that wakes the owner when adapter data arrives.
+    pub fn set_wake(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.client.set_wake(wake);
+    }
+
     /// Starts the adapter and says hello to it.
     ///
     /// The program starts once the adapter has answered the hello, and the

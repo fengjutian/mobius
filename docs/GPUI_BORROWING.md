@@ -136,6 +136,10 @@ UI。进程 Host 与 Wasm Host 共用 `Host::set_wake`，platform 不需要知�
 索引在线程安装回调前完成。结果筛选、索引持久化和界面状态更新仍由
 `pump_search` / `pump_symbol_panel` 在 UI 主线程完成。
 
+Debug Adapter 是第九批接入者。DAP reader 每分发一个完整协议帧后唤醒 UI，适配器
+断开并写入 `Disconnected` 事件后也会通知；platform 在创建调试会话时安装回调。
+握手、断点、线程、栈帧、变量、求值和补全仍由 `Debugger::pump` 在 UI 主线程推进。
+
 这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
 线程，只统一“结果如何回到窗口”。
 
