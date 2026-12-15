@@ -738,7 +738,7 @@ impl NativeApplication {
             }
         }
         let inline_event_proxy = event_proxy.clone();
-        self.language_state.inline.set_wake(Arc::new(move || {
+        self.inline.set_wake(Arc::new(move || {
             let _ = inline_event_proxy.send_event(AppEvent::BackgroundReady);
         }));
         if let Some(server) = self.language_state.server.as_ref() {

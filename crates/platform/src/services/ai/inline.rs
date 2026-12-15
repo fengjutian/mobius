@@ -1009,6 +1009,26 @@ mod tests {
     }
 
     #[test]
+    fn a_streamed_piece_wakes_the_owner_after_it_is_queued() {
+        let mut inline = Inline::with_backend(Some(Arc::new(TheStreamingModel {
+            pieces: vec!["42".to_owned()],
+        })));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        inline.set_wake(Arc::new(move || {
+            let _ = sender.send(());
+        }));
+        let mut editor = editor_of("let value = 1;\n");
+        editor.set_carets(&[TextOffset(12)]);
+
+        assert!(inline.ask(0, &editor));
+
+        receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the completion wakes the owner");
+        assert!(inline.poll(&editor), "the piece was queued before the wake");
+    }
+
+    #[test]
     fn a_piece_that_is_of_no_use_leaves_no_suggestion() {
         let mut inline = Inline::with_backend(Some(Arc::new(TheStreamingModel {
             pieces: vec!["42".to_owned()],
