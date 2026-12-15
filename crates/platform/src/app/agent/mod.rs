@@ -89,6 +89,27 @@ impl NativeApplication {
         changed
     }
 
+    pub fn select_next_agent_conversation(&mut self) -> bool {
+        let items = &self.agent_state.conversations.conversations;
+        if items.is_empty() { return false; }
+        let current = self.agent_state.conversations.active_id.and_then(|id| items.iter().position(|item| item.id == id)).unwrap_or(0);
+        let id = items[(current + 1) % items.len()].id;
+        self.select_agent_conversation(id)
+    }
+
+    pub fn rename_active_agent_conversation_from_input(&mut self) -> bool {
+        let title = self.agent_state.agent_input.text().trim().to_owned();
+        let Some(id) = self.agent_state.conversations.active_id else { return false; };
+        if title.is_empty() { self.status = Some("先在输入框写新名称".to_owned()); return false; }
+        let changed = self.rename_agent_conversation(id, &title);
+        if changed { self.agent_state.agent_input.set_text(""); }
+        changed
+    }
+
+    pub fn delete_active_agent_conversation(&mut self) -> bool {
+        self.agent_state.conversations.active_id.is_some_and(|id| self.delete_agent_conversation(id))
+    }
+
     pub fn cycle_agent_mode(&mut self) -> ConversationMode {
         if self.agent_state.conversations.active().is_none() {
             self.new_agent_conversation("新对话");

@@ -1778,6 +1778,14 @@ fn the_commands_of_the_repository() -> Vec<Command> {
             "ctrl+alt+y",
             When::Always,
         ),
+        command("agent.showConversations", "查看 AI 对话", "AI", "ctrl+alt+h", When::Always),
+        command("agent.newConversation", "新建 AI 对话", "AI", "ctrl+alt+x", When::Always),
+        command("agent.nextConversation", "切换到下一个 AI 对话", "AI", "ctrl+alt+l", When::Always),
+        command("agent.renameConversation", "用输入框内容重命名 AI 对话", "AI", "ctrl+alt+shift+r", When::Always),
+        command("agent.deleteConversation", "删除当前 AI 对话", "AI", "ctrl+alt+shift+d", When::Always),
+        command("agent.cycleMode", "切换 Ask / Plan / Agent 模式", "AI", "ctrl+alt+m", When::Always),
+        command("agent.regenerate", "重新生成最后回答", "AI", "ctrl+alt+r", When::Always),
+        command("agent.copyAnswer", "复制最后回答", "AI", "ctrl+alt+shift+y", When::Always),
         // The panel of the agent has no key of its own in VS Code, because
         // VS Code has no panel of the agent: the key that the problems
         // panel took is given to the problems panel, and the agent goes

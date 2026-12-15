@@ -877,7 +877,9 @@ impl NativeApplication {
                 .find(|link| link.bounds.contains(cursor))
                 .cloned();
             if let Some(link) = link {
-                if self.open_file(Path::new(&link.path))
+                let linked = PathBuf::from(&link.path);
+                let linked = if linked.is_absolute() { linked } else { let open = self.open_path().map(PathBuf::from); the_roots_of_the_project(open.as_deref()).into_iter().next().map_or(linked.clone(), |root| root.join(linked)) };
+                if self.open_file(&linked)
                     && let Some(line) = link.line
                 {
                     self.go_to_the_line(line.saturating_sub(1) as u32, None);
