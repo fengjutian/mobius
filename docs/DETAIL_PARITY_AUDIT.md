@@ -260,6 +260,46 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 > `crates/text/src/search.rs:5-8` 都写着「两边规则一致」，但 #26 显示编辑器查找栏
 > 只折 ASCII、搜索面板折 Unicode，代码已经不成立了。
 
+### 2.5 源码管理面板（Git / Source Control）
+
+> **先纠正差距清单里的一个前提**：`docs/VSCODE_PARITY_GAPS.md:703` 写
+> 「VS Code 是在每个文件下面把几处改动直接摊开，每一处旁边有个按钮」——
+> **不准确**。VS Code 的树只有「仓库 → 分组 → 文件」三级
+> （`vscode-main/src/vs/workbench/contrib/scm/browser/scmViewPane.ts:531-587,629-717`），
+> 改动细节在**点文件后打开的 diff 编辑器**里逐块摊开，行号槽右侧才有「暂存这一块」
+> 的 `+` 按钮（`vscode-main/extensions/git/package.json:2877-2883`
+> `diffEditor/gutter/hunk` → `git.diff.stageHunk`）。
+> 两侧都摊开，只是摊开的位置不同——差距仍在，但不在清单写的那一处。
+
+**差距集中在「一个动作要按几下键 / 看几层」**，不在「有没有这个功能」。
+
+| # | 动作/场景 | VS Code 的行为 | 我们的行为 | 性质 | 频次 | 补法建议 |
+|---|---|---|---|---|---|---|
+| 2 | **丢弃改动（discard）** | 行内「丢弃」按钮 → **模态确认框**，含 "This is IRREVERSIBLE!" 文案（`vscode-main/extensions/git/src/commands.ts:2208-2243` → `:2274-2312` → `:2314-2341` `window.showWarningMessage(..., {modal:true})`） | **整个产品代码里没有丢弃**：全 crates 目录检索 `clean`/`checkout --`/`restore` 只命中 `crates/workspace/src/git.rs:737` 的 `restore --staged`（取消暂存）；对 `workbench_chrome.rs`、`search.rs`、`settings_ui.rs`、`app/tests/mod.rs`、`frame.rs`、`app/explorer/mod.rs`、`app/git/mod.rs`、`services/source_control/git.rs` 逐文件单路径复查，discard/丢弃 均 0 命中 | 缺失 | 每工作日 0–3 次（每次丢掉的是未保存的工作） | 补 `git clean` 能力 + **强制模态确认框**（复用现成 `GitBox`/`RenameBox` 模态） |
+| 8 | 一个文件同时有暂存和未暂存改动（`MM`） | 同一文件**同时出现在**「Staged Changes」和「Changes」两个分组（`vscode-main/extensions/git/src/sourceControl.ts:177-180`） | `status()` 把 porcelain 的两个字母**压成一个**（`crates/workspace/src/git.rs:263-274`：`MM` → state=`M`, staged=true），文件**只出现在「暂存的更改」**，未暂存的那半在面板里**根本看不见**（`crates/platform/src/app/chrome.rs:602-607`） | 缺失 | 每工作日 0–3 次 | `GitStatus` 改成每个文件两条记录（staged/unstaged 各一） |
+| 9 | 冲突文件 | 独立的第三个分组「Merge Changes」，冲突色 `gitDecoration.conflictingResourceForeground`，字母 `!`，可开合并编辑器（`vscode-main/extensions/git/src/sourceControl.ts:177`；`repository.ts:141-148,81-88,480-486`） | 没有冲突分组：冲突文件被算成**已暂存**（`crates/workspace/src/git.rs:263-274`，`UU` → state=`U`, staged=true），混在「暂存的更改」里，没有冲突解决入口 | 不同 | 每工作日 0–1 次（排查成本最高） | 拆出「冲突」分组并给单独的解决入口 |
+| 17 | 刷新时机 | 事件驱动：监视 `.git` 目录变化，状态一变就重跑（`vscode-main/extensions/git/src/watch.ts:13-21`；`sourceControl.ts:171`） | 资源管理器角标**每 5 秒轮询一次**（`crates/platform/src/app/explorer/mod.rs:1080-1086`）；源代码管理侧边栏只在「切到该页 / 打开工程 / 自己操作过」之后重读（`crates/platform/src/app/layout/mod.rs:179-183`；`crates/platform/src/app/session/mod.rs:678-681`；`crates/platform/src/app/git/mod.rs:622-628`），**保存文件后不刷新** | 不同 | 每工作日 5–20 次 | 侧边栏状态接上 `.git` 目录监视，或至少在保存后重读 |
+| 1 | 暂存/取消暂存一个文件 | 文件行右侧 **hover 出行内图标按钮**（`vscode-main/extensions/git/package.json:2558-2565` 挂 `git.stage`/`git.clean` 到 `scm/resourceState/context` 的 `inline@2`；`scmViewPane.ts:687,758-767`；`media/scm.css:372-378` 默认 `display:none`，`:380-389` hover 才显示） | 每个文件下面**多出一整行**文字「暂存」/「取消暂存」（`crates/platform/src/app/chrome.rs:629-642`），全屏面板里则完全没有按钮（`crates/platform/src/services/source_control/git.rs:823-875`） | 不同 | 每工作日 5–15 次 | 给侧边栏行加 hover 行内按钮（顺带要补上仓库里完全没有的 hover 命中测试机制） |
+| 3 | 批量暂存/取消暂存 | 组标题行内「全部暂存/全部取消暂存/全部丢弃」（`vscode-main/extensions/git/package.json:2279-2287,2298-2317`）**并且**支持多选（`scmViewPane.ts:608-627` 把选中项全部传给 `action.run`） | 只有两个固定标题按钮「+全部」「-全部」（`crates/platform/src/app/chrome.rs:73-80` → `crates/platform/src/app/git/mod.rs:631-657,690-716`），**没有多选**，没有「全部丢弃」 | 不同 | 每工作日 1–4 次 | 加多选 + 组标题行的三个行内按钮 |
+| 4 | 改动怎么摊开 | 树里只到**文件**一级；点文件开 **diff 编辑器**（`vscode-main/extensions/git/src/repository.ts:471-501` `resolveChangeCommand` → `vscode.diff`），改动在 diff 里逐块摊开 | 全屏面板里 Enter **再进一页**才看到某一处改动（`crates/platform/src/app/git/mod.rs:915-934` 切到 `GitView::Hunks`；`crates/platform/src/services/source_control/git.rs:751-820` 画这一页），Esc 才回来（`:892-907`） | 不同 | 每工作日 3–10 次 | 把「一处一处的改动」摊在文件行下面，去掉中间那一页 |
+| 5 | 行内「暂存这一处」快捷入口 | diff 编辑器行号槽右侧的 `+` 按钮（`vscode-main/extensions/git/package.json:2877-2883` `diffEditor/gutter/hunk` → `git.diff.stageHunk`） | 行号槽只有**彩色标记**，没有按钮（`crates/platform/src/editor/gutter.rs:109-125` `lines_with_git`；`crates/platform/src/frame.rs:372-382`） | 缺失 | 每工作日 2–8 次 | 在 gutter 里给已改动行加 `+` 按钮 |
+| 6 | 文件状态标识 | 字母 M/A/D/R/T/U/I/C/`!`，**每种状态不同颜色**（`vscode-main/extensions/git/src/repository.ts:59-92` `getStatusLetter`，`:119-152` `getStatusColor`），删除的文件名**划线**（`:249-260`），字母作为行尾徽章（`scmViewPane.ts:779-782`） | 面板里是**中文词**「改了/新增/未纳入/删除/冲突」（`crates/workspace/src/git.rs:30-51` `GitEntry::label()`，用在 `crates/platform/src/services/source_control/git.rs:855-861`），颜色**只按暂存与否两分**（`git.rs:850-854`），删除的文件不划线 | 不同 | 每工作日常见 | 统一改用 git 字母，颜色按状态取，删除加划线 |
+| 7 | 资源管理器脏标记 | 彩色字母 + hover 提示状态名（`vscode-main/extensions/git/src/repository.ts:245-247,270-277` `decorations.tooltip` = "Modified" 等；`scmViewPane.ts:716` `data-tooltip`） | **有字母**（`crates/workspace/src/git.rs:317-328` `letter_of`：M/A/D/R/C/`??`→U/冲突→!）但**只有一种颜色**（`crates/platform/src/ui/workbench_chrome.rs:1759-1766` 用 `side_bar_detail_foreground`），且**没有 hover 提示**——全仓库没有 tooltip 机制 | 不同 | 每工作日几十次 | 先加最小 hover 能力，角标按状态上色 |
+| 11 | 提交信息框 | **常驻**在面板顶部，是编辑器控件、随内容长高；placeholder 写明快捷键「Message (Ctrl+Enter to commit)」；`scm.acceptInput` 绑定 `Ctrl+Enter`（`vscode-main/src/vs/workbench/contrib/scm/browser/scmInput.ts:484-505`；`scm.contribution.ts:426-452`）；标题栏有 ✓ Commit 按钮（`vscode-main/extensions/git/package.json:1924-1929`） | 按 `C` **弹一个单行模态框**（`crates/platform/src/app/git/mod.rs:1031-1039` 打开、`:1855-1900` 按键、`:1871-1875` Enter 提交）；**没有 Ctrl+Enter**，框是单行不能换行 | 不同 | 每工作日 2–6 次 | 做成侧边栏常驻控件（多行 + Ctrl+Enter + 标题栏 ✓ 按钮） |
+| 13 | 没有可提交内容时 | 模态问「There are no staged changes to commit. Would you like to stage all your changes and commit them directly?」（`vscode-main/extensions/git/src/commands.ts:2458-2462`）；空说明时弹「Please provide a commit message」（`:2623-2628`） | 空说明只在状态栏写「提交说明不能是空的」（`crates/platform/src/app/git/mod.rs:1995-1998`）；暂存区为空时直接跑 `git commit`，失败后在状态栏显示原始错误（`:2025-2031`） | 缺失 | 每工作日 0–2 次 | 暂存区为空时弹模态问「要全部暂存并提交吗」 |
+| 14 | 分支与远端入口 / ahead-behind | 状态栏**可点**的分支项 + 同步指示器，有 ahead/behind 计数（`vscode-main/extensions/git/src/statusbar.ts:240-285`；`repository.ts:3340-3358` `syncLabel`） | 状态栏只写纯文本「分支 {name}」，**不可点**（`crates/platform/src/app/chrome.rs:258-261`；`crates/platform/src/ui/workbench_chrome.rs:2264-2267` `Hit` 枚举只有 `Bell`）；**没有 ahead/behind**（`crates/workspace/src/git.rs:963-973` 的 git 格式串只取 `%(HEAD)|%(refname)|%(upstream:short)`） | 缺失 | 每工作日 3–8 次 | 状态栏加分支按钮 + 同步指示器（含 ahead/behind） |
+| 15 | 点文件看差异 | 开 **diff 编辑器**（`vscode-main/extensions/git/src/repository.ts:496-499` `command: 'vscode.diff'`） | 点文件**打开原文件**（不是差异视图）（`crates/platform/src/app/chrome.rs:619-625`），**删除的文件点了没反应**（`:619-621` `state == "D"` → `SideBarAction::None`）；差异只在全屏面板右侧以纯文本 unified diff 呈现（`crates/platform/src/services/source_control/git.rs:1010-1048`） | 不同 | 每工作日 3–10 次 | 侧边栏文件行改为打开 diff 视图；删除的文件也给出 diff |
+| 16 | 面板形态 | SCM 是**侧边栏视图**，与编辑器并存（`vscode-main/src/vs/workbench/contrib/scm/browser/scm.contribution.ts:68` 注册为 view） | 侧边栏也有一个「源代码管理」（`crates/platform/src/ui/workbench_chrome.rs:63,76`），但**另有一个覆盖整个窗口的全屏面板**（`crates/platform/src/services/source_control/git.rs:499-501`；`crates/platform/src/frame.rs:793-802`），Ctrl+Shift+G 打开，会遮住编辑器 | **多余** | 每工作日 2–6 次 | 让全屏面板与侧边栏共用一套键位，或把全屏面板降级为侧边栏的展开页 |
+| 10 | 未跟踪文件 | 独立的「Untracked Changes」分组，行内按钮是 `git.stage`+`git.clean`（`vscode-main/extensions/git/package.json:2416-2428`） | 混在「更改」组里，标签「未纳入」（`crates/workspace/src/git.rs:37`），无丢弃按钮 | 不同 | 每工作日 1–3 次 | 分出「未跟踪」分组并给两个行内按钮 |
+| 18 | 空状态 / 未初始化的仓库 | 空文案「No source control providers registered.」；命令面板有「Initialize Repository」（`vscode-main/extensions/git/package.json:96-99` `git.init`） | 有改动时显示「没有改动」（`crates/platform/src/services/source_control/git.rs:563-567`；侧边栏 `crates/platform/src/app/chrome.rs:594-598`）；没有仓库时给「打开文件夹 / 克隆」两个按钮（`crates/platform/src/app/chrome.rs:651-667`），**没有「初始化仓库」** | 缺失 | 每工作日 0–1 次 | 加「初始化仓库」动作 |
+| 12 | 提交说明历史 | SCM 输入框用 ↑↓ 翻旧说明（`vscode-main/src/vs/workbench/contrib/scm/browser/scmInput.ts:450-453`） | **有，而且更强**：按仓库存 20 条、持久化到磁盘、↑↓ 翻（`crates/platform/src/workbench/commit_messages.rs:37-68`；`crates/platform/src/app/git/mod.rs:1891-1892,1961-1976`） | 相同 | — | 已对齐，且比 VS Code 强 |
+| 19 | 分组上的数量徽章 | 组标题右侧计数徽章（`vscode-main/src/vs/workbench/contrib/scm/browser/scmViewPane.ts:566`） | 组标题右侧写数字（`crates/platform/src/app/chrome.rs:611`） | 相同 | — | 已对齐 |
+| 20 | 活动栏上的改动数角标 | 仓库行的计数徽章（`vscode-main/src/vs/workbench/contrib/scm/browser/scmRepositoryRenderer.ts:181-185`） | 活动栏图标上的数字 = 改动文件数（`crates/platform/src/app/chrome.rs:200-205`） | 相同 | — | 已对齐 |
+
+> **三处「静默失真」**：#8 未暂存的那半看不见、#9 冲突文件被算成已暂存、
+> #17 保存文件后侧边栏不刷新——三处都不会报错，只会让人以为自己做对了，
+> 且都直接导致错误提交。
+
 ---
 
 ## 三、优先级重排
