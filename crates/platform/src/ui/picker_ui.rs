@@ -31,6 +31,7 @@ pub(crate) mod folder_picker {
     //! `IFileOpenDialog` from a thread of its own.
 
     use std::path::PathBuf;
+    use std::sync::Arc;
     use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
     /// What the dialog answered.
@@ -54,8 +55,14 @@ pub(crate) mod folder_picker {
         /// `parent` is the handle of the window the dialog belongs to, as
         /// Windows knows it. The dialog then stays above that window, and it is
         /// closed together with it.
-        pub fn start(parent: Option<isize>) -> Self {
-            let answers = start_on_a_thread_of_its_own(move || open_the_dialog_for(parent));
+        pub fn start(
+            parent: Option<isize>,
+            wake: Option<Arc<dyn Fn() + Send + Sync>>,
+        ) -> Self {
+            let answers = start_on_a_thread_of_its_own(
+                move || open_the_dialog_for(parent),
+                wake,
+            );
             Self { answers }
         }
 
@@ -81,10 +88,14 @@ pub(crate) mod folder_picker {
     /// they want - and the window must not wait for it.
     fn start_on_a_thread_of_its_own<T: Send + 'static>(
         work: impl FnOnce() -> T + Send + 'static,
+        wake: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Receiver<T> {
         let (sender, answers) = channel();
         std::thread::spawn(move || {
             let _ = sender.send(work());
+            if let Some(wake) = wake {
+                wake();
+            }
         });
         answers
     }
@@ -207,10 +218,13 @@ pub(crate) mod folder_picker {
         #[test]
         fn the_work_runs_on_a_thread_of_its_own() {
             let started = std::time::Instant::now();
-            let answers = start_on_a_thread_of_its_own(|| {
-                std::thread::sleep(std::time::Duration::from_millis(400));
-                Answer::Cancelled
-            });
+            let answers = start_on_a_thread_of_its_own(
+                || {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    Answer::Cancelled
+                },
+                None,
+            );
             assert!(
                 started.elapsed() < std::time::Duration::from_millis(200),
                 "the work did not hold the one that started it"
@@ -218,6 +232,25 @@ pub(crate) mod folder_picker {
             assert!(
                 answers.try_recv().is_err(),
                 "the answer is not there while the work is still going"
+            );
+        }
+
+        #[test]
+        fn the_answer_wakes_the_owner_after_it_is_queued() {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let answers = start_on_a_thread_of_its_own(
+                || Answer::Cancelled,
+                Some(Arc::new(move || {
+                    let _ = sender.send(());
+                })),
+            );
+
+            receiver
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the owner is woken");
+            assert!(
+                matches!(answers.try_recv(), Ok(Answer::Cancelled)),
+                "the answer was queued before the wake"
             );
         }
 

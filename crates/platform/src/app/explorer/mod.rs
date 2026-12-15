@@ -50,7 +50,10 @@ impl NativeApplication {
         // while the person looks for a folder, and Windows says the window
         // does not answer. So the dialog runs on a thread of its own, and
         // the window hears the answer the next time it wakes up.
-        self.explorer_state.folder_picker = Some(folder_picker::Pending::start(self.window_handle()));
+        self.explorer_state.folder_picker = Some(folder_picker::Pending::start(
+            self.window_handle(),
+            self.background_wake(),
+        ));
         self.status = Some("选一个文件夹…".to_owned());
     }
 
@@ -1011,12 +1014,16 @@ impl NativeApplication {
             return;
         };
         let (sender, receiver) = std::sync::mpsc::channel();
+        let wake = self.background_wake();
         std::thread::spawn(move || {
             let said = match git::status(&root) {
                 Ok(status) => Ok(git::badges(&root, &status)),
                 Err(error) => Err(error),
             };
             let _ = sender.send(said);
+            if let Some(wake) = wake {
+                wake();
+            }
         });
         self.explorer_state.badges_result = Some(receiver);
         self.explorer_state.badges_asked_at = Some(Instant::now());
