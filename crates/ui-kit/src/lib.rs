@@ -26,6 +26,7 @@ pub mod select;
 pub mod single_line;
 pub mod split_pane;
 pub mod table;
+pub mod table_state;
 pub mod tabs;
 pub mod text_field;
 pub mod text_input;

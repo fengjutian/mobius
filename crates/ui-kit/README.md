@@ -61,6 +61,7 @@ layout before hit testing.
 | `multi_split` | Normalize and lay out any number of resizable panes |
 | `grid` | Resolve fixed, intrinsic, and fractional row/column tracks |
 | `table` | Virtualize fixed-height rows and resize table columns |
+| `table_state` | Select stable rows, sort, pin/reorder columns, and edit cells |
 | `virtual_tree` | Combine expandable source rows with variable-height virtualization |
 | `toast_stack` | Stack variable-size notifications from a viewport corner |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
