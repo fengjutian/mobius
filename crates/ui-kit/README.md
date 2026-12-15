@@ -42,11 +42,13 @@ layout before hit testing.
 | `focus` | Navigate focus order, skip disabled entries, trap modal scopes, and restore focus |
 | `action` | Express renderer- and platform-independent semantic component actions |
 | `popup_menu` | Position an anchored menu and map pointer coordinates to rows |
+| `menu_state` | Navigate and activate actions, checks, radio groups, and submenus |
 | `anchored_popup` | Place a floating panel below an anchor or flip it above |
 | `button` | Lay out icon/text buttons, expand hit targets, and resolve interaction state |
 | `text_input` | Lay out single-line input text, selection, caret, and trailing actions |
 | `text_field` | Edit UTF-8 text with selections, word movement, IME preedit, and undo/redo |
 | `quick_pick` | Compose an input, virtualized result rows, and an optional footer |
+| `select` | Filter, navigate, and lay out single- or multi-select options and groups |
 | `form_controls` | Lay out labeled check/radio indicators and switches |
 | `dialog` | Center constrained modal sections and end-aligned actions |
 | `tooltip` | Place a tooltip around an anchor with flipping and viewport clamping |
