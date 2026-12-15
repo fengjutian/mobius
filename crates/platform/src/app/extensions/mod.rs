@@ -4,9 +4,9 @@
 
 use super::*;
 
-type BackgroundWake = Option<Arc<dyn Fn() + Send + Sync>>;
+pub(crate) type BackgroundWake = Option<Arc<dyn Fn() + Send + Sync>>;
 
-fn send_and_wake<T>(sender: &std::sync::mpsc::Sender<T>, value: T, wake: &BackgroundWake) {
+pub(crate) fn send_and_wake<T>(sender: &std::sync::mpsc::Sender<T>, value: T, wake: &BackgroundWake) {
     let _ = sender.send(value);
     if let Some(wake) = wake {
         wake();

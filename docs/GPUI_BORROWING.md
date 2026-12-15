@@ -122,6 +122,10 @@ Agent 是第四个接入者。`mobius-agent-acp::Client` 与 LSP 一样只保存
 `BackgroundReady`。事件本身不携带输出，`pump_task` / `pump_terminal` 仍在 UI
 主线程读取快照、运行 problem matcher、更新终端光标和决定是否失效窗口。
 
+扩展安装、升级、降级和市场索引加载是第六批接入者。网络或磁盘线程先把结果写入
+原有 channel，再发送 `BackgroundReady`；`pump_extension_install` 与
+`pump_extension_market` 仍只在 UI 主线程更新扩展列表、面板状态和提示文字。
+
 这一阶段不替换各服务自己的执行方式；文件、LSP、Agent、语法和扩展仍可使用各自
 线程，只统一“结果如何回到窗口”。
 

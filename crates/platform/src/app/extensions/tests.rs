@@ -1,4 +1,19 @@
 use super::*;
+use crate::app_extensions::{BackgroundWake, send_and_wake};
+
+#[test]
+fn a_background_extension_answer_wakes_the_owner_after_it_is_sent() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let (wake_sender, wake_receiver) = std::sync::mpsc::channel();
+    let wake: BackgroundWake = Some(Arc::new(move || {
+        let _ = wake_sender.send(());
+    }));
+
+    send_and_wake(&sender, "ready", &wake);
+
+    assert_eq!(receiver.recv().expect("the answer arrives"), "ready");
+    wake_receiver.recv().expect("the owner is woken");
+}
 
 
 #[test]
