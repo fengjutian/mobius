@@ -44,6 +44,10 @@ layout before hit testing.
 | `text_input` | Lay out single-line input text, selection, caret, and trailing actions |
 | `quick_pick` | Compose an input, virtualized result rows, and an optional footer |
 | `form_controls` | Lay out labeled check/radio indicators and switches |
+| `dialog` | Center constrained modal sections and end-aligned actions |
+| `tooltip` | Place a tooltip around an anchor with flipping and viewport clamping |
+| `toolbar` | Lay out horizontal actions with deterministic overflow |
+| `breadcrumb` | Preserve a path root and suffix while collapsing middle items |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |

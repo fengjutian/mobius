@@ -1,7 +1,9 @@
 //! Renderer-independent layout helpers for menus, lists, trees, and inputs.
 
 pub mod anchored_popup;
+pub mod breadcrumb;
 pub mod button;
+pub mod dialog;
 pub mod form_controls;
 pub mod list;
 pub mod measure;
@@ -13,6 +15,8 @@ pub mod single_line;
 pub mod split_pane;
 pub mod tabs;
 pub mod text_input;
+pub mod toolbar;
+pub mod tooltip;
 pub mod tree;
 pub mod variable_list;
 
