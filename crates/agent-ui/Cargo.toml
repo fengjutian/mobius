@@ -9,6 +9,8 @@ rust-version.workspace = true
 mobius-agent-acp = { path = "../agent-acp" }
 mobius-context = { path = "../context" }
 mobius-diff = { path = "../diff" }
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

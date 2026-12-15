@@ -2211,6 +2211,8 @@ dependencies = [
  "mobius-agent-acp",
  "mobius-context",
  "mobius-diff",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

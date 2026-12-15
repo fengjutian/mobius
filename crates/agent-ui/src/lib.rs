@@ -6,7 +6,9 @@
 //! its events into something the editor can render, and it is where the
 //! approval flow and the Diff preview are built.
 
+pub mod conversation;
 mod panel;
+pub mod rich_text;
 
 pub use panel::{
     AgentPanel, ContextItem, DiffProposal, HunkDecision, HunkEntry, PendingPermission, ToolEntry,

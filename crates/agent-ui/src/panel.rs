@@ -21,7 +21,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use mobius_agent_acp::{
-    PermissionOption, PermissionOutcome, SessionEvent, StopReason, ToolCallContent, ToolStatus, Usage,
+    PermissionOption, PermissionOutcome, SessionEvent, StopReason, ToolCallContent, ToolStatus,
+    Usage,
 };
 use mobius_context::{ContextSnapshot, Piece, PieceKind};
 
@@ -46,7 +47,10 @@ pub struct PendingPermission {
 
 impl PendingPermission {
     pub fn option_for(&self, kind: &str) -> Option<&str> {
-        self.options.iter().find(|option| option.kind == kind).map(|option| option.option_id.as_str())
+        self.options
+            .iter()
+            .find(|option| option.kind == kind)
+            .map(|option| option.option_id.as_str())
     }
 }
 
@@ -434,11 +438,17 @@ impl AgentPanel {
                 for item in content {
                     match item {
                         ToolCallContent::Diff { path, patch } => {
-                            self.diff_previews.remove(&(tool_call_id.clone(), path.clone()));
-                            self.snapshot_bases.remove(&(tool_call_id.clone(), path.clone()));
+                            self.diff_previews
+                                .remove(&(tool_call_id.clone(), path.clone()));
+                            self.snapshot_bases
+                                .remove(&(tool_call_id.clone(), path.clone()));
                             self.offer_diff(path, &patch);
                         }
-                        ToolCallContent::DiffSnapshot { path, old_text, new_text } => {
+                        ToolCallContent::DiffSnapshot {
+                            path,
+                            old_text,
+                            new_text,
+                        } => {
                             let key = (tool_call_id.clone(), path);
                             let changes = preview_hunks(&old_text, &new_text);
                             if changes.is_empty() {
@@ -650,10 +660,7 @@ impl AgentPanel {
 
     /// The context the user chose to send.
     pub fn selected_context(&self) -> Vec<&ContextItem> {
-        self.context
-            .iter()
-            .filter(|item| item.selected)
-            .collect()
+        self.context.iter().filter(|item| item.selected).collect()
     }
 
     /// Records a proposed change and waits for the user's decision.
@@ -669,7 +676,10 @@ impl AgentPanel {
         if hunks.is_empty() {
             return;
         }
-        self.record(TraceKind::Change, format!("{path} · {} 个变更块", hunks.len()));
+        self.record(
+            TraceKind::Change,
+            format!("{path} · {} 个变更块", hunks.len()),
+        );
         self.patches.insert(path.clone(), patch.to_owned());
         let proposal = DiffProposal {
             from_snapshot: false,
@@ -756,7 +766,10 @@ impl AgentPanel {
             return;
         };
         hunk.decision = decision;
-        self.record(TraceKind::Approval, format!("{} · 第 {} 块", path, index + 1));
+        self.record(
+            TraceKind::Approval,
+            format!("{} · 第 {} 块", path, index + 1),
+        );
     }
 
     /// Decides every block of the proposed change.
@@ -788,7 +801,10 @@ impl AgentPanel {
 
     /// Forgets the change about the given path.
     pub fn take_diff(&mut self, path: &str) -> Option<DiffProposal> {
-        let index = self.pending_diffs.iter().position(|proposal| proposal.path == path)?;
+        let index = self
+            .pending_diffs
+            .iter()
+            .position(|proposal| proposal.path == path)?;
         Some(self.pending_diffs.remove(index))
     }
 
@@ -939,8 +955,7 @@ fn preview_hunks(old: &str, new: &str) -> Vec<HunkEntry> {
     let old_end = old.len() - suffix;
     let new_end = new.len() - suffix;
     let matches = if old_end - prefix + new_end - prefix <= 2_000 {
-        mobius_diff::diff_lines(&old[prefix..old_end], &new[prefix..new_end])
-            .unwrap_or_default()
+        mobius_diff::diff_lines(&old[prefix..old_end], &new[prefix..new_end]).unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -952,12 +967,8 @@ fn preview_hunks(old: &str, new: &str) -> Vec<HunkEntry> {
         .chain(std::iter::once((old_end, new_end)))
     {
         if old_start != old_index || new_start != new_index {
-            let display_lines = |lines: &[&str]| {
-                lines
-                    .iter()
-                    .map(|line| (*line).to_owned())
-                    .collect()
-            };
+            let display_lines =
+                |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect();
             changes.push(HunkEntry {
                 line: old_start + 1,
                 added: display_lines(&new[new_start..new_index]),
@@ -1147,7 +1158,11 @@ mod tests {
         panel.offer_diff("f.txt".to_owned(), patch);
         panel.offer_diff("f.txt".to_owned(), patch);
 
-        assert_eq!(panel.pending_diffs.len(), 1, "the same change is one change");
+        assert_eq!(
+            panel.pending_diffs.len(),
+            1,
+            "the same change is one change"
+        );
 
         // A newer patch for the same file replaces the one that is waiting:
         // the hunks that are applied are the hunks of the last patch.
@@ -1186,7 +1201,10 @@ mod tests {
         assert_eq!(proposal.path, "src/app.rs");
         assert_eq!(proposal.hunks.len(), 2);
         assert_eq!(proposal.hunks[0].line, 10);
-        assert_eq!(proposal.hunks[0].added, vec!["new".to_owned(), "extra".to_owned()]);
+        assert_eq!(
+            proposal.hunks[0].added,
+            vec!["new".to_owned(), "extra".to_owned()]
+        );
         assert_eq!(proposal.hunks[0].removed, vec!["old".to_owned()]);
         assert_eq!(proposal.hunks[1].line, 40);
     }
@@ -1213,7 +1231,10 @@ mod tests {
     #[test]
     fn blocks_are_approved_one_at_a_time() {
         let mut panel = AgentPanel::new();
-        panel.offer_diff("f.txt".to_owned(), "@@ -1,1 +1,2 @@\n a\n+b\n@@ -5,1 +6,1 @@\n c\n+d\n");
+        panel.offer_diff(
+            "f.txt".to_owned(),
+            "@@ -1,1 +1,2 @@\n a\n+b\n@@ -5,1 +6,1 @@\n c\n+d\n",
+        );
         panel.decide_hunk("f.txt", 0, HunkDecision::Approved);
         panel.decide_hunk("f.txt", 1, HunkDecision::Rejected);
 
@@ -1227,7 +1248,10 @@ mod tests {
     #[test]
     fn a_whole_file_can_be_approved_at_once() {
         let mut panel = AgentPanel::new();
-        panel.offer_diff("f.txt".to_owned(), "@@ -1,1 +1,2 @@\n a\n+b\n@@ -5,1 +6,1 @@\n c\n+d\n");
+        panel.offer_diff(
+            "f.txt".to_owned(),
+            "@@ -1,1 +1,2 @@\n a\n+b\n@@ -5,1 +6,1 @@\n c\n+d\n",
+        );
         panel.decide_all_hunks("f.txt", HunkDecision::Approved);
 
         let proposal = panel.diff_for("f.txt").expect("the change is offered");
@@ -1376,7 +1400,12 @@ mod tests {
         panel.begin_turn();
         panel.record_check("检查通过".to_owned());
         panel.begin_turn();
-        assert!(panel.trace.iter().any(|entry| entry.kind == TraceKind::Check));
+        assert!(
+            panel
+                .trace
+                .iter()
+                .any(|entry| entry.kind == TraceKind::Check)
+        );
     }
 
     #[test]
@@ -1450,6 +1479,11 @@ mod tests {
         });
         assert!(!panel.running);
         assert_eq!(panel.elapsed, None);
-        assert!(panel.trace.iter().any(|entry| entry.kind == TraceKind::Finished));
+        assert!(
+            panel
+                .trace
+                .iter()
+                .any(|entry| entry.kind == TraceKind::Finished)
+        );
     }
 }
