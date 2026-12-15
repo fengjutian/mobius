@@ -23,16 +23,10 @@ pub(crate) enum UiEvent {
         position: [f32; 2],
         button: PointerButton,
     },
-    Wheel {
-        delta: [f32; 2],
-    },
     KeyDown {
         chord: KeyChord,
         repeat: bool,
     },
-    TextInput(String),
-    ImePreedit(String),
-    ImeCommit(String),
     FocusLost,
 }
 
@@ -60,6 +54,6 @@ mod tests {
             .pointer_position(),
             Some([3.0, 4.0])
         );
-        assert_eq!(UiEvent::TextInput("x".into()).pointer_position(), None);
+        assert_eq!(UiEvent::FocusLost.pointer_position(), None);
     }
 }

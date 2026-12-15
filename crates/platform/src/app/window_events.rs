@@ -170,6 +170,9 @@ impl NativeApplication {
             y: position.y as f32 / scale_factor as f32,
         };
         self.cursor = Some(point);
+        self.ui.route(&ui_event::UiEvent::PointerMoved {
+            position: [point.x, point.y],
+        });
         let size = self.window_size(scale_factor);
         #[cfg(windows)]
         if !window.is_maximized()
@@ -298,6 +301,26 @@ impl NativeApplication {
         state: ElementState,
         button: MouseButton,
     ) {
+        if state == ElementState::Released
+            && let Some(point) = self.cursor
+        {
+            let button = match button {
+                MouseButton::Left => ui_event::PointerButton::Primary,
+                MouseButton::Right => ui_event::PointerButton::Secondary,
+                MouseButton::Middle => ui_event::PointerButton::Middle,
+                MouseButton::Back => ui_event::PointerButton::Other(4),
+                MouseButton::Forward => ui_event::PointerButton::Other(5),
+                MouseButton::Other(value) => ui_event::PointerButton::Other(value),
+            };
+            let route = self.ui.route(&ui_event::UiEvent::PointerUp {
+                position: [point.x, point.y],
+                button,
+            });
+            if route.consumed {
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+                return;
+            }
+        }
         if state == ElementState::Pressed
             && let Some(point) = self.cursor
         {

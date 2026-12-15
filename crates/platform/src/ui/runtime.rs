@@ -2,8 +2,6 @@
 
 use mobius_ui::{
     command::Key,
-    focus::{FocusManager, FocusScope},
-    notification::NotificationState,
     overlay::{OverlayEvent, OverlayManager},
 };
 
@@ -12,39 +10,19 @@ use super::ui_event::UiEvent;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct UiOverlayId(pub(crate) u64);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct UiNotificationAction(pub(crate) u64);
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UiRoute {
     pub(crate) consumed: bool,
     pub(crate) overlay_events: Vec<OverlayEvent<UiOverlayId>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct WindowUiState {
-    pub(crate) focus: FocusManager,
     pub(crate) overlays: OverlayManager<UiOverlayId>,
-    pub(crate) notifications: NotificationState<UiNotificationAction>,
     pointer: Option<[f32; 2]>,
 }
 
-impl Default for WindowUiState {
-    fn default() -> Self {
-        Self {
-            focus: FocusManager::new(FocusScope::new([], false)),
-            overlays: OverlayManager::default(),
-            notifications: NotificationState::new(4, 100),
-            pointer: None,
-        }
-    }
-}
-
 impl WindowUiState {
-    pub(crate) fn pointer(&self) -> Option<[f32; 2]> {
-        self.pointer
-    }
-
     /// Routes only shared cross-component behavior. The selected component
     /// receives the event afterward when `consumed` is false or it was routed.
     pub(crate) fn route(&mut self, event: &UiEvent) -> UiRoute {
@@ -53,6 +31,7 @@ impl WindowUiState {
         }
         let overlay_events = match event {
             UiEvent::PointerDown { position, .. } => self.overlays.pointer_down(*position),
+            UiEvent::PointerUp { .. } => self.overlays.release_pointer().into_iter().collect(),
             UiEvent::KeyDown { chord, .. } if chord.key == Key::Escape => self.overlays.escape(),
             UiEvent::FocusLost => {
                 self.pointer = None;
@@ -63,7 +42,10 @@ impl WindowUiState {
         let consumed = overlay_events.iter().any(|event| {
             matches!(
                 event,
-                OverlayEvent::Routed(_) | OverlayEvent::Blocked(_) | OverlayEvent::Closed(_)
+                OverlayEvent::Routed(_)
+                    | OverlayEvent::Blocked(_)
+                    | OverlayEvent::Closed(_)
+                    | OverlayEvent::CaptureReleased(_)
             )
         });
         UiRoute {
@@ -131,6 +113,5 @@ mod tests {
             route.overlay_events,
             [OverlayEvent::CaptureReleased(UiOverlayId(1))]
         );
-        assert_eq!(ui.pointer(), None);
     }
 }
