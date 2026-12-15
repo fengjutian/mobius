@@ -48,6 +48,7 @@ layout before hit testing.
 | `menu_state` | Navigate and activate actions, checks, radio groups, and submenus |
 | `anchored_popup` | Place a floating panel below an anchor or flip it above |
 | `button` | Lay out icon/text buttons, expand hit targets, and resolve interaction state |
+| `clipboard` | Negotiate copy/cut formats, async paste previews, and sensitive expiry |
 | `text_input` | Lay out single-line input text, selection, caret, and trailing actions |
 | `text_field` | Edit UTF-8 text with selections, word movement, IME preedit, and undo/redo |
 | `quick_pick` | Compose an input, virtualized result rows, and an optional footer |
