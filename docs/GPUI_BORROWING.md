@@ -200,6 +200,11 @@ trait Element {
 协议不进入 `editor-core`，也不要求所有现有 UI 立即迁移。正文编辑器作为专用
 Element 使用现有 `TextLayout`，不把每行或每个字形变成通用组件。
 
+第一批试点采用“一帧保留”的内部协议：`LayoutContext`、`PaintContext` 与 `Element`
+只保存当前帧派生布局，持久业务状态仍由 `NativeApplication` 拥有。状态栏通过
+`StatusBarElement` 接入 layout、hit-test、paint 和 accessibility，绘制继续向现有
+`FrameScene` 追加纯数据，没有引入第二套渲染后端或 GPU 资源所有权。
+
 ## 阶段 5：测试上下文与性能门槛
 
 增加无窗口 `TestUiContext`，统一模拟 Action、焦点、指针和后台结果；保留当前

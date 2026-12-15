@@ -1127,14 +1127,14 @@ fn push_the_status_of_the_window(
     theme: &theme::Palette,
 ) {
     // The status bar is at the bottom of the window.
-    status_bar::draw(
+    use crate::ui_element::Element;
+    let mut status = status_bar::StatusBarElement::new(&chrome.status, theme);
+    status.layout(&mut crate::ui_element::LayoutContext { viewport }, layout.status_bar);
+    status.paint(&mut crate::ui_element::PaintContext {
         scene,
         viewport,
-        layout.status_bar,
-        &chrome.status,
-        ui_measurer,
-        theme,
-    );
+        measurer: ui_measurer,
+    });
 
     // The messages float in the corner of the window, above the status bar.
     // The list of the messages takes the corner when it is open: two things

@@ -2189,10 +2189,11 @@ pub(crate) mod status_bar {
     //! text of the document is the thing the person looks at, and a bar above it
     //! pushes the text down.
 
-    use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
+    use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
     use mobius_ui::TextMeasurer;
 
     use crate::theme::Palette;
+    use crate::ui_element::{Element, LayoutContext, PaintContext};
 
     /// The space on the left of the text.
     const PADDING: f32 = 12.0;
@@ -2257,6 +2258,70 @@ pub(crate) mod status_bar {
                 (false, 0) => "bell",
                 (false, _) => "bell-dot",
             }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Hit {
+        Bell,
+    }
+
+    /// One-frame adapter that gives the status bar the common UI lifecycle.
+    pub struct StatusBarElement<'a> {
+        bar: &'a StatusBar,
+        theme: &'a Palette,
+        bounds: Rect,
+    }
+
+    impl<'a> StatusBarElement<'a> {
+        pub fn new(bar: &'a StatusBar, theme: &'a Palette) -> Self {
+            Self {
+                bar,
+                theme,
+                bounds: Rect::default(),
+            }
+        }
+    }
+
+    impl Element for StatusBarElement<'_> {
+        type Hit = Hit;
+
+        fn layout(&mut self, cx: &mut LayoutContext, bounds: Rect) -> Rect {
+            self.bounds = bounds.intersection(cx.viewport).unwrap_or_default();
+            self.bounds
+        }
+
+        fn hit_test(&self, point: Point) -> Option<Self::Hit> {
+            self.bar
+                .the_bell(self.bounds)
+                .filter(|bell| bell.contains(point))
+                .map(|_| Hit::Bell)
+        }
+
+        fn paint(&self, cx: &mut PaintContext<'_>) {
+            draw(
+                cx.scene,
+                cx.viewport,
+                self.bounds,
+                self.bar,
+                cx.measurer,
+                self.theme,
+            );
+        }
+
+        fn accessibility(&self) -> crate::accessibility::Node {
+            let value = [&self.bar.left, &self.bar.middle, &self.bar.right]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join("; ");
+            crate::accessibility::Node::new(
+                crate::accessibility::Role::StatusBar,
+                "状态栏",
+                self.bounds,
+            )
+            .with_value(value)
         }
     }
 

@@ -1,6 +1,8 @@
 // Implementation files are grouped by responsibility on disk while the
 // module tree stays flat, preserving existing `crate::...` paths and APIs.
 mod accessibility;
+#[path = "ui/element.rs"]
+mod ui_element;
 #[path = "ui/workbench_chrome.rs"]
 mod workbench_chrome;
 use workbench_chrome::activity_bar;
