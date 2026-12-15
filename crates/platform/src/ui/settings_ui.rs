@@ -1832,10 +1832,10 @@ pub(crate) mod settings {
         }
         // The list of choices that is open lies over everything else.
         if let Some(open) = page.open()
-            && let Some(rect) = choice_rect(page, layout, open)
-            && rect.contains(point)
+            && let Some(select) = choice_select_layout(page, layout, open)
+            && let Some(row) = select.row_at([point.x, point.y], 0.0)
         {
-            return Hit::Choice(open.choice);
+            return Hit::Choice(row);
         }
         if layout.tree.contains(point) {
             let index = ((point.y - layout.tree.origin.y) / 24.0) as usize;
@@ -1860,17 +1860,20 @@ pub(crate) mod settings {
     }
 
     /// The height of one choice of the list that is open.
-    const CHOICE_HEIGHT: f32 = 22.0;
+    const CHOICE_HEIGHT: f32 = 30.0;
 
-    /// Where the list of choices is drawn.
-    fn choice_rect(page: &Page, layout: &Layout, open: Open) -> Option<Rect> {
+    fn choice_select_layout(
+        page: &Page,
+        layout: &Layout,
+        open: Open,
+    ) -> Option<mobius_ui::select::SelectLayout> {
         let row = page.row_of(open.setting)?;
         let control = control_rect(layout.list, row);
         let setting = page.settings().get(open.setting)?;
         let Control::Choice { options, .. } = &setting.control else {
             return None;
         };
-        let select = mobius_ui::select::SelectLayout::new(
+        Some(mobius_ui::select::SelectLayout::new(
             [
                 control.origin.x,
                 control.origin.y,
@@ -1886,7 +1889,12 @@ pub(crate) mod settings {
             options.len() as f32 * CHOICE_HEIGHT,
             CHOICE_HEIGHT,
             options.len(),
-        );
+        ))
+    }
+
+    /// Where the list of choices is drawn.
+    fn choice_rect(page: &Page, layout: &Layout, open: Open) -> Option<Rect> {
+        let select = choice_select_layout(page, layout, open)?;
         let [x, y, width, height] = select.popup_bounds();
         Some(Rect::new(x, y, width, height))
     }
@@ -1957,7 +1965,7 @@ pub(crate) mod settings {
         layout: &Layout,
         page: &Page,
         colors: &Colors,
-        measurer: &mut dyn TextMeasurer,
+        _measurer: &mut dyn TextMeasurer,
     ) {
         let Some(open) = page.open() else {
             return;
@@ -1968,27 +1976,87 @@ pub(crate) mod settings {
         let Some(setting) = page.settings().get(open.setting) else {
             return;
         };
-        let Control::Choice { options, .. } = &setting.control else {
+        let Control::Choice { options, value } = &setting.control else {
             return;
         };
+        // A small layered shadow separates the popup from the settings rows
+        // beneath it without introducing a renderer-specific effect.
+        scene.push_quad(
+            Rect::new(
+                rect.origin.x - 3.0,
+                rect.origin.y + 3.0,
+                rect.size.width + 6.0,
+                rect.size.height + 4.0,
+            ),
+            Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.18,
+            },
+            viewport,
+        );
+        scene.push_quad(
+            Rect::new(
+                rect.origin.x - 1.0,
+                rect.origin.y + 1.0,
+                rect.size.width + 2.0,
+                rect.size.height + 1.0,
+            ),
+            Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.32,
+            },
+            viewport,
+        );
         scene.push_quad(rect, colors.widget, viewport);
-        stroke(scene, viewport, rect, colors.border);
+        stroke(scene, viewport, rect, colors.accent);
         for (index, option) in options.iter().enumerate() {
             let y = rect.origin.y + index as f32 * CHOICE_HEIGHT;
             if index == open.choice {
                 scene.push_quad(
-                    Rect::new(rect.origin.x, y, rect.size.width, CHOICE_HEIGHT),
+                    Rect::new(
+                        rect.origin.x + 2.0,
+                        y + 2.0,
+                        rect.size.width - 4.0,
+                        CHOICE_HEIGHT - 4.0,
+                    ),
                     colors.picked,
                     viewport,
                 );
             }
-            let width = measurer.measure(&option.title, 13.0).width;
+            let selected = option.value == *value;
+            if selected {
+                icons::draw(
+                    scene,
+                    viewport,
+                    Rect::new(rect.origin.x + 8.0, y + 8.0, 14.0, 14.0),
+                    Icon::Check,
+                    if index == open.choice {
+                        colors.picked_foreground
+                    } else {
+                        colors.accent
+                    },
+                );
+            }
+            let text_left = rect.origin.x + 30.0;
             scene.push_text(
                 option.title.clone(),
-                Rect::new(rect.origin.x + 10.0, y + 2.0, width + 2.0, CHOICE_HEIGHT),
+                Rect::new(
+                    text_left,
+                    y + 6.0,
+                    (rect.max_x() - text_left - 10.0).max(20.0),
+                    CHOICE_HEIGHT - 8.0,
+                ),
                 TextStyle {
                     clip: rect,
-                    color: colors.foreground,
+                    color: if index == open.choice {
+                        colors.picked_foreground
+                    } else {
+                        colors.foreground
+                    },
                     font_size: 13.0,
                     line_height: 18.0,
                     family: TextFamily::SansSerif,
@@ -2957,6 +3025,21 @@ pub(crate) mod settings {
             let (id, value) = page.pick_choice().expect("the choice is taken");
             assert_eq!(id, COLOR_THEME);
             assert_eq!(value, Value::Text("CodeWeaver Dark".to_owned()));
+        }
+
+        #[test]
+        fn clicking_a_dropdown_row_picks_the_row_under_the_pointer() {
+            let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+            select(&mut page, COLOR_THEME);
+            assert!(page.open_choices());
+            let body = Rect::new(0.0, 0.0, 1000.0, 700.0);
+            let layout = layout(body);
+            let popup = choice_rect(&page, &layout, page.open().unwrap()).unwrap();
+            let second_row = Point {
+                x: popup.origin.x + 20.0,
+                y: popup.origin.y + CHOICE_HEIGHT * 1.5,
+            };
+            assert_eq!(hit(&page, &layout, second_row), Hit::Choice(1));
         }
 
         #[test]
