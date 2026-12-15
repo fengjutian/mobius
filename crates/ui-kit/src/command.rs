@@ -112,6 +112,10 @@ impl<CommandId: Clone + Eq, ContextKey: Clone + Eq> Default
 }
 
 impl<CommandId: Clone + Eq, ContextKey: Clone + Eq> CommandRegistry<CommandId, ContextKey> {
+    pub fn commands(&self) -> &[Command<CommandId, ContextKey>] {
+        &self.commands
+    }
+
     pub fn set_sequence_timeout(&mut self, timeout_ms: u64) {
         self.sequence_timeout_ms = timeout_ms;
     }

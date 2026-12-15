@@ -50,6 +50,7 @@ layout before hit testing.
 | `button` | Lay out icon/text buttons, expand hit targets, and resolve interaction state |
 | `clipboard` | Negotiate copy/cut formats, async paste previews, and sensitive expiry |
 | `command` | Share context-aware command state, key sequences, priorities, and conflicts |
+| `command_palette` | Search commands, collect arguments, rank recents, and track async execution |
 | `context_menu` | Build nested command menus with live state, shortcuts, and recent actions |
 | `text_input` | Lay out single-line input text, selection, caret, and trailing actions |
 | `text_field` | Edit UTF-8 text with selections, word movement, IME preedit, and undo/redo |

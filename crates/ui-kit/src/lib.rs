@@ -9,6 +9,7 @@ pub mod breadcrumb;
 pub mod button;
 pub mod clipboard;
 pub mod command;
+pub mod command_palette;
 pub mod context_menu;
 pub mod dialog;
 pub mod dock;
