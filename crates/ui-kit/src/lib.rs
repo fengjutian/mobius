@@ -20,6 +20,7 @@ pub mod picker;
 pub mod popup_menu;
 pub mod progress;
 pub mod quick_pick;
+pub mod quick_pick_state;
 pub mod scroll_view;
 pub mod select;
 pub mod single_line;
