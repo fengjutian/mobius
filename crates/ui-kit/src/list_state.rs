@@ -72,10 +72,17 @@ impl<Id: Clone + Eq> ListState<Id> {
 
     /// Replaces data while preserving selection and cursor by stable identity.
     pub fn set_items(&mut self, items: impl IntoIterator<Item = ListItem<Id>>) {
-        let cursor_id = self.cursor.and_then(|index| self.items.get(index)).map(|item| item.id.clone());
-        let anchor_id = self.anchor.and_then(|index| self.items.get(index)).map(|item| item.id.clone());
+        let cursor_id = self
+            .cursor
+            .and_then(|index| self.items.get(index))
+            .map(|item| item.id.clone());
+        let anchor_id = self
+            .anchor
+            .and_then(|index| self.items.get(index))
+            .map(|item| item.id.clone());
         self.items = items.into_iter().collect();
-        self.selected.retain(|id| self.items.iter().any(|item| item.enabled && item.id == *id));
+        self.selected
+            .retain(|id| self.items.iter().any(|item| item.enabled && item.id == *id));
         self.cursor = cursor_id.and_then(|id| self.enabled_index_of(&id));
         self.anchor = anchor_id.and_then(|id| self.enabled_index_of(&id));
         if self.mode == SelectionMode::Single && self.selected.len() > 1 {
@@ -94,7 +101,12 @@ impl<Id: Clone + Eq> ListState<Id> {
         if self.mode != SelectionMode::Multiple {
             return false;
         }
-        let next: Vec<_> = self.items.iter().filter(|item| item.enabled).map(|item| item.id.clone()).collect();
+        let next: Vec<_> = self
+            .items
+            .iter()
+            .filter(|item| item.enabled)
+            .map(|item| item.id.clone())
+            .collect();
         let changed = self.selected != next;
         self.selected = next;
         changed
@@ -129,7 +141,9 @@ impl<Id: Clone + Eq> ListState<Id> {
 
     /// Moves over enabled rows. `page_size` is used by PageUp/PageDown.
     pub fn move_cursor(&mut self, direction: Direction, extend: bool, page_size: usize) -> bool {
-        let Some(next) = self.navigation_target(direction, page_size) else { return false; };
+        let Some(next) = self.navigation_target(direction, page_size) else {
+            return false;
+        };
         let old_cursor = self.cursor;
         let before = self.selected.clone();
         if self.mode == SelectionMode::Multiple && extend {
@@ -151,7 +165,9 @@ impl<Id: Clone + Eq> ListState<Id> {
             return None;
         }
         let needle = prefix.to_lowercase();
-        let start = self.cursor.map_or(0, |cursor| (cursor + 1) % self.items.len());
+        let start = self
+            .cursor
+            .map_or(0, |cursor| (cursor + 1) % self.items.len());
         let index = (0..self.items.len())
             .map(|offset| (start + offset) % self.items.len())
             .find(|index| {
@@ -166,20 +182,31 @@ impl<Id: Clone + Eq> ListState<Id> {
     }
 
     fn navigation_target(&self, direction: Direction, page_size: usize) -> Option<usize> {
-        let enabled: Vec<_> = self.items.iter().enumerate().filter_map(|(index, item)| item.enabled.then_some(index)).collect();
+        let enabled: Vec<_> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| item.enabled.then_some(index))
+            .collect();
         if enabled.is_empty() {
             return None;
         }
-        let position = self.cursor.and_then(|cursor| enabled.iter().position(|index| *index == cursor));
+        let position = self
+            .cursor
+            .and_then(|cursor| enabled.iter().position(|index| *index == cursor));
         let target = match direction {
             Direction::Start => 0,
             Direction::End => enabled.len() - 1,
-            Direction::Previous | Direction::Up | Direction::Left => position.unwrap_or(1).saturating_sub(1),
+            Direction::Previous | Direction::Up | Direction::Left => {
+                position.unwrap_or(1).saturating_sub(1)
+            }
             Direction::Next | Direction::Down | Direction::Right => {
                 position.map_or(0, |value| (value + 1).min(enabled.len() - 1))
             }
             Direction::PageUp => position.unwrap_or(0).saturating_sub(page_size.max(1)),
-            Direction::PageDown => position.map_or(0, |value| (value + page_size.max(1)).min(enabled.len() - 1)),
+            Direction::PageDown => {
+                position.map_or(0, |value| (value + page_size.max(1)).min(enabled.len() - 1))
+            }
         };
         Some(enabled[target])
     }
@@ -189,7 +216,13 @@ impl<Id: Clone + Eq> ListState<Id> {
             self.selected.clear();
         }
         let range = anchor.min(head)..=anchor.max(head);
-        for item in self.items.get(range).into_iter().flatten().filter(|item| item.enabled) {
+        for item in self
+            .items
+            .get(range)
+            .into_iter()
+            .flatten()
+            .filter(|item| item.enabled)
+        {
             if !self.selected.contains(&item.id) {
                 self.selected.push(item.id.clone());
             }
@@ -198,7 +231,9 @@ impl<Id: Clone + Eq> ListState<Id> {
     }
 
     fn enabled_index_of(&self, id: &Id) -> Option<usize> {
-        self.items.iter().position(|item| item.enabled && item.id == *id)
+        self.items
+            .iter()
+            .position(|item| item.enabled && item.id == *id)
     }
 }
 
