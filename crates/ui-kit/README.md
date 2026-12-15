@@ -45,6 +45,7 @@ layout before hit testing.
 | `anchored_popup` | Place a floating panel below an anchor or flip it above |
 | `button` | Lay out icon/text buttons, expand hit targets, and resolve interaction state |
 | `text_input` | Lay out single-line input text, selection, caret, and trailing actions |
+| `text_field` | Edit UTF-8 text with selections, word movement, IME preedit, and undo/redo |
 | `quick_pick` | Compose an input, virtualized result rows, and an optional footer |
 | `form_controls` | Lay out labeled check/radio indicators and switches |
 | `dialog` | Center constrained modal sections and end-aligned actions |
