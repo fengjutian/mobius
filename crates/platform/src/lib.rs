@@ -5,6 +5,8 @@ mod accessibility;
 mod ui_element;
 #[path = "ui/event.rs"]
 mod ui_event;
+#[path = "ui/painter.rs"]
+mod ui_painter;
 #[path = "ui/runtime.rs"]
 mod ui_runtime;
 #[path = "ui/workbench_chrome.rs"]

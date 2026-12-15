@@ -1590,13 +1590,11 @@ pub(crate) fn push_hover(
     // The tip floats over the text of the document: it is drawn in the round
     // that comes after the text, or the text of the document would be
     // painted over it.
-    scene.push_overlay_quad(panel, theme.window.widget_background, viewport);
-    scene.push_overlay_quad(
-        Rect::new(x, y, width, 1.0),
-        theme.window.focus_border,
-        viewport,
-    );
-    scene.push_overlay_text(
+    let mut painter =
+        crate::ui_painter::UiPainter::new(scene, viewport, crate::ui_painter::PaintLayer::Overlay);
+    painter.fill_rounded(panel, theme.window.widget_background, 4.0);
+    painter.fill(Rect::new(x, y, width, 1.0), theme.window.focus_border);
+    painter.text_style(
         text.to_owned(),
         Rect::new(x + 10.0, y + 8.0, width - 20.0, height - 16.0),
         TextStyle {

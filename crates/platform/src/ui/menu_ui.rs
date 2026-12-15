@@ -692,26 +692,14 @@ pub(crate) mod menu_bar {
 
     /// Draws a frame of one pixel around a place.
     fn frame(scene: &mut FrameScene, viewport: Rect, rect: Rect, color: Color) {
-        for edge in frame_rects(rect) {
-            scene.push_quad(edge, color, viewport);
-        }
+        crate::ui_painter::UiPainter::new(scene, viewport, crate::ui_painter::PaintLayer::Content)
+            .stroke(rect, color, 1.0);
     }
 
     /// Draws a frame of one pixel around a place, in the round of the floats.
     fn overlay_frame(scene: &mut FrameScene, viewport: Rect, rect: Rect, color: Color) {
-        for edge in frame_rects(rect) {
-            scene.push_overlay_quad(edge, color, viewport);
-        }
-    }
-
-    /// The four thin places that make a frame around a place.
-    fn frame_rects(rect: Rect) -> [Rect; 4] {
-        [
-            Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
-            Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0),
-            Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height),
-            Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height),
-        ]
+        crate::ui_painter::UiPainter::new(scene, viewport, crate::ui_painter::PaintLayer::Overlay)
+            .stroke(rect, color, 1.0);
     }
 
     /// Draws the menu that is open under its title.
