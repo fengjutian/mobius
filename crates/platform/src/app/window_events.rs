@@ -802,8 +802,9 @@ fn window_resize_direction(point: Point, size: Size) -> Option<ResizeDirection> 
         // The key may be the key of a command of the editor. The
         // route does not know the commands one by one: it asks the
         // registry.
-        if self.run_the_command_of_the_key(&event.logical_key.as_ref()) {
-            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+        let outcome = self.dispatch_the_command_of_the_key(&event.logical_key.as_ref());
+        if outcome.handled {
+            self.invalidate_window(window, outcome.invalidation);
             return true;
         }
         // Ctrl+Shift+B builds the project; Esc closes the output of

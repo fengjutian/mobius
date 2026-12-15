@@ -62,6 +62,7 @@ layout before hit testing.
 | `toast_stack` | Stack variable-size notifications from a viewport corner |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
+| `list_state` | Navigate and select stable list items with multi-select and type-ahead |
 | `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |
 | `scroll_view` | Clamp two-axis pixel scrolling, reveal content, and lay out overlay scrollbars |
 | `tree` | Track expanded and visible rows from preorder depths |

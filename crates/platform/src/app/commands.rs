@@ -210,21 +210,29 @@ impl NativeApplication {
         fallback
     }
 
-    /// Runs the command whose key was pressed.
-    pub(crate) fn run_the_command_of_the_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+    /// Dispatches the command whose key was pressed.
+    pub(crate) fn dispatch_the_command_of_the_key<T: AsRef<str>>(
+        &mut self,
+        key: &Key<T>,
+    ) -> app_action::DispatchOutcome {
         // A panel that is open takes every key: the key does not belong to
         // the editor then.
         if self.a_modal_is_open() {
-            return false;
+            return app_action::DispatchOutcome::ignored();
         }
         let Some(id) = self.command_of_the_key(key) else {
-            return false;
+            return app_action::DispatchOutcome::ignored();
         };
         self.dispatch_action(
             app_action::Action::command(id),
             app_action::DispatchContext::new(app_action::DispatchSource::Keybinding),
         )
-        .handled
+    }
+
+    /// Test compatibility for assertions that only care whether a key ran.
+    #[cfg(test)]
+    pub(crate) fn run_the_command_of_the_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
+        self.dispatch_the_command_of_the_key(key).handled
     }
 
     /// Dispatches a logical UI action through the shared command path.
