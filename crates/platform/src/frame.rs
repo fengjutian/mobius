@@ -1846,42 +1846,8 @@ pub(crate) fn push_prompt(
     measurer: &mut dyn mobius_ui::TextMeasurer,
     theme: &theme::Palette,
 ) {
-    let mut lines = text.lines();
-    let title = lines.next().unwrap_or("需要确认");
-    let actions: Vec<&str> = lines
-        .flat_map(|line| line.split(" · "))
-        .filter(|label| !label.trim().is_empty())
-        .collect();
-    let action_widths: Vec<f32> = actions
-        .iter()
-        .map(|label| {
-            let measured = measurer.measure(label, 12.0);
-            mobius_ui::button::ButtonLayout::ideal_size(
-                [measured.width, 18.0],
-                None,
-                [12.0, 7.0],
-                0.0,
-            )[0]
-        })
-        .collect();
-    let style = mobius_ui::dialog::DialogStyle {
-        preferred_width: 600.0,
-        max_width: 720.0,
-        title_height: 30.0,
-        footer_height: 32.0,
-        ..Default::default()
-    };
-    let layout = mobius_ui::dialog::DialogLayout::new(
-        [
-            viewport.origin.x,
-            viewport.origin.y,
-            viewport.size.width,
-            viewport.size.height,
-        ],
-        28.0,
-        &action_widths,
-        style,
-    );
+    let (title, actions) = prompt_parts(text);
+    let layout = prompt_dialog_layout(viewport, &actions, measurer);
     let panel = crate::button_ui::rect(layout.panel_bounds());
     let title_bounds = crate::button_ui::rect(layout.title_bounds());
     let body = crate::button_ui::rect(layout.body_bounds());
@@ -1986,6 +1952,99 @@ pub(crate) fn push_prompt(
                 family: TextFamily::SansSerif,
             },
         );
+    }
+}
+
+pub(crate) fn prompt_action_at(
+    viewport: Rect,
+    text: &str,
+    point: Point,
+    measurer: &mut dyn mobius_ui::TextMeasurer,
+) -> Option<char> {
+    let (_, actions) = prompt_parts(text);
+    let layout = prompt_dialog_layout(viewport, &actions, measurer);
+    let index = layout.action_at([point.x, point.y])?;
+    actions
+        .get(index)?
+        .chars()
+        .find(|character| character.is_ascii_alphabetic())
+        .map(|character| character.to_ascii_lowercase())
+}
+
+fn prompt_parts(text: &str) -> (&str, Vec<&str>) {
+    let mut lines = text.lines();
+    let title = lines.next().unwrap_or("需要确认");
+    let actions = lines
+        .flat_map(|line| line.split(" · "))
+        .filter(|label| !label.trim().is_empty())
+        .collect();
+    (title, actions)
+}
+
+fn prompt_dialog_layout(
+    viewport: Rect,
+    actions: &[&str],
+    measurer: &mut dyn mobius_ui::TextMeasurer,
+) -> mobius_ui::dialog::DialogLayout {
+    let action_widths: Vec<f32> = actions
+        .iter()
+        .map(|label| {
+            let measured = measurer.measure(label, 12.0);
+            mobius_ui::button::ButtonLayout::ideal_size(
+                [measured.width, 18.0],
+                None,
+                [12.0, 7.0],
+                0.0,
+            )[0]
+        })
+        .collect();
+    let style = mobius_ui::dialog::DialogStyle {
+        preferred_width: 600.0,
+        max_width: 720.0,
+        title_height: 30.0,
+        footer_height: 32.0,
+        ..Default::default()
+    };
+    mobius_ui::dialog::DialogLayout::new(
+        [
+            viewport.origin.x,
+            viewport.origin.y,
+            viewport.size.width,
+            viewport.size.height,
+        ],
+        28.0,
+        &action_widths,
+        style,
+    )
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+
+    #[test]
+    fn every_visible_close_action_can_be_clicked() {
+        let viewport = Rect::new(0.0, 0.0, 1200.0, 800.0);
+        let text = "这个标签有未保存的修改。\nS 保存并关闭 · D 不保存直接关闭 · Esc 取消";
+        let mut measurer = mobius_ui::MonospaceMeasurer::new(7.0);
+        let (_, actions) = prompt_parts(text);
+        let layout = prompt_dialog_layout(viewport, &actions, &mut measurer);
+        let letters: Vec<_> = (0..actions.len())
+            .map(|index| {
+                let [x, y, width, height] = layout.action_bounds(index).unwrap();
+                prompt_action_at(
+                    viewport,
+                    text,
+                    Point {
+                        x: x + width / 2.0,
+                        y: y + height / 2.0,
+                    },
+                    &mut measurer,
+                )
+                .unwrap()
+            })
+            .collect();
+        assert_eq!(letters, ['s', 'd', 'e']);
     }
 }
 

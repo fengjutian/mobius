@@ -455,6 +455,21 @@ impl NativeApplication {
         let Some(cursor) = self.cursor else {
             return;
         };
+        if let Some(prompt) = self.panels_state.prompt {
+            let size = self.window_size(scale_factor);
+            let viewport = Rect::new(0.0, 0.0, size.width, size.height);
+            let text = prompt.text();
+            let action = self.renderer.as_mut().and_then(|renderer| {
+                let mut measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
+                crate::frame::prompt_action_at(viewport, &text, cursor, &mut measurer)
+            });
+            if let Some(action) = action {
+                self.handle_prompt_key(&Key::Character(action.to_string()));
+            }
+            // The dialog is modal: clicks on its backdrop do not reach the
+            // document or panels behind it.
+            return;
+        }
         // A click takes the keyboard away from the tree first: the row that is
         // clicked gives it back to the tree at the end.
         self.explorer_state.explorer_focus = false;
