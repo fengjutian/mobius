@@ -804,7 +804,7 @@ impl NativeApplication {
         if layout.activity_bar.contains(cursor) && cursor.y < layout.status_bar.origin.y {
             self.take_the_keyboard_from_the_terminal();
             self.agent_state.agent_input_focused = false;
-            if activity_bar::settings_rect(layout.activity_bar).contains(cursor) {
+            if activity_bar::hit_settings(layout.activity_bar, cursor) {
                 self.open_settings();
                 return true;
             }
@@ -838,9 +838,11 @@ impl NativeApplication {
                 && let Some((card, allow, deny)) = agent_permission_bounds(layout.agent_panel)
                 && card.contains(cursor)
             {
-                if deny.contains(cursor) {
+                if crate::button_ui::hit(deny, cursor) {
                     self.answer_agent_permission(false);
-                } else if allow.contains(cursor) && permission.option_for("allow_once").is_some() {
+                } else if crate::button_ui::hit(allow, cursor)
+                    && permission.option_for("allow_once").is_some()
+                {
                     self.answer_agent_permission(true);
                 }
                 return;

@@ -413,7 +413,7 @@ pub fn hit_toast(boxes: &[ToastBox], point: Point) -> Option<ToastHit> {
                 return Some(ToastHit::Button(box_.index, number));
             }
         }
-        if box_.close.contains(point) {
+        if crate::button_ui::hit(box_.close, point) {
             return Some(ToastHit::Close(box_.index));
         }
     }

@@ -1,6 +1,8 @@
 // Implementation files are grouped by responsibility on disk while the
 // module tree stays flat, preserving existing `crate::...` paths and APIs.
 mod accessibility;
+#[path = "ui/button_ui.rs"]
+mod button_ui;
 #[path = "ui/element.rs"]
 mod ui_element;
 #[path = "ui/event.rs"]

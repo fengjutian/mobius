@@ -393,6 +393,10 @@ pub(crate) mod activity_bar {
         )
     }
 
+    pub fn hit_settings(bar: Rect, point: Point) -> bool {
+        crate::button_ui::hit(settings_rect(bar), point)
+    }
+
     pub fn draw_settings(scene: &mut FrameScene, viewport: Rect, bar: Rect, theme: &Palette) {
         let item = settings_rect(bar);
         let icon = activity_icon_rect(item);
@@ -841,7 +845,7 @@ pub(crate) mod sidebar {
     use std::path::{Path, PathBuf};
 
     use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-    use mobius_ui::TextMeasurer;
+    use mobius_ui::{TextMeasurer, button::ButtonAlignment};
     use mobius_workspace::{NodeKind, TreeNode};
 
     use crate::theme::Palette;
@@ -1033,7 +1037,13 @@ pub(crate) mod sidebar {
             let width = if title_icon(&action.command).is_some() {
                 ICON_BUTTON_WIDTH
             } else {
-                measurer.measure(&action.title, 12.0).width + 14.0
+                let label = measurer.measure(&action.title, 12.0);
+                mobius_ui::button::ButtonLayout::ideal_size(
+                    [label.width, 16.0],
+                    None,
+                    [7.0, 3.0],
+                    0.0,
+                )[0]
             };
             if right - width < left {
                 break;
@@ -1075,7 +1085,9 @@ pub(crate) mod sidebar {
 
     /// The button under the point, if one is.
     pub fn hit_button(buttons: &[TitleButton], point: Point) -> Option<&TitleButton> {
-        buttons.iter().find(|button| button.rect.contains(point))
+        buttons
+            .iter()
+            .find(|button| crate::button_ui::hit(button.rect, point))
     }
 
     /// The rows of the file tree, in the order they are drawn.
@@ -1455,19 +1467,18 @@ pub(crate) mod sidebar {
         theme: &Palette,
     ) {
         scene.push_rounded_quad(row.rect, theme.window.button_background, panel, 5.0);
-        let width = measurer
-            .measure(&row.title, 12.0)
-            .width
-            .ceil()
-            .min(row.rect.size.width);
+        let measured = measurer.measure(&row.title, 12.0);
+        let button = crate::button_ui::layout(
+            row.rect,
+            [measured.width.ceil().min(row.rect.size.width), 16.0],
+            None,
+            [0.0, 0.0],
+            0.0,
+            ButtonAlignment::Center,
+        );
         scene.push_text(
             &row.title,
-            Rect::new(
-                row.rect.origin.x + (row.rect.size.width - width) / 2.0,
-                row.rect.origin.y + (row.rect.size.height - 16.0) / 2.0,
-                width,
-                16.0,
-            ),
+            crate::button_ui::rect(button.label_bounds()),
             TextStyle {
                 clip: row.rect,
                 color: theme.window.button_foreground,

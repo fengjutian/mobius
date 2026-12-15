@@ -1973,7 +1973,7 @@ pub(crate) fn find_rule_buttons(body: Rect, replacing: bool) -> [(Rect, FindRule
 pub(crate) fn find_rule_at(body: Rect, replacing: bool, point: Point) -> Option<FindRule> {
     find_rule_buttons(body, replacing)
         .into_iter()
-        .find(|(rect, _)| rect.contains(point))
+        .find(|(rect, _)| crate::button_ui::hit(*rect, point))
         .map(|(_, rule)| rule)
 }
 
@@ -2096,6 +2096,14 @@ pub(crate) fn push_find_rule_button(
     on: bool,
     theme: &theme::Palette,
 ) {
+    let button = crate::button_ui::layout(
+        place,
+        [0.0; 2],
+        Some([16.0, 16.0]),
+        [0.0; 2],
+        0.0,
+        mobius_ui::button::ButtonAlignment::Center,
+    );
     scene.push_overlay_quad(place, theme.window.list_background, viewport);
     let border = if on {
         theme.window.focus_border
@@ -2135,7 +2143,7 @@ pub(crate) fn push_find_rule_button(
     crate::icons::draw_overlay(
         scene,
         viewport,
-        crate::icons::centered_rect(place, 16.0),
+        crate::button_ui::rect(button.icon_bounds().expect("the find rule has an icon")),
         icon,
         if on {
             theme.window.list_foreground
@@ -3548,20 +3556,19 @@ pub(crate) fn push_agent_panel(
                 continue;
             }
             let text = translator.t(key);
-            let width = measurer
-                .measure(text, 11.0)
-                .width
-                .ceil()
-                .min(bounds.size.width);
+            let measured = measurer.measure(text, 11.0);
+            let button = crate::button_ui::layout(
+                bounds,
+                [measured.width.ceil().min(bounds.size.width), 16.0],
+                None,
+                [0.0; 2],
+                0.0,
+                mobius_ui::button::ButtonAlignment::Center,
+            );
             scene.push_rounded_quad(bounds, theme.window.button_background, card, 4.0);
             scene.push_text(
                 text,
-                Rect::new(
-                    bounds.origin.x + (bounds.size.width - width) / 2.0,
-                    bounds.origin.y + 3.0,
-                    width,
-                    16.0,
-                ),
+                crate::button_ui::rect(button.label_bounds()),
                 TextStyle {
                     clip: bounds,
                     color: theme.window.button_foreground,

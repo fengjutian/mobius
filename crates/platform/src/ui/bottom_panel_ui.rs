@@ -1,5 +1,6 @@
 pub(crate) mod bottom_panel {
     use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
+    use mobius_ui::button::ButtonAlignment;
 
     use crate::theme::Palette;
 
@@ -107,7 +108,9 @@ pub(crate) mod bottom_panel {
     }
 
     pub fn hit(panel: Rect, point: Point) -> Option<Action> {
-        buttons(panel).find_map(|(action, rect)| rect.contains(point).then_some(action))
+        buttons(panel).find_map(|(action, rect)| {
+            crate::button_ui::hit(rect, point).then_some(action)
+        })
     }
 
     pub fn content(panel: Rect) -> Rect {
@@ -163,14 +166,17 @@ pub(crate) mod bottom_panel {
                     continue;
                 }
             };
+            let button = crate::button_ui::layout(
+                rect,
+                [(rect.size.width - 10.0).max(1.0), 18.0],
+                None,
+                [7.0, 6.0],
+                0.0,
+                ButtonAlignment::Start,
+            );
             scene.push_text(
                 label,
-                Rect::new(
-                    rect.origin.x + 7.0,
-                    rect.origin.y + 6.0,
-                    (rect.size.width - 10.0).max(1.0),
-                    18.0,
-                ),
+                crate::button_ui::rect(button.label_bounds()),
                 TextStyle {
                     clip: rect,
                     color: if selected {

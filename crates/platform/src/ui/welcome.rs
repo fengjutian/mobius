@@ -2,7 +2,7 @@
 
 use crate::icons::{self, Icon};
 use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
-use mobius_ui::TextMeasurer;
+use mobius_ui::{TextMeasurer, button::ButtonAlignment};
 use std::path::{Path, PathBuf};
 
 const MAX_RECENT: usize = 5;
@@ -54,10 +54,10 @@ fn layout(body: Rect) -> Layout {
 
 pub fn hit(body: Rect, point: Point, recent_count: usize) -> Action {
     let layout = layout(body);
-    if layout.new_file.contains(point) {
+    if crate::button_ui::hit(layout.new_file, point) {
         return Action::NewFile;
     }
-    if layout.open_folder.contains(point) {
+    if crate::button_ui::hit(layout.open_folder, point) {
         return Action::OpenFolder;
     }
     for index in 0..recent_count.min(MAX_RECENT) {
@@ -274,22 +274,26 @@ fn draw_action(
     measurer: &mut dyn TextMeasurer,
     theme: &crate::theme::Palette,
 ) {
+    let measured = measurer.measure(label, 13.0);
+    let button = crate::button_ui::layout(
+        row,
+        [measured.width, 26.0],
+        Some([18.0, 18.0]),
+        [2.0, 2.0],
+        10.0,
+        ButtonAlignment::Start,
+    );
     icons::draw(
         scene,
         viewport,
-        Rect::new(row.origin.x + 2.0, row.origin.y + 6.0, 18.0, 18.0),
+        crate::button_ui::rect(button.icon_bounds().expect("the action has an icon")),
         icon,
         theme.window.focus_border,
     );
     link(
         scene,
         viewport,
-        Rect::new(
-            row.origin.x + 30.0,
-            row.origin.y + 2.0,
-            row.size.width - 32.0,
-            26.0,
-        ),
+        crate::button_ui::rect(button.label_bounds()),
         label,
         measurer,
         theme,
