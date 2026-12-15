@@ -2903,6 +2903,7 @@ fn tool_sections_put_their_primary_actions_in_the_title_bar() {
     app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
     app.git_state.source_control = Some(GitStatus {
         entries: Vec::new(),
+        read_at: None,
     });
     assert!(
         app.the_actions_of_the_title_bar()

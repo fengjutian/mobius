@@ -3,7 +3,7 @@
 // Part of `NativeApplication`; the parts live in `crates/platform/src/app/`.
 
 use super::*;
-use mobius_workspace::git::{ChangeGroup, GitEntry, the_changes_of_the_group};
+use mobius_workspace::git::{ChangeGroup, the_changes_of_the_group};
 
 impl NativeApplication {
     /// The area the messages float over: everything above the status bar.
@@ -1002,5 +1002,111 @@ impl NativeApplication {
             .and_then(|pane| pane.document.as_ref())
             .is_some_and(|document| document_preview::supports(document.path()));
         (open || previewable).then(|| document_preview::toggle_rect(place.breadcrumbs))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mobius_workspace::git::parse_status;
+
+    /// The rows of the panel of the changes, for a status that git said.
+    fn the_rows_of(status: &str) -> Vec<SideBarRow> {
+        let mut app = NativeApplication::new(None).expect("the application starts");
+        app.git_state.source_control = Some(GitStatus {
+            entries: parse_status(status),
+            read_at: None,
+        });
+        app.rows_of_the_changes(Rect::new(0.0, 0.0, 220.0, 600.0))
+    }
+
+    /// A file that is changed in the staging area and in the working tree
+    /// stands in both groups of the panel.
+    ///
+    /// The two halves are two different changes: the one that is staged can
+    /// be taken back, the one that is not can be staged. If the file is
+    /// only in one of the groups, the other half cannot be reached at all,
+    /// and the person commits something they did not look at.
+    #[test]
+    fn a_file_that_is_changed_twice_is_in_both_groups() {
+        let rows = the_rows_of("MM notes.txt\n");
+        let titles: Vec<&str> = rows.iter().map(|row| row.title.as_str()).collect();
+
+        assert!(
+            titles.contains(&"暂存的更改"),
+            "the group of the changes that are staged is there: {titles:?}"
+        );
+        assert!(
+            titles.contains(&"更改"),
+            "the group of the changes that are not staged is there: {titles:?}"
+        );
+        assert_eq!(
+            titles.iter().filter(|title| **title == "notes.txt").count(),
+            2,
+            "the file is in both groups: {titles:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.action == SideBarAction::UnstageGitPath("notes.txt".to_owned())),
+            "the half that is staged can be taken back: {rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.action == SideBarAction::StageGitPath("notes.txt".to_owned())),
+            "the half that is not staged can be staged: {rows:?}"
+        );
+    }
+
+    /// A file that is in conflict is in a group of its own.
+    ///
+    /// It is not a change that is staged, and it is not a change that is
+    /// waiting: it is a file that git cannot decide about, and the person
+    /// has to be told so.
+    #[test]
+    fn a_file_that_is_in_conflict_is_in_a_group_of_its_own() {
+        let rows = the_rows_of("UU notes.txt\n");
+        let titles: Vec<&str> = rows.iter().map(|row| row.title.as_str()).collect();
+
+        assert!(
+            titles.contains(&"冲突"),
+            "the group of the conflicts is there: {titles:?}"
+        );
+        assert!(
+            !titles.contains(&"暂存的更改"),
+            "a conflict is not a change that is staged: {titles:?}"
+        );
+        assert!(
+            !titles.contains(&"更改"),
+            "a conflict is not a change that is waiting: {titles:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.detail == "冲突" && row.title == "notes.txt"),
+            "the file says that it is in conflict: {rows:?}"
+        );
+    }
+
+    /// A file that is changed only in the working tree is in one group.
+    ///
+    /// This is the ordinary case, and it must not change: the file is in
+    /// the group of the changes that are not staged, and it is there once.
+    #[test]
+    fn a_file_that_is_changed_only_in_the_working_tree_is_in_one_group() {
+        let rows = the_rows_of(" M notes.txt\n");
+        let titles: Vec<&str> = rows.iter().map(|row| row.title.as_str()).collect();
+
+        assert!(
+            titles.contains(&"更改"),
+            "the group of the changes that are not staged is there: {titles:?}"
+        );
+        assert!(
+            !titles.contains(&"暂存的更改"),
+            "the change is not staged: {titles:?}"
+        );
+        assert_eq!(
+            titles.iter().filter(|title| **title == "notes.txt").count(),
+            1,
+            "the file is in the group once: {titles:?}"
+        );
     }
 }

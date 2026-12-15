@@ -616,6 +616,7 @@ fn source_control_groups_staged_and_unstaged_changes() {
                 staged: false,
             },
         ],
+        read_at: None,
     });
     app.layout_state.sidebar.section = Section::Builtin(Activity::SourceControl);
 

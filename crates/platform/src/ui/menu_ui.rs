@@ -1295,7 +1295,7 @@ pub(crate) mod explorer_menu {
         pub path: PathBuf,
         pub origin: Point,
         actions: Vec<Action>,
-        selected: Option<usize>,
+        model: mobius_ui::menu_state::MenuState<usize>,
     }
 
     impl ExplorerMenu {
@@ -1313,16 +1313,17 @@ pub(crate) mod explorer_menu {
                 Action::RevealInOs,
                 Action::OpenInTerminal,
             ]);
+            let model = menu_state(&actions);
             Self {
                 path,
                 origin,
                 actions,
-                selected: Some(0),
+                model,
             }
         }
 
         pub fn overflow(anchor: Rect, actions: Vec<Action>) -> Self {
-            let selected = actions.iter().position(Action::enabled);
+            let model = menu_state(&actions);
             Self {
                 path: PathBuf::new(),
                 origin: Point {
@@ -1330,7 +1331,7 @@ pub(crate) mod explorer_menu {
                     y: anchor.max_y(),
                 },
                 actions,
-                selected,
+                model,
             }
         }
 
@@ -1343,23 +1344,18 @@ pub(crate) mod explorer_menu {
         }
 
         pub fn select_next(&mut self) {
-            let start = self.selected.map_or(0, |index| index + 1);
-            if let Some(index) = (start..self.actions.len()).find(|&i| self.actions[i].enabled()) {
-                self.selected = Some(index);
-            }
+            self.model.move_cursor(mobius_ui::action::Direction::Down);
         }
 
         pub fn select_previous(&mut self) {
-            if let Some(index) = (0..self.selected.unwrap_or(self.actions.len()))
-                .rev()
-                .find(|&i| self.actions[i].enabled())
-            {
-                self.selected = Some(index);
-            }
+            self.model.move_cursor(mobius_ui::action::Direction::Up);
         }
 
         pub fn selected(&self) -> Option<Action> {
-            self.selected.map(|index| self.actions[index].clone())
+            self.model
+                .cursor()
+                .and_then(|index| self.actions.get(index))
+                .cloned()
         }
 
         pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
@@ -1374,6 +1370,21 @@ pub(crate) mod explorer_menu {
         pub fn bounds(&self, viewport: Rect) -> Rect {
             popup_menu_layout::rect(menu_layout(self, viewport).bounds())
         }
+    }
+
+    fn menu_state(actions: &[Action]) -> mobius_ui::menu_state::MenuState<usize> {
+        let entries = actions.iter().enumerate().map(|(index, action)| {
+            mobius_ui::menu_state::MenuEntry::Item {
+                id: index,
+                label: action.label().to_owned(),
+                enabled: action.enabled(),
+                kind: mobius_ui::menu_state::MenuItemKind::Action,
+            }
+        });
+        let mut model = mobius_ui::menu_state::MenuState::new(entries);
+        model.set_wrap(false);
+        model.move_cursor(mobius_ui::action::Direction::Start);
+        model
     }
 
     fn menu_layout(menu: &ExplorerMenu, viewport: Rect) -> mobius_ui::popup_menu::PopupMenuLayout {
@@ -1398,7 +1409,7 @@ pub(crate) mod explorer_menu {
         );
         for (index, action) in menu.actions.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
-            if Some(index) == menu.selected {
+            if Some(index) == menu.model.cursor() {
                 // The thing that is picked is the one that stands out.
                 let mut row_painter = painter.clipped(rect);
                 row_painter.fill(row, theme.window.menu_selection_background);
@@ -1415,7 +1426,7 @@ pub(crate) mod explorer_menu {
                     clip: rect,
                     color: if !action.enabled() {
                         theme.window.disabled_foreground
-                    } else if Some(index) == menu.selected {
+                    } else if Some(index) == menu.model.cursor() {
                         theme.window.menu_selection_foreground
                     } else {
                         theme.window.menu_foreground
@@ -1609,35 +1620,42 @@ pub(crate) mod editor_menu {
         /// 菜单左上角在屏幕上的位置，也就是按右键的那个点。
         pub origin: Point,
         /// 现在被指到的是第几行。
-        selected: usize,
+        model: mobius_ui::menu_state::MenuState<Action>,
     }
 
     impl EditorMenu {
         /// 在某个点开一个菜单，第一行先被指到。
         pub fn new(origin: Point) -> Self {
-            Self {
-                origin,
-                selected: 0,
-            }
+            let mut model =
+                mobius_ui::menu_state::MenuState::new(ACTIONS.into_iter().map(|action| {
+                    mobius_ui::menu_state::MenuEntry::action(action, action.label())
+                }));
+            model.set_wrap(false);
+            model.move_cursor(mobius_ui::action::Direction::Start);
+            Self { origin, model }
         }
 
         /// 现在被指到的是哪一项。
         pub fn selected(&self) -> Action {
-            ACTIONS[self.selected]
+            self.model
+                .cursor()
+                .and_then(|index| ACTIONS.get(index))
+                .copied()
+                .unwrap_or(Action::Cut)
         }
 
         /// 指到下一行。
         ///
         /// 指到最后一行就停在那里：菜单下面没有东西了，指着它走只是白走。
         pub fn select_next(&mut self) {
-            self.selected = (self.selected + 1).min(ACTIONS.len() - 1);
+            self.model.move_cursor(mobius_ui::action::Direction::Down);
         }
 
         /// 指到上一行。
         ///
         /// 指到第一行就停在那里：上面已经没有东西了。
         pub fn select_previous(&mut self) {
-            self.selected = self.selected.saturating_sub(1);
+            self.model.move_cursor(mobius_ui::action::Direction::Up);
         }
 
         /// 那个点落在哪一项上。
@@ -1685,7 +1703,7 @@ pub(crate) mod editor_menu {
         for (index, action) in ACTIONS.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
             // The thing that is picked is the one that stands out.
-            if index == menu.selected {
+            if Some(index) == menu.model.cursor() {
                 let mut row_painter = painter.clipped(rect);
                 row_painter.fill(row, theme.window.menu_selection_background);
             }
@@ -1818,28 +1836,38 @@ pub(crate) mod tab_menu {
         pub tab: TabId,
         pub column: usize,
         pub origin: Point,
-        selected: usize,
+        model: mobius_ui::menu_state::MenuState<Action>,
     }
 
     impl TabMenu {
         pub fn new(tab: TabId, column: usize, origin: Point) -> Self {
+            let mut model =
+                mobius_ui::menu_state::MenuState::new(ACTIONS.into_iter().map(|action| {
+                    mobius_ui::menu_state::MenuEntry::action(action, action.label())
+                }));
+            model.set_wrap(false);
+            model.move_cursor(mobius_ui::action::Direction::Start);
             Self {
                 tab,
                 column,
                 origin,
-                selected: 0,
+                model,
             }
         }
 
         pub fn selected(&self) -> Action {
-            ACTIONS[self.selected]
+            self.model
+                .cursor()
+                .and_then(|index| ACTIONS.get(index))
+                .copied()
+                .unwrap_or(Action::Close)
         }
 
         pub fn select_next(&mut self) {
-            self.selected = (self.selected + 1).min(ACTIONS.len() - 1);
+            self.model.move_cursor(mobius_ui::action::Direction::Down);
         }
         pub fn select_previous(&mut self) {
-            self.selected = self.selected.saturating_sub(1);
+            self.model.move_cursor(mobius_ui::action::Direction::Up);
         }
 
         pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
@@ -1876,7 +1904,7 @@ pub(crate) mod tab_menu {
         for (index, action) in ACTIONS.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
             // The thing that is picked is the one that stands out.
-            if index == menu.selected {
+            if Some(index) == menu.model.cursor() {
                 let mut row_painter = painter.clipped(rect);
                 row_painter.fill(row, theme.window.menu_selection_background);
             }
