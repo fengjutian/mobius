@@ -318,6 +318,7 @@ impl NativeApplication {
             return;
         }
         let (send, result) = std::sync::mpsc::channel();
+        let wake = self.background_wake();
         let (file, folder) = context.clone();
         match std::thread::Builder::new().name("git-panel-load".to_owned()).spawn(move || {
             let load = || {
@@ -330,6 +331,9 @@ impl NativeApplication {
                 Ok((status, branch, panel))
             };
             let _ = send.send(load());
+            if let Some(wake) = wake {
+                wake();
+            }
         }) {
             Ok(_) => {
                 self.git_state.panel_load = Some(GitPanelLoad { context, sidebar, view, result });
@@ -1479,9 +1483,13 @@ impl NativeApplication {
 
     pub(crate) fn start_repository_clone(&mut self, url: String, path: PathBuf) {
         let (send, receive) = std::sync::mpsc::channel();
+        let wake = self.background_wake();
         match std::thread::Builder::new().name("repository-clone".to_owned()).spawn(move || {
             let result = git::clone_repository(&url, &path).map(|()| path);
             let _ = send.send(result);
+            if let Some(wake) = wake {
+                wake();
+            }
         }) {
             Ok(_) => {
                 self.git_state.git_clone_result = Some(receive);

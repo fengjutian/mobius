@@ -234,10 +234,14 @@ impl NativeApplication {
         request: impl FnOnce() -> Result<Response, String> + Send + 'static,
     ) {
         let (sender, receiver) = mpsc::channel();
+        let wake = self.background_wake();
         match std::thread::Builder::new()
             .name("github-repository".into())
             .spawn(move || {
                 let _ = sender.send(request());
+                if let Some(wake) = wake {
+                    wake();
+                }
             }) {
             Ok(_) => {
                 self.git_state.remote.pending = Some(receiver);

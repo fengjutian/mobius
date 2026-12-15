@@ -233,6 +233,9 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 let search_changed = self.pump_search();
                 let symbol_changed = self.pump_symbol_panel();
                 let debug_changed = self.pump_debug();
+                let git_panel_changed = self.pump_git_panel_load();
+                let repository_clone_changed = self.pump_repository_clone();
+                let remote_repository_changed = self.pump_remote_repository();
                 let agent_started = self.pump_agent_start();
                 let agent_changed = self.pump_agent();
                 let task_changed = self.pump_task();
@@ -246,6 +249,9 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                     || search_changed
                     || symbol_changed
                     || debug_changed
+                    || git_panel_changed
+                    || repository_clone_changed
+                    || remote_repository_changed
                     || agent_started
                     || agent_changed
                     || task_changed
