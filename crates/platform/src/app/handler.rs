@@ -238,6 +238,7 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 let remote_repository_changed = self.pump_remote_repository();
                 let folder_picker_changed = self.pump_folder_picker();
                 let explorer_badges_changed = self.take_the_badges();
+                let inline_changed = self.pump_inline();
                 let agent_started = self.pump_agent_start();
                 let agent_changed = self.pump_agent();
                 let task_changed = self.pump_task();
@@ -256,6 +257,7 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                     || remote_repository_changed
                     || folder_picker_changed
                     || explorer_badges_changed
+                    || inline_changed
                     || agent_started
                     || agent_changed
                     || task_changed

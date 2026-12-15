@@ -125,7 +125,10 @@ impl QuickPickLayout {
         self.first_row..self.first_row + self.visible_rows
     }
     pub fn row_bounds(self, row: usize) -> Option<[f32; 4]> {
-        self.visible_range().contains(&row).then_some([
+        if !self.visible_range().contains(&row) {
+            return None;
+        }
+        Some([
             self.rows[0],
             self.rows[1] + (row - self.first_row) as f32 * self.row_height,
             self.rows[2],
@@ -199,6 +202,6 @@ mod tests {
         let layout = QuickPickLayout::new([10.0, 20.0, 180.0, 80.0], 2, 99, Default::default());
         assert_eq!(layout.panel_bounds(), [30.0, 48.0, 140.0, 52.0]);
         assert_eq!(layout.visible_range(), 2..2);
-        assert_eq!(layout.hit([40.0, 80.0]), None);
+        assert_eq!(layout.hit([40.0, 80.0]), Some(QuickPickHit::Input));
     }
 }

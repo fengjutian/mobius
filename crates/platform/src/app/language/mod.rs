@@ -2829,6 +2829,7 @@ impl NativeApplication {
         // The file the program of the index writes down, and the editor reads
         // back.
         let building = index_process::the_file_of_the_building_index(path.as_deref());
+        let wake = self.background_wake();
         std::thread::spawn(move || {
             let started_at = Instant::now();
             let mut guard = shared.lock();
@@ -2902,6 +2903,10 @@ impl NativeApplication {
                     .took(started_at.elapsed().as_millis() as u64),
             );
             shared.say_the_problem(problem);
+            drop(guard);
+            if let Some(wake) = wake {
+                wake();
+            }
         });
     }
 

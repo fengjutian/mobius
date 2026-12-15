@@ -186,6 +186,8 @@ pub struct Inline {
     /// The facts and nothing else: the kind of work, where it went, how many
     /// tokens it was, how long it took and whether it was called off.
     works: Vec<crate::telemetry::Work>,
+    /// Wakes the owner after a completion piece has been queued.
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Default for Inline {
@@ -219,7 +221,13 @@ impl Inline {
             coming: None,
             place: "local",
             works: Vec::new(),
+            wake: None,
         }
+    }
+
+    /// Installs the callback that wakes the owner when completion output arrives.
+    pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.wake = Some(wake);
     }
 
     /// Says where the work of the completion goes.
@@ -312,6 +320,7 @@ impl Inline {
         let offset = caret;
         let asked_at = Instant::now();
         let (sender, answers) = channel();
+        let wake = self.wake.clone();
         // The thread is left to finish on its own: the window may be gone by
         // then, and the answer is dropped then.
         std::thread::spawn(move || {
@@ -329,6 +338,9 @@ impl Inline {
                     asked_at,
                     indent,
                 });
+                if let Some(wake) = wake.as_ref() {
+                    wake();
+                }
             });
             let text = match result {
                 Ok(completion) => {
@@ -351,6 +363,9 @@ impl Inline {
                 asked_at,
                 indent,
             });
+            if let Some(wake) = wake {
+                wake();
+            }
         });
         self.answer = Some(answers);
         self.asked = Some(question.prefix);

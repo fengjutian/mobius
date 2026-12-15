@@ -914,11 +914,13 @@ impl NativeApplication {
     /// The search runs on a thread of its own, so the window has to wake up
     /// to hear what it found.
     pub(crate) fn pump_search(&mut self) -> bool {
+        let mut changed = false;
         // What happened to the index of the meaning is said out loud: an
         // index that could not be written down is an index the next run of
         // the editor has to make again.
         if let Some(problem) = self.search_state.semantic_index.take_the_problem() {
             self.status = Some(problem);
+            changed = true;
         }
         // The facts of the work of the index are written down: the kind of
         // work, where it went, how many tokens it was, how long it took
@@ -929,7 +931,7 @@ impl NativeApplication {
                 .record(work.to_event("ai.embedding"));
         }
         let Some(panel) = self.search_state.search.as_mut() else {
-            return false;
+            return changed;
         };
         let arrived = panel.pump();
         if arrived {
@@ -937,6 +939,6 @@ impl NativeApplication {
             // can be closed, and the side bar still shows what was found.
             self.search_state.search_hits = panel.hits().to_vec();
         }
-        arrived
+        changed || arrived
     }
 }
