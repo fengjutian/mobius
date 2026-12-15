@@ -33,6 +33,7 @@ pub mod table_state;
 pub mod tabs;
 pub mod text_field;
 pub mod text_input;
+pub mod theme;
 pub mod toast_stack;
 pub mod toolbar;
 pub mod tooltip;

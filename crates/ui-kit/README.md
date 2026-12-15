@@ -43,6 +43,7 @@ layout before hit testing.
 | `action` | Express renderer- and platform-independent semantic component actions |
 | `accessibility` | Describe roles, states, values, focus ancestry, and live announcements |
 | `animation` | Drive easing, tween, spring, visibility, caret, and progress animations |
+| `theme` | Resolve semantic light/dark colors into consistent component state styles |
 | `popup_menu` | Position an anchored menu and map pointer coordinates to rows |
 | `menu_state` | Navigate and activate actions, checks, radio groups, and submenus |
 | `anchored_popup` | Place a floating panel below an anchor or flip it above |
