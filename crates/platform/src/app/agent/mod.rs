@@ -885,7 +885,10 @@ impl NativeApplication {
         self.agent_state.agent_input_focused = false;
         self.open_settings();
         if let Some(page) = &mut self.settings_state.settings_page {
-            let ai = page.categories().iter().position(|(id, _)| id == "ai");
+            let ai = page
+                .categories()
+                .iter()
+                .position(|(id, _)| id == "ai_advanced");
             page.clear_search();
             page.pick_category(ai);
         }

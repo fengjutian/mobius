@@ -1663,8 +1663,20 @@ fn the_paste_key_goes_into_the_api_key_field() {
 }
 
 #[test]
+fn saving_agent_configuration_clears_the_previous_configuration_error() {
+    let (mut app, _settings) = an_editor_with_its_own_settings("agent-error-refresh");
+    app.agent_state.agent_error =
+        Some("请在设置 → 用户 → AI 中填写 ACP 启动命令和启动参数。".to_owned());
+
+    app.put_the_setting(agent::COMMAND, &SettingValue::Text("node".to_owned()));
+
+    assert_eq!(app.agent_state.agent_error, None);
+}
+
+#[test]
 fn a_secret_is_kept_and_the_value_is_never_in_the_clear() {
     let (mut app, settings) = an_editor_with_its_own_settings("secrets-keep");
+    app.agent_state.agent_error = Some("请填写对应供应商的 API Key。".to_owned());
 
     app.put_a_secret("github.token", "ghp_abcdefghijklmnop");
 
@@ -1690,6 +1702,16 @@ fn a_secret_is_kept_and_the_value_is_never_in_the_clear() {
     );
     let said = app.status.clone().expect("the editor says what it did");
     assert!(said.contains("记下了"), "got {said}");
+}
+
+#[test]
+fn saving_a_provider_key_clears_the_previous_missing_key_error() {
+    let (mut app, _settings) = an_editor_with_its_own_settings("provider-key-error-refresh");
+    app.agent_state.agent_error = Some("请填写对应供应商的 API Key。".to_owned());
+
+    app.put_a_secret(agent::DEEPSEEK_KEY, "sk-secret");
+
+    assert_eq!(app.agent_state.agent_error, None);
 }
 
 #[test]

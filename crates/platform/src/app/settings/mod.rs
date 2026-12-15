@@ -1160,6 +1160,15 @@ impl NativeApplication {
         match self.settings_state.secrets.put(name, value) {
             Ok(()) => {
                 self.status = Some(format!("机密 {name} 记下了"));
+                if matches!(
+                    name,
+                    agent::DEEPSEEK_KEY | agent::MINIMAX_KEY | agent::KIMI_KEY | agent::QWEN_KEY
+                ) {
+                    // A previous send may have left a missing-key message in
+                    // the panel. The next send performs the full validation;
+                    // the stale message must not survive a successful save.
+                    self.agent_state.agent_error = None;
+                }
             }
             Err(reason) => {
                 self.status = Some(format!("机密 {name} 记不下：{reason}"));
@@ -1336,6 +1345,11 @@ impl NativeApplication {
             self.status = Some(format!("{id}：{now}"));
         }
         let written = self.write_the_setting(id, value);
+        if written.is_ok() && agent::is_endpoint_setting(id) {
+            // Endpoint errors describe the configuration at the time a send
+            // was attempted. A successful change invalidates that snapshot.
+            self.agent_state.agent_error = None;
+        }
         // The file of the settings is written again, so the sizes at which
         // the editor gives up on a file are read out of it once more.
         self.apply_the_large_file_policy();
@@ -1556,7 +1570,18 @@ impl NativeApplication {
                     _ => false,
                 };
                 if page.is_editing() && !stays_in_the_same_box {
-                    if let Some((name, value)) = page.keep_what_is_written_in_a_secret() {
+                    let untouched_existing_secret = page.the_text_being_written().is_empty()
+                        && matches!(
+                            page.selected_setting().map(|setting| &setting.control),
+                            Some(settings::Control::Secret { is_set: true, .. })
+                        );
+                    if untouched_existing_secret {
+                        // Focusing a saved secret intentionally starts with an
+                        // empty masked editor. Merely leaving that field must
+                        // not be interpreted as deleting the existing key;
+                        // Enter still explicitly saves an empty value.
+                        page.cancel_the_writing();
+                    } else if let Some((name, value)) = page.keep_what_is_written_in_a_secret() {
                         self.put_a_secret(&name, &value);
                     } else if let Some((id, value)) = page.keep_what_is_written() {
                         self.put_the_setting(&id, &value);
