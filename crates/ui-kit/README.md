@@ -52,6 +52,10 @@ layout before hit testing.
 | `progress` | Clamp determinate progress into a track |
 | `drag_drop` | Resolve drag thresholds, insertion slots, and edge scrolling |
 | `multi_split` | Normalize and lay out any number of resizable panes |
+| `grid` | Resolve fixed, intrinsic, and fractional row/column tracks |
+| `table` | Virtualize fixed-height rows and resize table columns |
+| `virtual_tree` | Combine expandable source rows with variable-height virtualization |
+| `toast_stack` | Stack variable-size notifications from a viewport corner |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |
