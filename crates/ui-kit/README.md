@@ -55,7 +55,7 @@ layout before hit testing.
 | `select` | Filter, navigate, and lay out single- or multi-select options and groups |
 | `form_controls` | Lay out labeled check/radio indicators and switches |
 | `form` | Track validation/submission and control slider, number, and segmented values |
-| `dialog` | Center constrained modal sections and end-aligned actions |
+| `dialog` | Lay out modals and manage dismissal, async actions, and multi-step wizards |
 | `dock` | Nest tab stacks and constrained splits with docking and layout snapshots |
 | `tooltip` | Place a tooltip around an anchor with flipping and viewport clamping |
 | `hover_overlay` | Delay and safely transit pointer-driven tooltips, popovers, and submenus |
