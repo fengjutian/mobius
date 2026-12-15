@@ -343,7 +343,7 @@ fn layout_node<Id: Clone + Eq>(
     }
 }
 
-fn allocated_sizes<Id>(
+fn allocated_sizes<Id: PartialEq>(
     children: &[DockNode<Id>],
     weights: &[f32],
     axis: DockAxis,
@@ -371,7 +371,7 @@ fn allocated_sizes<Id>(
         .collect()
 }
 
-fn minimum_extent<Id>(node: &DockNode<Id>, axis: DockAxis) -> f32 {
+fn minimum_extent<Id: PartialEq>(node: &DockNode<Id>, axis: DockAxis) -> f32 {
     match node {
         DockNode::Stack { panes, active } => panes
             .iter()
