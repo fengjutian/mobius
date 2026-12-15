@@ -2,14 +2,17 @@
 
 pub mod anchored_popup;
 pub mod button;
+pub mod form_controls;
 pub mod list;
 pub mod measure;
 pub mod picker;
 pub mod popup_menu;
+pub mod quick_pick;
 pub mod scroll_view;
 pub mod single_line;
 pub mod split_pane;
 pub mod tabs;
+pub mod text_input;
 pub mod tree;
 pub mod variable_list;
 

@@ -41,6 +41,9 @@ layout before hit testing.
 | `popup_menu` | Position an anchored menu and map pointer coordinates to rows |
 | `anchored_popup` | Place a floating panel below an anchor or flip it above |
 | `button` | Lay out icon/text buttons, expand hit targets, and resolve interaction state |
+| `text_input` | Lay out single-line input text, selection, caret, and trailing actions |
+| `quick_pick` | Compose an input, virtualized result rows, and an optional footer |
+| `form_controls` | Lay out labeled check/radio indicators and switches |
 | `picker` | Center a fixed-height picker panel and hit-test visible rows |
 | `list` | Compute visible rows, scrolling, and scrollbar geometry |
 | `variable_list` | Compute pixel scrolling, visible rows, and hit indices for mixed row heights |
