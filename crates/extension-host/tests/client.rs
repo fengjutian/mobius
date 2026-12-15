@@ -4,6 +4,7 @@
 //! of the repository, so the checks do not need Node or a real extension.
 
 use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use mobius_extension_host::protocol::{
     self, ACTIVATE, EXECUTE_COMMAND, INITIALIZE, Message, Response, activate_params,
@@ -13,6 +14,25 @@ use mobius_extension_host::Client;
 use serde_json::json;
 
 const HOST: &str = env!("CARGO_BIN_EXE_fake-extension-host");
+
+#[test]
+fn host_output_wakes_the_owner_after_it_is_queued() {
+    let mut client = Client::start(HOST, &[]).expect("the fake host starts");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    client.set_wake(Arc::new(move || {
+        let _ = sender.send(());
+    }));
+
+    client
+        .request(INITIALIZE, initialize_params("0.9.0", &[]))
+        .expect("the request is written");
+
+    receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("host output wakes the owner");
+    assert!(!client.drain().is_empty(), "the answer was queued before the wake");
+    client.shutdown();
+}
 
 /// Waits for an answer with that number, and returns it.
 fn wait_for_answer(client: &mut Client, id: u64) -> Response {

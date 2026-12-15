@@ -75,6 +75,9 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+type Wake = Arc<dyn Fn() + Send + Sync>;
+type WakeSlot = Arc<Mutex<Option<Wake>>>;
+
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use wasmtime::{Config, Engine, Linker, Module, ResourceLimiter, Store, TypedFunc};
@@ -325,7 +328,7 @@ struct OutputPipe {
     /// Where the bytes go.
     bytes: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     /// Wakes the owner after bytes have been queued.
-    wake: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    wake: WakeSlot,
 }
 
 impl AsyncWrite for OutputPipe {
@@ -404,7 +407,7 @@ struct WasmClient {
     /// get it.
     refused: Arc<AtomicBool>,
     /// Wakes the owner when output arrives or the module ends.
-    wake: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    wake: WakeSlot,
 }
 
 impl WasmClient {
@@ -458,7 +461,7 @@ impl WasmClient {
         let (to_module, lines) = tokio::sync::mpsc::unbounded_channel();
         let (said, from_module) = tokio::sync::mpsc::unbounded_channel();
         let (complained, from_error) = tokio::sync::mpsc::unbounded_channel();
-        let wake = Arc::new(Mutex::new(None::<Arc<dyn Fn() + Send + Sync>>));
+        let wake = Arc::new(Mutex::new(None::<Wake>));
 
         let mut builder = WasiCtxBuilder::new();
         builder.stdin(InputPipe {
@@ -595,7 +598,7 @@ impl WasmClient {
         })
     }
 
-    fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+    fn set_wake(&mut self, wake: Wake) {
         *self.wake.lock().expect("the wake lock is not poisoned") = Some(wake);
     }
 
@@ -790,7 +793,7 @@ pub struct WasmSession {
 
 impl WasmSession {
     /// Installs the callback that wakes the owner when module output arrives.
-    pub fn set_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+    pub fn set_wake(&mut self, wake: Wake) {
         self.client.set_wake(wake);
     }
 
