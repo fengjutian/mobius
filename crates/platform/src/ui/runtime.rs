@@ -76,6 +76,7 @@ impl WindowUiState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_event::PointerButton;
     use mobius_ui::{
         command::{KeyChord, Modifiers},
         overlay::{Overlay, OverlayKind},
