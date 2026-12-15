@@ -733,13 +733,28 @@ impl NativeApplication {
             "agent.startTurn" => self.focus_agent_input(),
             "agent.showHistory" => self.show_the_agent_history(),
             "agent.showConversations" => self.show_agent_conversations(),
-            "agent.newConversation" => { self.new_agent_conversation("新对话"); },
-            "agent.nextConversation" => { self.select_next_agent_conversation(); },
-            "agent.renameConversation" => { self.rename_active_agent_conversation_from_input(); },
-            "agent.deleteConversation" => { self.delete_active_agent_conversation(); },
-            "agent.cycleMode" => { let mode = self.cycle_agent_mode(); self.status = Some(format!("AI 模式：{}", mode.label())); },
-            "agent.regenerate" => { self.regenerate_last_agent_answer(); },
-            "agent.copyAnswer" => { self.copy_last_agent_answer(); },
+            "agent.newConversation" => {
+                self.new_agent_conversation("新对话");
+            }
+            "agent.nextConversation" => {
+                self.select_next_agent_conversation();
+            }
+            "agent.renameConversation" => {
+                self.rename_active_agent_conversation_from_input();
+            }
+            "agent.deleteConversation" => {
+                self.delete_active_agent_conversation();
+            }
+            "agent.cycleMode" => {
+                let mode = self.cycle_agent_mode();
+                self.status = Some(format!("AI 模式：{}", mode.label()));
+            }
+            "agent.regenerate" => {
+                self.regenerate_last_agent_answer();
+            }
+            "agent.copyAnswer" => {
+                self.copy_last_agent_answer();
+            }
             _ => return false,
         }
         true
