@@ -1520,6 +1520,9 @@ pub struct SettingsState {
     /// may have a size of its own, and the size of the user is still the size
     /// of the user.
     user_zoom: Zoom,
+    /// The concrete monospace family used for editor and terminal text.
+    /// An empty name uses the platform default.
+    font_family: String,
     /// What the editor tells about how it is used.
     ///
     /// The level comes from the setting `telemetry.telemetryLevel`, and it is

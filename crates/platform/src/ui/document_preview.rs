@@ -8,6 +8,7 @@ use mobius_ui::button::ButtonAlignment;
 use mobius_ui::form::SegmentedLayout;
 use mobius_ui::list::ListViewport;
 use mobius_ui::scroll_view::{ScrollViewLayout, ScrollbarLayout};
+use mobius_ui::theme::{ComponentKind, StyleState, resolve_style};
 use mobius_ui::tree::{TreeRows, indent_x};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde_yaml::Value;
@@ -107,14 +108,39 @@ pub fn draw_toggle(
     source_label: &str,
     preview_label: &str,
     preview_open: bool,
+    cursor: Option<Point>,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
     let layout = segmented_layout(rect);
-    scene.push_rounded_quad(rect, theme.window.widget_background, viewport, 4.0);
+    let tokens = theme.semantic_tokens();
+    let color = |value: mobius_ui::theme::Rgba| mobius_render::Color {
+        r: value.red,
+        g: value.green,
+        b: value.blue,
+        a: value.alpha,
+    };
+    scene.push_rounded_quad(rect, color(tokens.surface), viewport, 4.0);
     for (index, bounds) in layout.segments().iter().enumerate() {
         let segment = Rect::new(bounds[0], bounds[1], bounds[2], bounds[3]);
         let selected = (index == 1) == preview_open;
+        let hovered = cursor.is_some_and(|point| segment.contains(point));
+        let component = resolve_style(
+            &tokens,
+            ComponentKind::Tab,
+            StyleState {
+                selected,
+                visual: if hovered {
+                    mobius_ui::interaction::VisualState::Hovered
+                } else {
+                    mobius_ui::interaction::VisualState::Idle
+                },
+                ..StyleState::default()
+            },
+        );
+        if hovered {
+            scene.push_rounded_quad(segment, color(component.background), viewport, 4.0);
+        }
         if selected {
             scene.push_quad(
                 Rect::new(
@@ -143,11 +169,7 @@ pub fn draw_toggle(
             ),
             TextStyle {
                 clip: segment,
-                color: if selected {
-                    theme.window.text_strong
-                } else {
-                    theme.window.text_soft
-                },
+                color: color(component.foreground),
                 font_size: 12.0,
                 line_height: 14.0,
                 family: TextFamily::SansSerif,
@@ -385,7 +407,7 @@ impl Preview {
             (viewport.size.height - HEADER).max(0.0),
         );
         if self.tree.is_none() {
-            self.draw_markdown(scene, renderer, content, theme);
+            self.draw_markdown(scene, content, theme);
         } else {
             let list = self.list(viewport.size.height);
             for (index, visible_index) in list.visible(self.first).enumerate() {
@@ -462,13 +484,7 @@ impl Preview {
         }
     }
 
-    fn draw_markdown(
-        &mut self,
-        scene: &mut FrameScene,
-        renderer: &mut Renderer,
-        content: Rect,
-        theme: &Palette,
-    ) {
+    fn draw_markdown(&mut self, scene: &mut FrameScene, content: Rect, theme: &Palette) {
         let width = (content.size.width - 48.0).clamp(1.0, 780.0);
         let left = content.origin.x + (content.size.width - width) / 2.0;
         let style_of = |row: &Row| TextStyle {
@@ -497,13 +513,12 @@ impl Preview {
                     let cell_width = (available / cells.len().max(1) as f32 - 16.0).max(1.0);
                     cells
                         .iter()
-                        .map(|text| renderer.wrapped_text_height(text, cell_width, style))
+                        .map(|text| estimated_text_height(text, cell_width, style))
                         .fold(style.line_height, f32::max)
                         + 12.0
                 } else {
                     let padding = if row.monospace { 16.0 } else { 0.0 };
-                    renderer
-                        .wrapped_text_height(&row.text, (available - padding).max(1.0), style)
+                    estimated_text_height(&row.text, (available - padding).max(1.0), style)
                         .max(style.line_height)
                         + if row.monospace { 4.0 } else { 12.0 }
                 };
@@ -589,6 +604,18 @@ impl Preview {
             }
         }
     }
+}
+
+/// Estimates wrapped height without shaping the entire document. Exact shaping
+/// remains limited to the visible glyph runs added to the scene, keeping the
+/// first preview frame responsive even for large Markdown files.
+fn estimated_text_height(text: &str, width: f32, style: TextStyle) -> f32 {
+    let ems = text
+        .chars()
+        .map(|character| if character.is_ascii() { 0.56 } else { 1.0 })
+        .sum::<f32>();
+    let line_ems = (width / style.font_size.max(1.0)).max(1.0);
+    (ems / line_ems).ceil().max(1.0) * style.line_height
 }
 
 fn push_rows(rows: &mut Vec<Row>, text: &str, indent: usize, size: f32, monospace: bool) {
@@ -754,13 +781,14 @@ mod tests {
             "源码",
             "预览",
             false,
+            None,
             &mut MonospaceMeasurer::new(8.0),
             &theme,
         );
         // A quiet shared ground plus the selected tab's accent underline.
         assert_eq!(scene.quads.len(), 2);
         assert_eq!(scene.glyph_runs.len(), 2);
-        assert_eq!(scene.quads[0].color, theme.window.widget_background);
+        assert_eq!(scene.quads[0].color, theme.window.editor_background);
         assert_eq!(scene.quads[1].color, theme.window.focus_border);
         let mut on = FrameScene::default();
         draw_toggle(
@@ -770,11 +798,16 @@ mod tests {
             "源码",
             "预览",
             true,
+            Some(Point {
+                x: switch.max_x() - 4.0,
+                y: switch.origin.y + 4.0,
+            }),
             &mut MonospaceMeasurer::new(8.0),
             &theme,
         );
-        assert_eq!(on.quads[1].color, theme.window.focus_border);
-        assert!(on.quads[1].bounds.origin.x > scene.quads[1].bounds.origin.x);
+        assert_eq!(on.quads.len(), 3);
+        assert_eq!(on.quads[2].color, theme.window.focus_border);
+        assert!(on.quads[2].bounds.origin.x > scene.quads[1].bounds.origin.x);
         assert_eq!(
             toggle_choice(
                 switch,
@@ -795,6 +828,19 @@ mod tests {
             ),
             Some(true)
         );
+    }
+
+    #[test]
+    fn markdown_height_estimation_is_bounded_without_renderer_shaping() {
+        let style = TextStyle {
+            clip: Rect::new(0.0, 0.0, 400.0, 400.0),
+            color: mobius_render::Color::default(),
+            font_size: 16.0,
+            line_height: 23.0,
+            family: TextFamily::SansSerif,
+        };
+        assert_eq!(estimated_text_height("short", 400.0, style), 23.0);
+        assert!(estimated_text_height(&"长".repeat(100), 160.0, style) >= 230.0);
     }
 
     #[test]

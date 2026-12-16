@@ -29,6 +29,8 @@ pub(crate) mod settings {
 
     /// The name of the setting that says how big the text is.
     pub const FONT_SIZE: &str = "editor.fontSize";
+    /// The concrete monospace family used by editor and terminal text.
+    pub const FONT_FAMILY: &str = "editor.fontFamily";
     /// The name of the setting that says how many lines of a file are highlighted.
     pub const MAX_LINES: &str = "editor.maxTokenizationLineLength";
     /// The name of the setting that says how big a file may be to be highlighted.
@@ -332,6 +334,7 @@ pub(crate) mod settings {
                 TRIM_TRAILING_WHITESPACE => Some("settings.trim_trailing_whitespace"),
                 FORMAT_ON_SAVE => Some("settings.format_on_save"),
                 FORMAT_ON_TYPE => Some("settings.format_on_type"),
+                FONT_FAMILY => Some("settings.font_family"),
                 FONT_SIZE => Some("settings.font_size"),
                 MAX_LINES => Some("settings.highlight_line_limit"),
                 MAX_BYTES => Some("settings.highlight_size_limit"),
@@ -355,6 +358,12 @@ pub(crate) mod settings {
                         _ => option.title.clone(),
                     };
                 }
+            }
+            if setting.id == FONT_FAMILY
+                && let Control::Choice { options, .. } = &mut setting.control
+                && let Some(system) = options.iter_mut().find(|option| option.value.is_empty())
+            {
+                system.title = translator.t("settings.font_family.system").to_owned();
             }
         }
     }
@@ -385,6 +394,8 @@ pub(crate) mod settings {
     pub struct Values {
         /// How big the text is, in pixels.
         pub font_size: f64,
+        /// The concrete monospace family, or an empty string for the system default.
+        pub font_family: String,
         /// How many lines of a file are still highlighted.
         pub max_lines: usize,
         /// How big a file may be to be highlighted, in bytes.
@@ -603,6 +614,23 @@ pub(crate) mod settings {
     /// The settings of the kind `text`: the letters and the syntax colours.
     fn the_text_settings(values: &Values) -> Vec<Setting> {
         vec![
+            Setting {
+                id: FONT_FAMILY.to_owned(),
+                title: "字体".to_owned(),
+                description: "编辑器与终端使用的等宽字体。内置字体无需在系统中安装。".to_owned(),
+                category: "general".to_owned(),
+                control: Control::Choice {
+                    options: mobius_render::EDITOR_FONT_FAMILIES
+                        .iter()
+                        .map(|(value, title)| Choice {
+                            value: (*value).to_owned(),
+                            title: (*title).to_owned(),
+                        })
+                        .collect(),
+                    value: values.font_family.clone(),
+                },
+                default: Value::Text(String::new()),
+            },
             Setting {
                 id: FONT_SIZE.to_owned(),
                 title: "字号".to_owned(),
@@ -2691,6 +2719,7 @@ pub(crate) mod settings {
         fn values() -> Values {
             Values {
                 font_size: 14.0,
+                font_family: String::new(),
                 max_lines: 50_000,
                 max_bytes: 1_000_000,
                 trim_trailing_whitespace: false,
@@ -3061,7 +3090,7 @@ pub(crate) mod settings {
         #[test]
         fn writing_in_the_search_box_narrows_the_list_down() {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
-            assert_eq!(page.visible().len(), 35);
+            assert_eq!(page.visible().len(), 36);
             page.type_text("字号");
             let visible = page.visible();
             assert_eq!(visible.len(), 1);
@@ -3215,7 +3244,7 @@ pub(crate) mod settings {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
             page.type_text("字号");
             page.clear_search();
-            assert_eq!(page.visible().len(), 35);
+            assert_eq!(page.visible().len(), 36);
         }
 
         #[test]

@@ -44,6 +44,15 @@ const RECT_SHADER: &str = include_str!("rect.wgsl");
 /// uses are written down in the icons of the platform layer.
 const ICON_FONT: &[u8] = include_bytes!("../../../assets/codicons/codicon.ttf");
 
+/// The open-source editor font shipped with the application.
+const JETBRAINS_MONO: &[u8] =
+    include_bytes!("../../../assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf");
+
+/// Font-family names offered by the settings page. An empty name means the
+/// platform's default monospace font.
+pub const EDITOR_FONT_FAMILIES: &[(&str, &str)] =
+    &[("", "System Default"), ("JetBrains Mono", "JetBrains Mono")];
+
 /// The name the icon font calls itself by.
 const ICON_FAMILY: &str = "codicon";
 
@@ -221,6 +230,7 @@ pub struct TextShaper {
     font_system: FontSystem,
     shapes: ShapeCache,
     han_family: Option<&'static str>,
+    monospace_family: Option<String>,
 }
 
 /// How many shaped runs are kept at the same time.
@@ -370,6 +380,7 @@ impl TextShaper {
         // The icon font is not installed on the machine: it is part of the
         // editor, and it is loaded from memory every time the editor starts.
         font_system.db_mut().load_font_data(ICON_FONT.to_vec());
+        font_system.db_mut().load_font_data(JETBRAINS_MONO.to_vec());
         let han_family = [
             "Microsoft YaHei",
             "Noto Sans CJK SC",
@@ -387,6 +398,16 @@ impl TextShaper {
             font_system,
             shapes: ShapeCache::new(),
             han_family,
+            monospace_family: None,
+        }
+    }
+
+    /// Selects the concrete family used for editor and terminal text.
+    pub fn set_monospace_family(&mut self, family: Option<&str>) {
+        let family = family.filter(|name| !name.is_empty()).map(str::to_owned);
+        if self.monospace_family != family {
+            self.monospace_family = family;
+            self.clear_cache();
         }
     }
 
@@ -410,6 +431,7 @@ impl TextShaper {
             font_system,
             shapes,
             han_family,
+            monospace_family,
         } = self;
         let id = shapes.get_or_shape(key, || {
             shape_text(
@@ -419,6 +441,7 @@ impl TextShaper {
                 line_height,
                 family,
                 *han_family,
+                monospace_family.as_deref(),
                 None,
                 None,
             )
@@ -463,6 +486,7 @@ impl TextShaper {
             font_system,
             shapes,
             han_family,
+            monospace_family,
         } = self;
         shapes.get_or_shape(key, || {
             shape_text(
@@ -472,6 +496,7 @@ impl TextShaper {
                 line_height,
                 family,
                 *han_family,
+                monospace_family.as_deref(),
                 width,
                 height,
             )
@@ -500,6 +525,7 @@ fn common_han_glyphs_use_the_preferred_family_in_mixed_text() {
         Some(name),
         None,
         None,
+        None,
     );
     let mut han_count = 0;
     for run in shaped.buffer().layout_runs() {
@@ -526,6 +552,7 @@ fn shape_text(
     line_height: f32,
     family: TextFamily,
     han_family: Option<&str>,
+    monospace_family: Option<&str>,
     width: Option<f32>,
     height: Option<f32>,
 ) -> ShapedText {
@@ -535,7 +562,7 @@ fn shape_text(
     }
     let attrs = Attrs::new().family(match family {
         TextFamily::SansSerif => Family::SansSerif,
-        TextFamily::Monospace => Family::Monospace,
+        TextFamily::Monospace => monospace_family.map_or(Family::Monospace, Family::Name),
         TextFamily::Icon => Family::Name(ICON_FAMILY),
     });
     if let Some(name) =
@@ -606,6 +633,11 @@ fn shape_text(
 }
 
 impl Renderer {
+    /// Changes the font used by every monospace run in this window.
+    pub fn set_editor_font_family(&mut self, family: Option<&str>) {
+        self.text.shaper.set_monospace_family(family);
+    }
+
     /// Measures the height of wrapped text before viewport clipping.
     pub fn wrapped_text_height(&mut self, text: &str, width: f32, style: TextStyle) -> f32 {
         let shaper = &mut self.text.shaper;
@@ -1630,6 +1662,35 @@ mod tests {
         assert_eq!(measured.boundaries[1], 0.0);
         assert_eq!(measured.boundaries[2], 0.0);
         assert!(measured.boundaries[3] > 0.0);
+    }
+
+    #[test]
+    fn the_bundled_editor_font_can_be_selected_without_system_installation() {
+        let mut shaper = TextShaper::new();
+        shaper.set_monospace_family(Some("JetBrains Mono"));
+        let id = shaper.shape(
+            "editor",
+            FONT_SIZE,
+            FONT_SIZE * 1.3,
+            TextFamily::Monospace,
+            None,
+            None,
+        );
+        let font_ids: Vec<_> = shaper
+            .shapes
+            .get(id)
+            .buffer()
+            .layout_runs()
+            .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.font_id))
+            .collect();
+        assert!(!font_ids.is_empty());
+        assert!(font_ids.iter().all(|id| {
+            shaper.font_system.db().face(*id).is_some_and(|face| {
+                face.families
+                    .iter()
+                    .any(|(family, _)| family == "JetBrains Mono")
+            })
+        }));
     }
 
     #[test]

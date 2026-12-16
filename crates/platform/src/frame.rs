@@ -267,6 +267,7 @@ pub(crate) fn push_the_chrome_of_a_column(
     // The source/preview selector, when the column has one: both labels and
     // whether the preview is what is on screen.
     toggle: Option<(&str, &str, bool)>,
+    cursor: Option<Point>,
     ui_measurer: &mut RendererMeasurer,
     theme: &theme::Palette,
 ) {
@@ -297,6 +298,7 @@ pub(crate) fn push_the_chrome_of_a_column(
             source_label,
             preview_label,
             preview_open,
+            cursor,
             ui_measurer,
             theme,
         );
@@ -614,6 +616,7 @@ pub(crate) fn build_scene(
         active_column,
         chrome.title_bar_logo,
         chrome.document_preview.is_some(),
+        chrome.cursor,
         chrome.translator,
         theme,
     );
@@ -857,6 +860,7 @@ fn push_the_chrome_of_the_columns(
     active_column: usize,
     logo: Option<mobius_render::ImageId>,
     preview_open: bool,
+    cursor: Option<Point>,
     translator: &i18n::Translator,
     theme: &theme::Palette,
 ) {
@@ -903,6 +907,7 @@ fn push_the_chrome_of_the_columns(
                 &pane.crumbs,
                 logo,
                 toggle,
+                cursor,
                 &mut ui_measurer,
                 theme,
             );
@@ -3701,7 +3706,6 @@ pub(crate) fn push_agent_panel(
     );
     push_the_conversation_of_the_agent(
         scene,
-        renderer,
         content,
         agent,
         agent_error,
@@ -3895,7 +3899,6 @@ fn push_the_header_of_the_agent(
 #[allow(clippy::too_many_arguments)]
 fn push_the_conversation_of_the_agent(
     scene: &mut FrameScene,
-    renderer: &mut Renderer,
     content: Rect,
     agent: Option<&AgentSession>,
     agent_error: Option<&str>,
@@ -3976,41 +3979,41 @@ fn push_the_conversation_of_the_agent(
         };
         let blocks = mobius_agent_ui::rich_text::parse(&body);
         links.borrow_mut().clear();
-        let rendered: Vec<RichAgentBlock> = blocks
+        let rendered: Vec<(RichAgentBlock, f32)> = blocks
             .iter()
-            .map(|block| rich_agent_block(block, content, base_style, theme))
-            .collect();
-        let height: f32 = rendered
-            .iter()
-            .map(|(text, style, _, _)| {
-                renderer.wrapped_text_height(text, content.size.width - 12.0, *style) + 6.0
+            .map(|block| {
+                let block = rich_agent_block(block, content, base_style, theme);
+                let height =
+                    estimated_wrapped_height(&block.0, content.size.width - 12.0, block.1) + 6.0;
+                (block, height)
             })
-            .sum();
+            .collect();
+        let height: f32 = rendered.iter().map(|(_, height)| height).sum();
         let limit = (height - content.size.height).max(0.0);
         scroll_limit.set(limit);
         let offset = scroll.get().unwrap_or(limit).min(limit);
         scroll.set((offset < limit).then_some(offset));
         let mut y = content.origin.y - offset;
-        for (text, style, code, target) in rendered {
-            let block_height = renderer
-                .wrapped_text_height(&text, content.size.width - 12.0, style)
-                .max(style.line_height);
+        for ((text, style, code, target), measured_height) in rendered {
+            let block_height = (measured_height - 6.0).max(style.line_height);
             let bounds = Rect::new(content.origin.x, y, content.size.width, block_height + 4.0);
-            if code {
-                scene.push_rounded_quad(bounds, theme.window.widget_background, content, 4.0);
-            }
-            scene.push_text(
-                text,
-                Rect::new(
-                    bounds.origin.x + if code { 6.0 } else { 0.0 },
-                    bounds.origin.y + 2.0,
-                    bounds.size.width - if code { 12.0 } else { 0.0 },
-                    block_height,
-                ),
-                style,
-            );
-            if let Some((path, line)) = target {
-                links.borrow_mut().push(AgentLink { bounds, path, line });
+            if bounds.intersection(content).is_some() {
+                if code {
+                    scene.push_rounded_quad(bounds, theme.window.widget_background, content, 4.0);
+                }
+                scene.push_text(
+                    text,
+                    Rect::new(
+                        bounds.origin.x + if code { 6.0 } else { 0.0 },
+                        bounds.origin.y + 2.0,
+                        bounds.size.width - if code { 12.0 } else { 0.0 },
+                        block_height,
+                    ),
+                    style,
+                );
+                if let Some((path, line)) = target {
+                    links.borrow_mut().push(AgentLink { bounds, path, line });
+                }
             }
             y += block_height + 6.0;
         }
@@ -4046,6 +4049,39 @@ fn push_the_conversation_of_the_agent(
 }
 
 type RichAgentBlock = (String, TextStyle, bool, Option<(String, Option<usize>)>);
+
+fn estimated_wrapped_height(text: &str, width: f32, style: TextStyle) -> f32 {
+    let line_ems = (width / style.font_size.max(1.0)).max(1.0);
+    text.lines()
+        .map(|line| {
+            let ems = line
+                .chars()
+                .map(|character| if character.is_ascii() { 0.56 } else { 1.0 })
+                .sum::<f32>();
+            (ems / line_ems).ceil().max(1.0) * style.line_height
+        })
+        .sum::<f32>()
+        .max(style.line_height)
+}
+
+#[cfg(test)]
+mod agent_conversation_layout_tests {
+    use super::*;
+
+    #[test]
+    fn estimated_height_accounts_for_wrapping_and_explicit_lines() {
+        let style = TextStyle {
+            clip: Rect::new(0.0, 0.0, 400.0, 400.0),
+            color: Color::default(),
+            font_size: 16.0,
+            line_height: 20.0,
+            family: TextFamily::SansSerif,
+        };
+        assert_eq!(estimated_wrapped_height("short", 400.0, style), 20.0);
+        assert_eq!(estimated_wrapped_height("one\ntwo", 400.0, style), 40.0);
+        assert!(estimated_wrapped_height(&"长".repeat(100), 160.0, style) >= 200.0);
+    }
+}
 
 fn rich_agent_block(
     block: &mobius_agent_ui::rich_text::Block,

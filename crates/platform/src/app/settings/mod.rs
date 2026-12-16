@@ -742,6 +742,7 @@ impl NativeApplication {
     pub(crate) fn settings_values(&self) -> settings::Values {
         settings::Values {
             font_size: self.settings_state.zoom.font_size() as f64,
+            font_family: self.settings_state.font_family.clone(),
             max_lines: self.settings_state.policy.max_lines,
             max_bytes: self.settings_state.policy.max_bytes,
             trim_trailing_whitespace: self.settings_state.trim_trailing_whitespace,
@@ -1237,6 +1238,19 @@ impl NativeApplication {
             }
         }
         match id {
+            settings::FONT_FAMILY => {
+                if let SettingValue::Text(family) = value {
+                    self.settings_state.font_family = family.clone();
+                    if let Some(renderer) = self.renderer.as_mut() {
+                        renderer.set_editor_font_family((!family.is_empty()).then_some(family));
+                    }
+                    for window in &mut self.windows {
+                        if let Some(renderer) = window.renderer.as_mut() {
+                            renderer.set_editor_font_family((!family.is_empty()).then_some(family));
+                        }
+                    }
+                }
+            }
             settings::FONT_SIZE => {
                 if let Some(pixels) = value.number() {
                     self.set_zoom(Zoom::of(pixels as f32 / zoom::DEFAULT_FONT_SIZE * 100.0));

@@ -206,7 +206,11 @@ impl NativeApplication {
             }
         };
         match pollster::block_on(Renderer::new(gpu, window.clone())) {
-            Ok(renderer) => {
+            Ok(mut renderer) => {
+                renderer.set_editor_font_family(
+                    (!self.settings_state.font_family.is_empty())
+                        .then_some(self.settings_state.font_family.as_str()),
+                );
                 // The gate of the AI is the scheduler of the new device: the
                 // work of the completion and the index ask the device that is
                 // there now, not the one that was lost.
@@ -326,8 +330,12 @@ impl NativeApplication {
         let gpu = self
             .the_gpu_for(&window)
             .context("failed to initialize wgpu")?;
-        let renderer = pollster::block_on(Renderer::new(gpu, window.clone()))
+        let mut renderer = pollster::block_on(Renderer::new(gpu, window.clone()))
             .context("failed to initialize wgpu")?;
+        renderer.set_editor_font_family(
+            (!self.settings_state.font_family.is_empty())
+                .then_some(self.settings_state.font_family.as_str()),
+        );
         window.set_ime_allowed(true);
         window.set_ime_purpose(ImePurpose::Normal);
 

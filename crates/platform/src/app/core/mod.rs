@@ -1001,6 +1001,15 @@ mod states {
             zoom: Zoom,
             telemetry: telemetry::Telemetry,
         ) -> SettingsState {
+            let font_family = user_settings
+                .text(settings::FONT_FAMILY)
+                .filter(|family| {
+                    mobius_render::EDITOR_FONT_FAMILIES
+                        .iter()
+                        .any(|(value, _)| value == family)
+                })
+                .unwrap_or_default()
+                .to_owned();
             SettingsState {
                 settings_page: None,
                 shortcuts_page: None,
@@ -1033,6 +1042,7 @@ mod states {
                 keybindings_path: None,
                 zoom,
                 user_zoom: zoom,
+                font_family,
                 telemetry,
                 telemetry_written_at: None,
             }
