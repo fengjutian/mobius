@@ -2133,10 +2133,26 @@ pub(crate) mod settings {
     }
 
     fn overlay_stroke(scene: &mut FrameScene, viewport: Rect, rect: Rect, color: Color) {
-        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0), color, viewport);
-        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0), color, viewport);
-        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height), color, viewport);
-        scene.push_overlay_quad(Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height), color, viewport);
+        scene.push_overlay_quad(
+            Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
+            color,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0),
+            color,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height),
+            color,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height),
+            color,
+            viewport,
+        );
     }
 
     /// Draws the row at the top: the search box and the scopes.
@@ -3169,16 +3185,16 @@ pub(crate) mod settings {
             assert!(page.open_choices());
             let body = Rect::new(0.0, 0.0, 1000.0, 700.0);
             let layout = layout(body);
-            let palette = crate::theme::builtin::registry()
-                .first()
-                .expect("there is a built-in theme")
-                .clone();
-            let colors = colors(&palette);
+            let registry = crate::theme::builtin::registry();
+            let colors = colors(&registry.default_theme().palette);
             let mut scene = FrameScene::default();
 
             draw_choices(&mut scene, body, &layout, &page, &colors);
 
-            assert!(!scene.overlay_quads.is_empty(), "the popup covers normal text");
+            assert!(
+                !scene.overlay_quads.is_empty(),
+                "the popup covers normal text"
+            );
             assert!(
                 !scene.overlay_glyph_runs.is_empty(),
                 "the popup labels are in the same overlay round"
