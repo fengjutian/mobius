@@ -1052,7 +1052,7 @@ pub(crate) mod quick_open {
     use mobius_ui::{
         TextMeasurer,
         action::Direction,
-        list_state::SelectionMode,
+        list_state::{ListItem, ListState, SelectionMode},
         quick_pick_state::{QuickPickAction, QuickPickItem, QuickPickRow, QuickPickState},
     };
     use mobius_workspace::ignore::{self, IgnoreRules};
@@ -1117,7 +1117,7 @@ pub(crate) mod quick_open {
         roots: Vec<PathBuf>,
         files: Vec<PathBuf>,
         file_picker: QuickPickState<PathBuf>,
-        selected: usize,
+        symbol_list: ListState<usize>,
         worktree: Worktree,
         /// What git said is ignored, per root. Asking git is slower than walking
         /// the folders, so the answer is asked for once and kept: a refresh walks
@@ -1158,16 +1158,14 @@ pub(crate) mod quick_open {
                 .map(|root| ignore::ignored_by_git(root))
                 .collect();
             let files = list_files(worktree, &roots, &git_ignored);
-            let file_picker = QuickPickState::new(
-                file_items(&roots, &files, &recent),
-                SelectionMode::Single,
-            );
+            let file_picker =
+                QuickPickState::new(file_items(&roots, &files, &recent), SelectionMode::Single);
             Self {
                 input: RenameBox::message("快速打开"),
                 roots,
                 files,
                 file_picker,
-                selected: 0,
+                symbol_list: list_state(Vec::new()),
                 worktree: worktree.clone(),
                 git_ignored,
                 next_refresh: Instant::now() + REFRESH_INTERVAL,
@@ -1224,7 +1222,8 @@ pub(crate) mod quick_open {
             let query = self.the_needle().trim().to_owned();
             self.file_picker.set_query(query);
             if selected_path.is_some_and(|path| !self.files.contains(&path)) {
-                self.file_picker.move_highlight(Direction::Start, VISIBLE_ROWS);
+                self.file_picker
+                    .move_highlight(Direction::Start, VISIBLE_ROWS);
                 let item_count = self
                     .file_picker
                     .rows()
@@ -1232,7 +1231,8 @@ pub(crate) mod quick_open {
                     .filter(|row| matches!(row, QuickPickRow::Item { .. }))
                     .count();
                 for _ in 0..old_item_position.min(item_count.saturating_sub(1)) {
-                    self.file_picker.move_highlight(Direction::Down, VISIBLE_ROWS);
+                    self.file_picker
+                        .move_highlight(Direction::Down, VISIBLE_ROWS);
                 }
             }
             true
@@ -1253,7 +1253,9 @@ pub(crate) mod quick_open {
         pub fn selected(&self) -> usize {
             match self.mode() {
                 Mode::Files => self.file_picker.highlighted().unwrap_or(0),
-                _ => self.selected,
+                Mode::Commands => self.commands.as_ref().map_or(0, CommandPalette::selected),
+                Mode::Line => self.line.as_ref().map_or(0, GotoLine::selected),
+                Mode::Symbols => self.symbol_list.cursor().unwrap_or(0),
             }
         }
         pub fn input(&self) -> &RenameBox {
@@ -1419,7 +1421,12 @@ pub(crate) mod quick_open {
                 .filter(|(_, symbol)| symbol.name.to_lowercase().contains(&needle))
                 .map(|(index, _)| index)
                 .collect();
-            self.selected = 0;
+            self.symbol_list.set_items(
+                self.shown_symbols
+                    .iter()
+                    .map(|index| ListItem::new(*index, self.symbols[*index].name.clone())),
+            );
+            select_first_if_needed(&mut self.symbol_list);
         }
 
         /// Keeps the files that hold what is written.
@@ -1469,10 +1476,10 @@ pub(crate) mod quick_open {
                 Mode::Line => self
                     .line
                     .as_ref()
-                    .and_then(|line| line.the_place())
+                    .and_then(GotoLine::picked_place)
                     .map(|(line, column)| Command::GoTo { line, column })
                     .unwrap_or(Command::None),
-                Mode::Symbols => self.command_at(self.selected),
+                Mode::Symbols => self.command_at(self.symbol_list.cursor().unwrap_or(0)),
             }
         }
 
@@ -1480,12 +1487,12 @@ pub(crate) mod quick_open {
         fn move_down(&mut self) {
             match self.mode() {
                 Mode::Symbols => {
-                    if !self.shown_symbols.is_empty() {
-                        self.selected = (self.selected + 1) % self.shown_symbols.len();
-                    }
+                    self.symbol_list
+                        .move_cursor(Direction::Down, false, VISIBLE_ROWS);
                 }
                 Mode::Files => {
-                    self.file_picker.move_highlight(Direction::Down, VISIBLE_ROWS);
+                    self.file_picker
+                        .move_highlight(Direction::Down, VISIBLE_ROWS);
                 }
                 Mode::Commands => {
                     if let Some(commands) = self.commands.as_mut() {
@@ -1504,12 +1511,8 @@ pub(crate) mod quick_open {
         fn move_up(&mut self) {
             match self.mode() {
                 Mode::Symbols => {
-                    if !self.shown_symbols.is_empty() {
-                        self.selected = self
-                            .selected
-                            .checked_sub(1)
-                            .unwrap_or(self.shown_symbols.len() - 1);
-                    }
+                    self.symbol_list
+                        .move_cursor(Direction::Up, false, VISIBLE_ROWS);
                 }
                 Mode::Files => {
                     self.file_picker.move_highlight(Direction::Up, VISIBLE_ROWS);
@@ -1525,6 +1528,19 @@ pub(crate) mod quick_open {
                     }
                 }
             }
+        }
+    }
+
+    fn list_state(items: Vec<ListItem<usize>>) -> ListState<usize> {
+        let mut state = ListState::new(items, SelectionMode::Single);
+        state.set_wrap(true);
+        select_first_if_needed(&mut state);
+        state
+    }
+
+    fn select_first_if_needed(state: &mut ListState<usize>) {
+        if state.cursor().is_none() {
+            state.move_cursor(Direction::Start, false, VISIBLE_ROWS);
         }
     }
 
@@ -2438,6 +2454,36 @@ pub(crate) mod quick_open {
         }
 
         #[test]
+        fn symbol_navigation_uses_a_visible_wrapping_list_cursor() {
+            let mut panel = QuickOpen::new(Vec::new());
+            panel.handle(&Key::Character("@"), Some("@"), false);
+            panel.set_symbols(
+                (1..=20)
+                    .map(|line| SymbolEntry {
+                        path: PathBuf::from("module.rs"),
+                        name: format!("symbol_{line}"),
+                        kind: mobius_syntax::SymbolKind::Function,
+                        line,
+                        column: 1,
+                        depth: 0,
+                    })
+                    .collect(),
+            );
+
+            for _ in 0..13 {
+                panel.handle::<&str>(&Key::Named(NamedKey::ArrowDown), None, false);
+            }
+            let first = first_row(&panel);
+            assert_eq!(panel.selected(), 13);
+            assert!((first..first + VISIBLE_ROWS).contains(&panel.selected()));
+
+            for _ in 0..7 {
+                panel.handle::<&str>(&Key::Named(NamedKey::ArrowDown), None, false);
+            }
+            assert_eq!(panel.selected(), 0, "the ui-kit list cursor wraps");
+        }
+
+        #[test]
         fn the_colon_asks_for_a_line_of_the_file_that_is_open() {
             let root = crate::testing::scratch_dir("quick-open-line");
             fs::write(root.join("alpha.rs"), "").unwrap();
@@ -2478,7 +2524,11 @@ pub(crate) mod goto_line {
     //! the file, only about the numbers.
 
     use mobius_render::{FrameScene, Rect, TextFamily, TextStyle};
-    use mobius_ui::TextMeasurer;
+    use mobius_ui::{
+        TextMeasurer,
+        action::Direction,
+        list_state::{ListItem, ListState, SelectionMode},
+    };
 
     use crate::rename::RenameBox;
     use crate::theme::Palette;
@@ -2495,7 +2545,7 @@ pub(crate) mod goto_line {
         lines: Vec<String>,
         /// The lines that are shown, as places in `lines`.
         shown: Vec<usize>,
-        selected: usize,
+        list: ListState<usize>,
     }
 
     impl GotoLine {
@@ -2505,7 +2555,7 @@ pub(crate) mod goto_line {
                 input: RenameBox::message("跳到行"),
                 lines,
                 shown: Vec::new(),
-                selected: 0,
+                list: list_state(Vec::new()),
             };
             box_.filter();
             box_
@@ -2529,7 +2579,7 @@ pub(crate) mod goto_line {
 
         /// Which of the lines is picked.
         pub fn selected(&self) -> usize {
-            self.selected
+            self.list.cursor().unwrap_or(0)
         }
 
         /// Puts the text in the box and keeps the lines that match it.
@@ -2562,6 +2612,19 @@ pub(crate) mod goto_line {
             Some((line, column))
         }
 
+        /// The place accepted by Enter.
+        ///
+        /// An explicit column belongs to the text itself. Otherwise Enter
+        /// accepts the highlighted row, so keyboard navigation and execution
+        /// cannot disagree about which line will be opened.
+        pub fn picked_place(&self) -> Option<(u32, Option<u32>)> {
+            let typed = self.the_place()?;
+            if typed.1.is_some() {
+                return Some(typed);
+            }
+            self.the_place_at(self.selected()).or(Some(typed))
+        }
+
         /// The place at that place in the list.
         ///
         /// A line that is picked in the list is the line the caret goes to: the
@@ -2573,22 +2636,12 @@ pub(crate) mod goto_line {
 
         /// Picks the line after this one.
         pub fn select_next(&mut self) {
-            if self.shown.is_empty() {
-                return;
-            }
-            self.selected = (self.selected + 1) % self.shown.len();
+            self.list.move_cursor(Direction::Down, false, VISIBLE);
         }
 
         /// Picks the line before this one.
         pub fn select_previous(&mut self) {
-            if self.shown.is_empty() {
-                return;
-            }
-            self.selected = if self.selected == 0 {
-                self.shown.len() - 1
-            } else {
-                self.selected - 1
-            };
+            self.list.move_cursor(Direction::Up, false, VISIBLE);
         }
 
         /// Keeps the lines whose number holds what is written.
@@ -2601,14 +2654,27 @@ pub(crate) mod goto_line {
             let number = text.split(':').next().unwrap_or("").trim();
             if number.is_empty() || !number.chars().all(|letter| letter.is_ascii_digit()) {
                 self.shown.clear();
-                self.selected = 0;
+                self.list.set_items(Vec::new());
                 return;
             }
             self.shown = (0..self.lines.len())
                 .filter(|index| (index + 1).to_string().starts_with(number))
                 .collect();
-            self.selected = 0;
+            self.list.set_items(
+                self.shown
+                    .iter()
+                    .map(|index| ListItem::new(*index, (index + 1).to_string())),
+            );
+            if self.list.cursor().is_none() {
+                self.list.move_cursor(Direction::Start, false, VISIBLE);
+            }
         }
+    }
+
+    fn list_state(items: Vec<ListItem<usize>>) -> ListState<usize> {
+        let mut state = ListState::new(items, SelectionMode::Single);
+        state.set_wrap(true);
+        state
     }
 
     /// Draws the lines of the list.
@@ -2734,6 +2800,28 @@ pub(crate) mod goto_line {
 
             box_.set_the_text("3");
             assert!(box_.len() > 0, "the lines that match are listed");
+        }
+
+        #[test]
+        fn filtering_preserves_a_stable_line_and_navigation_wraps() {
+            let mut box_ = GotoLine::new(lines());
+            box_.set_the_text("1");
+            box_.select_next();
+            assert_eq!(box_.the_place_at(box_.selected()), Some((10, None)));
+
+            box_.set_the_text("10");
+            assert_eq!(
+                box_.the_place_at(box_.selected()),
+                Some((10, None)),
+                "the ui-kit list keeps the selected line by stable identity"
+            );
+
+            box_.select_previous();
+            assert_eq!(box_.selected(), box_.len() - 1);
+            assert_eq!(box_.picked_place(), box_.the_place_at(box_.selected()));
+
+            box_.set_the_text("12:5");
+            assert_eq!(box_.picked_place(), Some((12, Some(5))));
         }
     }
 }

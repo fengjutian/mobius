@@ -78,7 +78,7 @@ VS Code。本审计换判据，补上清单没有回答的那一问：
 | | | `anchored_popup` | 1 |
 | | | `scroll_view` | 1 |
 
-**零引用 39 个**：
+**初版扫描曾报零引用 39 个（历史快照；现以 P3 的严格导入解析口径为准）**：
 `accessibility` `action` `animation` `badge` `breadcrumb` `button` `clipboard`
 `context_menu` `dialog` `dock` `drag_drop` `focus` `form` `form_controls` `grid`
 `hover_overlay` `interaction` `keybinding_editor` `list_state` `measure`
@@ -92,7 +92,7 @@ VS Code。本审计换判据，补上清单没有回答的那一问：
 一个 416 KB、51 个模块的组件库，与整个应用层之间**总共只有 46 处引用**。
 组件层基本是一套与运行路径平行的、几乎没被使用的平行实现。
 
-对这 39 个零引用模块逐个做**二次核实**（按行为关键词而不是类型名——类型名对不上
+对这批模块逐个做**二次核实**（按行为关键词而不是类型名——类型名对不上
 不代表功能缺失），结论分成两类。**这一点修正了「各处自己另写一套」的笼统说法：
 实际是两类并存。**
 
@@ -103,7 +103,7 @@ VS Code。本审计换判据，补上清单没有回答的那一问：
 | `tooltip` / `hover_overlay` | **0** | 全仓库 `tooltip` 仅 2 处命中，都在 `app/tests.rs` 的 `tooltip: None` 默认值里。运行时没有任何提示气泡 |
 | `animation` | **0** | 没有动画/缓动 |
 | `dock` `grid` `virtual_tree` `multi_split` | **0** | 这些布局概念在平台侧不存在 |
-| `tab_state` `tree_state` `list_state` `table_state` `quick_pick_state` | **0** | 平台用别的方式管理这些状态 |
+| `tab_state` `tree_state` `list_state` `table_state` `quick_pick_state` | 初版为 **0**；`quick_pick_state`、`list_state` 已于 2026-12-16 接入 | 其余状态仍由平台用别的方式管理 |
 | `toolbar` | 5 处，全是 `accessibility.rs` 里的角色枚举与一条注释 | 没有工具栏控件 |
 | `progress` | 3 处 | 无进度条控件 |
 
@@ -229,19 +229,19 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 | 1 | **按 Ctrl+P 与 Ctrl+Shift+P** | 两个键进**同一个** `quickAccess`：`showCommands` → `quickAccess.show('>')`（`vscode-main/src/vs/workbench/contrib/quickaccess/browser/commandsQuickAccess.ts:281,289`，PREFIX 在 `:51`）；`quickOpen` → `quickAccess.show(undefined)`（`vscode-main/src/vs/workbench/browser/actions/quickAccessActions.ts:26,141,151`）。输入框的值一变就按新前缀**就地重建**同一个 picker（`vscode-main/src/vs/platform/quickinput/browser/quickAccess.ts:214-228`） | 两个独立模型对象：`search_state.palette`（`crates/platform/src/app/panels.rs:892-913`）与 `search_state.quick_open`（`crates/platform/src/app/session/mod.rs:903-908`），对应 `Modal::Palette` 与 `Modal::QuickOpen` 两态（`crates/platform/src/app/modal.rs:28,38,125-127,140-142`） | 不同 | 20–50 次 + 10–30 次/天 | 把命令面板并入快速打开的同一模型，`>` 只是前缀 |
 | 2 | **Ctrl+Shift+P 打开后屏幕上是什么** | quick input 是浮在窗口上的小框，容器只设 top/left/width，不铺满窗口（`vscode-main/src/vs/platform/quickinput/browser/quickInputController.ts:1139-1145`），宽 `min(窗口宽×0.62, 600)`（`:1048`，MAX_WIDTH `:69`），列表高 `窗口高×0.4`（`:1053`），文档仍在后面 | `command_palette::draw` 先把**整个 viewport** 铺成不透明 `panel_background`（`crates/platform/src/ui/command_ui.rs:476-483`；色取 `crates/platform/src/theme.rs:676-679`），再画 640px 小框（`crates/platform/src/ui/picker_ui.rs:9-20`） | 不同 | 10–30 次/天，**每次都整窗变白** | 去掉整窗铺底，复用同一个浮框 |
 | 3 | Ctrl+P 浮框的尺寸与位置 | 宽 `min(窗口宽×0.62,600)` 随窗口缩放；顶边 = 标题栏偏移，水平居中于**窗口**（`vscode-main/src/vs/platform/quickinput/browser/quickInputController.ts:1048,1140-1141`） | 宽度写死 640（`crates/platform/src/ui/command_ui.rs:906,1486-1488`）；顶边 = 编辑器正文顶 +12px（`:1493,912`），比 VS Code 低一个标签栏高度 | 不同 | 20–50 次/天 | 宽度改 `min(窗口宽×0.62,600)`，顶边锚到窗口顶 |
-| 6 | 已有查询时的排序 | 历史按查询过滤后**仍作为 "recently opened" 组排在最前**（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:669-681,563-566`） | 查询非空时**只看模糊分**，`recent` 完全不参与（`crates/platform/src/ui/command_ui.rs:1237-1266`） | 不同 | 20–50 次/天 | 最近打开的文件保留为独立分组置顶 |
+| 6 | 已有查询时的排序 | 历史按查询过滤后**仍作为 "recently opened" 组排在最前**（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:669-681,563-566`） | **✅ 已于 2026-12-16 对齐**：最近文件作为 `QuickPickState` 的独立分组，查询过滤后仍在普通文件之前 | 相同 | 20–50 次/天 | 已完成 |
 | 7 | 模糊匹配算法与多关键词 | DP 打分矩阵找最优对齐（`vscode-main/src/vs/base/common/fuzzyScorer.ts:79-80`）；查询按空格切成多段分别打分再求和（`:915-930,313-331`） | 单趟贪心扫描，每字母取第一个能放下的位置（`crates/platform/src/fuzzy.rs:41-100`，文件自述是 VS Code 矩阵的近似，`:10-15`）；带空格的查询被当一整段子序列，路径无空格即永不匹配 | 不同 | 20–50 次/天 | 换成矩阵打分，并按空格切分查询 |
 | 14 | 在 Ctrl+P 里带行号 | `extractRangeFromFilter` 从查询尾部解析 `path:line:col` / `path#line`（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:346`；`vscode-main/src/vs/workbench/contrib/search/common/search.ts:172-173,180-187`） | 前缀只看**第一个字符**（`crates/platform/src/ui/command_ui.rs:1073-1079`），文件查询用整段文本（`:1238`）→ "main.rs:10" 被当文件名匹配，空结果 | 缺失 | 3–10 次/天 | 解析查询尾部 `:line[:col]` / `#line` |
-| 9 | 每行右侧那列文字 | description 是**目录**的相对路径（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:1189-1191`） | `place()` 返回相对根的**整条路径（含文件名）**（`crates/platform/src/ui/command_ui.rs:1192-1199`），右侧画的就是它（`:1714-1727`），而左边已画过文件名（`:1702-1713`）——每行重复一遍文件名 | 不同 | 20–50 次/天 × 可见行数 | 描述列只画目录 |
-| 10 | 命中字符高亮 | 命中区间写进 `pick.highlights` 并渲染（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:547-550`；`quickInputList.ts:524`） | 无高亮：`command_ui.rs` 单文件 grep `highlight\|icon\|separator\|range` **零命中**。ui-kit 里已有带区间的 `fuzzy_match`（`crates/ui-kit/src/quick_pick_state.rs:328-369`）与 `matched_label`（`:32-39`），但平台层没用（用的是 `crate::fuzzy`，`command_ui.rs:953-954,1247-1264`） | 缺失 | 20–50 次/天 | 把 ui-kit 的区间版打分接到平台的文件列表上 |
+| 9 | 每行右侧那列文字 | description 是**目录**的相对路径（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:1189-1191`） | **✅ 已于 2026-12-16 对齐**：label 是文件名，description 只保留相对父目录，同名文件可区分 | 相同 | 20–50 次/天 × 可见行数 | 已完成 |
+| 10 | 命中字符高亮 | 命中区间写进 `pick.highlights` 并渲染（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:547-550`；`quickInputList.ts:524`） | **✅ 已于 2026-12-16 对齐**：`QuickPickRow::Item::matched_label` 的 UTF-8 字节区间进入分段绘制 | 相同 | 20–50 次/天 | 已完成 |
 | 11 | 文件类型图标 | 每行取图标（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:1198` `getIconClasses`） | 无图标（`command_ui.rs` 单文件 grep `icon\|Codicon` 零命中） | 缺失 | 20–50 次/天 | 给文件行加语言图标 |
 | 12 | `:` 行号模式的列表与预览 | 列表里**只有一条**，标签是一句话（"Press 'Enter' to go to line 12 at column 3."）（`vscode-main/src/vs/editor/contrib/quickAccess/browser/gotoLineQuickAccess.ts:99-106,226-228,240`）；每敲一键就 `revealRangeInCenter` + 给目标行加装饰（`:114-119,130`），相对行号临时改绝对（`:133-142`） | 列出**所有行号以输入数字开头的行**（`crates/platform/src/ui/command_ui.rs:2299-2311`；"1" 会列出 1、10-19、100…，见 `:2396-2409` 的测试），无实时滚动、无行装饰 | 不同 | 5–15 次/天 | 改成单条摘要 + 输入时实时预览并装饰目标行 |
 | 13 | `:` 的列号语义 | 列号是**可见列**，tab 按 tabSize 展开（`vscode-main/src/vs/editor/contrib/quickAccess/browser/gotoLineQuickAccess.ts:216-219,236-239`） | 列号按**字符数**算（`crates/platform/src/app/editing.rs:1735-1743`），tab 不展开 | 不同 | 1–5 次/天 | 列号按可见列换算 |
 | 15 | `@` 符号模式的匹配 | 模糊打分（`vscode-main/src/vs/editor/contrib/quickAccess/browser/gotoSymbolQuickAccess.ts:11,193`），支持 `@:kind` 按种类过滤、`@container symbol` 按容器过滤（`:50-52,247-248,250-253`） | 大小写不敏感**子串**匹配，保持原序不重排（`crates/platform/src/ui/command_ui.rs:1224-1234`），无 `@:` 种类过滤 | 不同 | 3–10 次/天 | 符号列表改用同一套模糊打分，支持 `@:` 前缀 |
 | 16 | `@` 模式在编辑器里的反馈 | 活动项是编辑器符号时，编辑器实时滚动并高亮该符号（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:270-280,298-319` `decorateAndRevealSymbolRange`） | 只列出符号名和行号（`crates/platform/src/ui/command_ui.rs:1583-1592`），不回车不动编辑器 | 缺失 | 3–10 次/天 | 选中项变化时在编辑器里 reveal + 装饰 |
 | 4 | 输入框里怎么表示「当前是什么模式」 | `>` 只是输入框里的一个字；切换模式时输入框内容不变，光标落在前缀之后（`vscode-main/src/vs/platform/quickinput/browser/quickAccess.ts:189,125`）；输入框有 placeholder（`quickInput.ts:1059-1061`） | 输入框左侧常驻一个中文标签（"快速打开/命令/跳到行/文件符号"，`crates/platform/src/ui/command_ui.rs:1083-1090,1638-1640`） | 不同 | 20–50 次/天 | 用模式图标替掉中文标签，或让标签不占输入行 |
-| 5 | 空查询时的列表 | 两个分隔组："recently opened"（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:563-566`）与 "file results"（`:594`）；空查询时历史原样全出、不排序（`:660-662`） | 一张平铺表：最近打开的在前，其余按目录遍历序（`crates/platform/src/ui/command_ui.rs:1239-1245,1272-1287`），**没有分隔标题** | 缺失 | 1–3 次/天 | 给列表加分组标题行 |
-| 8 | 打分口径 | label=文件名、description=相对目录（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:1188,1191`），打分**同时看 label 与 description**（`:543`） | 对整条相对路径（含文件名）打一个分（`crates/platform/src/ui/command_ui.rs:1252-1257`） | 不同 | 20–50 次/天 | 文件名与目录分别打分再合并 |
+| 5 | 空查询时的列表 | 两个分隔组："recently opened"（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:563-566`）与 "file results"（`:594`）；空查询时历史原样全出、不排序（`:660-662`） | **部分对齐**：最近打开已有独立标题并保持原序；普通文件紧随其后但暂不画“文件结果”标题 | 不同 | 1–3 次/天 | 剩余：普通文件组标题 |
+| 8 | 打分口径 | label=文件名、description=相对目录（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:1188,1191`），打分**同时看 label 与 description**（`:543`） | **✅ 已于 2026-12-16 对齐**：`QuickPickState` 分别匹配 label 与 description，目录命中降权 | 相同 | 20–50 次/天 | 已完成 |
 | 17 | Ctrl+Enter | Enter 接受；Ctrl/Alt/Shift+Enter 为**后台接受**（`vscode-main/src/vs/platform/quickinput/browser/quickInputActions.ts:212-228,230-249`） | 只认 Enter/Esc/↑/↓（`crates/platform/src/ui/command_ui.rs:1294-1311`） | 缺失 | 1–5 次/天 | 认 Ctrl/Shift+Enter 为后台接受 |
 | 20 | 没有匹配时 | 一条可点的 "No matching results" 行（`vscode-main/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts:111-113`） | 一句不可点的提示文字（`crates/platform/src/ui/command_ui.rs:1605-1628`） | 不同 | 1–3 次/天 | 做成一条与 VS Code 相同的占位行 |
 | 18 | 上下键到头 | 列表循环（`vscode-main/src/vs/platform/quickinput/browser/quickInput.ts:1091`） | 也循环（`crates/platform/src/ui/command_ui.rs:1350,1380`） | 相同 | — | 不用改 |
@@ -486,7 +486,10 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
   追加和退格的“假输入框”。设置页文本框仍留在后续迁移范围。
   **✅ `quick_pick_state` 已于 2026-12-16 接入文件模式**：统一文件过滤、分组、选择与异步
   刷新恢复；最近打开在有查询时仍置顶，匹配区间进入绘制层，description 只显示父目录以
-  区分同名文件。`:` / `@` / `>` 模式暂时保留各自专用模型，避免扩大迁移边界。
+  区分同名文件。`>` 模式继续使用命令面板专用模型；`:` / `@` 保留各自的过滤规则。
+  **✅ `list_state` 已于 2026-12-16 接入浮层列表闭环**：`:` 行号和 `@` 符号模式改用稳定
+  item identity 的单选列表状态，过滤后保留仍存在的选择、首尾循环，并与文件模式及命令面板
+  已有的可见窗口逻辑共同保证高亮项不会落到绘制窗口之外。
 - **优先接 `tooltip` / `hover_overlay`**：整条提示通道在运行路径里**完全不存在**
   （全仓库 `tooltip` 仅 2 处命中，都在 `crates/platform/src/app/tests.rs` 的 `tooltip: None` 默认值里）。
   而 ui-kit 侧模型已经齐了——`TooltipLayout` 带箭头与方位（`crates/ui-kit/src/tooltip.rs`）、
