@@ -232,6 +232,9 @@ impl NativeApplication {
         let distance = drag.target_line - current;
         if distance.abs() < 0.05 {
             Self::set_minimap_view_line(pane, drag.target_line);
+            if !drag.following {
+                self.layout_state.minimap_drag = None;
+            }
             return false;
         }
         Self::set_minimap_view_line(pane, current + distance * 0.35);
@@ -296,7 +299,10 @@ impl NativeApplication {
         if self.drag_a_column_box(self.window_size(scale_factor)) {
             return;
         }
-        if self.layout_state.minimap_drag.is_some()
+        if self
+            .layout_state
+            .minimap_drag
+            .is_some_and(|drag| drag.following)
             && let Some(cursor) = self.cursor
         {
             let layout = self.window_layout(self.window_size(scale_factor));

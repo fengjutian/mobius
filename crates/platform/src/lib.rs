@@ -1653,6 +1653,8 @@ struct MinimapDrag {
     start_line: f32,
     /// The line the pointer currently asks the animated viewport to approach.
     target_line: f32,
+    /// Whether the primary button is still holding the minimap.
+    following: bool,
 }
 
 /// 浮在正文上的面板：提示、比较、另存为、改名与冲突。

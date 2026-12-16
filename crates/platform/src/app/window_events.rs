@@ -552,7 +552,9 @@ impl NativeApplication {
             self.cancel_pending_git_overlay();
         }
         if button == MouseButton::Left && state == ElementState::Released {
-            self.layout_state.minimap_drag = None;
+            if let Some(drag) = self.layout_state.minimap_drag.as_mut() {
+                drag.following = false;
+            }
         }
         let size = self.window_size(window.scale_factor());
         if let Some(area) = self.document_preview_area(size) {
