@@ -189,12 +189,10 @@ impl NativeApplication {
                 }
             }
             Key::Named(NamedKey::Tab) => find.toggle_field(),
-            Key::Named(NamedKey::Backspace) => {
-                find.backspace(
-                    &self.panes[front_tab(&self.groups)].editor,
-                    self.modifiers.control_key(),
-                )
-            }
+            Key::Named(NamedKey::Backspace) => find.backspace(
+                &self.panes[front_tab(&self.groups)].editor,
+                self.modifiers.control_key(),
+            ),
             Key::Named(NamedKey::Delete) => find.delete(
                 &self.panes[front_tab(&self.groups)].editor,
                 self.modifiers.control_key(),

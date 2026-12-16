@@ -2359,9 +2359,7 @@ pub(crate) fn push_find_field(
     );
     let origin = layout.text_origin();
     let text_viewport = layout.text_viewport();
-    if active
-        && let Some(selection) = layout.selection_rect(&metrics, selection, 20.0)
-    {
+    if active && let Some(selection) = layout.selection_rect(&metrics, selection, 20.0) {
         scene.push_overlay_quad(
             Rect::new(selection[0], selection[1], selection[2], selection[3]),
             theme.window.editor_selection_background,

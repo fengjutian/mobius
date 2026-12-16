@@ -575,12 +575,7 @@ pub(crate) mod command_palette {
             let clip = input_layout.text_viewport();
             painter.text_style(
                 shown_text.to_owned(),
-                Rect::new(
-                    origin[0],
-                    origin[1],
-                    metrics.width.max(clip[2]),
-                    clip[3],
-                ),
+                Rect::new(origin[0], origin[1], metrics.width.max(clip[2]), clip[3]),
                 TextStyle {
                     clip: Rect::new(clip[0], clip[1], clip[2], clip[3]),
                     color: if text.is_empty() {
@@ -1812,7 +1807,12 @@ pub(crate) mod quick_open {
         }
         let clip = Rect::new(rect.origin.x + 12.0, rect.origin.y + 9.0, width, 24.0);
         let layout = mobius_ui::text_input::TextInputLayout::new(
-            [clip.origin.x, clip.origin.y, clip.size.width, clip.size.height],
+            [
+                clip.origin.x,
+                clip.origin.y,
+                clip.size.width,
+                clip.size.height,
+            ],
             &metrics,
             label.len() + 2 + input.caret(),
             20.0,
