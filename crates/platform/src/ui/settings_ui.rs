@@ -3112,8 +3112,8 @@ pub(crate) mod settings {
             let visible = page.visible();
             assert_eq!(
                 visible.len(),
-                5,
-                "the general settings are the five of them"
+                6,
+                "the general settings include the font family"
             );
             assert_eq!(page.setting(COLOR_THEME).unwrap().title, "颜色主题");
             assert_eq!(
