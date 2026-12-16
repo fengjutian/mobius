@@ -595,7 +595,9 @@ impl NativeApplication {
             return false;
         }
         self.groups.activate(column);
-        self.panels_state.editor_menu = Some(EditorMenu::new(cursor));
+        let context = self.command_context();
+        self.panels_state.editor_menu =
+            Some(EditorMenu::with_commands(cursor, &self.commands, &context));
         self.tabs_state.tab_menu = None;
         self.explorer_state.explorer_menu = None;
         true
@@ -635,8 +637,9 @@ impl NativeApplication {
                 self.panels_state.editor_menu = Some(menu);
             }
             Key::Named(NamedKey::Enter) => {
-                let action = menu.selected();
-                self.run_editor_menu_action(action);
+                if let Some(action) = menu.activate() {
+                    self.run_editor_menu_action(action);
+                }
             }
             _ => self.panels_state.editor_menu = Some(menu),
         }

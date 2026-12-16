@@ -114,13 +114,13 @@ VS Code。本审计换判据，补上清单没有回答的那一问：
 
 | 能力 | 平台自己的实现 | ui-kit 里被绕开的模块 |
 |---|---|---|
-| 右键菜单 | `app/window_events.rs` 的 `press_editor_context_menu` / `press_tab_context_menu` / `sync_context_menu_overlays` | `context_menu` |
+| 右键菜单 | `app/window_events.rs` 的 `press_editor_context_menu` / `press_tab_context_menu` / `sync_context_menu_overlays`；菜单栏已接 ui-kit 动态构建 | `context_menu` 已接菜单栏，右键菜单仍待迁移 |
 | 拖放 | 38 处命中，分布在 `app/explorer/mod.rs`、`services/terminal/`、`ui/workbench_chrome.rs` | `drag_drop` |
 | 消息通知 | `ui/toast.rs` 自有 `Toast` / `Toasts` / `ToastBox` | `notification` / `toast_stack` |
 | 无障碍 | `crates/platform/src/accessibility.rs`（62 处命中） | `accessibility` |
 | 剪贴板 | `services/clipboard.rs`（104 处命中） | `clipboard` |
 | Git 角标 | `ui/workbench_chrome.rs` 41 处自绘 | `badge` |
-| 菜单 | `ui/menu_ui.rs`（71 KB）+ 自有 `MenuState` | `menu_state` |
+| 菜单 | `ui/menu_ui.rs`（71 KB）保留业务动作与绘制适配 | `menu_state` 已接四类菜单，`context_menu` 已接菜单栏 |
 | 面包屑 | `editor/breadcrumbs.rs` | `breadcrumb` |
 
 **B 类是「细节差距」的直接产地**：同一类交互在不同面板里各画各的，
@@ -506,6 +506,10 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
   命中几何改用 `ToastStackLayout`。
 - **接 `context_menu` / `drag_drop` / `accessibility` / `clipboard` / `menu_state` / `badge`**：
   这几处平台已经自己写了一套（见第一节 B 类），接组件层的收益是让同一类行为只有一处定义。
+  **◐ `context_menu` 已于 2026-12-16 接入两个闭环**：菜单栏通过 ui-kit 根据实时命令状态
+  构建条目并规整分隔线，再交给已接入的 `menu_state` 导航；编辑器右键菜单也从共享命令状态
+  生成，缺失命令不显示，禁用命令不可被键盘或指针执行。Explorer 和标签页的业务动作菜单仍
+  保留现有枚举，后续按动作到命令的映射逐面迁移。
 - **架构上这条路是通的**：ui-kit 位于 `crates/ui` 之下、只依赖 `text`，
   `platform -> ui -> ui-kit` 已在依赖图里（`docs/ARCHITECTURE.md:29`），
   `crates/ui/src/lib.rs:15` 已经在再导出全部模块。接组件不需要新的依赖方向。

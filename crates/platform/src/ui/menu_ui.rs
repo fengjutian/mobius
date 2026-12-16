@@ -378,29 +378,64 @@ pub(crate) mod menu_bar {
             context: &Context,
             translator: &Translator,
         ) -> Self {
-            let items: Vec<Item> = MENUS
-                .get(menu)
-                .map(|menu| menu.entries)
-                .unwrap_or(&[])
+            let source = MENUS.get(menu).map(|menu| menu.entries).unwrap_or(&[]);
+            let mut model_registry =
+                mobius_ui::command::CommandRegistry::<&'static str, String>::default();
+            let mut model_context = Vec::new();
+            let mut specs = Vec::with_capacity(source.len());
+            for entry in source {
+                let Some(id) = entry.command else {
+                    specs.push(mobius_ui::context_menu::ContextMenuSpec::Separator);
+                    continue;
+                };
+                let label = {
+                    let key = i18n::command_key(id);
+                    if translator.has_key(&key) {
+                        translator.t(&key).to_owned()
+                    } else {
+                        entry.label.to_owned()
+                    }
+                };
+                let enabled_key = format!("enabled:{id}");
+                if registry.is_enabled(id, context) {
+                    model_context.push(enabled_key.clone());
+                }
+                model_registry.register(mobius_ui::command::Command {
+                    id,
+                    label,
+                    visible_when: Vec::new(),
+                    enabled_when: vec![enabled_key],
+                    disabled_when: Vec::new(),
+                    checked_when: None,
+                });
+                specs.push(mobius_ui::context_menu::ContextMenuSpec::Command(id));
+            }
+            model_registry.set_context(model_context);
+            let mut context_menu = mobius_ui::context_menu::ContextMenu::new(0);
+            context_menu.rebuild(&specs, &model_registry);
+            let items: Vec<Item> = context_menu
+                .entries()
                 .iter()
-                .map(|entry| Item {
-                    label: entry.command.map_or_else(String::new, |id| {
-                        let key = i18n::command_key(id);
-                        if translator.has_key(&key) {
-                            translator.t(&key).to_owned()
-                        } else {
-                            entry.label.to_owned()
-                        }
+                .filter_map(|entry| match entry {
+                    mobius_ui::context_menu::ContextMenuEntry::Command {
+                        id,
+                        label,
+                        enabled,
+                        ..
+                    } => Some(Item {
+                        label: label.clone(),
+                        keys: registry.get(id).and_then(|command| command.key_text()),
+                        enabled: *enabled,
+                        command: Some(*id),
                     }),
-                    keys: entry
-                        .command
-                        .and_then(|id| registry.get(id))
-                        .and_then(|command| command.key_text()),
-                    enabled: entry
-                        .command
-                        .map(|id| registry.is_enabled(id, context))
-                        .unwrap_or(false),
-                    command: entry.command,
+                    mobius_ui::context_menu::ContextMenuEntry::Separator => Some(Item {
+                        label: String::new(),
+                        keys: None,
+                        enabled: false,
+                        command: None,
+                    }),
+                    mobius_ui::context_menu::ContextMenuEntry::Submenu { .. }
+                    | mobius_ui::context_menu::ContextMenuEntry::Header(_) => None,
                 })
                 .collect();
             let entries = items.iter().enumerate().map(|(index, item)| {
@@ -1516,6 +1551,7 @@ pub(crate) mod editor_menu {
 
     use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
 
+    use crate::commands::{CommandRegistry, Context};
     use crate::popup_menu_layout;
     use crate::theme::Palette;
 
@@ -1623,29 +1659,115 @@ pub(crate) mod editor_menu {
     pub struct EditorMenu {
         /// 菜单左上角在屏幕上的位置，也就是按右键的那个点。
         pub origin: Point,
+        items: Vec<(Action, bool)>,
         /// 现在被指到的是第几行。
         model: mobius_ui::menu_state::MenuState<Action>,
     }
 
     impl EditorMenu {
         /// 在某个点开一个菜单，第一行先被指到。
+        #[cfg(test)]
         pub fn new(origin: Point) -> Self {
+            let mut registry =
+                mobius_ui::command::CommandRegistry::<&'static str, String>::default();
+            for action in ACTIONS {
+                registry.register(mobius_ui::command::Command {
+                    id: action.command(),
+                    label: action.label().to_owned(),
+                    visible_when: Vec::new(),
+                    enabled_when: Vec::new(),
+                    disabled_when: Vec::new(),
+                    checked_when: None,
+                });
+            }
+            Self::from_registry(origin, &registry)
+        }
+
+        pub fn with_commands(origin: Point, commands: &CommandRegistry, context: &Context) -> Self {
+            let mut registry =
+                mobius_ui::command::CommandRegistry::<&'static str, String>::default();
+            let mut keys = Vec::new();
+            for action in ACTIONS {
+                let id = action.command();
+                if commands.get(id).is_none() {
+                    continue;
+                }
+                let enabled_key = format!("enabled:{id}");
+                if commands.is_enabled(id, context) {
+                    keys.push(enabled_key.clone());
+                }
+                registry.register(mobius_ui::command::Command {
+                    id,
+                    label: action.label().to_owned(),
+                    visible_when: Vec::new(),
+                    enabled_when: vec![enabled_key],
+                    disabled_when: Vec::new(),
+                    checked_when: None,
+                });
+            }
+            registry.set_context(keys);
+            Self::from_registry(origin, &registry)
+        }
+
+        fn from_registry(
+            origin: Point,
+            registry: &mobius_ui::command::CommandRegistry<&'static str, String>,
+        ) -> Self {
+            let specs: Vec<_> = ACTIONS
+                .iter()
+                .map(|action| mobius_ui::context_menu::ContextMenuSpec::Command(action.command()))
+                .collect();
+            let mut context_menu = mobius_ui::context_menu::ContextMenu::new(0);
+            context_menu.rebuild(&specs, registry);
+            let items: Vec<_> = context_menu
+                .entries()
+                .iter()
+                .filter_map(|entry| {
+                    let mobius_ui::context_menu::ContextMenuEntry::Command { id, enabled, .. } =
+                        entry
+                    else {
+                        return None;
+                    };
+                    ACTIONS
+                        .iter()
+                        .find(|action| action.command() == *id)
+                        .copied()
+                        .map(|action| (action, *enabled))
+                })
+                .collect();
             let mut model =
-                mobius_ui::menu_state::MenuState::new(ACTIONS.into_iter().map(|action| {
-                    mobius_ui::menu_state::MenuEntry::action(action, action.label())
+                mobius_ui::menu_state::MenuState::new(items.iter().map(|(action, enabled)| {
+                    mobius_ui::menu_state::MenuEntry::Item {
+                        id: *action,
+                        label: action.label().to_owned(),
+                        enabled: *enabled,
+                        kind: mobius_ui::menu_state::MenuItemKind::Action,
+                    }
                 }));
             model.set_wrap(false);
             model.move_cursor(mobius_ui::action::Direction::Start);
-            Self { origin, model }
+            Self {
+                origin,
+                items,
+                model,
+            }
         }
 
         /// 现在被指到的是哪一项。
+        #[cfg(test)]
         pub fn selected(&self) -> Action {
             self.model
                 .cursor()
-                .and_then(|index| ACTIONS.get(index))
-                .copied()
+                .and_then(|index| self.items.get(index))
+                .map(|(action, _)| *action)
                 .unwrap_or(Action::Cut)
+        }
+
+        pub fn activate(&mut self) -> Option<Action> {
+            match self.model.activate()? {
+                mobius_ui::menu_state::MenuAction::Activate(action) => Some(action),
+                _ => None,
+            }
         }
 
         /// 指到下一行。
@@ -1668,7 +1790,10 @@ pub(crate) mod editor_menu {
         pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
             let layout = menu_layout(self, viewport);
             let row = layout.row_at([point.x, point.y])?;
-            ACTIONS.get(row).copied()
+            self.items
+                .get(row)
+                .filter(|(_, enabled)| *enabled)
+                .map(|(action, _)| *action)
         }
 
         pub fn bounds(&self, viewport: Rect) -> Rect {
@@ -1681,7 +1806,7 @@ pub(crate) mod editor_menu {
     /// 菜单贴着边开的时候要往里挪一挪，不然就会有一半在窗口外面：菜单是给
     /// 人看着点的，看不见的那半等于没有。
     fn menu_layout(menu: &EditorMenu, viewport: Rect) -> mobius_ui::popup_menu::PopupMenuLayout {
-        popup_menu_layout::layout(menu.origin, viewport, 230.0, ACTIONS.len())
+        popup_menu_layout::layout(menu.origin, viewport, 230.0, menu.items.len())
     }
 
     /// 把菜单画出来。
@@ -1704,7 +1829,7 @@ pub(crate) mod editor_menu {
             Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
             theme.window.menu_border,
         );
-        for (index, action) in ACTIONS.iter().enumerate() {
+        for (index, (action, enabled)) in menu.items.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
             // The thing that is picked is the one that stands out.
             if Some(index) == menu.model.cursor() {
@@ -1721,7 +1846,11 @@ pub(crate) mod editor_menu {
                 ),
                 TextStyle {
                     clip: rect,
-                    color: theme.window.menu_foreground,
+                    color: if *enabled {
+                        theme.window.menu_foreground
+                    } else {
+                        theme.window.disabled_foreground
+                    },
                     font_size: 13.0,
                     line_height: 19.0,
                     family: TextFamily::SansSerif,
@@ -1749,6 +1878,45 @@ pub(crate) mod editor_menu {
             assert_eq!(menu.selected(), Action::OpenWith);
             menu.select_next();
             assert_eq!(menu.selected(), Action::OpenWith);
+        }
+
+        #[test]
+        fn shared_context_menu_state_skips_disabled_editor_actions() {
+            let mut registry =
+                mobius_ui::command::CommandRegistry::<&'static str, String>::default();
+            registry.register(mobius_ui::command::Command {
+                id: Action::Cut.command(),
+                label: Action::Cut.label().to_owned(),
+                visible_when: Vec::new(),
+                enabled_when: vec!["can-cut".to_owned()],
+                disabled_when: Vec::new(),
+                checked_when: None,
+            });
+            registry.register(mobius_ui::command::Command {
+                id: Action::Copy.command(),
+                label: Action::Copy.label().to_owned(),
+                visible_when: Vec::new(),
+                enabled_when: Vec::new(),
+                disabled_when: Vec::new(),
+                checked_when: None,
+            });
+            let mut menu = EditorMenu::from_registry(Point { x: 0.0, y: 0.0 }, &registry);
+
+            assert_eq!(menu.items, vec![(Action::Cut, false), (Action::Copy, true)]);
+            assert_eq!(menu.selected(), Action::Copy);
+            assert_eq!(menu.activate(), Some(Action::Copy));
+            let layout = menu_layout(&menu, viewport());
+            let disabled = popup_menu_layout::rect(layout.row_bounds(0));
+            assert_eq!(
+                menu.hit(
+                    Point {
+                        x: disabled.origin.x + 2.0,
+                        y: disabled.origin.y + 2.0,
+                    },
+                    viewport(),
+                ),
+                None
+            );
         }
 
         #[test]
