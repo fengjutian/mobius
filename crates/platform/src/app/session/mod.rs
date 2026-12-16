@@ -553,6 +553,7 @@ impl NativeApplication {
             return;
         };
         self.set_session_path(path);
+        self.remember_current_project_roots();
         self.save_session();
     }
 
@@ -580,6 +581,7 @@ impl NativeApplication {
             return false;
         }
         let notes = self.resume(&loaded.session);
+        self.remember_current_project_roots();
         let files = loaded.session.files.len();
         let columns = loaded.session.columns.len().max(1);
         let mut message = format!("恢复了 {files} 个文件（{columns} 栏）");
@@ -768,6 +770,7 @@ impl NativeApplication {
                     .collect()
             })
             .unwrap_or_default();
+        self.remember_current_project_roots();
         // The tree is made again, so the folders that were open are opened
         // again: the tree is put back the way it was left.
         self.open_the_folders_that_were_open();
@@ -824,19 +827,7 @@ impl NativeApplication {
         self.explorer_state.folder_opened_explicitly = true;
         self.explorer_state.explorer_tree_state.clear_selection();
         self.explorer_state.explorer_focus = false;
-        self.session_state
-            .recent_projects
-            .retain(|recent| recent != &path);
-        self.session_state.recent_projects.insert(0, path.clone());
-        self.session_state.recent_projects.truncate(8);
-        if let Some(session) = &self.session_state.session_path
-            && let Ok(data) = serde_json::to_vec(&self.session_state.recent_projects)
-            && let Some(parent) = session.parent()
-            && let Err(error) = std::fs::create_dir_all(parent)
-                .and_then(|()| std::fs::write(session.with_file_name("recent-projects.json"), data))
-        {
-            self.note(&format!("无法保存最近项目：{error}"));
-        }
+        self.remember_recent_project(&path);
         self.status = Some(format!("已打开文件夹 {}", path.display()));
         // The tasks of the project are read: the file of the tasks belongs to
         // the folder that was opened.
@@ -846,6 +837,40 @@ impl NativeApplication {
             self.refresh_source_control_sidebar();
         }
         true
+    }
+
+    /// Remembers a project folder independently of how it was opened.
+    pub(crate) fn remember_recent_project(&mut self, path: &Path) {
+        self.session_state
+            .recent_projects
+            .retain(|recent| recent != path);
+        self.session_state
+            .recent_projects
+            .insert(0, path.to_owned());
+        self.session_state.recent_projects.truncate(8);
+        let Some(session) = &self.session_state.session_path else {
+            return;
+        };
+        let result = serde_json::to_vec(&self.session_state.recent_projects)
+            .map_err(std::io::Error::other)
+            .and_then(|data| {
+                let Some(parent) = session.parent() else {
+                    return Ok(());
+                };
+                std::fs::create_dir_all(parent)?;
+                std::fs::write(session.with_file_name("recent-projects.json"), data)
+            });
+        if let Err(error) = result {
+            self.note(&format!("无法保存最近项目：{error}"));
+        }
+    }
+
+    /// Remembers every root represented by the current project or workspace.
+    pub(crate) fn remember_current_project_roots(&mut self) {
+        let roots = self.session_state.project_roots.clone();
+        for root in roots.iter().rev() {
+            self.remember_recent_project(root);
+        }
     }
 
     /// Adds a folder to the workspace that is open.

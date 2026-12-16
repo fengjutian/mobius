@@ -399,6 +399,7 @@ impl NativeApplication {
                             .collect()
                     })
                     .unwrap_or_default();
+                self.remember_current_project_roots();
                 // The settings of the workspace are in force from now on: the
                 // size of the text may be the size of the workspace.
                 self.apply_the_settings_of_the_workspace();

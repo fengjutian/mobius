@@ -502,6 +502,7 @@ impl NativeApplication {
         // The project is now that folder: the backups of the work that is not
         // saved follow the project.
         self.session_state.project_roots = vec![crumb.path.clone()];
+        self.remember_recent_project(&crumb.path);
         self.open_the_folders_that_were_open();
         self.session_state.open_workspace = None;
         // The workspace lets go of the settings as well: the size of the text

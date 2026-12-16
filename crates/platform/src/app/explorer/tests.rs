@@ -392,6 +392,23 @@ fn recent_projects_are_restored_for_the_empty_explorer() {
 }
 
 #[test]
+fn project_roots_from_startup_are_added_to_recent_projects() {
+    let directory = scratch_dir("recent-project-roots-from-startup");
+    let session = directory.join("session.json");
+    let project = directory.join("project");
+    fs::create_dir_all(&project).unwrap();
+
+    let mut first = NativeApplication::new(None).unwrap();
+    first.set_session_path(session.clone());
+    first.session_state.project_roots = vec![project.clone()];
+    first.remember_current_project_roots();
+
+    let mut second = NativeApplication::new(None).unwrap();
+    second.set_session_path(session);
+    assert_eq!(second.session_state.recent_projects, vec![project]);
+}
+
+#[test]
 fn the_empty_explorer_opens_a_folder_and_keeps_its_root() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     let panel = Rect::new(0.0, 0.0, 220.0, 300.0);
