@@ -509,35 +509,21 @@ pub(crate) mod command_palette {
         let [x, y, width, height] = layout.bounds();
         let panel = Rect::new(x, y, width, height);
         {
+            // The box of the commands floats over the window: it is drawn in
+            // the overlay layer, so it is over the text of the editor, and the
+            // editor is still there behind it.
+            crate::picker_ui::floating_box::draw(
+                scene,
+                viewport,
+                panel,
+                theme.window.quick_input_background,
+                2.0,
+                theme,
+            );
             let mut painter = crate::ui_painter::UiPainter::new(
                 scene,
                 viewport,
                 crate::ui_painter::PaintLayer::Overlay,
-            );
-            painter.fill(panel, theme.window.quick_input_background);
-            // A line around the box: the box is over the text of the editor,
-            // and its edge is what says where it ends.
-            let border = theme.window.widget_border;
-            painter.fill(
-                Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 1.0),
-                border,
-            );
-            painter.fill(
-                Rect::new(panel.origin.x, panel.max_y() - 1.0, panel.size.width, 1.0),
-                border,
-            );
-            painter.fill(
-                Rect::new(panel.origin.x, panel.origin.y, 1.0, panel.size.height),
-                border,
-            );
-            painter.fill(
-                Rect::new(panel.max_x() - 1.0, panel.origin.y, 1.0, panel.size.height),
-                border,
-            );
-            // The line on the top of the box: it says that the box has the focus.
-            painter.fill(
-                Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 2.0),
-                theme.window.focus_border,
             );
 
             // The line the text is written in.

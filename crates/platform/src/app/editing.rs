@@ -580,9 +580,11 @@ impl NativeApplication {
 
     /// Handles a press that a picker takes.
     ///
-    /// The picker of the tasks, the picker of the terminal profiles and the
-    /// command palette lie over the window: while one of them is open it takes
-    /// the click. Returns true when the picker took the click.
+    /// The picker of the tasks, the picker of the terminal profiles, the list
+    /// of the debug configurations and the command palette float over the
+    /// window: while one of them is open it takes the click. A click that
+    /// misses the picker closes it, the way it closes the box of the quick
+    /// open. Returns true when the picker took the click.
     fn press_in_a_picker(&mut self, cursor: Point, size: Size) -> bool {
         if let Some(picker) = self.tasks_state.task_picker.as_ref() {
             let viewport = Rect::new(0.0, 0.0, size.width, size.height);
@@ -592,6 +594,12 @@ impl NativeApplication {
                 if let Some(definition) = definition {
                     self.run_the_task(&definition);
                 }
+            } else {
+                // The picker floats over the editor: a click that misses it
+                // closes it.
+                self.tasks_state.task_picker = None;
+                self.restore_focus_from_control();
+                self.status = Some("关掉了任务列表".to_owned());
             }
             return true;
         }
@@ -604,6 +612,23 @@ impl NativeApplication {
                     let name = profile.name.clone();
                     self.remember_the_default_profile(&name);
                 }
+            } else {
+                // The picker floats over the editor: a click that misses it
+                // closes it.
+                self.tasks_state.profile_picker = None;
+                self.restore_focus_from_control();
+                self.status = Some("关掉了终端配置列表".to_owned());
+            }
+            return true;
+        }
+        if let Some(picker) = self.debug_state.launch_picker.as_ref() {
+            let panel = crate::launch::panel_bounds(size, picker.configurations().len());
+            if !panel.contains(cursor) {
+                // The picker floats over the editor: a click that misses it
+                // closes it.
+                self.debug_state.launch_picker = None;
+                self.restore_focus_from_control();
+                self.status = Some("没挑配置".to_owned());
             }
             return true;
         }

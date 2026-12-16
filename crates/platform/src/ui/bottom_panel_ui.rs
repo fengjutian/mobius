@@ -1922,6 +1922,9 @@ pub(crate) mod task_picker {
     }
 
     /// Draws the picker over the window.
+    ///
+    /// The box of the picker floats over the window: the editor is still
+    /// there behind it, the way it is in VS Code.
     pub fn draw(
         scene: &mut FrameScene,
         viewport: Rect,
@@ -1929,19 +1932,19 @@ pub(crate) mod task_picker {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        // The ground of the panel: it covers the whole window.
-        scene.push_quad(viewport, theme.window.panel_background, viewport);
-
         let rows = picker.rows();
         let layout = picker_layout::layout(viewport, WIDTH, rows.len());
         let [x, y, width, height] = layout.bounds();
         let panel = Rect::new(x, y, width, height);
-        scene.push_quad(panel, theme.window.quick_input_background, viewport);
-        // The line on the top of the box: it says that the box has the focus.
-        scene.push_quad(
-            Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 2.0),
-            theme.window.focus_border,
+        // The box of the picker is drawn over the window, not under the text
+        // of the editor.
+        crate::picker_ui::floating_box::draw(
+            scene,
             viewport,
+            panel,
+            theme.window.quick_input_background,
+            2.0,
+            theme,
         );
 
         // The line the text is written in.
@@ -1953,7 +1956,7 @@ pub(crate) mod task_picker {
         );
         let label = "任务";
         let label_width = measurer.measure(label, 13.0).width;
-        scene.push_text(
+        scene.push_overlay_text(
             label.to_owned(),
             Rect::new(
                 header.origin.x,
@@ -1975,7 +1978,7 @@ pub(crate) mod task_picker {
         } else {
             text
         };
-        scene.push_text(
+        scene.push_overlay_text(
             shown_text.to_owned(),
             Rect::new(
                 header.origin.x + label_width + 8.0,
@@ -2129,6 +2132,39 @@ pub(crate) mod task_picker {
             let mut picker = picker();
             let command = picker.handle_key(&named(NamedKey::Escape), None, false);
             assert_eq!(command, PickerCommand::Close);
+        }
+
+        /// The box of the picker floats over the window: the editor is still
+        /// there behind it, the way it is in VS Code.
+        #[test]
+        fn the_box_of_the_tasks_floats_over_the_window() {
+            let picker = picker();
+            let viewport = Rect::new(0.0, 0.0, 1200.0, 800.0);
+            let mut scene = FrameScene::default();
+            let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
+            let theme = crate::theme::builtin::registry().default_theme().palette;
+            draw(&mut scene, viewport, &picker, &mut measurer, &theme);
+
+            // The window is not covered: nothing fills it up.
+            assert!(
+                !scene.quads.iter().any(|quad| {
+                    quad.bounds.size.width >= viewport.size.width
+                        && quad.bounds.size.height >= viewport.size.height
+                }),
+                "the picker covers the whole window"
+            );
+            // The box is over the text of the editor.
+            assert!(
+                scene.overlay_quads.iter().any(|quad| {
+                    quad.bounds.size.width > 100.0
+                        && quad.color == theme.window.quick_input_background
+                }),
+                "the box of the picker is not drawn over the window"
+            );
+            assert!(
+                scene.glyph_runs.is_empty(),
+                "the words of the picker are under the words of the editor"
+            );
         }
     }
 }
@@ -2321,6 +2357,9 @@ pub(crate) mod profile_picker {
     }
 
     /// Draws the picker over the window.
+    ///
+    /// The box of the picker floats over the window: the editor is still
+    /// there behind it, the way it is in VS Code.
     pub fn draw(
         scene: &mut FrameScene,
         viewport: Rect,
@@ -2328,19 +2367,19 @@ pub(crate) mod profile_picker {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        // The ground of the panel: it covers the whole window.
-        scene.push_quad(viewport, theme.window.panel_background, viewport);
-
         let rows = picker.rows();
         let layout = picker_layout::layout(viewport, WIDTH, rows.len());
         let [x, y, width, height] = layout.bounds();
         let panel = Rect::new(x, y, width, height);
-        scene.push_quad(panel, theme.window.quick_input_background, viewport);
-        // The line on the top of the box: it says that the box has the focus.
-        scene.push_quad(
-            Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 2.0),
-            theme.window.focus_border,
+        // The box of the picker is drawn over the window, not under the text
+        // of the editor.
+        crate::picker_ui::floating_box::draw(
+            scene,
             viewport,
+            panel,
+            theme.window.quick_input_background,
+            2.0,
+            theme,
         );
 
         // The line the text is written in.
@@ -2352,7 +2391,7 @@ pub(crate) mod profile_picker {
         );
         let label = picker.title.clone();
         let label_width = measurer.measure(&label, 13.0).width;
-        scene.push_text(
+        scene.push_overlay_text(
             label,
             Rect::new(
                 header.origin.x,
@@ -2374,7 +2413,7 @@ pub(crate) mod profile_picker {
         } else {
             text
         };
-        scene.push_text(
+        scene.push_overlay_text(
             shown_text.to_owned(),
             Rect::new(
                 header.origin.x + label_width + 8.0,
@@ -2535,6 +2574,39 @@ pub(crate) mod profile_picker {
             assert_eq!(
                 picker.handle_key(&named(NamedKey::Escape), None, false),
                 PickerCommand::Close
+            );
+        }
+
+        /// The box of the picker floats over the window: the editor is still
+        /// there behind it, the way it is in VS Code.
+        #[test]
+        fn the_box_of_the_profiles_floats_over_the_window() {
+            let picker = picker();
+            let viewport = Rect::new(0.0, 0.0, 1200.0, 800.0);
+            let mut scene = FrameScene::default();
+            let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
+            let theme = crate::theme::builtin::registry().default_theme().palette;
+            draw(&mut scene, viewport, &picker, &mut measurer, &theme);
+
+            // The window is not covered: nothing fills it up.
+            assert!(
+                !scene.quads.iter().any(|quad| {
+                    quad.bounds.size.width >= viewport.size.width
+                        && quad.bounds.size.height >= viewport.size.height
+                }),
+                "the picker covers the whole window"
+            );
+            // The box is over the text of the editor.
+            assert!(
+                scene.overlay_quads.iter().any(|quad| {
+                    quad.bounds.size.width > 100.0
+                        && quad.color == theme.window.quick_input_background
+                }),
+                "the box of the picker is not drawn over the window"
+            );
+            assert!(
+                scene.glyph_runs.is_empty(),
+                "the words of the picker are under the words of the editor"
             );
         }
     }

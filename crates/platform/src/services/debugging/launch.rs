@@ -354,7 +354,28 @@ const ROW_HEIGHT: f32 = 24.0;
 /// How many lines are shown at once.
 const VISIBLE: usize = 8;
 
+/// The place of the box of the picker on the screen.
+///
+/// The box floats over the window, so the place of it is asked for by the
+/// drawing and by the click: a click that misses it closes it.
+pub fn panel_bounds(
+    size: mobius_render::Size,
+    configurations: usize,
+) -> mobius_render::Rect {
+    let rows = configurations.min(VISIBLE);
+    let height = 46.0 + rows as f32 * ROW_HEIGHT + 30.0;
+    mobius_render::Rect::new(
+        (size.width - WIDTH) / 2.0,
+        (size.height - height) / 3.0,
+        WIDTH.min(size.width - 20.0),
+        height,
+    )
+}
+
 /// Draws the picker over the middle of the window.
+///
+/// The box of the picker floats over the window: the editor is still there
+/// behind it, the way it is in VS Code.
 pub fn draw(
     scene: &mut mobius_render::FrameScene,
     viewport: mobius_render::Rect,
@@ -365,24 +386,18 @@ pub fn draw(
 ) {
     use mobius_render::{Rect, TextFamily, TextStyle};
 
-    let rows = picker.configurations.len().min(VISIBLE);
-    let height = 46.0 + rows as f32 * ROW_HEIGHT + 30.0;
-    let panel = Rect::new(
-        (size.width - WIDTH) / 2.0,
-        (size.height - height) / 3.0,
-        WIDTH.min(size.width - 20.0),
-        height,
-    );
-    // The ground that covers the window, and the box of the picker on it.
-    scene.push_quad(viewport, theme.window.panel_background, viewport);
-    scene.push_quad(panel, theme.window.widget_background, viewport);
-    // The line on the top of the box: it says that the box has the focus.
-    scene.push_quad(
-        Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 3.0),
-        theme.window.focus_border,
+    let panel = panel_bounds(size, picker.configurations.len());
+    // The box of the picker is drawn over the window, not under the text of
+    // the editor.
+    crate::picker_ui::floating_box::draw(
+        scene,
         viewport,
+        panel,
+        theme.window.widget_background,
+        3.0,
+        theme,
     );
-    scene.push_text(
+    scene.push_overlay_text(
         "挑一个调试配置".to_owned(),
         Rect::new(
             panel.origin.x + 16.0,
@@ -411,7 +426,7 @@ pub fn draw(
         let selected = index == picker.selected_index();
         if selected {
             // The row that is picked is the one that stands out.
-            scene.push_quad(
+            scene.push_overlay_quad(
                 Rect::new(
                     panel.origin.x + 6.0,
                     y - 2.0,
@@ -429,7 +444,7 @@ pub fn draw(
         } else {
             theme.window.text_quiet
         };
-        scene.push_text(
+        scene.push_overlay_text(
             configuration.name.clone(),
             Rect::new(panel.origin.x + 16.0, y, panel.size.width * 0.45, 20.0),
             TextStyle {
@@ -444,7 +459,7 @@ pub fn draw(
         // in the quietest colour of the panel.
         let program = &configuration.program;
         let width = measurer.measure(program, 11.0).width;
-        scene.push_text(
+        scene.push_overlay_text(
             program.clone(),
             Rect::new(
                 (panel.max_x() - 16.0 - width).max(panel.origin.x + 16.0),
@@ -465,7 +480,7 @@ pub fn draw(
 
     let hint = "↑↓ 挑 · Enter 开始调试 · Esc 取消";
     let width = measurer.measure(hint, 11.0).width;
-    scene.push_text(
+    scene.push_overlay_text(
         hint.to_owned(),
         Rect::new(
             (panel.max_x() - 16.0 - width).max(panel.origin.x + 16.0),
@@ -671,6 +686,45 @@ mod tests {
         assert_eq!(
             picker.handle_key(&named(winit::keyboard::NamedKey::Enter)),
             Pick::Close
+        );
+    }
+
+    /// The box of the picker floats over the window: the editor is still
+    /// there behind it, the way it is in VS Code.
+    #[test]
+    fn the_box_of_the_picker_floats_over_the_window() {
+        let picker = a_picker();
+        let viewport = mobius_render::Rect::new(0.0, 0.0, 1200.0, 800.0);
+        let mut scene = mobius_render::FrameScene::default();
+        let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
+        let theme = crate::theme::builtin::registry().default_theme().palette;
+        draw(
+            &mut scene,
+            viewport,
+            viewport.size,
+            &picker,
+            &mut measurer,
+            &theme,
+        );
+
+        // The window is not covered: nothing fills it up.
+        assert!(
+            !scene.quads.iter().any(|quad| {
+                quad.bounds.size.width >= viewport.size.width
+                    && quad.bounds.size.height >= viewport.size.height
+            }),
+            "the picker covers the whole window"
+        );
+        // The box is over the text of the editor.
+        assert!(
+            scene.overlay_quads.iter().any(|quad| {
+                quad.bounds.size.width > 100.0 && quad.color == theme.window.widget_background
+            }),
+            "the box of the picker is not drawn over the window"
+        );
+        assert!(
+            scene.glyph_runs.is_empty(),
+            "the words of the picker are under the words of the editor"
         );
     }
     #[test]

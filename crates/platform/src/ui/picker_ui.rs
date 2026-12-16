@@ -20,6 +20,62 @@ pub(crate) mod picker_layout {
     }
 }
 
+pub(crate) mod floating_box {
+    //! The box of a picker that floats over the window.
+    //!
+    //! The box is drawn in the overlay layer, so it is over the text of the
+    //! editor and not under it: the editor stays visible behind the box, the
+    //! way it stays visible behind the box of the quick open in VS Code.
+
+    use mobius_render::{Color, FrameScene, Rect};
+
+    use crate::theme::Palette;
+
+    /// Draws the box of a picker that floats over the window.
+    ///
+    /// `focus_line` is the height of the line of colour on the top of the
+    /// box: it says that the box has the focus.
+    pub(crate) fn draw(
+        scene: &mut FrameScene,
+        viewport: Rect,
+        panel: Rect,
+        background: Color,
+        focus_line: f32,
+        theme: &Palette,
+    ) {
+        scene.push_overlay_quad(panel, background, viewport);
+        // A line around the box: the box is over the text of the editor,
+        // and its edge is what says where it ends.
+        let border = theme.window.widget_border;
+        scene.push_overlay_quad(
+            Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 1.0),
+            border,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(panel.origin.x, panel.max_y() - 1.0, panel.size.width, 1.0),
+            border,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(panel.origin.x, panel.origin.y, 1.0, panel.size.height),
+            border,
+            viewport,
+        );
+        scene.push_overlay_quad(
+            Rect::new(panel.max_x() - 1.0, panel.origin.y, 1.0, panel.size.height),
+            border,
+            viewport,
+        );
+        // The line on the top of the box: it says that the box has the focus.
+        scene.push_overlay_quad(
+            Rect::new(panel.origin.x, panel.origin.y, panel.size.width, focus_line),
+            theme.window.focus_border,
+            viewport,
+        );
+    }
+}
+
 pub(crate) mod folder_picker {
     //! The dialog that asks for a folder.
     //!

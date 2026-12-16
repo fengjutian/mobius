@@ -758,6 +758,15 @@ pub(crate) fn build_scene(
         push_prompt(&mut scene, viewport, prompt, &mut ui_measurer, theme);
     }
 
+    if let Some(picker) = chrome.profile_picker {
+        profile_picker::draw(&mut scene, viewport, picker, &mut ui_measurer, theme);
+    }
+    if let Some(picker) = chrome.task_picker {
+        task_picker::draw(&mut scene, viewport, picker, &mut ui_measurer, theme);
+    }
+    if let Some(picker) = chrome.launch {
+        launch::draw(&mut scene, viewport, size, picker, &mut ui_measurer, theme);
+    }
     if let Some(palette) = chrome.palette {
         command_palette::draw(&mut scene, viewport, palette, &mut ui_measurer, theme);
     }
@@ -788,31 +797,6 @@ fn push_covering_panels(
     // window, the way the settings do.
     if let Some(panel) = chrome.developer {
         developer::draw(scene, viewport, size, panel, chrome.developer_lines, theme);
-        return true;
-    }
-
-    // The picker of the tasks covers the window too: the person is picking
-    // one of a handful, and the text behind the list is not what they read.
-    if let Some(picker) = chrome.task_picker {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        task_picker::draw(scene, viewport, picker, &mut ui_measurer, theme);
-        return true;
-    }
-
-    // The list of the terminal profiles covers the window too: the person
-    // is picking one of a handful of shells.
-    if let Some(picker) = chrome.profile_picker {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        profile_picker::draw(scene, viewport, picker, &mut ui_measurer, theme);
-        return true;
-    }
-
-    // The list of the debug configurations covers the window, the way the
-    // commands do: the person is picking one of a handful, and the text
-    // behind the list is not what they are reading.
-    if let Some(picker) = chrome.launch {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        launch::draw(scene, viewport, size, picker, &mut ui_measurer, theme);
         return true;
     }
 
