@@ -32,12 +32,15 @@ where
 
 /// Whether one of the events is an answer about that subject.
 fn answered(events: &[HostEvent], subject: &Subject) -> Option<HostEvent> {
-    events.iter().find(|event| {
-        matches!(
-            event,
-            HostEvent::Answer { subject: one, .. } if one == subject
-        )
-    }).cloned()
+    events
+        .iter()
+        .find(|event| {
+            matches!(
+                event,
+                HostEvent::Answer { subject: one, .. } if one == subject
+            )
+        })
+        .cloned()
 }
 
 /// The extension the host is told about.
@@ -129,8 +132,8 @@ fn a_command_loads_its_extension_first_and_is_run_afterwards() {
     let events = wait_for(&mut session, |events| {
         answered(events, &Subject::Command("one.go".to_owned())).is_some()
     });
-    let loading = answered(&events, &Subject::Activate("one".to_owned()))
-        .expect("the extension was loaded");
+    let loading =
+        answered(&events, &Subject::Activate("one".to_owned())).expect("the extension was loaded");
     match loading {
         HostEvent::Answer { error, .. } => assert!(error.is_none(), "got {error:?}"),
         other => panic!("expected an answer, got {other:?}"),
@@ -194,7 +197,9 @@ fn the_message_of_the_host_is_a_message_for_the_person() {
 fn the_log_of_the_host_is_a_line_of_log() {
     let mut session = a_session(&[]);
     let events = wait_for(&mut session, |events| {
-        events.iter().any(|event| matches!(event, HostEvent::Log(_)))
+        events
+            .iter()
+            .any(|event| matches!(event, HostEvent::Log(_)))
     });
     let said = events
         .iter()
@@ -211,7 +216,9 @@ fn the_log_of_the_host_is_a_line_of_log() {
 fn a_host_that_says_something_that_is_not_a_message_is_reported() {
     let mut session = a_session(&["--bad-line".to_owned()]);
     let events = wait_for(&mut session, |events| {
-        events.iter().any(|event| matches!(event, HostEvent::Broken(_)))
+        events
+            .iter()
+            .any(|event| matches!(event, HostEvent::Broken(_)))
     });
     let said = events
         .iter()
@@ -300,9 +307,7 @@ fn a_host_that_is_gone_is_seen() {
         events.iter().any(|event| matches!(event, HostEvent::Gone))
     });
     assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, HostEvent::Gone)),
+        events.iter().any(|event| matches!(event, HostEvent::Gone)),
         "the host is gone"
     );
 }

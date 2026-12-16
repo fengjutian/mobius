@@ -63,11 +63,7 @@ impl Editor {
     ///
     /// The text that is already wrapped in the comment is unwrapped: the
     /// comment is taken away and the text it held stays.
-    pub fn toggle_block_comment(
-        &mut self,
-        start: &str,
-        end: &str,
-    ) -> Result<(), ApplyError> {
+    pub fn toggle_block_comment(&mut self, start: &str, end: &str) -> Result<(), ApplyError> {
         if start.is_empty() || end.is_empty() {
             return Ok(());
         }
@@ -121,7 +117,9 @@ mod tests {
     fn a_line_gets_the_comment_of_its_language() {
         let mut editor = Editor::new("let x = 1;\n");
         editor.select_range(TextOffset(0), TextOffset(10));
-        editor.toggle_line_comment("//").expect("the comment goes in");
+        editor
+            .toggle_line_comment("//")
+            .expect("the comment goes in");
         assert_eq!(editor.text(), "// let x = 1;\n");
     }
 
@@ -129,7 +127,9 @@ mod tests {
     fn the_comment_goes_after_the_indentation() {
         let mut editor = Editor::new("    let x = 1;\n");
         editor.select_range(TextOffset(0), TextOffset(14));
-        editor.toggle_line_comment("//").expect("the comment goes in");
+        editor
+            .toggle_line_comment("//")
+            .expect("the comment goes in");
         assert_eq!(editor.text(), "    // let x = 1;\n");
     }
 
@@ -137,7 +137,9 @@ mod tests {
     fn the_comment_is_taken_away_again() {
         let mut editor = Editor::new("// let x = 1;\n");
         editor.select_range(TextOffset(0), TextOffset(11));
-        editor.toggle_line_comment("//").expect("the comment goes away");
+        editor
+            .toggle_line_comment("//")
+            .expect("the comment goes away");
         assert_eq!(editor.text(), "let x = 1;\n");
     }
 
@@ -148,7 +150,9 @@ mod tests {
         // anybody wants to keep.
         let mut editor = Editor::new("// let x = 1;\nlet y = 2;\n");
         editor.select_range(TextOffset(0), TextOffset(21));
-        editor.toggle_line_comment("//").expect("the comments go in");
+        editor
+            .toggle_line_comment("//")
+            .expect("the comments go in");
         assert_eq!(editor.text(), "// // let x = 1;\n// let y = 2;\n");
     }
 
@@ -184,7 +188,9 @@ mod tests {
     fn the_comment_is_one_step_of_the_undo_history() {
         let mut editor = Editor::new("let x = 1;\n");
         editor.select_range(TextOffset(0), TextOffset(10));
-        editor.toggle_line_comment("//").expect("the comment goes in");
+        editor
+            .toggle_line_comment("//")
+            .expect("the comment goes in");
         editor.undo().expect("the undo goes through");
         assert_eq!(editor.text(), "let x = 1;\n");
     }

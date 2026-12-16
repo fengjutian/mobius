@@ -4,6 +4,7 @@ use std::path::Path;
 
 use mobius_render::{FrameScene, Point, Rect, Renderer, Size, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
+use mobius_ui::button::ButtonAlignment;
 use mobius_ui::form::SegmentedLayout;
 use mobius_ui::list::ListViewport;
 use mobius_ui::scroll_view::{ScrollViewLayout, ScrollbarLayout};
@@ -39,7 +40,7 @@ pub const TOGGLE_WIDTH: f32 = 144.0;
 /// The room between the switch and the right edge of the row above the text.
 const TOGGLE_MARGIN: f32 = 10.0;
 /// How high the switch is drawn.
-const TOGGLE_HEIGHT: f32 = 18.0;
+const TOGGLE_HEIGHT: f32 = 24.0;
 /// The room the switch takes from the row above the text.
 ///
 /// The path of the file is laid out from the left, and it is laid out in the
@@ -110,25 +111,22 @@ pub fn draw_toggle(
     theme: &Palette,
 ) {
     let layout = segmented_layout(rect);
+    scene.push_rounded_quad(rect, theme.window.widget_background, viewport, 4.0);
     for (index, bounds) in layout.segments().iter().enumerate() {
         let segment = Rect::new(bounds[0], bounds[1], bounds[2], bounds[3]);
         let selected = (index == 1) == preview_open;
-        scene.push_quad(
-            segment,
-            if selected {
-                theme.window.focus_border
-            } else {
-                theme.window.widget_border
-            },
-            viewport,
-        );
-        let inner = Rect::new(
-            segment.origin.x + 1.0,
-            segment.origin.y + 1.0,
-            (segment.size.width - 2.0).max(1.0),
-            (segment.size.height - 2.0).max(1.0),
-        );
-        scene.push_quad(inner, theme.window.button_background, viewport);
+        if selected {
+            scene.push_quad(
+                Rect::new(
+                    segment.origin.x + 8.0,
+                    segment.max_y() - 2.0,
+                    (segment.size.width - 16.0).max(1.0),
+                    2.0,
+                ),
+                theme.window.focus_border,
+                viewport,
+            );
+        }
         let label = if index == 0 {
             source_label
         } else {
@@ -138,14 +136,18 @@ pub fn draw_toggle(
         scene.push_text(
             label.to_owned(),
             Rect::new(
-                inner.origin.x + ((inner.size.width - width) / 2.0).max(0.0),
-                inner.origin.y + 1.0,
+                segment.origin.x + ((segment.size.width - width) / 2.0).max(0.0),
+                segment.origin.y + 4.0,
                 width.max(1.0),
                 14.0,
             ),
             TextStyle {
-                clip: inner,
-                color: theme.window.button_foreground,
+                clip: segment,
+                color: if selected {
+                    theme.window.text_strong
+                } else {
+                    theme.window.text_soft
+                },
                 font_size: 12.0,
                 line_height: 14.0,
                 family: TextFamily::SansSerif,
@@ -335,18 +337,28 @@ impl Preview {
         let mut close = Self::close_button(viewport.size);
         close.origin.x += viewport.origin.x;
         close.origin.y += viewport.origin.y;
-        scene.push_quad(close, theme.window.button_background, header);
+        scene.push_rounded_quad(close, theme.window.widget_background, header, 4.0);
+        scene.push_quad(
+            Rect::new(close.origin.x, close.origin.y, close.size.width, 1.0),
+            theme.window.widget_border,
+            header,
+        );
+        let label = "返回源码";
+        let measured = renderer.measure_text(label, 12.0, TextFamily::SansSerif);
+        let button = crate::button_ui::layout(
+            close,
+            [measured.width, 18.0],
+            None,
+            [10.0, 5.0],
+            0.0,
+            ButtonAlignment::Center,
+        );
         scene.push_text(
-            "返回源码",
-            Rect::new(
-                close.origin.x + 10.0,
-                close.origin.y + 5.0,
-                (close.size.width - 20.0).max(1.0),
-                18.0,
-            ),
+            label,
+            crate::button_ui::rect(button.label_bounds()),
             TextStyle {
                 clip: close,
-                color: theme.window.button_foreground,
+                color: theme.window.text_primary,
                 font_size: 12.0,
                 line_height: 18.0,
                 family: TextFamily::SansSerif,
@@ -745,10 +757,11 @@ mod tests {
             &mut MonospaceMeasurer::new(8.0),
             &theme,
         );
-        // Each segment has a frame, a ground and a label.
-        assert_eq!(scene.quads.len(), 4);
+        // A quiet shared ground plus the selected tab's accent underline.
+        assert_eq!(scene.quads.len(), 2);
         assert_eq!(scene.glyph_runs.len(), 2);
-        assert_eq!(scene.quads[0].color, theme.window.focus_border);
+        assert_eq!(scene.quads[0].color, theme.window.widget_background);
+        assert_eq!(scene.quads[1].color, theme.window.focus_border);
         let mut on = FrameScene::default();
         draw_toggle(
             &mut on,
@@ -760,7 +773,8 @@ mod tests {
             &mut MonospaceMeasurer::new(8.0),
             &theme,
         );
-        assert_eq!(on.quads[2].color, theme.window.focus_border);
+        assert_eq!(on.quads[1].color, theme.window.focus_border);
+        assert!(on.quads[1].bounds.origin.x > scene.quads[1].bounds.origin.x);
         assert_eq!(
             toggle_choice(
                 switch,

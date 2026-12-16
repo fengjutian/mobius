@@ -83,7 +83,12 @@ pub fn diff_lines(left: &[&str], right: &[&str]) -> Option<Matches> {
 }
 
 /// Walks the search back, collecting the lines that stayed the same.
-fn backtrack(trace: &[Vec<i64>], final_distance: usize, left_len: usize, right_len: usize) -> Matches {
+fn backtrack(
+    trace: &[Vec<i64>],
+    final_distance: usize,
+    left_len: usize,
+    right_len: usize,
+) -> Matches {
     let mut matches = Matches::new();
     let mut x = left_len as i64;
     let mut y = right_len as i64;

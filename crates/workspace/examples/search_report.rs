@@ -11,7 +11,11 @@ fn main() {
         .canonicalize()
         .expect("the project directory exists");
     let relative = PathBuf::from(args.next().expect("file relative to the project"));
-    let needle = args.next().expect("search text").into_string().expect("UTF-8 search text");
+    let needle = args
+        .next()
+        .expect("search text")
+        .into_string()
+        .expect("UTF-8 search text");
     let file = root.join(relative);
 
     let started = Instant::now();
@@ -28,5 +32,10 @@ fn main() {
 
     let started = Instant::now();
     let results = index.search(&needle, SearchOptions::default());
-    println!("search: {:?}, {} hits, truncated: {}", started.elapsed(), results.hits.len(), results.truncated);
+    println!(
+        "search: {:?}, {} hits, truncated: {}",
+        started.elapsed(),
+        results.hits.len(),
+        results.truncated
+    );
 }

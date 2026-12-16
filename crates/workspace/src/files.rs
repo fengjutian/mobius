@@ -92,11 +92,7 @@ pub fn copy(from: &Path, to: &Path) -> Result<(), FsError> {
     result
 }
 
-fn copy_the_tree(
-    from: &Path,
-    to: &Path,
-    made: &mut Vec<(PathBuf, bool)>,
-) -> Result<(), FsError> {
+fn copy_the_tree(from: &Path, to: &Path, made: &mut Vec<(PathBuf, bool)>) -> Result<(), FsError> {
     let metadata = from.symlink_metadata()?;
     if is_a_link(&metadata) {
         return Err(FsError::Link {
@@ -199,8 +195,15 @@ mod tests {
 
         let taken = rename(&from, &to).expect_err("the name is taken");
         assert!(matches!(taken, FsError::AlreadyExists { .. }));
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "two", "the file that was there kept its text");
-        assert!(from.is_file(), "the file that was to move stayed where it was");
+        assert_eq!(
+            std::fs::read_to_string(&to).unwrap(),
+            "two",
+            "the file that was there kept its text"
+        );
+        assert!(
+            from.is_file(),
+            "the file that was to move stayed where it was"
+        );
 
         create_dir(&folder.join("nested")).expect("the folder is made");
         let moved = rename(&from, &folder.join("nested").join("two.txt"));
@@ -219,7 +222,10 @@ mod tests {
         let target = folder.join("target");
         copy(&source, &target).expect("the folder is copied");
 
-        assert_eq!(std::fs::read_to_string(target.join("one.txt")).unwrap(), "one");
+        assert_eq!(
+            std::fs::read_to_string(target.join("one.txt")).unwrap(),
+            "one"
+        );
         assert_eq!(
             std::fs::read_to_string(target.join("deeper").join("two.txt")).unwrap(),
             "two"
@@ -242,7 +248,10 @@ mod tests {
         std::fs::write(target.join("two.txt"), "mine").unwrap();
 
         copy(&source, &target).expect_err("the name is taken");
-        assert!(!target.join("one.txt").exists(), "nothing was written into the taken folder");
+        assert!(
+            !target.join("one.txt").exists(),
+            "nothing was written into the taken folder"
+        );
         assert_eq!(
             std::fs::read_to_string(target.join("two.txt")).unwrap(),
             "mine",

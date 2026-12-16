@@ -1762,14 +1762,15 @@ pub(crate) fn push_tab_bar(
                 strip,
             );
         }
-        // A page of the editor is marked with what it is: the settings have
-        // the gear in front of their name, the way VS Code draws them.
+        // A file is marked with its type, while an editor page is marked with
+        // what it is. The same file marks are used in the explorer so a kind
+        // keeps its shape and colour everywhere.
         let mark = if item.kind == TabKind::Settings {
             Some(icons::Icon::Settings)
         } else {
             None
         };
-        let mark_room = shell::page_icon_room(item.kind);
+        let mark_room = shell::tab_icon_room(item.kind);
         if item.kind == TabKind::Welcome
             && let Some(logo) = logo
         {
@@ -1782,6 +1783,19 @@ pub(crate) fn push_tab_bar(
                 ),
                 strip,
                 logo,
+            );
+        } else if let Some(path) = item.path.as_deref() {
+            crate::file_icons::draw_path(
+                scene,
+                viewport,
+                Rect::new(
+                    rect.origin.x + shell::TAB_PADDING,
+                    rect.origin.y + (rect.size.height - crate::file_icons::SIZE) / 2.0,
+                    crate::file_icons::SIZE,
+                    crate::file_icons::SIZE,
+                ),
+                path,
+                theme,
             );
         }
         let text = Rect::new(

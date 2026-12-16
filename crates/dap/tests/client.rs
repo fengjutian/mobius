@@ -51,9 +51,7 @@ fn running_client() -> Client {
     client
         .set_breakpoints("/tmp/main.rs", &[7])
         .expect("the breakpoints go through");
-    client
-        .configuration_done()
-        .expect("the setup goes through");
+    client.configuration_done().expect("the setup goes through");
     client
         .launch(&LaunchRequest::new("main"))
         .expect("the program starts");
@@ -167,9 +165,7 @@ fn the_session_runs_in_the_order_of_the_handshake() {
     let client = session_in_the_order_of_the_handshake();
 
     // The program stops at the breakpoint that was asked for.
-    let events = events_until(&client, |event| {
-        matches!(event, DapEvent::Stopped { .. })
-    });
+    let events = events_until(&client, |event| matches!(event, DapEvent::Stopped { .. }));
     assert!(
         events.contains(&DapEvent::Stopped {
             reason: "breakpoint".to_owned(),
@@ -316,9 +312,10 @@ fn the_exceptions_the_program_is_to_stop_on_reach_the_adapter() {
         .set_exception_breakpoints(&["uncaught".to_owned()])
         .expect("the request goes through");
 
-    let events = events_until(&client, |event| {
-        matches!(event, DapEvent::Output { text, .. } if text.contains("异常断点"))
-    });
+    let events = events_until(
+        &client,
+        |event| matches!(event, DapEvent::Output { text, .. } if text.contains("异常断点")),
+    );
     assert!(
         events.iter().any(|event| matches!(
             event,
@@ -339,9 +336,10 @@ fn the_functions_the_program_is_to_stop_in_reach_the_adapter() {
         }])
         .expect("the request goes through");
 
-    let events = events_until(&client, |event| {
-        matches!(event, DapEvent::Output { text, .. } if text.contains("函数断点"))
-    });
+    let events = events_until(
+        &client,
+        |event| matches!(event, DapEvent::Output { text, .. } if text.contains("函数断点")),
+    );
     assert!(
         events.iter().any(|event| matches!(
             event,
@@ -363,9 +361,10 @@ fn the_variables_the_program_is_to_stop_at_reach_the_adapter() {
         }])
         .expect("the request goes through");
 
-    let events = events_until(&client, |event| {
-        matches!(event, DapEvent::Output { text, .. } if text.contains("数据断点"))
-    });
+    let events = events_until(
+        &client,
+        |event| matches!(event, DapEvent::Output { text, .. } if text.contains("数据断点")),
+    );
     assert!(
         events.iter().any(|event| matches!(
             event,
@@ -380,9 +379,10 @@ fn the_restart_reaches_the_adapter() {
     let client = client();
     client.restart().expect("the request goes through");
 
-    let events = events_until(&client, |event| {
-        matches!(event, DapEvent::Output { text, .. } if text.contains("重新开始"))
-    });
+    let events = events_until(
+        &client,
+        |event| matches!(event, DapEvent::Output { text, .. } if text.contains("重新开始")),
+    );
     assert!(
         events.iter().any(|event| matches!(
             event,
@@ -441,7 +441,11 @@ fn the_names_the_adapter_offers_arrive() {
         (!answers.is_empty()).then(|| answers.remove(0))
     });
     let names = answer.expect("the adapter answered");
-    assert_eq!(names.len(), 1, "only the names that fit the word: {names:?}");
+    assert_eq!(
+        names.len(),
+        1,
+        "only the names that fit the word: {names:?}"
+    );
     assert_eq!(names[0].label, "total");
     assert_eq!(names[0].kind.as_deref(), Some("field"));
     // The word that is to be replaced is the one before the caret.
@@ -469,7 +473,9 @@ fn the_names_replace_the_word_they_are_asked_about() {
 #[test]
 fn only_the_names_that_fit_the_word_are_offered() {
     let client = client();
-    client.completions("c", 2, 1).expect("the question goes through");
+    client
+        .completions("c", 2, 1)
+        .expect("the question goes through");
 
     let answer = wait_for(|| {
         let mut answers = client.drain_completions();
@@ -484,9 +490,7 @@ fn only_the_names_that_fit_the_word_are_offered() {
 fn the_program_stops_at_the_breakpoint() {
     let client = running_client();
 
-    let events = events_until(&client, |event| {
-        matches!(event, DapEvent::Stopped { .. })
-    });
+    let events = events_until(&client, |event| matches!(event, DapEvent::Stopped { .. }));
     let stopped = events
         .iter()
         .find_map(|event| match event {
@@ -621,9 +625,7 @@ fn the_session_ends_when_the_program_is_terminated() {
     let client = running_client();
     client.terminate().expect("the session ends");
 
-    let events = events_until(&client, |event| {
-        matches!(event, DapEvent::Terminated)
-    });
+    let events = events_until(&client, |event| matches!(event, DapEvent::Terminated));
     assert!(events.contains(&DapEvent::Terminated));
 }
 

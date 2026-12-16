@@ -12,24 +12,24 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::{borrow::Cow, collections::HashMap};
 
-use bytemuck::{Pod, Zeroable};
-use glyphon::{
-    Attrs, Buffer, Cache, Color as TextColor, Family, FontSystem, Metrics, Resolution, Shaping,
-    SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
-};
 pub use budget::{Degradation, Ledger, Quotas, Use, device_megabytes};
-pub use codicons::{codepoint_of as icon_codepoint, how_many_glyphs as icon_count};
+use bytemuck::{Pod, Zeroable};
 pub use codicons::the_names as icon_names;
+pub use codicons::{codepoint_of as icon_codepoint, how_many_glyphs as icon_count};
 pub use fault::{
     DeviceOutcome, MemoryOutcome, SchedulerOutcome, device_drill, memory_drill, scheduler_drill,
 };
 pub use frame_stats::{FrameStats, report_line};
 pub use gate::{Limits, Verdict, judge as judge_the_frame_stats, judge_file};
+use glyphon::{
+    Attrs, Buffer, Cache, Color as TextColor, Family, FontSystem, Metrics, Resolution, Shaping,
+    SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
+};
 pub use gpu::{AdapterChoice, GpuContext};
 pub use images::{ImageLayer, TextureError, TextureRegistry};
 pub use scene::{
-    srgb_to_linear, Color, FrameScene, GlyphRun, ImageId, ImageQuad, Point, Quad, Rect, Size,
-    TextFamily, TextStyle,
+    Color, FrameScene, GlyphRun, ImageId, ImageQuad, Point, Quad, Rect, Size, TextFamily,
+    TextStyle, srgb_to_linear,
 };
 pub use schedule::{Budget, CancelToken, Decision, GpuScheduler, Layer};
 use thiserror::Error;
@@ -369,14 +369,20 @@ impl TextShaper {
         let mut font_system = FontSystem::new();
         // The icon font is not installed on the machine: it is part of the
         // editor, and it is loaded from memory every time the editor starts.
-        font_system
-            .db_mut()
-            .load_font_data(ICON_FONT.to_vec());
-        let han_family = ["Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC"]
-            .into_iter()
-            .find(|name| font_system.db().faces().any(|face| {
-                face.families.iter().any(|(family, _)| family == name)
-            }));
+        font_system.db_mut().load_font_data(ICON_FONT.to_vec());
+        let han_family = [
+            "Microsoft YaHei",
+            "Noto Sans CJK SC",
+            "Noto Sans SC",
+            "PingFang SC",
+        ]
+        .into_iter()
+        .find(|name| {
+            font_system
+                .db()
+                .faces()
+                .any(|face| face.families.iter().any(|(family, _)| family == name))
+        });
         TextShaper {
             font_system,
             shapes: ShapeCache::new(),
@@ -481,11 +487,19 @@ fn is_han(ch: char) -> bool {
 #[test]
 fn common_han_glyphs_use_the_preferred_family_in_mixed_text() {
     let mut shaper = TextShaper::new();
-    let Some(name) = shaper.han_family else { return };
+    let Some(name) = shaper.han_family else {
+        return;
+    };
     let text = "A当前状态0已经包含";
     let shaped = shape_text(
-        &mut shaper.font_system, text, 14.0, 22.0, TextFamily::Monospace,
-        Some(name), None, None,
+        &mut shaper.font_system,
+        text,
+        14.0,
+        22.0,
+        TextFamily::Monospace,
+        Some(name),
+        None,
+        None,
     );
     let mut han_count = 0;
     for run in shaped.buffer().layout_runs() {
@@ -524,12 +538,18 @@ fn shape_text(
         TextFamily::Monospace => Family::Monospace,
         TextFamily::Icon => Family::Name(ICON_FAMILY),
     });
-    if let Some(name) = han_family.filter(|_| family == TextFamily::Monospace && text.chars().any(is_han)) {
+    if let Some(name) =
+        han_family.filter(|_| family == TextFamily::Monospace && text.chars().any(is_han))
+    {
         let mut start = 0;
         let mut han = text.chars().next().is_some_and(is_han);
         let mut spans = Vec::new();
         let style = |han| {
-            if han { attrs.clone().family(Family::Name(name)) } else { attrs.clone() }
+            if han {
+                attrs.clone().family(Family::Name(name))
+            } else {
+                attrs.clone()
+            }
         };
         for (offset, ch) in text.char_indices() {
             if is_han(ch) != han {
@@ -590,7 +610,12 @@ impl Renderer {
     pub fn wrapped_text_height(&mut self, text: &str, width: f32, style: TextStyle) -> f32 {
         let shaper = &mut self.text.shaper;
         let id = shaper.shape(
-            text, style.font_size, style.line_height, style.family, Some(width), None,
+            text,
+            style.font_size,
+            style.line_height,
+            style.family,
+            Some(width),
+            None,
         );
         shaper.shapes.get(id).buffer().layout_runs().count() as f32 * style.line_height
     }
@@ -627,10 +652,13 @@ impl Renderer {
         height: u32,
         rgba: &[u8],
     ) -> Result<ImageId, images::TextureError> {
-        let inserted =
-            self.images
-                .registry_mut()
-                .insert(&self.gpu.device, &self.gpu.queue, width, height, rgba)?;
+        let inserted = self.images.registry_mut().insert(
+            &self.gpu.device,
+            &self.gpu.queue,
+            width,
+            height,
+            rgba,
+        )?;
         Ok(inserted.id)
     }
 
@@ -1021,9 +1049,12 @@ impl Renderer {
         let overlay_instances = &mut self.overlay_quad_instances;
         overlay_instances.clear();
         overlay_instances.reserve(scene.overlay_quads.len());
-        overlay_instances.extend(scene.overlay_quads.iter().filter_map(|quad| {
-            quad_instance(quad, scale, self.size, self.linear_colors)
-        }));
+        overlay_instances.extend(
+            scene
+                .overlay_quads
+                .iter()
+                .filter_map(|quad| quad_instance(quad, scale, self.size, self.linear_colors)),
+        );
         let quad_count = instances.len() as u32;
         let overlay_quad_count = overlay_instances.len() as u32;
         upload_quads(
@@ -1128,7 +1159,8 @@ impl Renderer {
             // The frame's own share is charged to the real-time layer. It is
             // never deferred — a frame that is late is a stutter — but going
             // over the budget is counted for the regression checks.
-            self.lock_the_scheduler().try_submit(Layer::Realtime, gpu_ms);
+            self.lock_the_scheduler()
+                .try_submit(Layer::Realtime, gpu_ms);
         }
         self.text.atlas.trim();
         self.count_the_pictures();
@@ -1638,9 +1670,9 @@ mod tests {
         // fallback face, so the width is what tells them apart: every glyph
         // of the icon font is exactly one em wide.
         for glyph in [
-            '\u{eaf0}', '\u{ea6d}', '\u{ea68}', '\u{eb91}', '\u{eae6}', '\u{eae9}',
-            '\u{eb51}', '\u{ec5e}', '\u{eaea}', '\u{eb57}', '\u{ea7b}', '\u{ebf3}',
-            '\u{eab4}', '\u{eab6}', '\u{eab7}', '\u{eab5}',
+            '\u{eaf0}', '\u{ea6d}', '\u{ea68}', '\u{eb91}', '\u{eae6}', '\u{eae9}', '\u{eb51}',
+            '\u{ec5e}', '\u{eaea}', '\u{eb57}', '\u{ea7b}', '\u{ebf3}', '\u{eab4}', '\u{eab6}',
+            '\u{eab7}', '\u{eab5}',
         ] {
             let measured = shaper.measure(&glyph.to_string(), FONT_SIZE, TextFamily::Icon);
             assert!(

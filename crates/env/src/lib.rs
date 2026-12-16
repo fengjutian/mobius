@@ -382,7 +382,9 @@ pub fn float(name: &str) -> Option<f32> {
     match parse_float(&raw) {
         Some(value) => Some(value),
         None => {
-            tracing::warn!("{name} is set to {raw:?}, which is not a positive number; it is ignored");
+            tracing::warn!(
+                "{name} is set to {raw:?}, which is not a positive number; it is ignored"
+            );
             None
         }
     }
@@ -541,10 +543,9 @@ mod tests {
             if name.is_empty() {
                 continue;
             }
-            if name
-                .chars()
-                .all(|letter| letter.is_ascii_uppercase() || letter.is_ascii_digit() || letter == '_')
-            {
+            if name.chars().all(|letter| {
+                letter.is_ascii_uppercase() || letter.is_ascii_digit() || letter == '_'
+            }) {
                 found.insert(literal.to_owned());
             }
         }

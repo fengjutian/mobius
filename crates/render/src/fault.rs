@@ -324,9 +324,8 @@ pub async fn device_drill(choice: AdapterChoice) -> DeviceOutcome {
         .await
         .is_ok();
     let recovery_ms = started.elapsed().as_secs_f32() * 1000.0;
-    let line = format!(
-        "fault=device lost={lost} recovered={recovered} recovery_ms={recovery_ms:.1}"
-    );
+    let line =
+        format!("fault=device lost={lost} recovered={recovered} recovery_ms={recovery_ms:.1}");
     DeviceOutcome {
         available: true,
         lost,
@@ -358,11 +357,7 @@ mod tests {
 
         // The four quotas together are a little less than the whole of the
         // device: the drill cannot hold more than the device may hand out.
-        assert!(
-            outcome.line.contains("alive=true"),
-            "got {}",
-            outcome.line
-        );
+        assert!(outcome.line.contains("alive=true"), "got {}", outcome.line);
     }
 
     #[test]
@@ -373,7 +368,11 @@ mod tests {
         assert_eq!(outcome.violations, 0, "got {}", outcome.line);
         assert_eq!(outcome.overcharged, 0, "got {}", outcome.line);
         assert!(outcome.deferred > 0, "the background layer was never full");
-        assert!(outcome.realtime_p95_ms <= REALTIME_LIMIT_MS, "got {}", outcome.line);
+        assert!(
+            outcome.realtime_p95_ms <= REALTIME_LIMIT_MS,
+            "got {}",
+            outcome.line
+        );
         assert!(outcome.passed(), "got {}", outcome.line);
     }
 

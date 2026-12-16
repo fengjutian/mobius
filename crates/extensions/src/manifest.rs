@@ -1008,7 +1008,8 @@ pub fn parse(text: &str) -> Loaded {
                                 continue;
                             };
                             let key = entry.get("key").and_then(Value::as_str).map(str::trim);
-                            let command = entry.get("command").and_then(Value::as_str).map(str::trim);
+                            let command =
+                                entry.get("command").and_then(Value::as_str).map(str::trim);
                             match (key, command) {
                                 (Some(key), Some(command))
                                     if !key.is_empty() && !command.is_empty() =>
@@ -1037,11 +1038,9 @@ pub fn parse(text: &str) -> Loaded {
                             }
                         }
                     }
-                    Some(_) => {
-                        errors.push(format!(
-                            "扩展 {name} 的 contributes.keybindings 不是一个列表"
-                        ))
-                    }
+                    Some(_) => errors.push(format!(
+                        "扩展 {name} 的 contributes.keybindings 不是一个列表"
+                    )),
                 }
                 match contributes.get("configuration") {
                     None | Some(Value::Null) => {}
@@ -1072,11 +1071,9 @@ pub fn parse(text: &str) -> Loaded {
                             );
                         }
                     }
-                    Some(_) => {
-                        errors.push(format!(
-                            "扩展 {name} 的 contributes.configuration 不是一个对象，也不是一个列表"
-                        ))
-                    }
+                    Some(_) => errors.push(format!(
+                        "扩展 {name} 的 contributes.configuration 不是一个对象，也不是一个列表"
+                    )),
                 }
                 match contributes.get("debuggers") {
                     None | Some(Value::Null) => {}
@@ -1091,9 +1088,7 @@ pub fn parse(text: &str) -> Loaded {
                             };
                             let kind = entry.get("type").and_then(Value::as_str).map(str::trim);
                             let Some(kind) = kind.filter(|kind| !kind.is_empty()) else {
-                                errors.push(format!(
-                                    "扩展 {name} 的第 {number} 个调试器要有 type"
-                                ));
+                                errors.push(format!("扩展 {name} 的第 {number} 个调试器要有 type"));
                                 continue;
                             };
                             let label = entry
@@ -1131,8 +1126,7 @@ pub fn parse(text: &str) -> Loaded {
                             // The configurations may be written in the
                             // manifest or in a file of their own: both are
                             // kept, and the editor says which one it has.
-                            let initial_configurations = match entry.get("initialConfigurations")
-                            {
+                            let initial_configurations = match entry.get("initialConfigurations") {
                                 Some(Value::Array(items)) => items.clone(),
                                 _ => Vec::new(),
                             };
@@ -1170,9 +1164,8 @@ pub fn parse(text: &str) -> Loaded {
                             };
                             let id = entry.get("id").and_then(Value::as_str).map(str::trim);
                             let Some(id) = id.filter(|id| !id.is_empty()) else {
-                                errors.push(format!(
-                                    "扩展 {name} 的第 {number} 个语言服务器要有 id"
-                                ));
+                                errors
+                                    .push(format!("扩展 {name} 的第 {number} 个语言服务器要有 id"));
                                 continue;
                             };
                             let program = entry
@@ -1197,7 +1190,9 @@ pub fn parse(text: &str) -> Loaded {
                                             continue;
                                         };
                                         let language = language.trim();
-                                        if !language.is_empty() && !languages.contains(&language.to_owned()) {
+                                        if !language.is_empty()
+                                            && !languages.contains(&language.to_owned())
+                                        {
                                             languages.push(language.to_owned());
                                         }
                                     }
@@ -1256,11 +1251,9 @@ pub fn parse(text: &str) -> Loaded {
                             });
                         }
                     }
-                    Some(_) => {
-                        errors.push(format!(
-                            "扩展 {name} 的 contributes.languageServers 不是一个列表"
-                        ))
-                    }
+                    Some(_) => errors.push(format!(
+                        "扩展 {name} 的 contributes.languageServers 不是一个列表"
+                    )),
                 }
                 match contributes.get("taskDefinitions") {
                     None | Some(Value::Null) => {}
@@ -1275,9 +1268,8 @@ pub fn parse(text: &str) -> Loaded {
                             };
                             let kind = entry.get("type").and_then(Value::as_str).map(str::trim);
                             let Some(kind) = kind.filter(|kind| !kind.is_empty()) else {
-                                errors.push(format!(
-                                    "扩展 {name} 的第 {number} 个任务类型要有 type"
-                                ));
+                                errors
+                                    .push(format!("扩展 {name} 的第 {number} 个任务类型要有 type"));
                                 continue;
                             };
                             let properties = entry
@@ -1305,11 +1297,9 @@ pub fn parse(text: &str) -> Loaded {
                             });
                         }
                     }
-                    Some(_) => {
-                        errors.push(format!(
-                            "扩展 {name} 的 contributes.taskDefinitions 不是一个列表"
-                        ))
-                    }
+                    Some(_) => errors.push(format!(
+                        "扩展 {name} 的 contributes.taskDefinitions 不是一个列表"
+                    )),
                 }
             }
         }
@@ -1874,7 +1864,10 @@ mod tests {
         );
         assert!(loaded.manifest.is_none());
         assert!(
-            loaded.errors.iter().any(|error| error.contains("key 和 command")),
+            loaded
+                .errors
+                .iter()
+                .any(|error| error.contains("key 和 command")),
             "got {:?}",
             loaded.errors
         );

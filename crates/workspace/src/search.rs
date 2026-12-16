@@ -542,9 +542,10 @@ impl SearchIndex {
     pub fn refresh_modified(&mut self, paths: &[PathBuf]) -> bool {
         for path in paths {
             // Ignore files can change membership throughout a subtree.
-            if path.file_name().is_some_and(|name| {
-                name == ".gitignore" || name == ".ignore" || name == ".git"
-            }) {
+            if path
+                .file_name()
+                .is_some_and(|name| name == ".gitignore" || name == ".ignore" || name == ".git")
+            {
                 return false;
             }
             let Ok(index) = self.files.binary_search_by(|file| file.path.cmp(path)) else {
@@ -718,12 +719,9 @@ impl SearchIndex {
                     roots.push(PathBuf::from(raw));
                 }
                 Some("file") => {
-                    let (Some(root), Some(relative), Some(modified), Some(len)) = (
-                        fields.next(),
-                        fields.next(),
-                        fields.next(),
-                        fields.next(),
-                    ) else {
+                    let (Some(root), Some(relative), Some(modified), Some(len)) =
+                        (fields.next(), fields.next(), fields.next(), fields.next())
+                    else {
                         return Err(damaged(format!("第 {where_} 行没有写完")));
                     };
                     if fields.next().is_some() {
@@ -1077,7 +1075,10 @@ impl PathPatterns {
     /// Whether the file is looked at.
     fn keeps(&self, relative: &str) -> bool {
         if !self.include.is_empty()
-            && !self.include.iter().any(|pattern| pattern.is_match(relative))
+            && !self
+                .include
+                .iter()
+                .any(|pattern| pattern.is_match(relative))
         {
             return false;
         }
@@ -1906,7 +1907,11 @@ mod tests {
         assert_eq!(changes.read, 1, "the file is read again");
         assert_eq!(changes.unchanged, 0);
         let results = index.search("needle", SearchOptions::default());
-        assert_eq!(results.hits.len(), 2, "the text the index holds is the new text");
+        assert_eq!(
+            results.hits.len(),
+            2,
+            "the text the index holds is the new text"
+        );
     }
 
     #[test]
@@ -1916,7 +1921,10 @@ mod tests {
         write_file(&path, "the needle is here\n");
 
         let mut index = SearchIndex::build(&root);
-        assert_eq!(index.search("needle", SearchOptions::default()).hits.len(), 1);
+        assert_eq!(
+            index.search("needle", SearchOptions::default()).hits.len(),
+            1
+        );
 
         fs::remove_file(&path).expect("the scratch file can be deleted");
         let changes = index.refresh();
@@ -2014,14 +2022,18 @@ mod tests {
 
         fs::write(&cache, "codeweaver-search-index 1\nfile\t0\tonly-half\n")
             .expect("the file can be written");
-        let error = SearchIndex::load(&cache).expect_err("an index that is cut in half is an error");
+        let error =
+            SearchIndex::load(&cache).expect_err("an index that is cut in half is an error");
         assert!(
             matches!(error, SearchIndexError::Damaged { .. }),
             "got {error:?}"
         );
 
-        fs::write(&cache, "codeweaver-search-index 1\nfile\t0\t../outside.txt\t0\t0\n")
-            .expect("the file can be written");
+        fs::write(
+            &cache,
+            "codeweaver-search-index 1\nfile\t0\t../outside.txt\t0\t0\n",
+        )
+        .expect("the file can be written");
         let error = SearchIndex::load(&cache).expect_err("a path that leaves the root is an error");
         assert!(
             matches!(error, SearchIndexError::Damaged { .. }),
@@ -2032,7 +2044,10 @@ mod tests {
     #[test]
     fn the_index_finds_the_same_places_as_the_plain_search() {
         let root = scratch("index-same-as-plain-search");
-        write_file(&root.join("a.txt"), "the needle is here\nand needle again\n");
+        write_file(
+            &root.join("a.txt"),
+            "the needle is here\nand needle again\n",
+        );
         write_file(&root.join("src").join("main.rs"), "fn needle() {}\n");
         write_file(&root.join("other.txt"), "nothing here\n");
 
@@ -2048,7 +2063,10 @@ mod tests {
     fn the_filter_of_a_search_is_matched_against_the_path_of_the_file() {
         let root = scratch("index-path-filter");
         write_file(&root.join("a.txt"), "the needle is here\n");
-        write_file(&root.join("src").join("main.rs"), "the needle is here too\n");
+        write_file(
+            &root.join("src").join("main.rs"),
+            "the needle is here too\n",
+        );
 
         let index = SearchIndex::build(&root);
         let results = index.search(
@@ -2061,14 +2079,20 @@ mod tests {
 
         assert_eq!(results.hits.len(), 1);
         assert!(results.hits[0].path.ends_with("main.rs"));
-        assert_eq!(results.files, 1, "only the file that is looked at is counted");
+        assert_eq!(
+            results.files, 1,
+            "only the file that is looked at is counted"
+        );
     }
 
     #[test]
     fn a_file_that_is_not_text_is_not_searched_by_the_index() {
         let root = scratch("index-skips-the-files-that-are-not-text");
-        fs::write(root.join("a.bin"), [0x6E, 0x65, 0x65, 0x64, 0x6C, 0x65, 0x00])
-            .expect("the scratch file can be written");
+        fs::write(
+            root.join("a.bin"),
+            [0x6E, 0x65, 0x65, 0x64, 0x6C, 0x65, 0x00],
+        )
+        .expect("the scratch file can be written");
         write_file(&root.join("b.txt"), "the needle is here\n");
 
         let index = SearchIndex::build(&root);

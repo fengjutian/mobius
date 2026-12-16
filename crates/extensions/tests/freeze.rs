@@ -103,9 +103,8 @@ fn a_manifest_without_a_name_says_exactly_what_is_wrong() {
 
 #[test]
 fn a_manifest_without_a_version_says_exactly_what_is_wrong() {
-    let loaded = mobius_extensions::parse(
-        r#"{ "name": "one", "engines": { "codeweaver": ">=0.10.0" } }"#,
-    );
+    let loaded =
+        mobius_extensions::parse(r#"{ "name": "one", "engines": { "codeweaver": ">=0.10.0" } }"#);
     assert_eq!(loaded.manifest, None);
     assert_eq!(
         loaded.errors,

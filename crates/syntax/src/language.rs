@@ -235,16 +235,8 @@ impl Language {
                 .block_comment()
                 .map(|(begin, end)| (Arc::from(begin), Arc::from(end))),
             grammar: Some(self.grammar()),
-            queries: self
-                .queries()
-                .into_iter()
-                .map(Arc::from)
-                .collect(),
-            tag_queries: self
-                .tag_queries()
-                .into_iter()
-                .map(Arc::from)
-                .collect(),
+            queries: self.queries().into_iter().map(Arc::from).collect(),
+            tag_queries: self.tag_queries().into_iter().map(Arc::from).collect(),
             extension: None,
         }
     }

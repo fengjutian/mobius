@@ -85,7 +85,9 @@ impl DirectoryWatcher {
             for (name, stamp) in &names {
                 match before.get(name) {
                     None => changes.push(TreeChange::Appeared(directory.join(name))),
-                    Some(previous) if stamp.is_some() && previous.is_some() && stamp != previous => {
+                    Some(previous)
+                        if stamp.is_some() && previous.is_some() && stamp != previous =>
+                    {
                         changes.push(TreeChange::Modified(directory.join(name)));
                     }
                     _ => {}

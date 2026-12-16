@@ -65,7 +65,9 @@ pub fn the_word_at(buffer: &Buffer, offset: TextOffset) -> Option<Range<TextOffs
     let pattern = the_word_pattern();
     for found in pattern.find_iter(&text) {
         if found.start() <= inside && inside < found.end() {
-            return Some(TextOffset(line.start.0 + found.start())..TextOffset(line.start.0 + found.end()));
+            return Some(
+                TextOffset(line.start.0 + found.start())..TextOffset(line.start.0 + found.end()),
+            );
         }
         if found.start() > inside {
             break;
@@ -117,8 +119,14 @@ pub fn the_part_of_the_word_at(buffer: &Buffer, offset: TextOffset) -> Option<Ra
     if start >= end {
         return None;
     }
-    let from: usize = characters[..start].iter().map(|character| character.len_utf8()).sum();
-    let to: usize = characters[..end].iter().map(|character| character.len_utf8()).sum();
+    let from: usize = characters[..start]
+        .iter()
+        .map(|character| character.len_utf8())
+        .sum();
+    let to: usize = characters[..end]
+        .iter()
+        .map(|character| character.len_utf8())
+        .sum();
     Some(TextOffset(word.start.0 + from)..TextOffset(word.start.0 + to))
 }
 
@@ -153,7 +161,10 @@ pub fn the_line_at(buffer: &Buffer, offset: TextOffset) -> Range<TextOffset> {
 /// This is the rule VS Code uses for its Ctrl+L (`expandLineSelection`): the
 /// line is taken with its break, so that a selection that is typed over
 /// leaves the document with the same number of lines.
-pub fn the_lines_of_the_selection(buffer: &Buffer, selection: Range<TextOffset>) -> Range<TextOffset> {
+pub fn the_lines_of_the_selection(
+    buffer: &Buffer,
+    selection: Range<TextOffset>,
+) -> Range<TextOffset> {
     let first = buffer.line_of_offset(selection.start.0);
     let last = buffer.line_of_offset(selection.end.0);
     let start = buffer.line_range(first).start;
@@ -277,7 +288,9 @@ pub fn shrink(buffer: &Buffer, selection: Range<TextOffset>) -> Option<Range<Tex
     let ranges = the_ranges_around(buffer, selection.start);
     ranges
         .into_iter()
-        .filter(|range| range.start >= selection.start && range.end <= selection.end && *range != selection)
+        .filter(|range| {
+            range.start >= selection.start && range.end <= selection.end && *range != selection
+        })
         .max_by_key(|range| range.end.0 - range.start.0)
 }
 

@@ -576,9 +576,8 @@ mod tests {
 
     #[test]
     fn a_variable_without_a_type_still_says_something() {
-        let variable: Variable =
-            serde_json::from_str(r#"{"name":"name","value":"greeting"}"#)
-                .expect("the variable is read");
+        let variable: Variable = serde_json::from_str(r#"{"name":"name","value":"greeting"}"#)
+            .expect("the variable is read");
         assert_eq!(variable.type_, None);
         assert_eq!(variable.line(), "name = greeting");
     }
@@ -593,7 +592,10 @@ mod tests {
         assert_eq!(frame.name, "main");
         assert_eq!(frame.line, Some(12));
         assert_eq!(
-            frame.source.as_ref().and_then(|source| source.path.as_deref()),
+            frame
+                .source
+                .as_ref()
+                .and_then(|source| source.path.as_deref()),
             Some("C:/main.rs")
         );
     }
@@ -628,19 +630,17 @@ mod tests {
 
     #[test]
     fn a_scope_is_read_with_its_number() {
-        let scope: Scope = serde_json::from_str(
-            r#"{"name":"Locals","variablesReference":10,"expensive":false}"#,
-        )
-        .expect("the scope is read");
+        let scope: Scope =
+            serde_json::from_str(r#"{"name":"Locals","variablesReference":10,"expensive":false}"#)
+                .expect("the scope is read");
         assert_eq!(scope.name, "Locals");
         assert_eq!(scope.variables_reference, 10);
     }
 
     #[test]
     fn a_breakpoint_that_was_verified_is_read() {
-        let breakpoint: Breakpoint =
-            serde_json::from_str(r#"{"id":3,"verified":true,"line":9}"#)
-                .expect("the breakpoint is read");
+        let breakpoint: Breakpoint = serde_json::from_str(r#"{"id":3,"verified":true,"line":9}"#)
+            .expect("the breakpoint is read");
         assert_eq!(breakpoint.id, Some(3));
         assert!(breakpoint.verified);
         assert_eq!(breakpoint.line, Some(9));
@@ -708,9 +708,8 @@ mod tests {
 
     #[test]
     fn a_breakpoint_that_was_not_hit_does_not_say_a_count() {
-        let breakpoint: Breakpoint =
-            serde_json::from_str(r#"{"id":3,"verified":true,"line":9}"#)
-                .expect("the breakpoint is read");
+        let breakpoint: Breakpoint = serde_json::from_str(r#"{"id":3,"verified":true,"line":9}"#)
+            .expect("the breakpoint is read");
         assert_eq!(breakpoint.hit_count, None);
     }
 
@@ -737,7 +736,8 @@ mod tests {
 
     #[test]
     fn an_adapter_that_says_nothing_about_exceptions_has_none() {
-        let hello: Value = serde_json::from_str(r#"{"capabilities": {}}"#).expect("the hello is read");
+        let hello: Value =
+            serde_json::from_str(r#"{"capabilities": {}}"#).expect("the hello is read");
         assert!(the_exception_filters_of(&hello).is_empty());
     }
 
@@ -790,8 +790,8 @@ mod tests {
 
     #[test]
     fn an_answer_without_a_type_still_says_something() {
-        let answer: EvaluateResult = serde_json::from_str(r#"{"result":"greeting"}"#)
-            .expect("the answer is read");
+        let answer: EvaluateResult =
+            serde_json::from_str(r#"{"result":"greeting"}"#).expect("the answer is read");
         assert_eq!(answer.type_, None);
         assert_eq!(answer.line("name"), "name = greeting");
     }
@@ -857,8 +857,8 @@ mod tests {
 
     #[test]
     fn a_completion_that_says_nothing_about_the_word_leaves_it_to_the_editor() {
-        let item: CompletionItem = serde_json::from_str(r#"{"label":"total"}"#)
-            .expect("the completion is read");
+        let item: CompletionItem =
+            serde_json::from_str(r#"{"label":"total"}"#).expect("the completion is read");
         assert_eq!(item.start, None);
         assert_eq!(item.length, None);
         assert_eq!(

@@ -127,7 +127,8 @@ impl Editor {
             self.buffer.len()
         };
         let mut addition = String::new();
-        if direction > 0 && at.0 > 0 && !self.buffer.slice(TextOffset(at.0 - 1)..at).ends_with('\n') {
+        if direction > 0 && at.0 > 0 && !self.buffer.slice(TextOffset(at.0 - 1)..at).ends_with('\n')
+        {
             addition.push('\n');
         }
         addition.push_str(&block);
@@ -255,7 +256,10 @@ impl Editor {
 #[allow(dead_code)]
 fn ends_with_a_break(buffer: &Buffer) -> bool {
     let len = buffer.len().0;
-    len > 0 && buffer.slice(TextOffset(len - 1)..TextOffset(len)).ends_with('\n')
+    len > 0
+        && buffer
+            .slice(TextOffset(len - 1)..TextOffset(len))
+            .ends_with('\n')
 }
 
 #[cfg(test)]

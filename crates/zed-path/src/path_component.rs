@@ -269,9 +269,10 @@ impl<'a> Components<'a> {
         }
         if self.has_prefixes()
             && let Some(p) = self.prefix
-            && p.has_implicit_root() {
-                return true;
-            }
+            && p.has_implicit_root()
+        {
+            return true;
+        }
         false
     }
 

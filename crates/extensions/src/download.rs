@@ -36,8 +36,7 @@ pub(crate) fn download_to_a_file(url: &str, folder: &Path) -> Result<tempfile::T
         .map_err(|error| format!("无法创建扩展下载请求：{error}"))?;
     let client = reqwest_client::ReqwestClient::proxy_and_user_agent(None, "CodeWeaver")
         .map_err(|_| "无法初始化扩展下载客户端".to_owned())?;
-    std::fs::create_dir_all(folder)
-        .map_err(|error| format!("无法创建扩展下载目录：{error}"))?;
+    std::fs::create_dir_all(folder).map_err(|error| format!("无法创建扩展下载目录：{error}"))?;
     let mut package = tempfile::NamedTempFile::new_in(folder)
         .map_err(|error| format!("无法创建扩展临时文件：{error}"))?;
 
@@ -112,12 +111,8 @@ mod tests {
             stream.write_all(&bytes).unwrap();
         });
         let folder = crate::testing::scratch_dir("download-and-install");
-        let installed = install_from_url(
-            &format!("http://{address}/extension.zip"),
-            &folder,
-            &[],
-        )
-        .unwrap();
+        let installed =
+            install_from_url(&format!("http://{address}/extension.zip"), &folder, &[]).unwrap();
         assert_eq!(installed.manifest.id(), "remote-tool");
         assert!(installed.folder.join("extension.json").is_file());
         server.join().unwrap();

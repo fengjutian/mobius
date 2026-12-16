@@ -338,7 +338,12 @@ impl AsyncWrite for OutputPipe {
         data: &[u8],
     ) -> Poll<io::Result<usize>> {
         let _ = self.bytes.send(data.to_vec());
-        if let Some(wake) = self.wake.lock().expect("the wake lock is not poisoned").clone() {
+        if let Some(wake) = self
+            .wake
+            .lock()
+            .expect("the wake lock is not poisoned")
+            .clone()
+        {
             wake();
         }
         Poll::Ready(Ok(data.len()))
@@ -577,7 +582,11 @@ impl WasmClient {
                 None => Ending::Quiet,
             };
             drop(told);
-            if let Some(wake) = ending_wake.lock().expect("the wake lock is not poisoned").clone() {
+            if let Some(wake) = ending_wake
+                .lock()
+                .expect("the wake lock is not poisoned")
+                .clone()
+            {
                 wake();
             }
         });
@@ -1409,7 +1418,9 @@ mod tests {
         // The build directory is writable on Windows runners that cannot
         // create files in the user's temporary directory.
         let executable = std::env::current_exe().expect("the test executable has a path");
-        let build_dir = executable.parent().expect("the test executable has a directory");
+        let build_dir = executable
+            .parent()
+            .expect("the test executable has a directory");
         let root = tempfile::Builder::new()
             .prefix(&format!("mobius-wasm-{name}-"))
             .tempdir_in(build_dir)

@@ -192,10 +192,7 @@ mod tests {
         let steps = handshake.when_it_is_ready(&breakpoints());
         assert_eq!(
             names(&steps),
-            vec![
-                "setBreakpoints C:\\work\\main.py",
-                "configurationDone"
-            ]
+            vec!["setBreakpoints C:\\work\\main.py", "configurationDone"]
         );
     }
 
@@ -222,7 +219,10 @@ mod tests {
         let mut handshake = Handshake::new();
         // The adapter says that it is ready before it answers the hello.
         let steps = handshake.when_it_is_ready(&breakpoints());
-        assert!(steps.is_empty(), "the program has not started yet: {steps:?}");
+        assert!(
+            steps.is_empty(),
+            "the program has not started yet: {steps:?}"
+        );
 
         let steps = handshake.after_the_hello(&launch(), &breakpoints());
         assert_eq!(

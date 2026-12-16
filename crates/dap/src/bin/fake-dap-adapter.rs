@@ -89,7 +89,10 @@ impl Adapter {
             // Not a request of the editor: nothing to answer.
             return;
         }
-        let seq = message.get("seq").and_then(Value::as_i64).unwrap_or_default();
+        let seq = message
+            .get("seq")
+            .and_then(Value::as_i64)
+            .unwrap_or_default();
 
         match command {
             "initialize" => {
@@ -191,7 +194,8 @@ impl Adapter {
                     .iter()
                     .enumerate()
                     .map(|(index, line)| {
-                        let mut breakpoint = json!({ "id": index + 1, "verified": true, "line": line });
+                        let mut breakpoint =
+                            json!({ "id": index + 1, "verified": true, "line": line });
                         // What the breakpoint was told is said back, so that
                         // the editor can be checked against the protocol.
                         let mut said = Vec::new();

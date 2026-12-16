@@ -292,7 +292,9 @@ mod tests {
     #[test]
     fn the_tab_key_puts_one_step_at_the_caret() {
         let mut editor = Editor::new("one");
-        editor.insert_indent(&Indent::default()).expect("the indent goes in");
+        editor
+            .insert_indent(&Indent::default())
+            .expect("the indent goes in");
         assert_eq!(editor.text(), "    one");
     }
 
@@ -300,7 +302,9 @@ mod tests {
     fn the_tab_key_indents_every_line_of_the_selection() {
         let mut editor = Editor::new("one\ntwo\nthree\n");
         editor.select_range(TextOffset(0), TextOffset(7));
-        editor.indent_lines(&Indent::default()).expect("the lines are indented");
+        editor
+            .indent_lines(&Indent::default())
+            .expect("the lines are indented");
         assert_eq!(editor.text(), "    one\n    two\nthree\n");
     }
 
@@ -308,7 +312,9 @@ mod tests {
     fn the_shift_tab_key_takes_one_step_away() {
         let mut editor = Editor::new("    one\n    two\n");
         editor.select_range(TextOffset(0), TextOffset(11));
-        editor.outdent_lines(&Indent::default()).expect("the lines are outdented");
+        editor
+            .outdent_lines(&Indent::default())
+            .expect("the lines are outdented");
         assert_eq!(editor.text(), "one\ntwo\n");
     }
 
@@ -316,7 +322,9 @@ mod tests {
     fn a_line_with_less_indentation_than_one_step_keeps_what_it_has() {
         let mut editor = Editor::new("  one\n");
         editor.select_range(TextOffset(0), TextOffset(5));
-        editor.outdent_lines(&Indent::default()).expect("the line is outdented");
+        editor
+            .outdent_lines(&Indent::default())
+            .expect("the line is outdented");
         assert_eq!(editor.text(), "one\n");
     }
 
@@ -324,11 +332,12 @@ mod tests {
     fn a_tab_is_one_step_whatever_the_tab_size_says() {
         let mut editor = Editor::new("\tone\n");
         editor.select_range(TextOffset(0), TextOffset(4));
-        editor.outdent_lines(&Indent {
-            tab_size: 4,
-            insert_spaces: false,
-        })
-        .expect("the line is outdented");
+        editor
+            .outdent_lines(&Indent {
+                tab_size: 4,
+                insert_spaces: false,
+            })
+            .expect("the line is outdented");
         assert_eq!(editor.text(), "one\n");
     }
 
@@ -336,7 +345,9 @@ mod tests {
     fn the_indentation_is_one_step_of_the_undo_history() {
         let mut editor = Editor::new("one\n");
         editor.select_range(TextOffset(0), TextOffset(3));
-        editor.indent_lines(&Indent::default()).expect("the lines are indented");
+        editor
+            .indent_lines(&Indent::default())
+            .expect("the lines are indented");
         editor.undo().expect("the undo goes through");
         assert_eq!(editor.text(), "one\n");
     }

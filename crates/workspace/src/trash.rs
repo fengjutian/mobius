@@ -68,7 +68,7 @@ mod windows {
     use std::path::{Component, Path};
     use windows::Win32::Foundation::{BOOL, HWND};
     use windows::Win32::UI::Shell::{
-        FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_NOCONFIRMATION, FOF_SILENT, SHFILEOPSTRUCTW,
+        FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
         SHFileOperationW, SHQUERYRBINFO, SHQueryRecycleBinW,
     };
     use windows::core::PCWSTR;
@@ -119,8 +119,7 @@ mod windows {
         };
         let bin = Path::new(&root).join("$Recycle.Bin");
         let wanted = path.to_string_lossy().to_lowercase();
-        let folders = std::fs::read_dir(&bin)
-            .map_err(|error| format!("回收站读不了：{error}"))?;
+        let folders = std::fs::read_dir(&bin).map_err(|error| format!("回收站读不了：{error}"))?;
         for folder in folders.flatten() {
             let Ok(items) = std::fs::read_dir(folder.path()) else {
                 continue;
@@ -152,8 +151,7 @@ mod windows {
                 if let Some(parent) = path.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                std::fs::rename(&carried, path)
-                    .map_err(|error| format!("放不回去：{error}"))?;
+                std::fs::rename(&carried, path).map_err(|error| format!("放不回去：{error}"))?;
                 let _ = std::fs::remove_file(item.path());
                 return Ok(());
             }
@@ -264,7 +262,10 @@ mod windows {
 
         #[test]
         fn the_root_of_a_place_is_the_drive_it_is_on() {
-            assert_eq!(the_root_of(Path::new(r"C:\a\b.txt")).as_deref(), Some(r"C:\"));
+            assert_eq!(
+                the_root_of(Path::new(r"C:\a\b.txt")).as_deref(),
+                Some(r"C:\")
+            );
             assert_eq!(the_root_of(Path::new(r"D:\b.txt")).as_deref(), Some(r"D:\"));
         }
 
@@ -322,6 +323,9 @@ mod tests {
     #[test]
     #[cfg(not(windows))]
     fn a_machine_without_a_trash_takes_the_file_off_the_disk() {
-        assert_eq!(into_the_trash(Path::new("this-file-is-not-here.txt")), Ok(Outcome::Gone));
+        assert_eq!(
+            into_the_trash(Path::new("this-file-is-not-here.txt")),
+            Ok(Outcome::Gone)
+        );
     }
 }

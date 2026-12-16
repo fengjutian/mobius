@@ -268,7 +268,7 @@ pub(crate) mod shell {
     //! The side bar is not here: it is a part of the window in its own right
     //! (`sidebar`).
 
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use mobius_render::{Point, Rect};
     use mobius_ui::{TextMeasurer, tabs::TabStripLayout};
@@ -287,8 +287,11 @@ pub(crate) mod shell {
     /// The room the mark of a page takes in the tab.
     pub const ICON_ROOM: f32 = 18.0;
 
-    pub fn page_icon_room(kind: TabKind) -> f32 {
-        if matches!(kind, TabKind::Settings | TabKind::Welcome) {
+    pub fn tab_icon_room(kind: TabKind) -> f32 {
+        if matches!(
+            kind,
+            TabKind::File | TabKind::Image | TabKind::Settings | TabKind::Welcome
+        ) {
             ICON_ROOM
         } else {
             0.0
@@ -300,6 +303,8 @@ pub(crate) mod shell {
     pub struct TabItem {
         pub id: TabId,
         pub title: String,
+        /// The file behind the tab, used to choose its file-type mark.
+        pub path: Option<PathBuf>,
         /// What kind of thing the tab shows.
         ///
         /// A page of the editor is not a file, and it is drawn with the mark of
@@ -362,7 +367,7 @@ pub(crate) mod shell {
                     + CLOSE_ROOM
                     + measurer.measure(&tab.title, 13.0).width
                     + if *dirty { DIRTY_SPACE } else { 0.0 }
-                    + page_icon_room(tab.kind)
+                    + tab_icon_room(tab.kind)
             });
             let layout = TabStripLayout::new(
                 [
@@ -399,6 +404,7 @@ pub(crate) mod shell {
                     Some(TabItem {
                         id: tab.id,
                         title: tab.title.clone(),
+                        path: tab.path.clone(),
                         kind: tab.kind,
                         active: index == active,
                         rect: Rect::new(x, y, width, height),
@@ -450,6 +456,21 @@ pub(crate) mod shell {
             .and_then(|name| name.to_str())
             .map(|name| name.to_owned())
             .unwrap_or_else(|| path.display().to_string())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn files_and_editor_pages_reserve_room_for_their_marks() {
+            assert_eq!(tab_icon_room(TabKind::File), ICON_ROOM);
+            assert_eq!(tab_icon_room(TabKind::Image), ICON_ROOM);
+            assert_eq!(tab_icon_room(TabKind::Settings), ICON_ROOM);
+            assert_eq!(tab_icon_room(TabKind::Welcome), ICON_ROOM);
+            assert_eq!(tab_icon_room(TabKind::Scratch), 0.0);
+            assert_eq!(tab_icon_room(TabKind::Shortcuts), 0.0);
+        }
     }
 }
 

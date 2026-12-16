@@ -15,8 +15,8 @@ use std::{
 };
 
 use mobius_agent_acp::{
-    Client, EndpointConfig, PermissionOutcome, PromptBlock, SessionEvent, StopReason, ToolCallContent,
-    ToolStatus,
+    Client, EndpointConfig, PermissionOutcome, PromptBlock, SessionEvent, StopReason,
+    ToolCallContent, ToolStatus,
 };
 
 /// The repository root, derived from this file's location.

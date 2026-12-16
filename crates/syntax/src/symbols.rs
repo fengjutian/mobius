@@ -310,8 +310,9 @@ mod tests {
         ] {
             let grammar = language.grammar();
             for text in language.tag_queries() {
-                Query::new(&grammar, text)
-                    .unwrap_or_else(|error| panic!("the query of {language:?} is written right: {error}"));
+                Query::new(&grammar, text).unwrap_or_else(|error| {
+                    panic!("the query of {language:?} is written right: {error}")
+                });
             }
         }
     }
@@ -337,17 +338,8 @@ macro_rules! mac { () => {} }
         assert_eq!(
             names_of(Language::Rust, text),
             vec![
-                "hello",
-                "Person",
-                "Color",
-                "Red",
-                "Green",
-                "Speak",
-                "talk",
-                "inner",
-                "Alias",
-                "MAX",
-                "mac",
+                "hello", "Person", "Color", "Red", "Green", "Speak", "talk", "inner", "Alias",
+                "MAX", "mac",
             ]
         );
     }
@@ -413,7 +405,8 @@ macro_rules! mac { () => {} }
 
     #[test]
     fn the_definitions_of_typescript_are_found() {
-        let text = "interface Shape { area(): number; }\ntype Alias = string;\nenum Color { Red }\n";
+        let text =
+            "interface Shape { area(): number; }\ntype Alias = string;\nenum Color { Red }\n";
         assert_eq!(
             kinds_of(Language::TypeScript, text),
             vec![
@@ -427,7 +420,8 @@ macro_rules! mac { () => {} }
 
     #[test]
     fn the_definitions_of_go_are_found() {
-        let text = "func Top() {}\nfunc (t *Thing) Method() {}\ntype Thing struct {}\nconst Max = 10\n";
+        let text =
+            "func Top() {}\nfunc (t *Thing) Method() {}\ntype Thing struct {}\nconst Max = 10\n";
         assert_eq!(
             kinds_of(Language::Go, text),
             vec![

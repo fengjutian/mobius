@@ -272,8 +272,18 @@ impl Usage {
             })
         };
         Usage {
-            input: pick(&["inputTokens", "input_tokens", "promptTokens", "prompt_tokens"]),
-            output: pick(&["outputTokens", "output_tokens", "completionTokens", "completion_tokens"]),
+            input: pick(&[
+                "inputTokens",
+                "input_tokens",
+                "promptTokens",
+                "prompt_tokens",
+            ]),
+            output: pick(&[
+                "outputTokens",
+                "output_tokens",
+                "completionTokens",
+                "completion_tokens",
+            ]),
             total: pick(&["totalTokens", "total_tokens"]),
         }
     }
@@ -370,14 +380,21 @@ fn parse_tool_content(value: Option<&Value>) -> Vec<ToolCallContent> {
                         .unwrap_or_default()
                         .to_owned();
                     if let Some(patch) = item.get("patch").and_then(Value::as_str) {
-                        Some(ToolCallContent::Diff { path, patch: patch.to_owned() })
+                        Some(ToolCallContent::Diff {
+                            path,
+                            patch: patch.to_owned(),
+                        })
                     } else {
                         let new_text = item.get("newText")?.as_str()?.to_owned();
                         let old_text = match item.get("oldText") {
                             None | Some(Value::Null) => String::new(),
                             Some(text) => text.as_str()?.to_owned(),
                         };
-                        Some(ToolCallContent::DiffSnapshot { path, old_text, new_text })
+                        Some(ToolCallContent::DiffSnapshot {
+                            path,
+                            old_text,
+                            new_text,
+                        })
                     }
                 }
                 "text" => {
@@ -409,11 +426,14 @@ mod tests {
             panic!("expected a tool call update");
         };
         assert_eq!(call.status, ToolStatus::InProgress);
-        assert_eq!(call.content, [ToolCallContent::DiffSnapshot {
-            path: "demo.rs".into(),
-            old_text: String::new(),
-            new_text: "new\n".into(),
-        }]);
+        assert_eq!(
+            call.content,
+            [ToolCallContent::DiffSnapshot {
+                path: "demo.rs".into(),
+                old_text: String::new(),
+                new_text: "new\n".into(),
+            }]
+        );
     }
 
     #[test]

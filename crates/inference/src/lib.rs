@@ -25,9 +25,7 @@
 pub mod completion;
 pub mod router;
 
-pub use router::{
-    Configured, Device, Placement, Privacy, Route, RouteError, Router, Scale, Task,
-};
+pub use router::{Configured, Device, Placement, Privacy, Route, RouteError, Router, Scale, Task};
 
 use std::{fmt, sync::Arc};
 

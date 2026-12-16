@@ -860,11 +860,7 @@ pub struct GitCommit {
 
 /// Puts the changes of one file into the staging area.
 pub fn stage(root: &Path, path: &str) -> Result<(), String> {
-    run(
-        root,
-        &["add".to_owned(), "--".to_owned(), path.to_owned()],
-    )
-    .map(|_| ())
+    run(root, &["add".to_owned(), "--".to_owned(), path.to_owned()]).map(|_| ())
 }
 
 /// Takes the changes of one file out of the staging area.
@@ -1062,11 +1058,7 @@ pub fn abort_the_rebase(root: &Path) -> Result<String, String> {
 pub fn merge_base(root: &Path, ours: &str, theirs: &str) -> Result<String, String> {
     let said = run(
         root,
-        &[
-            "merge-base".to_owned(),
-            ours.to_owned(),
-            theirs.to_owned(),
-        ],
+        &["merge-base".to_owned(), ours.to_owned(), theirs.to_owned()],
     )?;
     Ok(said.trim().to_owned())
 }
@@ -1129,7 +1121,11 @@ pub fn remotes(root: &Path) -> Result<Vec<Remote>, String> {
 pub fn current_branch(root: &Path) -> Result<String, String> {
     let output = run(
         root,
-        &["rev-parse".to_owned(), "--abbrev-ref".to_owned(), "HEAD".to_owned()],
+        &[
+            "rev-parse".to_owned(),
+            "--abbrev-ref".to_owned(),
+            "HEAD".to_owned(),
+        ],
     )?;
     let name = output.trim();
     Ok(if name == "HEAD" {
@@ -1205,7 +1201,10 @@ pub fn switch_to_a_remote(root: &Path, remote_branch: &str) -> Result<String, St
 /// The older git has no switch, and the checkout is the way of saying the
 /// same thing there.
 pub fn create_branch(root: &Path, name: &str) -> Result<(), String> {
-    match run(root, &["switch".to_owned(), "-c".to_owned(), name.to_owned()]) {
+    match run(
+        root,
+        &["switch".to_owned(), "-c".to_owned(), name.to_owned()],
+    ) {
         Ok(_) => Ok(()),
         Err(_) => run(
             root,
@@ -1299,9 +1298,12 @@ pub fn is_clone_url(url: &str) -> bool {
         });
     }
     if let Some(rest) = url.strip_prefix("ssh://") {
-        return rest.split_once('/').is_some_and(|(host, path)| !host.is_empty() && !path.is_empty());
+        return rest
+            .split_once('/')
+            .is_some_and(|(host, path)| !host.is_empty() && !path.is_empty());
     }
-    url.strip_prefix("git@").and_then(|rest| rest.split_once(':'))
+    url.strip_prefix("git@")
+        .and_then(|rest| rest.split_once(':'))
         .is_some_and(|(host, path)| !host.is_empty() && !host.contains('/') && !path.is_empty())
 }
 
@@ -1318,8 +1320,17 @@ pub fn clone_repository(url: &str, destination: &Path) -> Result<(), String> {
         return Err("The destination's parent folder does not exist.".to_owned());
     }
     let output = Command::new("git")
-        .args(["-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
-            "-c", "protocol.ssh.allow=always", "clone", "--", url])
+        .args([
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "protocol.ssh.allow=always",
+            "clone",
+            "--",
+            url,
+        ])
         .arg(destination)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(std::process::Stdio::null())
@@ -1329,8 +1340,12 @@ pub fn clone_repository(url: &str, destination: &Path) -> Result<(), String> {
         Ok(())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(stderr.lines().rev().find(|line| !line.trim().is_empty())
-            .map(str::to_owned).unwrap_or_else(|| format!("Git exited with {}", output.status)))
+        Err(stderr
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Git exited with {}", output.status)))
     }
 }
 
@@ -1379,8 +1394,7 @@ mod tests {
             return None;
         }
         run(&directory, &["init", "--quiet"]).expect("the repository is made");
-        run(&directory, &["config", "user.email", "check@example.com"])
-            .expect("the email is set");
+        run(&directory, &["config", "user.email", "check@example.com"]).expect("the email is set");
         run(&directory, &["config", "user.name", "check"]).expect("the name is set");
         Some(directory)
     }
@@ -1642,12 +1656,22 @@ index f384549..67ca403 100644
         // file the piece is about.
         for patch in &patches {
             assert!(
-                patch.patch.starts_with("diff --git a/notes.txt b/notes.txt\n"),
+                patch
+                    .patch
+                    .starts_with("diff --git a/notes.txt b/notes.txt\n"),
                 "got {}",
                 patch.patch
             );
-            assert!(patch.patch.contains("--- a/notes.txt\n"), "got {}", patch.patch);
-            assert!(patch.patch.contains("+++ b/notes.txt\n"), "got {}", patch.patch);
+            assert!(
+                patch.patch.contains("--- a/notes.txt\n"),
+                "got {}",
+                patch.patch
+            );
+            assert!(
+                patch.patch.contains("+++ b/notes.txt\n"),
+                "got {}",
+                patch.patch
+            );
         }
         // The first piece is the change of the first line.
         assert_eq!(patches[0].lines, 1..2);
@@ -1664,7 +1688,9 @@ index f384549..67ca403 100644
         // The second piece is the change of the third line.
         assert_eq!(patches[1].lines, 3..4);
         assert!(
-            patches[1].patch.contains("@@ -3 +3 @@ two\n-three\n+THREE\n"),
+            patches[1]
+                .patch
+                .contains("@@ -3 +3 @@ two\n-three\n+THREE\n"),
             "got {}",
             patches[1].patch
         );
@@ -1743,7 +1769,11 @@ index f384549..67ca403 100644
         let put_away = stashes(&directory).expect("what was put away is read");
         assert_eq!(put_away.len(), 1);
         assert_eq!(put_away[0].reference, "stash@{0}");
-        assert!(put_away[0].message.contains("wip"), "got {}", put_away[0].message);
+        assert!(
+            put_away[0].message.contains("wip"),
+            "got {}",
+            put_away[0].message
+        );
 
         // The changes come back.
         stash_pop(&directory).expect("the changes are taken back");
@@ -1755,9 +1785,8 @@ index f384549..67ca403 100644
 
     #[test]
     fn what_was_put_away_is_read_out_of_what_git_said() {
-        let put_away = parse_stashes(
-            "stash@{0}: On master: wip one\nstash@{1}: On master: wip two\n",
-        );
+        let put_away =
+            parse_stashes("stash@{0}: On master: wip one\nstash@{1}: On master: wip two\n");
 
         assert_eq!(put_away.len(), 2);
         assert_eq!(put_away[0].reference, "stash@{0}");
@@ -1809,7 +1838,10 @@ index f384549..67ca403 100644
 
         let three = the_three_ways(&directory, &main, "other").expect("the three sides are read");
 
-        assert!(!three.base.is_empty(), "the two branches have a commit in common");
+        assert!(
+            !three.base.is_empty(),
+            "the two branches have a commit in common"
+        );
         assert!(three.ours.contains("OURS"), "got {}", three.ours);
         assert!(!three.ours.contains("THEIRS"), "got {}", three.ours);
         assert!(three.theirs.contains("THEIRS"), "got {}", three.theirs);
@@ -1960,7 +1992,11 @@ index f384549..67ca403 100644
                      |refs/remotes/origin/HEAD||41356b7\n\
                      |refs/remotes/origin/main||41356b7\n";
         let branches = parse_branches(said);
-        assert_eq!(branches.len(), 3, "the pointer of the remote is not a branch");
+        assert_eq!(
+            branches.len(),
+            3,
+            "the pointer of the remote is not a branch"
+        );
 
         assert_eq!(branches[0].name, "feature/one");
         assert!(!branches[0].current, "the program is not on it");
@@ -1992,12 +2028,19 @@ index f384549..67ca403 100644
                     other\tC:\\work\\other.git (fetch)\n\
                     other\tC:\\work\\other.git (push)\n";
         let remotes = parse_remotes(said);
-        assert_eq!(remotes.len(), 2, "the two lines of one remote are one remote");
+        assert_eq!(
+            remotes.len(),
+            2,
+            "the two lines of one remote are one remote"
+        );
 
         assert_eq!(remotes[0].name, "origin");
         assert_eq!(remotes[0].fetch_url, "https://github.com/x/y.git");
         assert_eq!(remotes[0].push_url, "https://github.com/x/y.git");
-        assert_eq!(remotes[0].address_to_write_to(), "https://github.com/x/y.git");
+        assert_eq!(
+            remotes[0].address_to_write_to(),
+            "https://github.com/x/y.git"
+        );
 
         assert_eq!(remotes[1].name, "other");
         assert_eq!(remotes[1].fetch_url, "C:\\work\\other.git");
@@ -2023,7 +2066,10 @@ index f384549..67ca403 100644
 
         let branches = branches(&directory).expect("the branches are read");
         assert_eq!(branches.len(), 2, "got {branches:?}");
-        let current = branches.iter().find(|branch| branch.current).expect("one is current");
+        let current = branches
+            .iter()
+            .find(|branch| branch.current)
+            .expect("one is current");
         assert!(!current.name.is_empty(), "the current branch has a name");
         assert!(
             branches.iter().any(|branch| branch.name == "feature"),
@@ -2041,7 +2087,10 @@ index f384549..67ca403 100644
         run(&directory, &["branch", "feature"]).expect("the branch is made");
 
         switch_to(&directory, "feature").expect("the branch is gone to");
-        assert_eq!(current_branch(&directory).expect("the branch is known"), "feature");
+        assert_eq!(
+            current_branch(&directory).expect("the branch is known"),
+            "feature"
+        );
 
         let _ = std::fs::remove_dir_all(&directory);
     }
@@ -2177,8 +2226,7 @@ index f384549..67ca403 100644
             ],
         )
         .expect("the repository is cloned");
-        run(&other, &["config", "user.email", "check@example.com"])
-            .expect("the email is set");
+        run(&other, &["config", "user.email", "check@example.com"]).expect("the email is set");
         run(&other, &["config", "user.name", "check"]).expect("the name is set");
         write(&other, "notes.txt", "the second line\n");
         run(&other, &["add", "notes.txt"]).expect("the file is added");
@@ -2203,7 +2251,10 @@ index f384549..67ca403 100644
         let status = GitStatus {
             entries: vec![
                 GitEntry {
-                    path: Path::new("src").join("main.rs").to_string_lossy().into_owned(),
+                    path: Path::new("src")
+                        .join("main.rs")
+                        .to_string_lossy()
+                        .into_owned(),
                     state: "M".to_owned(),
                     staged: false,
                 },
@@ -2219,7 +2270,9 @@ index f384549..67ca403 100644
         let badges = badges(root, &status);
 
         assert_eq!(
-            badges.get(&root.join("src").join("main.rs")).map(String::as_str),
+            badges
+                .get(&root.join("src").join("main.rs"))
+                .map(String::as_str),
             Some("M"),
             "the file that changed has the letter of the change"
         );

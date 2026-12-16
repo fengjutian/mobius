@@ -907,8 +907,12 @@ impl Editor {
             .iter()
             .map(|selection| {
                 (
-                    self.buffer.resolve_anchor(&selection.anchor).unwrap_or_default(),
-                    self.buffer.resolve_anchor(&selection.head).unwrap_or_default(),
+                    self.buffer
+                        .resolve_anchor(&selection.anchor)
+                        .unwrap_or_default(),
+                    self.buffer
+                        .resolve_anchor(&selection.head)
+                        .unwrap_or_default(),
                 )
             })
             .collect();
@@ -1704,7 +1708,10 @@ mod tests {
     #[test]
     fn the_ranges_that_are_picked_together_are_filled_in_at_the_same_time() {
         let mut editor = Editor::new("let a = 1;\nlet b = 2;\n");
-        editor.select_ranges(&[(TextOffset(4), TextOffset(5)), (TextOffset(15), TextOffset(16))]);
+        editor.select_ranges(&[
+            (TextOffset(4), TextOffset(5)),
+            (TextOffset(15), TextOffset(16)),
+        ]);
         assert_eq!(editor.cursor_count(), 2);
         assert_eq!(
             editor.selection_ranges(),
@@ -1719,7 +1726,10 @@ mod tests {
     #[test]
     fn the_ranges_that_are_picked_together_are_kept_in_the_order_of_the_text() {
         let mut editor = Editor::new("one two");
-        editor.select_ranges(&[(TextOffset(4), TextOffset(7)), (TextOffset(0), TextOffset(3))]);
+        editor.select_ranges(&[
+            (TextOffset(4), TextOffset(7)),
+            (TextOffset(0), TextOffset(3)),
+        ]);
         assert_eq!(
             editor.selection_ranges(),
             vec![TextOffset(0)..TextOffset(3), TextOffset(4)..TextOffset(7)]
@@ -1991,9 +2001,7 @@ mod tests {
     fn the_lines_that_are_left_over_go_into_the_last_selection() {
         let mut editor = Editor::new("ab");
         editor.set_selection_ranges(&[TextOffset(0)..TextOffset(0), TextOffset(2)..TextOffset(2)]);
-        editor
-            .paste_text("1\n2\n3")
-            .expect("the text goes in");
+        editor.paste_text("1\n2\n3").expect("the text goes in");
         assert_eq!(editor.text(), "1ab2\n3");
     }
 

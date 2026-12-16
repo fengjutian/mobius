@@ -3,14 +3,14 @@
 //! The host is the fake one that is built next to this crate: it is a program
 //! of the repository, so the checks do not need Node or a real extension.
 
-use std::time::{Duration, Instant};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use mobius_extension_host::Client;
 use mobius_extension_host::protocol::{
     self, ACTIVATE, EXECUTE_COMMAND, INITIALIZE, Message, Response, activate_params,
     execute_params, initialize_params,
 };
-use mobius_extension_host::Client;
 use serde_json::json;
 
 const HOST: &str = env!("CARGO_BIN_EXE_fake-extension-host");
@@ -30,7 +30,10 @@ fn host_output_wakes_the_owner_after_it_is_queued() {
     receiver
         .recv_timeout(Duration::from_secs(5))
         .expect("host output wakes the owner");
-    assert!(!client.drain().is_empty(), "the answer was queued before the wake");
+    assert!(
+        !client.drain().is_empty(),
+        "the answer was queued before the wake"
+    );
     client.shutdown();
 }
 
@@ -90,11 +93,14 @@ fn an_extension_is_loaded_by_the_host() {
         .expect("the request is written");
     let answer = wait_for_answer(&mut client, id);
     assert!(answer.error.is_none(), "got {answer:?}");
-    assert_eq!(answer.result, Some(json!({
-        "ok": true,
-        "extension": "one",
-        "commands": [],
-    })));
+    assert_eq!(
+        answer.result,
+        Some(json!({
+            "ok": true,
+            "extension": "one",
+            "commands": [],
+        }))
+    );
     client.shutdown();
 }
 
@@ -153,8 +159,7 @@ fn a_host_that_dies_at_once_is_seen() {
 
 #[test]
 fn a_line_that_is_not_a_message_is_reported() {
-    let mut client =
-        Client::start(HOST, &["--bad-line".to_owned()]).expect("the fake host starts");
+    let mut client = Client::start(HOST, &["--bad-line".to_owned()]).expect("the fake host starts");
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut errors = Vec::new();
     while Instant::now() < deadline {

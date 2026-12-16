@@ -571,8 +571,8 @@ impl FileForest {
                 .cloned()
                 .collect();
             if !self.folders.is_empty() {
-                let open = !inside.is_empty()
-                    || paths.iter().any(|path| same_path(path, tree.root()));
+                let open =
+                    !inside.is_empty() || paths.iter().any(|path| same_path(path, tree.root()));
                 self.folders[index].open = open;
                 if !open {
                     continue;
@@ -597,12 +597,13 @@ impl FileForest {
             // One folder: its files are shown directly, without a row for the
             // folder itself.
             if let Some(tree) = self.trees.first() {
-                self.visible.extend(tree.nodes().iter().cloned().map(|mut node| {
-                    // The root row is hidden, so its children start at the
-                    // left edge of the visible hierarchy.
-                    node.depth = node.depth.saturating_sub(1);
-                    node
-                }));
+                self.visible
+                    .extend(tree.nodes().iter().cloned().map(|mut node| {
+                        // The root row is hidden, so its children start at the
+                        // left edge of the visible hierarchy.
+                        node.depth = node.depth.saturating_sub(1);
+                        node
+                    }));
             }
             return;
         }
@@ -1452,7 +1453,10 @@ mod tests {
         let root = scratch("tree-open-missing");
         let mut tree = FileTree::new(&root);
 
-        assert!(!tree.expand(&root.join("nowhere")), "there is nothing there");
+        assert!(
+            !tree.expand(&root.join("nowhere")),
+            "there is nothing there"
+        );
         assert!(tree.expanded_paths().is_empty());
     }
 
@@ -1469,7 +1473,10 @@ mod tests {
         forest.expand_paths(&[inner.clone(), second.join("docs")]);
 
         let opened = forest.expanded_paths();
-        assert!(opened.contains(&inner), "the folder of the first root is open");
+        assert!(
+            opened.contains(&inner),
+            "the folder of the first root is open"
+        );
         assert!(
             opened.contains(&second.join("docs")),
             "the folder of the second root is open"
@@ -1534,7 +1541,11 @@ mod tests {
             "rs",
         );
 
-        let names: Vec<&str> = forest.nodes().iter().map(|node| node.name.as_str()).collect();
+        let names: Vec<&str> = forest
+            .nodes()
+            .iter()
+            .map(|node| node.name.as_str())
+            .collect();
         assert_eq!(names, vec!["甲", "one.rs", "乙", "two.rs"]);
     }
 }

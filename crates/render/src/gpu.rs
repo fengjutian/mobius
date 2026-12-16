@@ -92,7 +92,10 @@ pub(crate) struct DeviceLoss {
 impl DeviceLoss {
     /// Writes down why the device was lost.
     pub(crate) fn remember(&self, reason: String) {
-        let mut said = self.reason.lock().unwrap_or_else(|error| error.into_inner());
+        let mut said = self
+            .reason
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if said.is_none() {
             *said = Some(reason);
         }

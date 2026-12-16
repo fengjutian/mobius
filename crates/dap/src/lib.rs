@@ -323,11 +323,7 @@ fn parse_known_event(value: &Value) -> Option<DapEvent> {
             hit_breakpoint_ids: body
                 .and_then(|body| body.get("hitBreakpointIds"))
                 .and_then(Value::as_array)
-                .map(|ids| {
-                    ids.iter()
-                        .filter_map(Value::as_i64)
-                        .collect::<Vec<i64>>()
-                })
+                .map(|ids| ids.iter().filter_map(Value::as_i64).collect::<Vec<i64>>())
                 .unwrap_or_default(),
         }),
         "continued" => Some(DapEvent::Continued {
@@ -362,7 +358,9 @@ fn parse_known_event(value: &Value) -> Option<DapEvent> {
                 .and_then(Value::as_u64),
         }),
         "terminated" => Some(DapEvent::Terminated),
-        "exited" => Some(DapEvent::Exited { code: number("exitCode") }),
+        "exited" => Some(DapEvent::Exited {
+            code: number("exitCode"),
+        }),
         _ => None,
     }
 }
@@ -642,22 +640,19 @@ impl Client {
         match step {
             Step::Initialize => self.initialize(),
             Step::Launch(request) => self.launch(request),
-            Step::SetBreakpoints {
-                path,
-                breakpoints,
-            } => self.set_breakpoints_with_conditions(path, breakpoints),
+            Step::SetBreakpoints { path, breakpoints } => {
+                self.set_breakpoints_with_conditions(path, breakpoints)
+            }
             Step::ConfigurationDone => self.configuration_done(),
         }
     }
 
     /// Tells the adapter where the breakpoints are.
-    pub fn set_breakpoints(
-        &self,
-        path: &str,
-        lines: &[u32],
-    ) -> Result<(), DapError> {
-        let breakpoints: Vec<BreakpointRequest> =
-            lines.iter().map(|line| BreakpointRequest::every_time(*line)).collect();
+    pub fn set_breakpoints(&self, path: &str, lines: &[u32]) -> Result<(), DapError> {
+        let breakpoints: Vec<BreakpointRequest> = lines
+            .iter()
+            .map(|line| BreakpointRequest::every_time(*line))
+            .collect();
         self.set_breakpoints_with_conditions(path, &breakpoints)
     }
 
@@ -692,7 +687,10 @@ impl Client {
                 log_message: breakpoint.log_message.clone(),
             })
             .collect();
-        let lines: Vec<u32> = breakpoints.iter().map(|breakpoint| breakpoint.line).collect();
+        let lines: Vec<u32> = breakpoints
+            .iter()
+            .map(|breakpoint| breakpoint.line)
+            .collect();
         self.request(
             "setBreakpoints",
             json!({
@@ -853,11 +851,7 @@ impl Client {
     /// The answer goes to a channel of its own: the person sees the worth
     /// of the expression next to it, and not in the transcript of the
     /// adapter.
-    pub fn evaluate_a_watch(
-        &self,
-        expression: &str,
-        frame_id: i64,
-    ) -> Result<(), DapError> {
+    pub fn evaluate_a_watch(&self, expression: &str, frame_id: i64) -> Result<(), DapError> {
         self.request(
             "evaluate",
             json!({
@@ -1353,7 +1347,9 @@ fn dispatch(
                 Pending::Variables { frame_id, sender } => {
                     let _ = sender.send(match error {
                         Some(error) => Err(error),
-                        None => read_list(&body, "variables").map(|variables| (frame_id, variables)),
+                        None => {
+                            read_list(&body, "variables").map(|variables| (frame_id, variables))
+                        }
                     });
                 }
                 Pending::Children {
@@ -1447,10 +1443,7 @@ fn dispatch(
 /// A body that does not have the field is an error and not an empty list:
 /// an empty list and a wrong shape look the same, and only one of them is
 /// true.
-fn read_list<T: serde::de::DeserializeOwned>(
-    body: &Value,
-    name: &str,
-) -> Result<Vec<T>, DapError> {
+fn read_list<T: serde::de::DeserializeOwned>(body: &Value, name: &str) -> Result<Vec<T>, DapError> {
     let list = body.get(name).ok_or_else(|| {
         DapError::Protocol(format!("the answer of the adapter has no `{name}` in it"))
     })?;
@@ -1545,10 +1538,9 @@ mod tests {
 
     #[test]
     fn a_response_is_read_with_the_request_it_answers() {
-        let message = parse(
-            r#"{"seq":9,"type":"response","request_seq":4,"success":true,"body":{"id":7}}"#,
-        )
-        .expect("the message is read");
+        let message =
+            parse(r#"{"seq":9,"type":"response","request_seq":4,"success":true,"body":{"id":7}}"#)
+                .expect("the message is read");
         match message {
             Message::Response {
                 seq,
@@ -1572,7 +1564,9 @@ mod tests {
         )
         .expect("the message is read");
         match message {
-            Message::Response { success, message, .. } => {
+            Message::Response {
+                success, message, ..
+            } => {
                 assert!(!success);
                 assert_eq!(message.as_deref(), Some("no launch configuration"));
             }
@@ -1779,13 +1773,17 @@ mod tests {
     fn a_body_without_the_field_is_an_error_and_not_an_empty_list() {
         let body = json!({ "totalFrames": 0 });
         let frames: Result<Vec<StackFrame>, DapError> = read_list(&body, "stackFrames");
-        assert!(frames.is_err(), "the wrong shape must not look like an empty list");
+        assert!(
+            frames.is_err(),
+            "the wrong shape must not look like an empty list"
+        );
     }
 
     #[test]
     fn an_empty_list_is_an_empty_list() {
         let body = json!({ "variables": [] });
-        let variables: Vec<Variable> = read_list(&body, "variables").expect("the variables are read");
+        let variables: Vec<Variable> =
+            read_list(&body, "variables").expect("the variables are read");
         assert!(variables.is_empty());
     }
 }

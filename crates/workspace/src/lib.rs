@@ -69,7 +69,9 @@ pub enum WorkspaceError {
     ChangedOnDisk { path: PathBuf },
     #[error("{path} is already there; writing to it would take the file away from whoever has it")]
     AlreadyThere { path: PathBuf },
-    #[error("{path} is written in {encoding}; the text cannot be written in it without losing something")]
+    #[error(
+        "{path} is written in {encoding}; the text cannot be written in it without losing something"
+    )]
     CannotBeWritten { path: PathBuf, encoding: Encoding },
     #[error("the file system is not available: {0}")]
     Io(#[from] std::io::Error),
@@ -440,7 +442,11 @@ impl Workspace {
                     Err(error) => return Err(error),
                 }
             }
-        })().map_err(|source| WorkspaceError::Read { path: path.to_path_buf(), source })?;
+        })()
+        .map_err(|source| WorkspaceError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
         match result {
             Some(bytes) if !cancelled() => self.open_bytes(path, bytes).map(Some),
             _ => Ok(None),
@@ -480,8 +486,7 @@ impl Workspace {
     ) -> Result<Document, WorkspaceError> {
         // Valid UTF-8 can reuse the file's byte allocation.
         let text = if encoding == Encoding::Utf8 {
-            String::from_utf8(bytes)
-                .unwrap_or_else(|error| encoding.decode(error.as_bytes()))
+            String::from_utf8(bytes).unwrap_or_else(|error| encoding.decode(error.as_bytes()))
         } else {
             encoding.decode(&bytes)
         };
@@ -578,7 +583,10 @@ impl Workspace {
         Document {
             path: path.to_path_buf(),
             saved_text: String::new(),
-            fingerprint: Fingerprint { len: 0, modified: None },
+            fingerprint: Fingerprint {
+                len: 0,
+                modified: None,
+            },
             line_ending: LineEnding::default(),
             mixed_endings: false,
             encoding: self.encoding.unwrap_or_default(),
@@ -657,7 +665,9 @@ mod tests {
         let workspace = Workspace::detached();
 
         let mut document = workspace.open(&path).unwrap();
-        workspace.save_as(&mut document, &other, "hello world\n").unwrap();
+        workspace
+            .save_as(&mut document, &other, "hello world\n")
+            .unwrap();
         assert_eq!(fs::read_to_string(&other).unwrap(), "hello world\n");
         assert_eq!(document.path(), other.as_path());
         assert_eq!(document.saved_text(), "hello world\n");
@@ -681,7 +691,11 @@ mod tests {
             "the file that is already there is not taken away"
         );
         assert_eq!(fs::read_to_string(&other).unwrap(), "keep me\n");
-        assert_eq!(document.path(), path.as_path(), "the document still points at its own file");
+        assert_eq!(
+            document.path(),
+            path.as_path(),
+            "the document still points at its own file"
+        );
     }
 
     #[test]
@@ -692,13 +706,16 @@ mod tests {
 
         let mut document = workspace.a_new_document(&path);
         assert!(document.is_dirty("written\n"));
-        workspace.save_as(&mut document, &path, "written\n").unwrap();
+        workspace
+            .save_as(&mut document, &path, "written\n")
+            .unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "written\n");
         assert!(!document.is_dirty("written\n"));
     }
 
     #[test]
-    fn strips_a_byte_order_mark() {        let path = scratch("bom.txt");
+    fn strips_a_byte_order_mark() {
+        let path = scratch("bom.txt");
         fs::write(&path, [0xEF, 0xBB, 0xBF, b'h', b'i']).unwrap();
         let document = Workspace::detached().open(&path).unwrap();
         assert_eq!(document.saved_text(), "hi");
@@ -792,7 +809,11 @@ mod tests {
         assert_eq!(Eol::parse("\r\n"), Some(Eol::Crlf));
         assert_eq!(Eol::parse("\\r\\n"), Some(Eol::Crlf));
         assert_eq!(Eol::parse("crlf"), Some(Eol::Crlf));
-        assert_eq!(Eol::parse("windows"), None, "a value that is written wrong is not auto");
+        assert_eq!(
+            Eol::parse("windows"),
+            None,
+            "a value that is written wrong is not auto"
+        );
 
         assert_eq!(Eol::Auto.id(), "auto");
         assert_eq!(Eol::Lf.id(), "\n");
@@ -910,7 +931,9 @@ mod tests {
     fn a_file_in_shift_jis_opens_too() {
         let path = scratch("shift-jis.txt");
         // The bytes of "こんにちは" in Shift_JIS.
-        let bytes = vec![0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD, 0x0A];
+        let bytes = vec![
+            0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD, 0x0A,
+        ];
         fs::write(&path, &bytes).unwrap();
 
         let document = Workspace::detached().open(&path).unwrap();
@@ -969,7 +992,11 @@ mod tests {
             matches!(error, WorkspaceError::CannotBeWritten { .. }),
             "the text would lose a character on the way to the disk"
         );
-        assert_eq!(fs::read(&path).unwrap(), vec![b'h', 0xE9], "the file is left alone");
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            vec![b'h', 0xE9],
+            "the file is left alone"
+        );
     }
 
     #[test]

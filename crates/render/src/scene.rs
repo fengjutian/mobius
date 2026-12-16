@@ -224,7 +224,9 @@ impl FrameScene {
                 bounds,
                 color,
                 clip,
-                radius: radius.max(0.0).min(bounds.size.width.min(bounds.size.height) * 0.5),
+                radius: radius
+                    .max(0.0)
+                    .min(bounds.size.width.min(bounds.size.height) * 0.5),
             });
         }
     }
@@ -316,7 +318,11 @@ mod tests {
     fn the_overlay_is_a_round_of_its_own() {
         let mut scene = FrameScene::default();
         let window = Rect::new(0.0, 0.0, 100.0, 100.0);
-        scene.push_quad(Rect::new(0.0, 0.0, 10.0, 10.0), Color::rgb(1.0, 0.0, 0.0), window);
+        scene.push_quad(
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+            Color::rgb(1.0, 0.0, 0.0),
+            window,
+        );
         scene.push_overlay_quad(
             Rect::new(0.0, 0.0, 10.0, 10.0),
             Color::rgb(0.0, 1.0, 0.0),

@@ -475,10 +475,36 @@ fn windows_1252_holds(character: char) -> bool {
     }
     // The places where Windows-1252 has a character of its own; the rest of
     // the range is the same as Latin-1's.
-    matches!(code, 0x20AC | 0x201A | 0x0192 | 0x201E | 0x2026 | 0x2020 | 0x2021 | 0x02C6
-        | 0x2030 | 0x0160 | 0x2039 | 0x0152 | 0x017D | 0x2018 | 0x2019 | 0x201C | 0x201D
-        | 0x2022 | 0x2013 | 0x2014 | 0x02DC | 0x2122 | 0x0161 | 0x203A | 0x0153 | 0x017E
-        | 0x0178)
+    matches!(
+        code,
+        0x20AC
+            | 0x201A
+            | 0x0192
+            | 0x201E
+            | 0x2026
+            | 0x2020
+            | 0x2021
+            | 0x02C6
+            | 0x2030
+            | 0x0160
+            | 0x2039
+            | 0x0152
+            | 0x017D
+            | 0x2018
+            | 0x2019
+            | 0x201C
+            | 0x201D
+            | 0x2022
+            | 0x2013
+            | 0x2014
+            | 0x02DC
+            | 0x2122
+            | 0x0161
+            | 0x203A
+            | 0x0153
+            | 0x017E
+            | 0x0178
+    )
 }
 
 /// The byte of a character in Windows-1252.
@@ -649,7 +675,11 @@ mod tests {
         let mut bytes = Vec::with_capacity(room_for(&encoder, text.len()));
         let (outcome, _) =
             encoder.encode_from_utf8_to_vec_without_replacement(text, &mut bytes, true);
-        assert_eq!(outcome, EncoderResult::InputEmpty, "the text fits in Shift_JIS");
+        assert_eq!(
+            outcome,
+            EncoderResult::InputEmpty,
+            "the text fits in Shift_JIS"
+        );
         bytes
     }
 
@@ -672,7 +702,11 @@ mod tests {
         let mut bytes = Vec::with_capacity(room_for(&encoder, korean.len()));
         let (outcome, _) =
             encoder.encode_from_utf8_to_vec_without_replacement(korean, &mut bytes, true);
-        assert_eq!(outcome, EncoderResult::InputEmpty, "the text fits in EUC-KR");
+        assert_eq!(
+            outcome,
+            EncoderResult::InputEmpty,
+            "the text fits in EUC-KR"
+        );
         assert_eq!(Encoding::detect(&bytes), Encoding::EucKr);
     }
 

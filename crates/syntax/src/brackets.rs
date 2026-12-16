@@ -267,9 +267,15 @@ mod tests {
     fn the_brackets_of_javascript_are_found() {
         let text = "function f(a) {\n  return [a];\n}\n";
         let caret = text.find('(').unwrap() + 1;
-        assert_eq!(found(Language::JavaScript, text, caret), Some(")".to_owned()));
+        assert_eq!(
+            found(Language::JavaScript, text, caret),
+            Some(")".to_owned())
+        );
         let brace = text.find('{').unwrap() + 1;
-        assert_eq!(found(Language::JavaScript, text, brace), Some("}".to_owned()));
+        assert_eq!(
+            found(Language::JavaScript, text, brace),
+            Some("}".to_owned())
+        );
     }
 
     #[test]

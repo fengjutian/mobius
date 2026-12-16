@@ -591,8 +591,12 @@ mod tests {
         archive
             .start_file("main.js", zip::write::SimpleFileOptions::default())
             .expect("the program starts");
-        std::io::Write::write_all(&mut archive, b"// the new one\n").expect("the program is written");
-        archive.finish().expect("the package is finished").into_inner()
+        std::io::Write::write_all(&mut archive, b"// the new one\n")
+            .expect("the program is written");
+        archive
+            .finish()
+            .expect("the package is finished")
+            .into_inner()
     }
 
     /// A server that gives the package out once.
@@ -738,7 +742,8 @@ mod tests {
         // The extension that was there is still there, with the old program.
         assert!(installed.folder.join(FILE_NAME).is_file());
         assert_eq!(
-            std::fs::read_to_string(installed.folder.join("main.js")).expect("the program is there"),
+            std::fs::read_to_string(installed.folder.join("main.js"))
+                .expect("the program is there"),
             "// the old one\n"
         );
     }

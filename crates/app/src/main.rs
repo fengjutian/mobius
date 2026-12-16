@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use anyhow::Result;
 use mobius_dap::AdapterConfig;
 use mobius_lsp::ServerConfig;
-use mobius_platform::{dev_log_path, extension_host::HostProgram, HighlightPolicy, NativeApplication};
+use mobius_platform::{
+    HighlightPolicy, NativeApplication, dev_log_path, extension_host::HostProgram,
+};
 
 /// CodeWeaver's editor.
 ///
@@ -57,8 +59,7 @@ fn main() -> Result<()> {
         };
         let folder = mobius_extensions::user_folder()
             .ok_or_else(|| anyhow::anyhow!("无法确定用户扩展目录"))?;
-        let known =
-            mobius_extensions::discover(std::slice::from_ref(&folder), &Default::default());
+        let known = mobius_extensions::discover(std::slice::from_ref(&folder), &Default::default());
         let installed = mobius_extensions::install_from_url(&url, &folder, &known.extensions)
             .map_err(anyhow::Error::msg)?;
         println!("已安装 {}", installed.manifest.id());
@@ -233,7 +234,9 @@ fn build_application(options: &Options) -> Result<NativeApplication> {
         (true, None) => {
             NativeApplication::in_development_mode(options.path.clone(), dev_log_path())?
         }
-        (false, Some(server)) => NativeApplication::with_language_server(options.path.clone(), server)?,
+        (false, Some(server)) => {
+            NativeApplication::with_language_server(options.path.clone(), server)?
+        }
         (false, None) => NativeApplication::new(options.path.clone())?,
     })
 }
@@ -264,7 +267,10 @@ mod tests {
     fn the_development_mode_reaches_the_editor() {
         let options = parse(&["--dev"]);
         let application = build_application(&options).expect("the editor starts");
-        assert!(application.is_development_mode(), "the editor knows the mode");
+        assert!(
+            application.is_development_mode(),
+            "the editor knows the mode"
+        );
     }
 
     #[test]

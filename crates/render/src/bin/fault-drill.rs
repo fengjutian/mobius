@@ -71,7 +71,11 @@ fn main() {
     let device = pollster::block_on(device_drill(AdapterChoice::from_env()));
     println!("{}", device.line);
 
-    let lines = [memory.line.clone(), scheduler.line.clone(), device.line.clone()];
+    let lines = [
+        memory.line.clone(),
+        scheduler.line.clone(),
+        device.line.clone(),
+    ];
     if let Some(path) = &report
         && let Some(folder) = path.parent()
         && !folder.as_os_str().is_empty()

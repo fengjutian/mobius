@@ -21,22 +21,37 @@ struct Fence {
 
 impl FenceCache {
     fn syntax_for(&mut self, language: Language, text: &str) -> &mut Syntax {
-        let existing = self.entries.iter().position(|fence| fence.language == language && fence.text == text);
+        let existing = self
+            .entries
+            .iter()
+            .position(|fence| fence.language == language && fence.text == text);
         let fence = if let Some(index) = existing {
-            self.entries.remove(index).expect("the matching fence exists")
+            self.entries
+                .remove(index)
+                .expect("the matching fence exists")
         } else {
             let mut syntax = Syntax::new();
             syntax.set_language(Some(language));
             syntax.parse_text(text, 0, text.lines().count());
             #[cfg(test)]
-            { self.parses += 1; }
-            Fence { language, text: text.to_owned(), syntax }
+            {
+                self.parses += 1;
+            }
+            Fence {
+                language,
+                text: text.to_owned(),
+                syntax,
+            }
         };
         if self.entries.len() == MAX_CACHED_FENCES {
             self.entries.pop_back();
         }
         self.entries.push_front(fence);
-        &mut self.entries.front_mut().expect("the fence was just cached").syntax
+        &mut self
+            .entries
+            .front_mut()
+            .expect("the fence was just cached")
+            .syntax
     }
 }
 
@@ -119,7 +134,11 @@ mod tests {
         syntax.parse_text(&edited, 1, edited.lines().count());
         let highlights = syntax.highlights_of_text(&edited, 0..edited.len());
         let python = edited.find("def second").unwrap();
-        assert!(highlights.iter().any(|item| item.range == (python..python + 3)));
+        assert!(
+            highlights
+                .iter()
+                .any(|item| item.range == (python..python + 3))
+        );
         assert_eq!(syntax.markdown_cache.parses, 3);
     }
 

@@ -208,10 +208,7 @@ impl Syntax {
         // read as plain text until then. When the grammar arrives, the query
         // and the tree have to be built again — even though the language
         // itself did not change.
-        let has_grammar = language
-            .as_ref()
-            .and_then(registry::grammar_of)
-            .is_some();
+        let has_grammar = language.as_ref().and_then(registry::grammar_of).is_some();
         if self.the_language == language
             && self.extra_queries == extra_queries
             && self.has_grammar == has_grammar

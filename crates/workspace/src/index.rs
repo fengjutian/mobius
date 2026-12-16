@@ -303,10 +303,13 @@ impl SymbolIndex {
                 }
                 None => {
                     index.skipped += 1;
-                    index.file_states.insert(path.to_path_buf(), FileState {
-                        skipped: true,
-                        ..state
-                    });
+                    index.file_states.insert(
+                        path.to_path_buf(),
+                        FileState {
+                            skipped: true,
+                            ..state
+                        },
+                    );
                 }
             }
             true
@@ -451,7 +454,8 @@ impl SymbolIndex {
             match first {
                 "file" => {
                     let file_path = path_of(path, fields.get("path"))?;
-                    let len = number_of(path, "length of a file", field_of(path, &fields, "bytes")?)?;
+                    let len =
+                        number_of(path, "length of a file", field_of(path, &fields, "bytes")?)?;
                     let modified = mtime_from_text(path, field_of(path, &fields, "mtime")?)?;
                     let was_skipped = flag_of(path, field_of(path, &fields, "skipped")?)?;
                     index.file_states.insert(
@@ -466,11 +470,18 @@ impl SymbolIndex {
                 "symbol" => {
                     let file_path = path_of(path, fields.get("path"))?;
                     let name = text_of(path, field_of(path, &fields, "name")?)?;
-                    let kind = kind_of_tag(field_of(path, &fields, "kind")?)
-                        .ok_or_else(|| damaged(path, "a symbol in it is of a kind that is not known"))?;
-                    let line_of = number_of(path, "line of a symbol", field_of(path, &fields, "line")?)?;
-                    let column = number_of(path, "column of a symbol", field_of(path, &fields, "column")?)?;
-                    let depth = number_of(path, "depth of a symbol", field_of(path, &fields, "depth")?)?;
+                    let kind = kind_of_tag(field_of(path, &fields, "kind")?).ok_or_else(|| {
+                        damaged(path, "a symbol in it is of a kind that is not known")
+                    })?;
+                    let line_of =
+                        number_of(path, "line of a symbol", field_of(path, &fields, "line")?)?;
+                    let column = number_of(
+                        path,
+                        "column of a symbol",
+                        field_of(path, &fields, "column")?,
+                    )?;
+                    let depth =
+                        number_of(path, "depth of a symbol", field_of(path, &fields, "depth")?)?;
                     index.entries.push(SymbolEntry {
                         path: file_path,
                         name,
@@ -483,7 +494,8 @@ impl SymbolIndex {
                 _ => return Err(damaged(path, "a record of it is not known")),
             }
         }
-        index.files = files.ok_or_else(|| damaged(path, "it does not say how many files it has"))?;
+        index.files =
+            files.ok_or_else(|| damaged(path, "it does not say how many files it has"))?;
         index.skipped =
             skipped.ok_or_else(|| damaged(path, "it does not say how many files it skipped"))?;
         index.truncated =
@@ -546,10 +558,13 @@ pub fn index_in(roots: &[PathBuf], options: IndexOptions) -> SymbolIndex {
             }
             None => {
                 index.skipped += 1;
-                index.file_states.insert(path.to_path_buf(), FileState {
-                    skipped: true,
-                    ..state
-                });
+                index.file_states.insert(
+                    path.to_path_buf(),
+                    FileState {
+                        skipped: true,
+                        ..state
+                    },
+                );
             }
         }
         true
@@ -826,10 +841,16 @@ fn unhex(path: &Path, text: &str) -> Result<Vec<u8>, IndexError> {
     let mut at = 0;
     while at < raw.len() {
         let Some(high) = digit(raw[at]) else {
-            return Err(damaged(path, "a name in it has a letter that is not a hex number"));
+            return Err(damaged(
+                path,
+                "a name in it has a letter that is not a hex number",
+            ));
         };
         let Some(low) = digit(raw[at + 1]) else {
-            return Err(damaged(path, "a name in it has a letter that is not a hex number"));
+            return Err(damaged(
+                path,
+                "a name in it has a letter that is not a hex number",
+            ));
         };
         bytes.push(high * 16 + low);
         at += 2;
@@ -874,11 +895,7 @@ fn field_of<'a>(
 }
 
 /// A number out of the text of an index.
-fn number_of<T: std::str::FromStr>(
-    path: &Path,
-    what: &str,
-    text: &str,
-) -> Result<T, IndexError> {
+fn number_of<T: std::str::FromStr>(path: &Path, what: &str, text: &str) -> Result<T, IndexError> {
     text.parse::<T>()
         .map_err(|_| damaged(path, format!("the {what} in it is not a number")))
 }
@@ -914,7 +931,10 @@ fn mtime_from_text(path: &Path, text: &str) -> Result<Option<SystemTime>, IndexE
     let seconds: i64 = number_of(path, "time of a file", seconds)?;
     let nanos: u32 = number_of(path, "time of a file", nanos)?;
     if nanos >= 1_000_000_000 {
-        return Err(damaged(path, "a time in it has more parts of a second than a second has"));
+        return Err(damaged(
+            path,
+            "a time in it has more parts of a second than a second has",
+        ));
     }
     Ok(Some(join_time(seconds, nanos)))
 }

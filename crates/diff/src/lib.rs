@@ -150,7 +150,8 @@ pub fn parse_unified(patch: &str) -> Vec<FilePatch> {
             continue;
         }
         if let Some(header) = line.strip_prefix("@@ ") {
-            let Some((old_start, old_lines, new_start, new_lines)) = parse_hunk_header(header) else {
+            let Some((old_start, old_lines, new_start, new_lines)) = parse_hunk_header(header)
+            else {
                 continue;
             };
             let mut hunk = Hunk {
@@ -455,12 +456,15 @@ pub fn merge_three_way(base: &str, ours: &str, theirs: &str) -> Merge {
 
     // A base line that both sides kept is a point where the two sides
     // agree, so the text between two such points can be settled on its own.
-    let our_by_base: BTreeSet<usize> = our_matches.iter().map(|(base_index, _)| *base_index).collect();
-    let their_by_base: BTreeSet<usize> = their_matches.iter().map(|(base_index, _)| *base_index).collect();
-    let sync_points: Vec<usize> = our_by_base
-        .intersection(&their_by_base)
-        .copied()
+    let our_by_base: BTreeSet<usize> = our_matches
+        .iter()
+        .map(|(base_index, _)| *base_index)
         .collect();
+    let their_by_base: BTreeSet<usize> = their_matches
+        .iter()
+        .map(|(base_index, _)| *base_index)
+        .collect();
+    let sync_points: Vec<usize> = our_by_base.intersection(&their_by_base).copied().collect();
 
     let mut segments: Vec<MergeSegment> = Vec::new();
     let mut conflicts: Vec<MergeConflict> = Vec::new();

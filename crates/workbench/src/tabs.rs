@@ -158,7 +158,9 @@ impl TabBar {
 
     pub fn open_image(&mut self, path: impl Into<PathBuf>, title: impl Into<String>) -> TabId {
         let id = self.open(path, title);
-        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) { tab.kind = TabKind::Image; }
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+            tab.kind = TabKind::Image;
+        }
         id
     }
 
@@ -460,7 +462,9 @@ fn windows_same_file(left: &Path, right: &Path) -> bool {
     // `.` never says anything about which file is meant, so it is dropped on
     // both sides; `Components` already drops it everywhere but at the front
     // of a relative path.
-    let mut left = left.components().filter(|c| !matches!(c, Component::CurDir));
+    let mut left = left
+        .components()
+        .filter(|c| !matches!(c, Component::CurDir));
     let mut right = right
         .components()
         .filter(|c| !matches!(c, Component::CurDir));
@@ -480,10 +484,7 @@ fn windows_same_file(left: &Path, right: &Path) -> bool {
 
 /// Compares two Windows path components, ignoring case.
 #[cfg(windows)]
-fn windows_same_component(
-    left: std::path::Component<'_>,
-    right: std::path::Component<'_>,
-) -> bool {
+fn windows_same_component(left: std::path::Component<'_>, right: std::path::Component<'_>) -> bool {
     use std::path::Component;
 
     match (left, right) {

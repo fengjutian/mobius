@@ -79,9 +79,7 @@ impl Buffer {
                 if options.whole_word && !is_whole_word(&text, start, end) {
                     continue;
                 }
-                matches.push(
-                    TextOffset(range.start.0 + start)..TextOffset(range.start.0 + end),
-                );
+                matches.push(TextOffset(range.start.0 + start)..TextOffset(range.start.0 + end));
             }
         }
         Ok(matches)
@@ -114,17 +112,25 @@ impl Matcher {
         let needle = if options.case_sensitive {
             query.as_bytes().to_vec()
         } else {
-            query.as_bytes().iter().map(|byte| byte.to_ascii_lowercase()).collect()
+            query
+                .as_bytes()
+                .iter()
+                .map(|byte| byte.to_ascii_lowercase())
+                .collect()
         };
-        Ok(Matcher::Text { needle, case_sensitive: options.case_sensitive })
+        Ok(Matcher::Text {
+            needle,
+            case_sensitive: options.case_sensitive,
+        })
     }
 
     /// The places of the query in the text, as byte ranges.
     fn matches(&self, text: &str) -> Vec<(usize, usize)> {
         match self {
-            Matcher::Text { needle, case_sensitive } => {
-                plain_matches(text, needle, *case_sensitive)
-            }
+            Matcher::Text {
+                needle,
+                case_sensitive,
+            } => plain_matches(text, needle, *case_sensitive),
             Matcher::Regex(regex) => regex
                 .find_iter(text)
                 // A pattern that matches nothing takes no place: a place of
@@ -149,16 +155,14 @@ fn plain_matches(text: &str, needle: &[u8], case_sensitive: bool) -> Vec<(usize,
     let mut places = Vec::new();
     let mut from = 0usize;
     while from + needle.len() <= bytes.len() {
-        let at = bytes[from..]
-            .windows(needle.len())
-            .position(|window| {
-                window == needle
-                    || (!case_sensitive
-                        && window
-                            .iter()
-                            .zip(needle)
-                            .all(|(left, right)| left.to_ascii_lowercase() == *right))
-            });
+        let at = bytes[from..].windows(needle.len()).position(|window| {
+            window == needle
+                || (!case_sensitive
+                    && window
+                        .iter()
+                        .zip(needle)
+                        .all(|(left, right)| left.to_ascii_lowercase() == *right))
+        });
         match at {
             Some(at) => {
                 let start = from + at;
@@ -230,7 +234,10 @@ mod tests {
             places(
                 "One ONE one",
                 "one",
-                FindOptions { case_sensitive: true, ..options }
+                FindOptions {
+                    case_sensitive: true,
+                    ..options
+                }
             ),
             vec![(8, 11)]
         );
@@ -238,20 +245,37 @@ mod tests {
 
     #[test]
     fn the_text_has_to_be_a_whole_word_when_it_is_asked_for() {
-        let options = FindOptions { whole_word: true, ..FindOptions::default() };
-        assert_eq!(places("cat catalog cat", "cat", options), vec![(0, 3), (12, 15)]);
+        let options = FindOptions {
+            whole_word: true,
+            ..FindOptions::default()
+        };
+        assert_eq!(
+            places("cat catalog cat", "cat", options),
+            vec![(0, 3), (12, 15)]
+        );
     }
 
     #[test]
     fn a_regular_expression_finds_what_it_says() {
-        let options = FindOptions { regex: true, ..FindOptions::default() };
-        assert_eq!(places("a1 b2 c3", "[a-c]\\d", options), vec![(0, 2), (3, 5), (6, 8)]);
+        let options = FindOptions {
+            regex: true,
+            ..FindOptions::default()
+        };
+        assert_eq!(
+            places("a1 b2 c3", "[a-c]\\d", options),
+            vec![(0, 2), (3, 5), (6, 8)]
+        );
     }
 
     #[test]
     fn a_regular_expression_that_does_not_compile_says_why() {
-        let options = FindOptions { regex: true, ..FindOptions::default() };
-        let error = buffer("one").find_all_with("[unclosed", options).unwrap_err();
+        let options = FindOptions {
+            regex: true,
+            ..FindOptions::default()
+        };
+        let error = buffer("one")
+            .find_all_with("[unclosed", options)
+            .unwrap_err();
         assert!(
             matches!(&error, FindError::InvalidRegex(message) if !message.is_empty()),
             "the error says what is wrong: {error}"
@@ -265,14 +289,24 @@ mod tests {
             whole_word: true,
             ..FindOptions::default()
         };
-        assert_eq!(places("cat catalog cat", "c.t", options), vec![(0, 3), (12, 15)]);
+        assert_eq!(
+            places("cat catalog cat", "c.t", options),
+            vec![(0, 3), (12, 15)]
+        );
     }
 
     #[test]
     fn the_case_of_a_regular_expression_does_not_count_until_it_is_asked_to() {
-        let options = FindOptions { regex: true, ..FindOptions::default() };
+        let options = FindOptions {
+            regex: true,
+            ..FindOptions::default()
+        };
         assert_eq!(places("One ONE one", "one", options).len(), 3);
-        let strict = FindOptions { regex: true, case_sensitive: true, ..FindOptions::default() };
+        let strict = FindOptions {
+            regex: true,
+            case_sensitive: true,
+            ..FindOptions::default()
+        };
         assert_eq!(places("One ONE one", "one", strict), vec![(8, 11)]);
     }
 
@@ -286,7 +320,10 @@ mod tests {
 
     #[test]
     fn a_pattern_that_matches_nothing_takes_no_place() {
-        let options = FindOptions { regex: true, ..FindOptions::default() };
+        let options = FindOptions {
+            regex: true,
+            ..FindOptions::default()
+        };
         assert!(places("one two", "x*", options).is_empty());
     }
 }
