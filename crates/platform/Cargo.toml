@@ -41,6 +41,7 @@ tracing-log = "0.2"
 tracing-subscriber.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 accesskit = "=0.21.1"
@@ -59,7 +60,6 @@ windows = { workspace = true, features = [
 
 [dev-dependencies]
 log = "0.4"
-zip.workspace = true
 
 [[bench]]
 name = "editor_frame"

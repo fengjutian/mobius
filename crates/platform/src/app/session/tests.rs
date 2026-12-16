@@ -113,8 +113,8 @@ fn a_file_that_is_opened_later_is_drawn_at_the_size_of_the_window() {
 #[test]
 fn an_unsupported_file_is_refused_without_opening_a_tab() {
     let directory = scratch_dir("unsupported-file");
-    let file = directory.join("archive.zip");
-    fs::write(&file, b"PK\x03\x04not a document").unwrap();
+    let file = directory.join("program.bin");
+    fs::write(&file, b"\x00\x01\x02\x03").unwrap();
     let mut app = NativeApplication::new(None).expect("the application starts");
     let before = app.tabs_state.tabs.len();
 
@@ -124,10 +124,47 @@ fn an_unsupported_file_is_refused_without_opening_a_tab() {
     assert!(
         app.status
             .as_deref()
-            .is_some_and(|status| status.contains(".zip")),
+            .is_some_and(|status| status.contains(".bin")),
         "got {:?}",
         app.status
     );
+}
+
+#[test]
+fn a_zip_file_opens_as_a_read_only_directory_listing() {
+    use std::io::Write;
+
+    let directory = scratch_dir("zip-read-only");
+    let file = directory.join("archive.zip");
+    let cursor = std::io::Cursor::new(Vec::new());
+    let mut archive = zip::ZipWriter::new(cursor);
+    archive
+        .start_file("folder/notes.txt", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    archive.write_all(b"hello").unwrap();
+    fs::write(&file, archive.finish().unwrap().into_inner()).unwrap();
+    let mut app = NativeApplication::new(None).expect("the application starts");
+
+    assert!(app.open_file(&file), "got {:?}", app.status);
+    let pane = &app.panes[front_tab(&app.groups)];
+    assert!(pane.editor.text().contains("folder/notes.txt"));
+    assert!(pane.editor.text().contains("5"));
+    assert!(pane.read_only);
+    assert!(!pane.is_dirty());
+}
+
+#[test]
+fn office_file_extensions_are_supported() {
+    for name in [
+        "a.doc", "a.docx", "a.docm", "a.xls", "a.xlsx", "a.xlsm", "a.xlsb", "a.ppt", "a.pptx",
+        "a.pptm",
+    ] {
+        assert!(
+            crate::app_session::is_office_document(Path::new(name)),
+            "{name}"
+        );
+    }
+    assert!(crate::app_session::is_zip_archive(Path::new("a.ZIP")));
 }
 
 #[test]

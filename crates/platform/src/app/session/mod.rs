@@ -119,8 +119,17 @@ fn extension_of(path: &Path) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
-pub(super) fn is_word_document(path: &Path) -> bool {
-    extension_of(path).is_some_and(|extension| matches!(extension.as_str(), "doc" | "docx"))
+pub(super) fn is_office_document(path: &Path) -> bool {
+    extension_of(path).is_some_and(|extension| {
+        matches!(
+            extension.as_str(),
+            "doc" | "docx" | "docm" | "xls" | "xlsx" | "xlsm" | "xlsb" | "ppt" | "pptx" | "pptm"
+        )
+    })
+}
+
+pub(super) fn is_zip_archive(path: &Path) -> bool {
+    extension_of(path).is_some_and(|extension| extension == "zip")
 }
 
 pub(super) fn is_common_text_file(path: &Path) -> bool {
@@ -214,8 +223,11 @@ impl NativeApplication {
         if is_supported_image(path) {
             return self.open_the_image(path, preview);
         }
-        if is_word_document(path) {
-            return self.open_the_word_document(path, preview);
+        if is_office_document(path) {
+            return self.open_the_office_document(path, preview);
+        }
+        if is_zip_archive(path) {
+            return self.open_the_zip_archive(path, preview);
         }
         if self.the_language_of(path).is_some() || is_common_text_file(path) {
             return self.open_the_text_of_the_file(path, preview);
@@ -234,7 +246,7 @@ impl NativeApplication {
         ));
     }
 
-    fn open_the_word_document(&mut self, path: &Path, preview: bool) -> bool {
+    fn open_the_office_document(&mut self, path: &Path, preview: bool) -> bool {
         let text = match office_oxide::extract_text(path) {
             Ok(text) => text,
             Err(error) => {
@@ -248,22 +260,42 @@ impl NativeApplication {
                 return false;
             }
         };
+        self.open_read_only_text(path, preview, &text, "tabs.office_read_only")
+    }
+
+    fn open_the_zip_archive(&mut self, path: &Path, preview: bool) -> bool {
+        let text = match zip_listing(path) {
+            Ok(text) => text,
+            Err(error) => {
+                self.status = Some(self.settings_state.translator.t_with(
+                    "tabs.open_failed",
+                    &[("path", &path.display().to_string()), ("error", &error)],
+                ));
+                return false;
+            }
+        };
+        self.open_read_only_text(path, preview, &text, "tabs.zip_read_only")
+    }
+
+    fn open_read_only_text(
+        &mut self,
+        path: &Path,
+        preview: bool,
+        text: &str,
+        status: &str,
+    ) -> bool {
         let workspace = self.workspace.clone();
         let opened = self.open_loaded_text(path, preview, None, || {
             workspace
                 .open(path)
-                .map(|document| (document, Some(Editor::new(&text))))
+                .map(|document| (document, Some(Editor::new(text))))
         });
-        if opened {
-            self.panes[front_tab(&self.groups)].read_only = true;
-            self.status = Some(
-                self.settings_state
-                    .translator
-                    .t("tabs.word_read_only")
-                    .to_owned(),
-            );
+        if !opened {
+            return false;
         }
-        opened
+        self.panes[front_tab(&self.groups)].read_only = true;
+        self.status = Some(self.settings_state.translator.t(status).to_owned());
+        true
     }
 
     pub(crate) fn open_from_explorer(&mut self, path: &Path, preview: bool) {
@@ -273,7 +305,8 @@ impl NativeApplication {
         };
         if workspace_file::is_workspace_file(path)
             || is_supported_image(path)
-            || is_word_document(path)
+            || is_office_document(path)
+            || is_zip_archive(path)
             || (self.the_language_of(path).is_none() && !is_common_text_file(path))
             || self
                 .tabs_state
@@ -1127,6 +1160,27 @@ impl NativeApplication {
             .save(&mut document, text)
             .map_err(|error| format!("{} 写不进去：{error}", path.display()))
     }
+}
+
+fn zip_listing(path: &Path) -> Result<String, String> {
+    const MAX_ENTRIES: usize = 10_000;
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+    let shown = archive.len().min(MAX_ENTRIES);
+    let mut text = format!("ZIP archive: {} entries\n\n", archive.len());
+    for index in 0..shown {
+        let entry = archive.by_index(index).map_err(|error| error.to_string())?;
+        let kind = if entry.is_dir() { "dir " } else { "file" };
+        let name = entry.name().map_err(|error| error.to_string())?;
+        text.push_str(&format!("{kind}\t{:>12}\t{name}\n", entry.size()));
+    }
+    if archive.len() > MAX_ENTRIES {
+        text.push_str(&format!(
+            "\n… {} more entries are not shown.\n",
+            archive.len() - MAX_ENTRIES
+        ));
+    }
+    Ok(text)
 }
 
 #[cfg(test)]

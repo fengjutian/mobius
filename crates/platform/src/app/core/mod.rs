@@ -347,7 +347,8 @@ impl NativeApplication {
             }
             Some(path)
                 if crate::app_session::is_supported_image(&path)
-                    || crate::app_session::is_word_document(&path)
+                    || crate::app_session::is_office_document(&path)
+                    || crate::app_session::is_zip_archive(&path)
                     || (Language::from_path(&path).is_none()
                         && !crate::app_session::is_common_text_file(&path)) =>
             {
