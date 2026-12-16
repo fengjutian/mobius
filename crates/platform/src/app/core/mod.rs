@@ -860,6 +860,7 @@ mod states {
         pub(super) fn the_tabs_state(tabs: TabBar) -> TabsState {
             TabsState {
                 tabs,
+                tab_state: Default::default(),
                 pinned_tabs: Default::default(),
                 preview_tabs: Default::default(),
                 recent_tabs: Vec::new(),
@@ -1173,7 +1174,9 @@ mod states {
                 explorer_deleted: Vec::new(),
                 explorer_clipboard: None,
                 explorer_drag: None,
+                explorer_drag_state: Default::default(),
                 explorer_drop_target: None,
+                explorer_tree_state: mobius_ui::tree_state::TreeState::new([]),
                 last_explorer_directory_click: None,
                 explorer_refresh_at: None,
                 directory_watch: mobius_workspace::dirwatch::DirectoryWatcher::new(),

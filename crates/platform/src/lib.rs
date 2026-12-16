@@ -858,12 +858,17 @@ pub struct ExplorerState {
     explorer_deleted: Vec<DeletedEntry>,
     explorer_clipboard: Option<(PathBuf, bool)>,
     explorer_drag: Option<(PathBuf, Point)>,
+    /// Shared, renderer-independent drag lifecycle used by the Explorer.
+    explorer_drag_state:
+        mobius_ui::drag_drop::DragDropState<PathBuf, PathBuf, PathBuf>,
     /// The row a file that is being dragged would land in.
     ///
     /// It is the row under the pointer while the file is being dragged, and it
     /// is drawn in the color of a place where a file may be put, the way VS
     /// Code draws it.
     explorer_drop_target: Option<PathBuf>,
+    /// Shared identity/navigation model mirrored from the workspace forest.
+    explorer_tree_state: mobius_ui::tree_state::TreeState<PathBuf>,
     /// The last directory pressed in the Explorer. A double click is one
     /// gesture: its second press must not immediately undo the first one.
     last_explorer_directory_click: Option<(PathBuf, Instant)>,
@@ -1727,6 +1732,8 @@ pub struct DevState {
 pub struct TabsState {
     /// The tabs that are open.
     tabs: TabBar,
+    /// Shared preview/pinning/MRU model; `TabBar` remains the document owner.
+    tab_state: mobius_ui::tab_state::TabState<TabId>,
     pinned_tabs: std::collections::HashSet<TabId>,
     preview_tabs: std::collections::HashSet<TabId>,
     /// The tabs that were used lately, the one that was used last first.

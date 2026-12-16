@@ -222,9 +222,32 @@ pub fn strip(rect: Rect, crumbs: &[Crumb], measurer: &mut dyn TextMeasurer) -> S
     strip.dots = layout
         .overflow_bounds()
         .map(|[x, y, width, height]| Rect::new(x, y, width, height));
-    let visible: Vec<_> = layout.visible_indices().collect();
+    let mut visible: Vec<_> = layout.visible_indices().collect();
+    let keep_last_only = crumbs
+        .len()
+        .checked_sub(1)
+        .is_some_and(|last| !visible.contains(&last));
+    if keep_last_only {
+        visible = vec![crumbs.len() - 1];
+        strip.dots = Some(Rect::new(
+            rect.origin.x + PADDING,
+            rect.origin.y,
+            dots_width,
+            rect.size.height,
+        ));
+    }
     for (position, index) in visible.iter().copied().enumerate() {
-        let Some([x, y, width, height]) = layout.item_bounds(index) else {
+        let bounds = if keep_last_only {
+            Some([
+                rect.origin.x + PADDING + dots_width + GAP,
+                rect.origin.y,
+                widths[index],
+                rect.size.height,
+            ])
+        } else {
+            layout.item_bounds(index)
+        };
+        let Some([x, y, width, height]) = bounds else {
             continue;
         };
         let place = Rect::new(x, y, width, height);

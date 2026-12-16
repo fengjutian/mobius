@@ -33,13 +33,10 @@ static THE_CLIPBOARD: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(N
 ///
 /// The text of Windows is UTF-16, so the text is turned into that here.
 pub fn set_text(text: &str) -> Result<(), String> {
-    let result =
     #[cfg(windows)]
-    {
-        windows_clipboard::set_text(text)
-    }
+    let result = windows_clipboard::set_text(text);
     #[cfg(not(windows))]
-    {
+    let result = {
         let mut clipboard = THE_CLIPBOARD
             .lock()
             .map_err(|_| "剪贴板被锁住了".to_owned())?;
@@ -60,13 +57,10 @@ pub fn set_text(text: &str) -> Result<(), String> {
 /// The line breaks of Windows come back as they were written there, so the
 /// caller has to say what to do with them.
 pub fn text() -> Result<Option<String>, String> {
-    let result =
     #[cfg(windows)]
-    {
-        windows_clipboard::text()
-    }
+    let result = windows_clipboard::text();
     #[cfg(not(windows))]
-    {
+    let result = {
         let clipboard = THE_CLIPBOARD
             .lock()
             .map_err(|_| "剪贴板被锁住了".to_owned())?;
