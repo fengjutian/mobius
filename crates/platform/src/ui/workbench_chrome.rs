@@ -496,7 +496,10 @@ pub(crate) mod activity_bar {
         let label_width = (text.len() as f32 * 7.0).min(item.size.width - 12.0);
         let width = label_width + 8.0;
         let layout = mobius_ui::badge::BadgeLayout::new(
-            [item.max_x() - width - 2.0, item.max_y() - BADGE_HEIGHT - 4.0],
+            [
+                item.max_x() - width - 2.0,
+                item.max_y() - BADGE_HEIGHT - 4.0,
+            ],
             [label_width, 12.0],
             [4.0, 2.0],
             BADGE_HEIGHT,

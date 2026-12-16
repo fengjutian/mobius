@@ -212,16 +212,23 @@ pub fn strip(rect: Rect, crumbs: &[Crumb], measurer: &mut dyn TextMeasurer) -> S
     let separator_width = measurer.measure(SEPARATOR, FONT_SIZE).width;
     let dots_width = measurer.measure(DOTS, FONT_SIZE).width;
     let layout = mobius_ui::breadcrumb::BreadcrumbLayout::new(
-        [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height],
+        [
+            rect.origin.x,
+            rect.origin.y,
+            rect.size.width,
+            rect.size.height,
+        ],
         &widths,
         GAP,
         dots_width,
         PADDING,
     );
-    let mut strip = Strip::default();
-    strip.dots = layout
-        .overflow_bounds()
-        .map(|[x, y, width, height]| Rect::new(x, y, width, height));
+    let mut strip = Strip {
+        dots: layout
+            .overflow_bounds()
+            .map(|[x, y, width, height]| Rect::new(x, y, width, height)),
+        ..Strip::default()
+    };
     let mut visible: Vec<_> = layout.visible_indices().collect();
     let keep_last_only = crumbs
         .len()
@@ -258,7 +265,10 @@ pub fn strip(rect: Rect, crumbs: &[Crumb], measurer: &mut dyn TextMeasurer) -> S
             line: crumbs[index].line,
             rect: place,
         });
-        if let Some(next) = visible.get(position + 1).and_then(|next| layout.item_bounds(*next)) {
+        if let Some(next) = visible
+            .get(position + 1)
+            .and_then(|next| layout.item_bounds(*next))
+        {
             let gap_start = place.max_x();
             let gap = next[0] - gap_start;
             strip.separators.push(Rect::new(

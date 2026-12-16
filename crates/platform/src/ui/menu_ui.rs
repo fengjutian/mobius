@@ -1335,6 +1335,7 @@ pub(crate) mod explorer_menu {
         pub origin: Point,
         actions: Vec<Action>,
         model: mobius_ui::menu_state::MenuState<usize>,
+        context: mobius_ui::context_menu::ContextMenu<usize>,
     }
 
     impl ExplorerMenu {
@@ -1353,16 +1354,19 @@ pub(crate) mod explorer_menu {
                 Action::OpenInTerminal,
             ]);
             let model = menu_state(&actions);
+            let context = context_menu(&actions);
             Self {
                 path,
                 origin,
                 actions,
                 model,
+                context,
             }
         }
 
         pub fn overflow(anchor: Rect, actions: Vec<Action>) -> Self {
             let model = menu_state(&actions);
+            let context = context_menu(&actions);
             Self {
                 path: PathBuf::new(),
                 origin: Point {
@@ -1371,6 +1375,7 @@ pub(crate) mod explorer_menu {
                 },
                 actions,
                 model,
+                context,
             }
         }
 
@@ -1426,8 +1431,36 @@ pub(crate) mod explorer_menu {
         model
     }
 
+    fn context_menu(actions: &[Action]) -> mobius_ui::context_menu::ContextMenu<usize> {
+        let mut registry = mobius_ui::command::CommandRegistry::<usize, usize>::default();
+        let disabled: Vec<_> = actions
+            .iter()
+            .enumerate()
+            .filter_map(|(index, action)| (!action.enabled()).then_some(index))
+            .collect();
+        for (index, action) in actions.iter().enumerate() {
+            registry.register(mobius_ui::command::Command {
+                id: index,
+                label: action.label().into(),
+                visible_when: vec![],
+                enabled_when: vec![],
+                disabled_when: vec![index],
+                checked_when: None,
+            });
+        }
+        registry.set_context(disabled);
+        let mut menu = mobius_ui::context_menu::ContextMenu::new(8);
+        menu.rebuild(
+            &(0..actions.len())
+                .map(mobius_ui::context_menu::ContextMenuSpec::Command)
+                .collect::<Vec<_>>(),
+            &registry,
+        );
+        menu
+    }
+
     fn menu_layout(menu: &ExplorerMenu, viewport: Rect) -> mobius_ui::popup_menu::PopupMenuLayout {
-        popup_menu_layout::layout(menu.origin, viewport, 190.0, menu.actions.len())
+        popup_menu_layout::layout(menu.origin, viewport, 190.0, menu.context.entries().len())
     }
 
     pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &ExplorerMenu, theme: &Palette) {
@@ -2009,6 +2042,7 @@ pub(crate) mod tab_menu {
         pub column: usize,
         pub origin: Point,
         model: mobius_ui::menu_state::MenuState<Action>,
+        context: mobius_ui::context_menu::ContextMenu<usize>,
     }
 
     impl TabMenu {
@@ -2019,11 +2053,30 @@ pub(crate) mod tab_menu {
                 }));
             model.set_wrap(false);
             model.move_cursor(mobius_ui::action::Direction::Start);
+            let mut registry = mobius_ui::command::CommandRegistry::<usize, usize>::default();
+            for (index, action) in ACTIONS.iter().enumerate() {
+                registry.register(mobius_ui::command::Command {
+                    id: index,
+                    label: action.label().into(),
+                    visible_when: vec![],
+                    enabled_when: vec![],
+                    disabled_when: vec![],
+                    checked_when: None,
+                });
+            }
+            let mut context = mobius_ui::context_menu::ContextMenu::new(5);
+            context.rebuild(
+                &(0..ACTIONS.len())
+                    .map(mobius_ui::context_menu::ContextMenuSpec::Command)
+                    .collect::<Vec<_>>(),
+                &registry,
+            );
             Self {
                 tab,
                 column,
                 origin,
                 model,
+                context,
             }
         }
 
@@ -2054,7 +2107,7 @@ pub(crate) mod tab_menu {
     }
 
     fn menu_layout(menu: &TabMenu, viewport: Rect) -> mobius_ui::popup_menu::PopupMenuLayout {
-        popup_menu_layout::layout(menu.origin, viewport, 190.0, ACTIONS.len())
+        popup_menu_layout::layout(menu.origin, viewport, 190.0, menu.context.entries().len())
     }
 
     pub fn draw(scene: &mut FrameScene, viewport: Rect, menu: &TabMenu, theme: &Palette) {

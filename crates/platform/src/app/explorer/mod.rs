@@ -816,6 +816,40 @@ impl NativeApplication {
     pub(crate) fn explorer_pick(&mut self, path: &Path) {
         self.explorer_state.explorer_selection = vec![path.to_path_buf()];
         self.explorer_state.explorer_anchor = Some(path.to_path_buf());
+        self.sync_explorer_tree_state();
+        self.explorer_state
+            .explorer_tree_state
+            .set_cursor(Some(&path.to_path_buf()));
+    }
+
+    /// Mirrors the business-owned forest into ui-kit's stable identity model.
+    fn sync_explorer_tree_state(&mut self) {
+        let tree = self
+            .explorer_state
+            .filtered_tree
+            .as_ref()
+            .or(self.explorer_state.tree.as_ref());
+        let nodes = tree
+            .map(|tree| {
+                tree.nodes()
+                    .iter()
+                    .map(|node| {
+                        mobius_ui::tree_state::TreeNode::leaf(
+                            node.path.clone(),
+                            None,
+                            node.path
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or_default(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        self.explorer_state.explorer_tree_state.set_nodes(nodes);
+        self.explorer_state
+            .explorer_tree_state
+            .set_filter(self.explorer_state.filtered_needle.clone());
     }
 
     /// 把树上看得见的行都选中。
@@ -930,25 +964,35 @@ impl NativeApplication {
 
     /// Walks the rows of the tree, and keeps the row that is picked on screen.
     pub(crate) fn move_in_the_explorer(&mut self, step: isize) {
-        let paths: Vec<PathBuf> = self
-            .explorer_state
-            .tree
-            .as_ref()
-            .map(|tree| tree.nodes().iter().map(|node| node.path.clone()).collect())
-            .unwrap_or_default();
+        self.sync_explorer_tree_state();
+        let current = self.explorer_primary().map(Path::to_path_buf);
+        self.explorer_state
+            .explorer_tree_state
+            .set_cursor(current.as_ref());
+        let direction = if step == isize::MIN {
+            mobius_ui::action::Direction::Start
+        } else if step == isize::MAX {
+            mobius_ui::action::Direction::End
+        } else if step < 0 {
+            mobius_ui::action::Direction::Up
+        } else {
+            mobius_ui::action::Direction::Down
+        };
+        let paths = self.explorer_state.explorer_tree_state.visible_ids();
         if paths.is_empty() {
             return;
         }
-        let current = self
-            .explorer_primary()
-            .and_then(|path| paths.iter().position(|picked| picked == path));
-        let next = match current {
-            Some(index) => (index as isize)
-                .saturating_add(step)
-                .clamp(0, paths.len() as isize - 1) as usize,
-            None => 0,
+        let Some(path) = self
+            .explorer_state
+            .explorer_tree_state
+            .move_cursor(direction, 10)
+        else {
+            return;
         };
-        let path = paths[next].clone();
+        let next = paths
+            .iter()
+            .position(|candidate| candidate == &path)
+            .unwrap_or(0);
         self.explorer_pick(&path);
         self.reveal_the_explorer_row(next, paths.len());
     }
@@ -1564,12 +1608,14 @@ impl NativeApplication {
             return;
         };
         if (point.x - start.x).hypot(point.y - start.y) < 6.0 {
+            self.explorer_state.explorer_drag_state.cancel();
             return;
         }
         if !content.contains(point)
             || self.layout_state.sidebar.section != Section::Builtin(Activity::Files)
         {
             self.explorer_state.explorer_drop_target = None;
+            self.explorer_state.explorer_drag_state.cancel();
             return;
         }
         let destination = self
@@ -1596,7 +1642,44 @@ impl NativeApplication {
             } else {
                 self.modifiers.control_key()
             };
-            self.transfer_explorer_entry(&source, &folder, !copying);
+            let effect = if copying {
+                mobius_ui::drag_drop::DropEffect::Copy
+            } else {
+                mobius_ui::drag_drop::DropEffect::Move
+            };
+            let source_container = source.parent().unwrap_or(&source).to_path_buf();
+            if !self.explorer_state.explorer_drag_state.is_dragging() {
+                self.explorer_state
+                    .explorer_drag_state
+                    .start(source.clone(), source_container);
+            }
+            self.explorer_state.explorer_drag_state.enter(
+                mobius_ui::drag_drop::DropTarget {
+                    id: folder.clone(),
+                    container: folder.clone(),
+                    allowed: vec![
+                        mobius_ui::drag_drop::DropEffect::Move,
+                        mobius_ui::drag_drop::DropEffect::Copy,
+                    ],
+                },
+                effect,
+                0,
+            );
+            if let Some(request) = self.explorer_state.explorer_drag_state.request_drop() {
+                let moved = self.transfer_explorer_entry(
+                    &request.payload,
+                    &request.target.container,
+                    request.effect == mobius_ui::drag_drop::DropEffect::Move,
+                );
+                self.explorer_state.explorer_drag_state.finish_drop(
+                    request.token,
+                    moved
+                        .then_some(())
+                        .ok_or_else(|| "explorer drop failed".to_owned()),
+                );
+            }
+        } else {
+            self.explorer_state.explorer_drag_state.cancel();
         }
         self.explorer_state.explorer_drop_target = None;
     }
@@ -1621,9 +1704,38 @@ impl NativeApplication {
             self.explorer_state.explorer_drop_target = None;
             return;
         }
+        let source = self
+            .explorer_state
+            .explorer_drag
+            .as_ref()
+            .unwrap()
+            .0
+            .clone();
+        if !self.explorer_state.explorer_drag_state.is_dragging() {
+            let source_container = source.parent().unwrap_or(&source).to_path_buf();
+            self.explorer_state
+                .explorer_drag_state
+                .start(source, source_container);
+        }
         self.explorer_state.explorer_drop_target = self
             .the_row_under_the_pointer(content)
             .map(|(path, _)| path);
+        if let Some(target) = self.explorer_state.explorer_drop_target.clone() {
+            self.explorer_state.explorer_drag_state.enter(
+                mobius_ui::drag_drop::DropTarget {
+                    id: target.clone(),
+                    container: target,
+                    allowed: vec![
+                        mobius_ui::drag_drop::DropEffect::Move,
+                        mobius_ui::drag_drop::DropEffect::Copy,
+                    ],
+                },
+                mobius_ui::drag_drop::DropEffect::Move,
+                0,
+            );
+        } else {
+            self.explorer_state.explorer_drag_state.leave();
+        }
     }
 
     pub(crate) fn open_explorer_edit(&mut self, kind: &str) {

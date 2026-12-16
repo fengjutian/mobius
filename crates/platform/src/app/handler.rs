@@ -235,9 +235,7 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 self.ask_the_windows_to_be_drawn();
             }
         }
-        event_loop.set_control_flow(ControlFlow::WaitUntil(
-            std::time::Instant::now() + wait,
-        ));
+        event_loop.set_control_flow(ControlFlow::WaitUntil(std::time::Instant::now() + wait));
     }
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AppEvent) {

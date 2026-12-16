@@ -5,6 +5,26 @@
 use super::*;
 
 impl NativeApplication {
+    /// Keeps ui-kit's reusable tab semantics aligned with the document-owning
+    /// workbench strip. The latter deliberately remains responsible for panes.
+    fn sync_shared_tab_state(&mut self) {
+        let mut state = mobius_ui::tab_state::TabState::default();
+        for tab in self.tabs_state.tabs.tabs() {
+            let mut shared = mobius_ui::tab_state::Tab::new(tab.id);
+            shared.pinned = self.tabs_state.pinned_tabs.contains(&tab.id);
+            shared.preview = self.tabs_state.preview_tabs.contains(&tab.id);
+            shared.dirty = tab.dirty;
+            state.open(shared, false);
+        }
+        for id in self.tabs_state.recent_tabs.iter().rev() {
+            state.activate(id);
+        }
+        if let Some(active) = self.tabs_state.tabs.active().map(|tab| tab.id) {
+            state.activate(&active);
+        }
+        self.tabs_state.tab_state = state;
+    }
+
     /// The pane that is on screen.
     #[cfg(test)]
     pub(crate) fn pane_mut(&mut self) -> &mut EditorPane {
@@ -223,6 +243,7 @@ impl NativeApplication {
                 }
             }
         }
+        self.sync_shared_tab_state();
         // The file is one of the files that were opened lately: the quick
         // open puts it first the next time it is opened with nothing written.
         let activation_us = activation_started.elapsed().as_micros() as u64;
@@ -291,6 +312,7 @@ impl NativeApplication {
         };
         self.tabs_state.recent_tabs.retain(|old| *old != id);
         self.tabs_state.recent_tabs.insert(0, id);
+        self.sync_shared_tab_state();
     }
 
     /// 走到下一个标签页去。
@@ -761,12 +783,14 @@ impl NativeApplication {
             self.panes.push(EditorPane::scratch(tab, None));
             self.groups = Groups::new();
             self.groups.add(0);
+            self.sync_shared_tab_state();
             return true;
         }
         // The tab in front of the active column is the one that is on screen.
         if let Some(front) = self.groups.front() {
             self.tabs_state.tabs.activate_index(front);
         }
+        self.sync_shared_tab_state();
         true
     }
 
@@ -875,6 +899,7 @@ impl NativeApplication {
                 self.tabs_state.tabs.mark_dirty(id, dirty);
             }
         }
+        self.sync_shared_tab_state();
         self.remember_what_the_editor_is_doing();
     }
 
@@ -1187,11 +1212,13 @@ impl NativeApplication {
                     self.pinned_paths.remove(&path);
                 }
             }
+            self.sync_shared_tab_state();
             self.save_session();
             return;
         }
         if action == TabMenuAction::KeepPreview {
             self.tabs_state.preview_tabs.remove(&menu.tab);
+            self.sync_shared_tab_state();
             return;
         }
         if action == TabMenuAction::Close {

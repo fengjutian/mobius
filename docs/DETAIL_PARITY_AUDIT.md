@@ -506,10 +506,15 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
   命中几何改用 `ToastStackLayout`。
 - **接 `context_menu` / `drag_drop` / `accessibility` / `clipboard` / `menu_state` / `badge`**：
   这几处平台已经自己写了一套（见第一节 B 类），接组件层的收益是让同一类行为只有一处定义。
-  **◐ `context_menu` 已于 2026-12-16 接入两个闭环**：菜单栏通过 ui-kit 根据实时命令状态
-  构建条目并规整分隔线，再交给已接入的 `menu_state` 导航；编辑器右键菜单也从共享命令状态
-  生成，缺失命令不显示，禁用命令不可被键盘或指针执行。Explorer 和标签页的业务动作菜单仍
-  保留现有枚举，后续按动作到命令的映射逐面迁移。
+  **✅ 这一组已于 2026-12-16 接入运行路径**：菜单栏、编辑器、Explorer 与标签页右键菜单
+  都由 `context_menu` 生成可见/可用条目，再交给 `menu_state` 导航；Explorer 拖放经过
+  `DragDropState` 的目标与效果协商；系统剪贴板操作同步 `ClipboardState`；平台无障碍角色
+  显式映射到 ui-kit 语义角色；活动栏角标使用 `BadgeLayout`；面包屑截断使用
+  `BreadcrumbLayout`；平台具体色槽通过 `ThemeTokens` 暴露语义颜色。
+  Explorer 的稳定 identity、过滤与键盘游标同步到 `TreeState`；标签页预览、固定、脏状态与
+  MRU 同步到 `TabState`。`tabs::TabStripLayout` 原本就已被编辑器标签条用于绘制、命中、关闭
+  和插入位置，初版“零引用”结论在这一项上已过时。平台仍保留文件操作、文档/pane 所有权及
+  系统适配，这些是业务组合而不是重复的通用组件。
 - **架构上这条路是通的**：ui-kit 位于 `crates/ui` 之下、只依赖 `text`，
   `platform -> ui -> ui-kit` 已在依赖图里（`docs/ARCHITECTURE.md:29`），
   `crates/ui/src/lib.rs:15` 已经在再导出全部模块。接组件不需要新的依赖方向。

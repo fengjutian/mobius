@@ -8,9 +8,7 @@
 //! of the window, they are quick, and when another program is holding the
 //! clipboard the editor says so instead of waiting for it.
 
-use mobius_ui::clipboard::{
-    ClipboardFormat, ClipboardOffer, ClipboardOperation, ClipboardState,
-};
+use mobius_ui::clipboard::{ClipboardFormat, ClipboardOffer, ClipboardOperation, ClipboardState};
 
 const TEXT_MIME: &str = "text/plain;charset=utf-8";
 
@@ -66,13 +64,13 @@ pub fn text() -> Result<Option<String>, String> {
             .map_err(|_| "剪贴板被锁住了".to_owned())?;
         Ok(clipboard.clone())
     };
-    if let Ok(Some(text)) = &result {
-        if let Ok(mut state) = CLIPBOARD_STATE.lock() {
-            let request = state.request_paste([TEXT_MIME.to_owned()]);
-            let offer = offer(text, ClipboardOperation::Copy);
-            state.resolve_paste(request.token, Ok(offer), &[TEXT_MIME]);
-            state.commit_preview();
-        }
+    if let Ok(Some(text)) = &result
+        && let Ok(mut state) = CLIPBOARD_STATE.lock()
+    {
+        let request = state.request_paste([TEXT_MIME.to_owned()]);
+        let offer = offer(text, ClipboardOperation::Copy);
+        state.resolve_paste(request.token, Ok(offer), &[TEXT_MIME]);
+        state.commit_preview();
     }
     result
 }

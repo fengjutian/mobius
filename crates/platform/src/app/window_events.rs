@@ -901,8 +901,7 @@ impl NativeApplication {
             // tip that stays on the screen is in the way of it.
             // VS Code does the same
             // (`vscode-main/src/vs/workbench/browser/parts/compositebarActions.ts:269-271`).
-            let tip_was_there =
-                self.ui.tooltip.tip().is_some() || self.ui.tooltip.is_waiting();
+            let tip_was_there = self.ui.tooltip.tip().is_some() || self.ui.tooltip.is_waiting();
             self.ui.tooltip.close();
             if tip_was_there {
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
@@ -1686,13 +1685,7 @@ impl NativeApplication {
         // The tip is drawn over the window: it floats over the document,
         // the way it floats over the document in VS Code.
         if let Some(tip) = tip.as_ref() {
-            ui_tooltip::draw(
-                &mut scene,
-                viewport,
-                tip,
-                renderer,
-                &self.theme.palette,
-            );
+            ui_tooltip::draw(&mut scene, viewport, tip, renderer, &self.theme.palette);
         }
         Some((scene, scale_factor))
     }

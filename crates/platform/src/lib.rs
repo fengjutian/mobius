@@ -859,8 +859,7 @@ pub struct ExplorerState {
     explorer_clipboard: Option<(PathBuf, bool)>,
     explorer_drag: Option<(PathBuf, Point)>,
     /// Shared, renderer-independent drag lifecycle used by the Explorer.
-    explorer_drag_state:
-        mobius_ui::drag_drop::DragDropState<PathBuf, PathBuf, PathBuf>,
+    explorer_drag_state: mobius_ui::drag_drop::DragDropState<PathBuf, PathBuf, PathBuf>,
     /// The row a file that is being dragged would land in.
     ///
     /// It is the row under the pointer while the file is being dragged, and it

@@ -858,9 +858,18 @@ mod states {
     impl NativeApplication {
         /// The tabs state of the editor.
         pub(super) fn the_tabs_state(tabs: TabBar) -> TabsState {
+            let mut tab_state =
+                mobius_ui::tab_state::TabState::new(tabs.tabs().iter().map(|tab| {
+                    let mut state = mobius_ui::tab_state::Tab::new(tab.id);
+                    state.dirty = tab.dirty;
+                    state
+                }));
+            if let Some(active) = tabs.active().map(|tab| tab.id) {
+                tab_state.activate(&active);
+            }
             TabsState {
                 tabs,
-                tab_state: Default::default(),
+                tab_state,
                 pinned_tabs: Default::default(),
                 preview_tabs: Default::default(),
                 recent_tabs: Vec::new(),

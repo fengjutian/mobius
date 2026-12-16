@@ -97,6 +97,15 @@ impl<Id: Clone + Eq> TreeState<Id> {
     pub fn cursor(&self) -> Option<&Id> {
         self.cursor.as_ref()
     }
+    /// Moves the cursor to a known, currently visible identity.
+    pub fn set_cursor(&mut self, id: Option<&Id>) -> bool {
+        let next = id.filter(|id| self.visible_ids().contains(id)).cloned();
+        if self.cursor == next {
+            return false;
+        }
+        self.cursor = next;
+        true
+    }
     pub fn filter(&self) -> &str {
         &self.filter
     }
