@@ -1651,6 +1651,8 @@ struct MinimapDrag {
     start_y: f32,
     /// The first visible line, including the fraction hidden above the body.
     start_line: f32,
+    /// The line the pointer currently asks the animated viewport to approach.
+    target_line: f32,
 }
 
 /// 浮在正文上的面板：提示、比较、另存为、改名与冲突。

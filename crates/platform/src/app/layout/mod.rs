@@ -209,6 +209,36 @@ impl NativeApplication {
         let delta = (y - drag.start_y) / map.geometry(strip).line_height;
         let last = map.len().saturating_sub(visible) as f32;
         let line = (drag.start_line + delta).clamp(0.0, last);
+        if let Some(drag) = self.layout_state.minimap_drag.as_mut() {
+            drag.target_line = line;
+        }
+    }
+
+    /// Moves the document viewport towards the minimap pointer over several
+    /// frames. A compressed map can represent dozens of document lines in a
+    /// single pixel; easing the viewport keeps that necessary large movement
+    /// from appearing as one abrupt jump.
+    pub(crate) fn animate_minimap_drag(&mut self) -> bool {
+        let Some(drag) = self.layout_state.minimap_drag else {
+            return false;
+        };
+        if self.groups.front_of(drag.column) != Some(drag.tab) {
+            self.layout_state.minimap_drag = None;
+            return false;
+        }
+        let pane = &mut self.panes[drag.tab];
+        let line_height = pane.view.zoom().line_height();
+        let current = pane.view.view.first_line as f32 + pane.view.view.scroll_y / line_height;
+        let distance = drag.target_line - current;
+        if distance.abs() < 0.05 {
+            Self::set_minimap_view_line(pane, drag.target_line);
+            return false;
+        }
+        Self::set_minimap_view_line(pane, current + distance * 0.35);
+        true
+    }
+
+    fn set_minimap_view_line(pane: &mut EditorPane, line: f32) {
         let first_line = line.floor() as usize;
         pane.view.view.first_line = first_line;
         pane.view.view.scroll_y = (line - first_line as f32) * pane.view.zoom().line_height();

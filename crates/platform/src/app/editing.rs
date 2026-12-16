@@ -354,6 +354,7 @@ impl NativeApplication {
                 tab,
                 start_y: point.y,
                 start_line: first as f32 + fraction,
+                target_line: first as f32 + fraction,
             });
             return;
         }
@@ -374,6 +375,7 @@ impl NativeApplication {
             tab,
             start_y: point.y,
             start_line: first as f32,
+            target_line: first as f32,
         });
     }
 

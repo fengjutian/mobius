@@ -1783,6 +1783,9 @@ impl NativeApplication {
 
     /// The work that happens while the window waits: the answers of the threads, the files on disk.
     pub(crate) fn pump_the_frame(&mut self, window: &Window) {
+        if self.animate_minimap_drag() {
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+        }
         // The pictures the extensions brought are put on the GPU
         // before anything is drawn: a view draws its picture in the
         // place of the glyph.

@@ -551,6 +551,7 @@ fn clicking_the_map_jumps_to_that_part_of_the_file() {
     // The same press that jumped to the middle remains a drag: the pointer
     // does not need to be released and pressed again on the viewport.
     app.drag_minimap(point.y + 10.0 * geometry.line_height, &layout);
+    while app.animate_minimap_drag() {}
     assert_eq!(app.panes[0].view.view.first_line, first + 10);
 
     let grab = Point {
@@ -562,6 +563,7 @@ fn clicking_the_map_jumps_to_that_part_of_the_file() {
     assert_eq!(app.panes[0].view.view.first_line, first);
 
     app.drag_minimap(grab.y + geometry.line_height / 2.0, &layout);
+    while app.animate_minimap_drag() {}
     assert_eq!(app.panes[0].view.view.first_line, first);
     assert_eq!(
         app.panes[0].view.view.scroll_y,
@@ -569,8 +571,10 @@ fn clicking_the_map_jumps_to_that_part_of_the_file() {
     );
 
     app.drag_minimap(grab.y + 20.0 * geometry.line_height, &layout);
+    while app.animate_minimap_drag() {}
     assert_eq!(app.panes[0].view.view.first_line, first + 20);
     app.drag_minimap(minimap.origin.y - 100.0, &layout);
+    while app.animate_minimap_drag() {}
     assert_eq!(app.panes[0].view.view.first_line, 0);
 }
 
