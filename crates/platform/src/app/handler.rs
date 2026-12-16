@@ -220,8 +220,23 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
             self.editor_carets_hidden = editor_carets_hidden;
             self.ask_the_windows_to_be_drawn();
         }
+        // The tip of the thing the pointer is on is shown by a timer: the
+        // window has to wake up to see the timer go off, or the tip waits
+        // for the next thing that asks for a frame.
+        let mut wait = self.how_long_to_wait();
+        if self.ui.tooltip.is_waiting() {
+            let left = self.ui.tooltip.time_left().unwrap_or(0);
+            // The tip is due in that many milliseconds: the window waits
+            // exactly that long, and not a whole tick more.
+            wait = wait.min(Duration::from_millis(left.max(1)));
+            if left == 0 {
+                // The tip is due: the window has to be drawn again, or the
+                // tip stays on the screen of the frame before.
+                self.ask_the_windows_to_be_drawn();
+            }
+        }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
-            std::time::Instant::now() + self.how_long_to_wait(),
+            std::time::Instant::now() + wait,
         ));
     }
 
@@ -318,6 +333,9 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.on_the_cursor_moved(&window, position);
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.on_the_cursor_left(&window);
             }
             WindowEvent::Focused(focused) => {
                 self.on_the_window_is_focused(&window, focused);

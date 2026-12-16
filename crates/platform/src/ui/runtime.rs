@@ -6,6 +6,7 @@ use mobius_ui::{
 };
 
 use super::ui_event::UiEvent;
+use crate::ui_tooltip::TooltipChannel;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct UiOverlayId(pub(crate) u64);
@@ -27,6 +28,11 @@ pub(crate) struct UiRoute {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WindowUiState {
     pub(crate) overlays: OverlayManager<UiOverlayId>,
+    /// The tip of the thing the pointer is on.
+    ///
+    /// It belongs to the window: a tip that stayed in one window when
+    /// another one came to the front would point at nothing.
+    pub(crate) tooltip: TooltipChannel,
     pointer: Option<[f32; 2]>,
 }
 

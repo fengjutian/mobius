@@ -21,6 +21,9 @@
 - **最划算的一条**：命令面板、快速打开、查找这三面共用同一条
   「输入 → 浮层 → 焦点」链路，差距整整齐齐落在这条链路上。先修这条链路，
   一次能消掉三四个面上的差异。
+- **提示通道已接通（2026-12-16）**：P3 里排第一的那条（"优先接 `tooltip` / `hover_overlay`"）
+  已经做完——指针命中 → 延迟 → 气泡 → 收掉，端到端跑通，第一个使用者是活动栏。
+  详见[第五节](#五提示通道tooltip已接通--2026-12-16)。
 - 优先级与补法见[第三节](#三优先级重排)。
 
 ## 这份审计要回答什么
@@ -475,6 +478,8 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
   而 ui-kit 侧模型已经齐了——`TooltipLayout` 带箭头与方位（`crates/ui-kit/src/tooltip.rs`）、
   `HoverOverlayState` 带延迟、安全转场与子菜单安全三角（`crates/ui-kit/src/hover_overlay.rs`）。
   Git 角标 hover、命令面板齿轮、查找框说明都依赖它。
+  **✅ 已于 2026-12-16 接通**，通道、绘制与第一个使用者（活动栏）都落地了，
+  见[第五节](#五提示通道tooltip已接通--2026-12-16)；剩下的是"再接几个使用者"。
 - **接 `text_field` / `text_input`**：查找框、设置页文本框、命令面板输入框共用一个真输入框模型，
   一次解决 Ctrl+V、方向键、假光标三类问题。
 - **接 `notification` / `toast_stack`**：现在 `crates/platform/src/ui/toast.rs` 自带 `Toast`/`Toasts`/`ToastBox`，
@@ -519,3 +524,76 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 - **性能差距没有测**。本审计不写速度结论。
 - **窗口级脚本的断言不等于行为等价**。脚本能验证「面板开没开」「颜色对不对」
   「按钮在不在那个坐标」，验证不了「排序规则一样」「Esc 层级一样」。
+
+---
+
+## 五、提示通道（tooltip）已接通 · 2026-12-16
+
+P3 里排第一的那条（"优先接 `tooltip` / `hover_overlay`"）已经做完：
+**提示通道在运行路径里从零到有**。这条通道此前整条不存在——
+全仓库 `tooltip` 只有 2 处命中，都在 `crates/platform/src/app/layout/tests.rs` 的
+`tooltip: None` 默认值里（那是个 LSP `DocumentLink` 的字段，与提示无关）。
+
+### 5.1 通道长什么样
+
+指针位置 → 命中测试 → 延迟 → 气泡 → 收掉，五步各归其位：
+
+| 步 | 归谁 | 落点 |
+|---|---|---|
+| 命中测试 | 应用层 | `crates/platform/src/app/hover.rs:36` `the_hover_targets` |
+| 延迟与意图 | 组件层 `hover_overlay` | `crates/ui-kit/src/hover_overlay.rs` `HoverOverlayState` |
+| 气泡摆位 | 组件层 `tooltip` | `crates/ui-kit/src/tooltip.rs` `TooltipLayout` |
+| 状态与计时 | 平台层通道 | `crates/platform/src/ui/tooltip.rs:64` `TooltipChannel` |
+| 绘制 | 平台层 | `crates/platform/src/ui/tooltip.rs:222` `draw`（画在 `PaintLayer::Overlay` 上） |
+
+通道本身是**每窗口一份**，挂在 `WindowUiState` 里
+（`crates/platform/src/ui/runtime.rs:35`）：提示属于那个窗口，
+窗口换到前面时提示跟着走。
+
+### 5.2 对齐了 VS Code 的哪几处
+
+- **延迟 500 ms**。VS Code 的 `workbench.hover.delay` 在 Windows/Linux 上默认 500
+  （`vscode-main/src/vs/workbench/browser/workbench.contribution.ts:782-789`），
+  ui-kit 的 `HoverOverlayConfig::default().show_delay` 恰好也是 0.5 秒
+  （`crates/ui-kit/src/hover_overlay.rs:25`）——两边本来就对得上，没有改。
+- **摆在哪一边**。VS Code 的活动栏 hover 放在图标右边（侧栏在左时）
+  （`vscode-main/src/vs/workbench/browser/parts/activitybar/activitybarPart.ts:276`），
+  我们用 `TooltipPlacement::Right`，由 `TooltipLayout` 在放不下时翻到另一边。
+- **文案结构**。VS Code 的活动栏标题是 `名字 (快捷键)`，角标说明用 ` - ` 追加
+  （`vscode-main/src/vs/workbench/browser/parts/compositebarActions.ts:419-437`），
+  角标自己的说法来自各贡献方（SCM 是 "N pending changes"
+  `vscode-main/src/vs/workbench/contrib/scm/browser/activity.ts:135`）。
+  我们照抄了这个结构：`源代码管理 - 3 个待提交的更改`
+  （`crates/platform/src/app/hover.rs:80`）。
+- **换目标就重新计时**。VS Code 的 `setupDelayedHover` 在鼠标移出旧目标时取消旧的、
+  在新目标上重新开始计时（`vscode-main/src/vs/platform/hover/browser/hoverService.ts:679-684`）；
+  我们同样处理，且**"同一处但文案变了"不重新计时**——否则角标数字一变气泡就闪。
+- **按键即收**。VS Code 的活动栏 hover 带着 `hideOnKeyDown`
+  （`vscode-main/src/vs/workbench/browser/parts/compositebarActions.ts:269-271`），
+  按下键就收。我们照做，并且**收掉之后不会自己回来**：要等指针真的动了才重新计时
+  （`crates/platform/src/ui/tooltip.rs:128` 的 `close` 与 `:150` 的 `update_at`）。
+- **指针出窗即收**。此前仓库里**没有处理 `WindowEvent::CursorLeft`**，
+  指针出窗后 `cursor` 停在原处。现在补上了
+  （`crates/platform/src/app/window_events.rs:404`），出窗即收。
+
+### 5.3 第一个使用者：活动栏
+
+7 个活动（资源管理器 / 搜索 / 源代码管理 / 调试 / 扩展 / 问题 / AI 助手）的名字，
+外加角标上那个数字说的是什么。这是一天里被扫过最多的那排图标。
+
+### 5.4 还差什么
+
+- **只有活动栏接进来了**。命令面板行尾齿轮、查找框说明、Git 面板各行的路径、
+  标签页的完整路径都还没接——通道是通的，接一个是一个"一处产出一处目标"的活。
+- **键位还没写进提示里**。VS Code 是 `资源管理器 (Ctrl+Shift+E)`；仓库里没有
+  每个活动各自的命令 id（`crates/platform/src/workbench/commands.rs` 只有
+  `view.activityBar` 这类粗粒度命令），要写得先补命令表。
+- **气泡是圆角矩形，没有阴影**。渲染器只有矩形与图片两种图元
+  （`crates/render/src/scene.rs:215-281`），没有多边形。
+- **模态或整屏面板打开时不出提示**（`crates/platform/src/app/hover.rs:15` 的
+  `the_tip_under_the_pointer`）。这是保守做法：VS Code 的 quick input 打开时
+  自己的 hover 反而是常驻的
+  （`vscode-main/src/vs/platform/quickinput/browser/quickInput.ts:1387` 把
+  `hideOnKeyDown` 设成了 false），我们把整个模态期间都关掉了。
+- **窗口级验收没跑**。本轮只跑了单元测试（`mobius-platform` 1907 通过 / 0 失败；
+  剪贴板那几条在本机飘，与本次改动无关）；气泡的实际长相要等窗口实测。

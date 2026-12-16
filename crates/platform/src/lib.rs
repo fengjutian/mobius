@@ -11,6 +11,8 @@ mod ui_event;
 mod ui_painter;
 #[path = "ui/runtime.rs"]
 mod ui_runtime;
+#[path = "ui/tooltip.rs"]
+mod ui_tooltip;
 #[path = "ui/workbench_chrome.rs"]
 mod workbench_chrome;
 use workbench_chrome::activity_bar;
@@ -204,6 +206,8 @@ mod app_extensions;
 mod app_git;
 #[path = "app/handler.rs"]
 mod app_handler;
+#[path = "app/hover.rs"]
+mod app_hover;
 #[path = "app/invalidation.rs"]
 mod app_invalidation;
 #[path = "app/language/mod.rs"]

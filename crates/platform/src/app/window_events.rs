@@ -396,6 +396,17 @@ impl NativeApplication {
         self.invalidate_window(window, app_invalidation::Invalidation::Layout);
     }
 
+    /// The pointer went out of the window.
+    ///
+    /// The tip of the thing the pointer was on goes away with it: a tip
+    /// that stays on the screen after the pointer has left says that the
+    /// pointer is still there.
+    pub(crate) fn on_the_cursor_left(&mut self, window: &Window) {
+        self.cursor = None;
+        self.ui.tooltip.close();
+        self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+    }
+
     /// Remembers where the pointer rests, and for how long.
     ///
     /// The hover is asked for when the pointer has not moved for a moment:
@@ -884,6 +895,17 @@ impl NativeApplication {
         if event.state == ElementState::Pressed {
             self.caret_blink_epoch = std::time::Instant::now();
             self.cancel_pending_git_overlay();
+            // The tip of the thing the pointer is on goes away when a key
+            // is pressed: the person is doing something else now, and a
+            // tip that stays on the screen is in the way of it.
+            // VS Code does the same
+            // (`vscode-main/src/vs/workbench/browser/parts/compositebarActions.ts:269-271`).
+            let tip_was_there =
+                self.ui.tooltip.tip().is_some() || self.ui.tooltip.is_waiting();
+            self.ui.tooltip.close();
+            if tip_was_there {
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+            }
         }
         if self.the_key_goes_to_a_box(window, &event) {
             return;
@@ -1490,10 +1512,6 @@ impl NativeApplication {
         // The output of the task is read before the renderer is
         // borrowed as well.
         let bottom_tab = self.visible_bottom_tab();
-        let task_panel = the_task_panel_of_the_window(&self.tasks_state, bottom_tab);
-        // The panel of the debugger is read before the renderer is
-        // borrowed as well.
-        let debug_panel = the_debug_panel_of_the_window(&self.debug_state);
         let TheShapeOfTheWindow {
             scale_factor,
             layout,
@@ -1521,6 +1539,19 @@ impl NativeApplication {
         let search_caret_visible = self.search_caret_visible();
         let agent_caret_visible = self.agent_caret_visible();
         let editor_carets_hidden = self.editor_carets_hidden();
+        // The tip of the thing the pointer is on. It is worked out before
+        // the renderer is borrowed: the tip is a piece of state of the
+        // window, and the words of it are measured by the renderer.
+        let tip = self.the_tip_under_the_pointer(&layout, &badges, &extension_views);
+        let viewport = Rect::new(0.0, 0.0, layout.size.width, layout.size.height);
+        // The output of the task is read before the renderer is borrowed
+        // as well. It is read here, after the tip: the tip is a piece of
+        // state of the window, and the state of the window cannot be
+        // borrowed and written at the same time.
+        let task_panel = the_task_panel_of_the_window(&self.tasks_state, bottom_tab);
+        // The panel of the debugger is read before the renderer is
+        // borrowed as well.
+        let debug_panel = the_debug_panel_of_the_window(&self.debug_state);
         let renderer = self.renderer.as_mut()?;
         let size = window.inner_size();
         if size.width == 0 || size.height == 0 {
@@ -1542,7 +1573,7 @@ impl NativeApplication {
         let (prompt_text, conflict) = the_prompt_and_the_conflicts(&self.panels_state);
         // The title of the side bar is worked out before the scene is
         // built: the scene borrows the panes of the window.
-        let scene = build_scene(
+        let mut scene = build_scene(
             renderer,
             layout,
             &mut self.panes,
@@ -1651,6 +1682,17 @@ impl NativeApplication {
                 conflicts: conflict,
             },
         );
+        // The tip is drawn over the window: it floats over the document,
+        // the way it floats over the document in VS Code.
+        if let Some(tip) = tip.as_ref() {
+            ui_tooltip::draw(
+                &mut scene,
+                viewport,
+                tip,
+                renderer,
+                &self.theme.palette,
+            );
+        }
         Some((scene, scale_factor))
     }
 
