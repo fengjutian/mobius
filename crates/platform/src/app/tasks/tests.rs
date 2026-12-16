@@ -408,6 +408,24 @@ fn the_tasks_of_the_file_are_in_the_picker() {
     assert_eq!(labels, vec!["build", "first", "second"]);
 }
 
+/// The picker floats over the editor: a click that misses it closes it, the
+/// way it closes the box of the quick open.
+#[test]
+fn a_click_away_from_the_picker_of_the_tasks_closes_it() {
+    let mut app = app_with_tasks("tasks-picker-outside", THE_TASKS);
+    app.open_the_task_picker();
+    assert!(app.tasks_state.task_picker.is_some(), "the picker is open");
+
+    // The click is in the corner of the window: it is not on the picker.
+    app.cursor = Some(Point { x: 4.0, y: 4.0 });
+    app.press_body(1.0);
+
+    assert!(
+        app.tasks_state.task_picker.is_none(),
+        "the picker is closed"
+    );
+}
+
 #[test]
 fn the_default_build_task_of_the_file_is_the_one_that_runs() {
     let mut app = app_with_tasks("tasks-build", THE_TASKS);
