@@ -24,6 +24,13 @@ struct Row {
     table: Option<(Vec<String>, bool)>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Heading {
+    title: String,
+    level: u8,
+    row: usize,
+}
+
 pub struct Preview {
     title: String,
     rows: Vec<Row>,
@@ -35,15 +42,20 @@ pub struct Preview {
     drag_offset: Option<f32>,
     markdown_offsets: Vec<f32>,
     markdown_width: f32,
+    headings: Vec<Heading>,
+    toc_first: usize,
 }
 
 struct PreviewData {
     rows: Vec<Row>,
     tree: Option<TreeRows>,
+    headings: Vec<Heading>,
 }
 
 const ROW_HEIGHT: f32 = 32.0;
 const HEADER: f32 = 56.0;
+const TOC_ROW_HEIGHT: f32 = 26.0;
+const TOC_MIN_WIDTH: f32 = 160.0;
 
 /// The width of the switch between the source and the preview.
 pub const TOGGLE_WIDTH: f32 = 144.0;
@@ -237,6 +249,8 @@ impl Preview {
             drag_offset: None,
             markdown_offsets: Vec::new(),
             markdown_width: 0.0,
+            headings: Vec::new(),
+            toc_first: 0,
         })
     }
 
@@ -257,6 +271,8 @@ impl Preview {
             drag_offset: None,
             markdown_offsets: Vec::new(),
             markdown_width: 0.0,
+            headings: data.headings,
+            toc_first: 0,
         }
     }
 
@@ -278,6 +294,8 @@ impl Preview {
                 self.first = 0;
                 self.markdown_offsets.clear();
                 self.markdown_width = 0.0;
+                self.headings = data.headings;
+                self.toc_first = 0;
                 true
             }
             Err(mpsc::TryRecvError::Disconnected) => {
@@ -290,6 +308,7 @@ impl Preview {
 
     fn build(extension: &str, source: String) -> PreviewData {
         let mut rows = Vec::new();
+        let mut headings = Vec::new();
         match extension {
             "json" | "yaml" | "yml" => {
                 let result = if extension == "json" {
@@ -308,12 +327,16 @@ impl Preview {
                     }
                 }
             }
-            "md" | "markdown" => markdown(&source, &mut rows),
+            "md" | "markdown" => markdown(&source, &mut rows, &mut headings),
             _ => unreachable!("support was checked before building a preview"),
         }
         let tree = matches!(extension, "json" | "yaml" | "yml")
             .then(|| TreeRows::new(rows.iter().map(|row| row.indent)));
-        PreviewData { rows, tree }
+        PreviewData {
+            rows,
+            tree,
+            headings,
+        }
     }
 
     fn list(&self, height: f32) -> ListViewport {
@@ -337,6 +360,31 @@ impl Preview {
     fn markdown_scrollbar(&self, size: Size) -> Option<ScrollbarLayout> {
         self.markdown_view(size)
             .vertical_scrollbar([0.0, self.first as f32], 12.0, 18.0)
+    }
+
+    fn markdown_toc(&self, content: Rect) -> Option<Rect> {
+        if self.headings.is_empty() {
+            return None;
+        }
+        let article_width = (content.size.width - 48.0).clamp(1.0, 780.0);
+        let article_left = content.origin.x + (content.size.width - article_width) / 2.0;
+        let width = article_left - content.origin.x - 32.0;
+        (width >= TOC_MIN_WIDTH).then(|| {
+            Rect::new(
+                content.origin.x + 16.0,
+                content.origin.y + 16.0,
+                width,
+                (content.size.height - 32.0).max(0.0),
+            )
+        })
+    }
+
+    fn active_heading(&self) -> Option<usize> {
+        let row = self
+            .markdown_offsets
+            .partition_point(|offset| *offset <= self.first as f32)
+            .saturating_sub(1);
+        self.headings.iter().rposition(|heading| heading.row <= row)
     }
 
     pub fn scroll(&mut self, lines: isize, height: f32) {
@@ -371,6 +419,30 @@ impl Preview {
     }
 
     pub fn press(&mut self, point: Point, size: Size) {
+        let content = Rect::new(0.0, HEADER, size.width, (size.height - HEADER).max(0.0));
+        if self.tree.is_none()
+            && let Some(toc) = self.markdown_toc(content)
+            && toc.contains(point)
+        {
+            let rows_top = toc.origin.y + TOC_ROW_HEIGHT;
+            if point.y < rows_top {
+                return;
+            }
+            let visible = ListViewport::new(
+                self.headings.len(),
+                (toc.size.height - TOC_ROW_HEIGHT).max(0.0),
+                TOC_ROW_HEIGHT,
+            )
+            .visible(self.toc_first);
+            let offset = ((point.y - rows_top) / TOC_ROW_HEIGHT).floor() as usize;
+            if offset < visible.len() {
+                let heading = &self.headings[visible.start + offset];
+                if let Some(y) = self.markdown_offsets.get(heading.row) {
+                    self.first = y.round() as usize;
+                }
+            }
+            return;
+        }
         let track = Self::track(size);
         if track.contains(point) {
             if self.tree.is_none() {
@@ -626,6 +698,67 @@ impl Preview {
             .markdown_view(Size::new(content.size.width, content.size.height + HEADER))
             .clamp_offset([0.0, self.first as f32])[1]
             .round() as usize;
+        if let Some(toc) = self.markdown_toc(content) {
+            let list = ListViewport::new(self.headings.len(), toc.size.height, TOC_ROW_HEIGHT);
+            let active = self.active_heading();
+            if let Some(active) = active {
+                self.toc_first = list.reveal(self.toc_first, active);
+            }
+            scene.push_text(
+                "目录",
+                Rect::new(toc.origin.x, toc.origin.y, toc.size.width, TOC_ROW_HEIGHT),
+                TextStyle {
+                    clip: toc,
+                    color: theme.window.text_strong,
+                    font_size: 14.0,
+                    line_height: TOC_ROW_HEIGHT,
+                    family: TextFamily::SansSerif,
+                },
+            );
+            let rows = Rect::new(
+                toc.origin.x,
+                toc.origin.y + TOC_ROW_HEIGHT,
+                toc.size.width,
+                (toc.size.height - TOC_ROW_HEIGHT).max(0.0),
+            );
+            let list = ListViewport::new(self.headings.len(), rows.size.height, TOC_ROW_HEIGHT);
+            if let Some(active) = active {
+                self.toc_first = list.reveal(self.toc_first, active);
+            }
+            for (slot, index) in list.visible(self.toc_first).enumerate() {
+                let heading = &self.headings[index];
+                let row = Rect::new(
+                    rows.origin.x,
+                    rows.origin.y + slot as f32 * TOC_ROW_HEIGHT,
+                    rows.size.width,
+                    TOC_ROW_HEIGHT,
+                );
+                if Some(index) == active {
+                    scene.push_rounded_quad(row, theme.window.widget_background, toc, 3.0);
+                }
+                let indent = heading.level.saturating_sub(1).min(5) as f32 * 12.0;
+                scene.push_text(
+                    &heading.title,
+                    Rect::new(
+                        row.origin.x + 8.0 + indent,
+                        row.origin.y,
+                        (row.size.width - 16.0 - indent).max(1.0),
+                        row.size.height,
+                    ),
+                    TextStyle {
+                        clip: row,
+                        color: if Some(index) == active {
+                            theme.window.text_strong
+                        } else {
+                            theme.window.text_muted
+                        },
+                        font_size: 13.0,
+                        line_height: TOC_ROW_HEIGHT,
+                        family: TextFamily::SansSerif,
+                    },
+                );
+            }
+        }
         let scroll = self.first as f32;
         let start = self
             .markdown_offsets
@@ -767,19 +900,24 @@ fn tree(value: &Value, label: &str, indent: usize, rows: &mut Vec<Row>) {
     }
 }
 
-fn markdown(source: &str, rows: &mut Vec<Row>) {
+fn markdown(source: &str, rows: &mut Vec<Row>, headings: &mut Vec<Heading>) {
     let mut text = String::new();
     let mut size = 16.0;
     let mut monospace = false;
     let mut indent: usize = 0;
     let mut cells = Vec::new();
     let mut table_header = false;
+    let mut heading_level = None;
     for event in Parser::new_ext(
         source,
         Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES,
     ) {
         match event {
-            Event::Start(Tag::Heading { level, .. }) => size = 30.0 - 2.0 * level as u8 as f32,
+            Event::Start(Tag::Heading { level, .. }) => {
+                let level = level as u8;
+                size = 30.0 - 2.0 * level as f32;
+                heading_level = Some(level);
+            }
             Event::Start(Tag::CodeBlock(_)) => monospace = true,
             Event::Start(Tag::TableHead) => table_header = true,
             Event::End(TagEnd::TableCell) => cells.push(std::mem::take(&mut text)),
@@ -804,9 +942,22 @@ fn markdown(source: &str, rows: &mut Vec<Row>) {
             Event::SoftBreak => text.push(' '),
             Event::HardBreak => text.push('\n'),
             Event::TaskListMarker(checked) => text.push_str(if checked { "☑ " } else { "☐ " }),
-            Event::End(
-                TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::CodeBlock | TagEnd::Item,
-            ) => {
+            Event::End(TagEnd::Heading(_)) => {
+                if !text.is_empty() {
+                    let title = text.trim_end().to_owned();
+                    let row = rows.len();
+                    push_rows(rows, &title, indent, size, false);
+                    headings.push(Heading {
+                        title,
+                        level: heading_level.unwrap_or(1),
+                        row,
+                    });
+                    text.clear();
+                }
+                heading_level = None;
+                size = 16.0;
+            }
+            Event::End(TagEnd::Paragraph | TagEnd::CodeBlock | TagEnd::Item) => {
                 if !text.is_empty() {
                     push_rows(rows, text.trim_end(), indent, size, monospace);
                     text.clear();
@@ -999,6 +1150,53 @@ mod tests {
         assert_eq!(preview.first, 0);
         preview.release();
         assert!(preview.drag_offset.is_none());
+    }
+
+    #[test]
+    fn markdown_headings_form_a_nested_clickable_toc() {
+        let mut preview = Preview::open(Path::new("README.md"), || {
+            "# First\n\nText\n\n## Child\n\nMore".to_owned()
+        })
+        .unwrap();
+        assert_eq!(
+            preview.headings,
+            vec![
+                Heading {
+                    title: "First".to_owned(),
+                    level: 1,
+                    row: 0,
+                },
+                Heading {
+                    title: "Child".to_owned(),
+                    level: 2,
+                    row: 2,
+                },
+            ]
+        );
+
+        preview.markdown_offsets = vec![0.0, 100.0, 200.0, 300.0, 400.0];
+        let size = Size::new(1_400.0, 800.0);
+        let toc = preview
+            .markdown_toc(Rect::new(0.0, HEADER, size.width, size.height - HEADER))
+            .expect("a wide preview has a table of contents");
+        preview.press(
+            Point {
+                x: toc.origin.x + 8.0,
+                y: toc.origin.y + TOC_ROW_HEIGHT * 2.0 + 4.0,
+            },
+            size,
+        );
+        assert_eq!(preview.first, 200);
+    }
+
+    #[test]
+    fn markdown_toc_hides_when_there_is_not_room_beside_the_article() {
+        let preview = Preview::open(Path::new("README.md"), || "# Heading".to_owned()).unwrap();
+        assert!(
+            preview
+                .markdown_toc(Rect::new(0.0, HEADER, 800.0, 600.0))
+                .is_none()
+        );
     }
 
     #[test]
