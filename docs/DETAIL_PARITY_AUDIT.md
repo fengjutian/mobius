@@ -470,9 +470,13 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 
 ### P3 · 结构收敛（让行为归一，而不是每处另写）
 
-- **把 39 个零引用组件按面接进运行路径**。当前 `crates/ui-kit` 51 个模块、约 416 KB，
-  与整个应用层只有 46 处引用；`crates/platform/src/ui/` 另有 18 个手写文件共约 790 KB。
-  两边并行意味着同一类交互有两套实现，行为必然分叉。
+- **按价值接入 28 个真零引用模块，而不是把“零引用”当成同一优先级**。统计严格解析
+  `use mobius_ui::<模块>` 与分组导入；`measure` 经 `crates/ui/src/lib.rs` 的 item 级再导出接入，
+  `text_field` 也已有使用者，均不计入真零引用。两边并行仍意味着同一类交互有两套实现，
+  但迁移顺序必须按能否消掉已知差异排序。
+- **第一梯队：`focus`、`text_input`、`quick_pick_state`、`list_state`**。它们分别对应焦点还原、
+  三个输入面的统一几何与编辑语义、快速选择的分组/描述/MRU，以及浮层列表可见光标。
+  **`focus` 先接，`text_input` 紧随其后**；前者先建立控件级归属，后者再统一输入路由。
 - **优先接 `tooltip` / `hover_overlay`**：整条提示通道在运行路径里**完全不存在**
   （全仓库 `tooltip` 仅 2 处命中，都在 `crates/platform/src/app/tests.rs` 的 `tooltip: None` 默认值里）。
   而 ui-kit 侧模型已经齐了——`TooltipLayout` 带箭头与方位（`crates/ui-kit/src/tooltip.rs`）、
@@ -489,6 +493,8 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 - **架构上这条路是通的**：ui-kit 位于 `crates/ui` 之下、只依赖 `text`，
   `platform -> ui -> ui-kit` 已在依赖图里（`docs/ARCHITECTURE.md:29`），
   `crates/ui/src/lib.rs:15` 已经在再导出全部模块。接组件不需要新的依赖方向。
+- **暂不接 `dock` / `multi_split` / `virtual_tree`**：前两项会重做现有 `Groups` +
+  `split_ratios` 布局，后者需要先明确 Explorer 虚拟化边界，均不是当前差异的最短路径。
 
 ### 一条横向结论
 

@@ -225,6 +225,8 @@ impl NativeApplication {
         }
         if keep {
             self.find = Some(find);
+        } else {
+            self.restore_focus_from_control();
         }
         handled
     }
@@ -283,9 +285,13 @@ impl NativeApplication {
 
     /// Opens the find bar and searches for what the editor has selected.
     pub(crate) fn open_find(&mut self, replacing: bool) {
+        let was_open = self.find.is_some();
         let replacing = replacing && !self.the_front_file_is_read_only();
         let mut find = self.find.take().unwrap_or_default();
         find.open(&mut self.panes[front_tab(&self.groups)].editor, replacing);
+        if !was_open {
+            self.focus_control(ui_runtime::focus_id::FIND_INPUT);
+        }
         self.find = Some(find);
     }
 
@@ -313,9 +319,13 @@ impl NativeApplication {
     /// This is what the editor does when it is started with a search, so the
     /// find bar can be looked at without a keyboard.
     pub fn open_find_with(&mut self, query: &str) {
+        let was_open = self.find.is_some();
         let mut find = self.find.take().unwrap_or_default();
         find.open(&mut self.panes[front_tab(&self.groups)].editor, false);
         find.type_text(&self.panes[front_tab(&self.groups)].editor, query);
+        if !was_open {
+            self.focus_control(ui_runtime::focus_id::FIND_INPUT);
+        }
         self.find = Some(find);
     }
 
@@ -355,6 +365,7 @@ impl NativeApplication {
                 self.ui
                     .overlays
                     .close(&ui_runtime::UiOverlayId::COMMAND_PALETTE);
+                self.restore_focus_from_control();
                 self.status = Some("关掉了命令面板".to_owned());
                 return true;
             }
@@ -362,6 +373,7 @@ impl NativeApplication {
                 self.ui
                     .overlays
                     .close(&ui_runtime::UiOverlayId::COMMAND_PALETTE);
+                self.restore_focus_from_control();
                 // The panel goes away when the command runs: the command may
                 // open a panel of its own.
                 self.dispatch_action(
@@ -696,12 +708,17 @@ impl NativeApplication {
                 }
                 self.search_state.quick_open = Some(panel);
             }
-            QuickOpenCommand::Close => self.status = Some("快速打开已关闭".to_owned()),
+            QuickOpenCommand::Close => {
+                self.restore_focus_from_control();
+                self.status = Some("快速打开已关闭".to_owned());
+            }
             QuickOpenCommand::Open(path) => {
+                self.restore_focus_from_control();
                 self.open_file(&path);
                 self.status = Some(format!("已打开 {}", path.display()));
             }
             QuickOpenCommand::Run(id) => {
+                self.restore_focus_from_control();
                 // The picker goes away when the command runs: the command may
                 // open a panel of its own.
                 self.dispatch_action(
@@ -711,6 +728,7 @@ impl NativeApplication {
                 return true;
             }
             QuickOpenCommand::GoTo { line, column } => {
+                self.restore_focus_from_control();
                 self.go_to_the_line(line, column);
             }
         }
@@ -737,11 +755,13 @@ impl NativeApplication {
         if let Some(row) = quick_open::row_at(viewport, body, &panel, cursor) {
             match panel.command_at(row) {
                 QuickOpenCommand::Open(path) => {
+                    self.restore_focus_from_control();
                     self.open_file(&path);
                     self.status = Some(format!("已打开 {}", path.display()));
                     return;
                 }
                 QuickOpenCommand::Run(id) => {
+                    self.restore_focus_from_control();
                     self.dispatch_action(
                         app_action::Action::command(id),
                         app_action::DispatchContext::new(app_action::DispatchSource::QuickOpen),
@@ -749,6 +769,7 @@ impl NativeApplication {
                     return;
                 }
                 QuickOpenCommand::GoTo { line, column } => {
+                    self.restore_focus_from_control();
                     self.go_to_the_line(line, column);
                     return;
                 }
@@ -759,6 +780,7 @@ impl NativeApplication {
             // The box itself was clicked: it is not the document.
             self.search_state.quick_open = Some(panel);
         } else {
+            self.restore_focus_from_control();
             self.status = Some("快速打开已关闭".to_owned());
         }
     }

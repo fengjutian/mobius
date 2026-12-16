@@ -241,6 +241,19 @@ fn the_editor_loses_the_keyboard_when_a_box_is_open() {
 }
 
 #[test]
+fn closing_the_command_palette_restores_terminal_focus() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.tasks_state.terminal_has_focus = true;
+
+    app.open_palette();
+    assert!(!app.tasks_state.terminal_has_focus);
+    assert!(app.handle_palette_key::<&str>(&Key::Named(NamedKey::Escape), None));
+
+    assert!(app.tasks_state.terminal_has_focus);
+    assert_eq!(app.the_keyboard(), Keyboard::Terminal);
+}
+
+#[test]
 fn ctrl_g_asks_for_the_line_to_go_to() {
     let path = scratch("goto-line.txt");
     fs::write(&path, "one\ntwo\nthree\n").unwrap();

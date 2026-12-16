@@ -892,8 +892,12 @@ impl NativeApplication {
     pub(crate) fn open_palette(&mut self) {
         // Only one panel at a time: the box that asks for a new name and the
         // box that asks for a command give up their place.
+        let was_open = self.search_state.palette.is_some();
         self.panels_state.rename_box = None;
         self.panels_state.command_box = None;
+        if !was_open {
+            self.focus_control(ui_runtime::focus_id::COMMAND_PALETTE_INPUT);
+        }
         self.take_the_keyboard_from_the_terminal();
         let context = self.command_context();
         let keys = self.command_context_keys(&context);

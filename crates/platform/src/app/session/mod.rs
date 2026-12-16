@@ -882,6 +882,10 @@ impl NativeApplication {
             self.status = Some("没有可快速打开的工程文件".to_owned());
             return;
         }
+        let was_open = self.search_state.quick_open.is_some();
+        if !was_open {
+            self.focus_control(ui_runtime::focus_id::QUICK_OPEN_INPUT);
+        }
         self.take_the_keyboard_from_the_terminal();
         let worktree = self
             .explorer_state

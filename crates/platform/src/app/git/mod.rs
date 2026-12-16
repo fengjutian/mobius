@@ -454,7 +454,9 @@ impl NativeApplication {
         // Only one thing at a time: the box that asks for a new name and the
         // find bar give up their place to the panel of the changes.
         self.panels_state.rename_box = None;
-        self.find = None;
+        if self.find.take().is_some() {
+            self.restore_focus_from_control();
+        }
         self.start_git_panel_load(Some(view), false);
     }
 

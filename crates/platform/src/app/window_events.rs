@@ -50,6 +50,7 @@ impl NativeApplication {
         });
         if closed {
             self.search_state.palette = None;
+            self.restore_focus_from_control();
             self.status = Some("关闭了命令面板".to_owned());
         }
         closed

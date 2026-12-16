@@ -2,6 +2,7 @@
 
 use mobius_ui::{
     command::Key,
+    focus::{FocusEntry, FocusId, FocusManager, FocusScope},
     overlay::{OverlayEvent, OverlayManager},
 };
 
@@ -19,15 +20,31 @@ impl UiOverlayId {
     pub(crate) const APP_MENU: Self = Self(5);
 }
 
+pub(crate) mod focus_id {
+    use mobius_ui::focus::FocusId;
+
+    pub(crate) const DOCUMENT: FocusId = FocusId::new(1);
+    pub(crate) const EXPLORER: FocusId = FocusId::new(2);
+    pub(crate) const TERMINAL: FocusId = FocusId::new(3);
+    pub(crate) const CONSOLE: FocusId = FocusId::new(4);
+    pub(crate) const ACTIVITY_BAR: FocusId = FocusId::new(5);
+    pub(crate) const AGENT_INPUT: FocusId = FocusId::new(6);
+    pub(crate) const PAGE: FocusId = FocusId::new(7);
+    pub(crate) const COMMAND_PALETTE_INPUT: FocusId = FocusId::new(101);
+    pub(crate) const QUICK_OPEN_INPUT: FocusId = FocusId::new(102);
+    pub(crate) const FIND_INPUT: FocusId = FocusId::new(103);
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UiRoute {
     pub(crate) consumed: bool,
     pub(crate) overlay_events: Vec<OverlayEvent<UiOverlayId>>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct WindowUiState {
     pub(crate) overlays: OverlayManager<UiOverlayId>,
+    pub(crate) focus: FocusManager,
     /// The tip of the thing the pointer is on.
     ///
     /// It belongs to the window: a tip that stayed in one window when
@@ -36,7 +53,45 @@ pub(crate) struct WindowUiState {
     pointer: Option<[f32; 2]>,
 }
 
+impl Default for WindowUiState {
+    fn default() -> Self {
+        let entries = [
+            focus_id::DOCUMENT,
+            focus_id::EXPLORER,
+            focus_id::TERMINAL,
+            focus_id::CONSOLE,
+            focus_id::ACTIVITY_BAR,
+            focus_id::AGENT_INPUT,
+            focus_id::PAGE,
+        ]
+        .map(FocusEntry::enabled);
+        let mut root = FocusScope::new(entries, false);
+        root.focus(focus_id::DOCUMENT);
+        Self {
+            overlays: OverlayManager::default(),
+            focus: FocusManager::new(root),
+            tooltip: TooltipChannel::default(),
+            pointer: None,
+        }
+    }
+}
+
 impl WindowUiState {
+    pub(crate) fn focus_root(&mut self, id: FocusId) {
+        if let Some(scope) = self.focus.current_mut() {
+            scope.focus(id);
+        }
+    }
+
+    pub(crate) fn push_focus_scope(&mut self, id: FocusId) {
+        self.focus
+            .push_scope(FocusScope::new([FocusEntry::enabled(id)], false));
+    }
+
+    pub(crate) fn pop_focus_scope(&mut self) -> Option<FocusId> {
+        self.focus.pop_scope()
+    }
+
     /// Routes only shared cross-component behavior. The selected component
     /// receives the event afterward when `consumed` is false or it was routed.
     pub(crate) fn route(&mut self, event: &UiEvent) -> UiRoute {

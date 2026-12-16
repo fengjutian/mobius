@@ -125,6 +125,19 @@ fn the_find_key_opens_the_find_bar() {
 }
 
 #[test]
+fn closing_the_find_bar_restores_agent_input_focus() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.agent_state.agent_input_focused = true;
+
+    app.open_find(false);
+    assert!(!app.agent_state.agent_input_focused);
+    assert!(app.handle_find_bar_key::<&str>(&Key::Named(NamedKey::Escape), None));
+
+    assert!(app.agent_state.agent_input_focused);
+    assert_eq!(app.the_keyboard(), Keyboard::AgentInput);
+}
+
+#[test]
 fn the_find_bar_takes_the_keys_while_it_is_open() {
     let mut app = app_with_find("one two one");
     app.handle_find_bar_key(&character("o"), Some("o"));

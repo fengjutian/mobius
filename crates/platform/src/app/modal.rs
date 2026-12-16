@@ -105,6 +105,46 @@ pub(crate) enum Keyboard {
 }
 
 impl NativeApplication {
+    /// Records the region that owns the keyboard before a control takes it.
+    fn remember_keyboard_focus(&mut self) {
+        use ui_runtime::focus_id;
+
+        let id = match self.the_keyboard() {
+            Keyboard::Text | Keyboard::Document => focus_id::DOCUMENT,
+            Keyboard::Explorer => focus_id::EXPLORER,
+            Keyboard::Terminal => focus_id::TERMINAL,
+            Keyboard::Console => focus_id::CONSOLE,
+            Keyboard::ActivityBar => focus_id::ACTIVITY_BAR,
+            Keyboard::AgentInput => focus_id::AGENT_INPUT,
+            Keyboard::Page => focus_id::PAGE,
+            Keyboard::Modal(_) => return,
+        };
+        self.ui.focus_root(id);
+    }
+
+    pub(crate) fn focus_control(&mut self, id: mobius_ui::focus::FocusId) {
+        self.remember_keyboard_focus();
+        self.ui.push_focus_scope(id);
+        self.agent_state.agent_input_focused = false;
+        self.layout_state.activity_focus = false;
+        self.tasks_state.terminal_has_focus = false;
+        self.layout_state.console_has_focus = false;
+        self.explorer_state.explorer_focus = false;
+    }
+
+    pub(crate) fn restore_focus_from_control(&mut self) {
+        use ui_runtime::focus_id;
+
+        let Some(id) = self.ui.pop_focus_scope() else {
+            return;
+        };
+        self.agent_state.agent_input_focused = id == focus_id::AGENT_INPUT;
+        self.layout_state.activity_focus = id == focus_id::ACTIVITY_BAR;
+        self.tasks_state.terminal_has_focus = id == focus_id::TERMINAL;
+        self.layout_state.console_has_focus = id == focus_id::CONSOLE;
+        self.explorer_state.explorer_focus = id == focus_id::EXPLORER;
+    }
+
     /// The box that has the keyboard.
     ///
     /// The order is the order in which the boxes are drawn: the one that is
