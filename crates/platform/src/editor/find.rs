@@ -17,6 +17,7 @@ use std::ops::Range;
 
 use mobius_editor_core::Editor;
 use mobius_text::{FindError, FindOptions, TextOffset};
+use mobius_ui::{action::Direction, text_field::TextFieldState};
 
 /// Which field the user is typing into.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,9 +33,9 @@ pub enum FindField {
 #[derive(Clone, Debug, Default)]
 pub struct FindBar {
     /// The text that is searched for.
-    query: String,
+    query: TextFieldState,
     /// The text that replaces what was found.
-    replacement: String,
+    replacement: TextFieldState,
     /// The field the user is typing into.
     field: FindField,
     /// Whether the search looks for the exact case.
@@ -62,12 +63,21 @@ impl FindBar {
 
     /// The text that is searched for.
     pub fn query(&self) -> &str {
-        &self.query
+        self.query.text()
     }
 
     /// The text that replaces what was found.
     pub fn replacement(&self) -> &str {
-        &self.replacement
+        self.replacement.text()
+    }
+
+    /// The caret of a field, as a UTF-8 byte offset.
+    pub fn caret(&self, field: FindField) -> usize {
+        self.text_field(field).selection().head
+    }
+
+    pub fn selection(&self, field: FindField) -> Range<usize> {
+        self.text_field(field).selection().range()
     }
 
     /// The field the user is typing into.
@@ -138,7 +148,7 @@ impl FindBar {
                 let text = editor.buffer().slice(range);
                 // A selection that reaches over a line break is not a query.
                 if !text.contains('\n') {
-                    self.query = text;
+                    self.query = TextFieldState::new(text);
                 }
             }
         }
@@ -148,23 +158,49 @@ impl FindBar {
     /// Adds text to the field the user is typing into.
     pub fn type_text(&mut self, editor: &Editor, text: &str) {
         match self.field {
-            FindField::Query => self.query.push_str(text),
-            FindField::Replacement => self.replacement.push_str(text),
-        }
+            FindField::Query => self.query.insert(text),
+            FindField::Replacement => self.replacement.insert(text),
+        };
         self.search(editor);
     }
 
     /// Removes the last character of the field the user is typing into.
-    pub fn backspace(&mut self, editor: &Editor) {
+    pub fn backspace(&mut self, editor: &Editor, by_word: bool) {
         match self.field {
-            FindField::Query => {
-                self.query.pop();
-            }
-            FindField::Replacement => {
-                self.replacement.pop();
-            }
-        }
+            FindField::Query => self.query.backspace(by_word),
+            FindField::Replacement => self.replacement.backspace(by_word),
+        };
         self.search(editor);
+    }
+
+    /// Applies a platform-independent editing command to the active field.
+    pub fn edit(&mut self, editor: &Editor, direction: Direction, extend: bool, by_word: bool) {
+        self.focused_field_mut()
+            .move_caret(direction, extend, by_word);
+        self.search(editor);
+    }
+
+    pub fn delete(&mut self, editor: &Editor, by_word: bool) {
+        self.focused_field_mut().delete(by_word);
+        self.search(editor);
+    }
+
+    pub fn select_all(&mut self) {
+        self.focused_field_mut().select_all();
+    }
+
+    fn text_field(&self, field: FindField) -> &TextFieldState {
+        match field {
+            FindField::Query => &self.query,
+            FindField::Replacement => &self.replacement,
+        }
+    }
+
+    fn focused_field_mut(&mut self) -> &mut TextFieldState {
+        match self.field {
+            FindField::Query => &mut self.query,
+            FindField::Replacement => &mut self.replacement,
+        }
     }
 
     /// Switches between the query and the replacement field.
@@ -203,7 +239,7 @@ impl FindBar {
             whole_word: self.whole_word,
             regex: self.regex,
         };
-        match editor.buffer().find_all_with(&self.query, options) {
+        match editor.buffer().find_all_with(self.query.text(), options) {
             Ok(matches) => {
                 self.matches = matches;
                 self.error = None;
@@ -251,7 +287,7 @@ impl FindBar {
         let Some(range) = self.matches.get(self.current).cloned() else {
             return false;
         };
-        let replacement = self.replacement.clone();
+        let replacement = self.replacement.text().to_owned();
         if let Err(error) = editor.replace_ranges(vec![range], &replacement) {
             tracing::warn!("could not replace the match: {error}");
             return false;
@@ -270,7 +306,7 @@ impl FindBar {
         }
         let ranges = self.matches.clone();
         let count = ranges.len();
-        let replacement = self.replacement.clone();
+        let replacement = self.replacement.text().to_owned();
         if let Err(error) = editor.replace_ranges(ranges, &replacement) {
             tracing::warn!("could not replace the matches: {error}");
             return 0;
@@ -298,7 +334,7 @@ impl FindBar {
     /// The rule that is in force is said as well: a search that finds less
     /// than the person expects is because of a rule they did not see.
     pub fn status(&self, translator: &crate::i18n::Translator) -> String {
-        if self.query.is_empty() {
+        if self.query.text().is_empty() {
             return String::new();
         }
         if let Some(error) = self.error.as_deref() {
@@ -347,6 +383,22 @@ mod tests {
         assert_eq!(find.match_count(), 2);
         assert_eq!(find.matches()[0], TextOffset(0)..TextOffset(3));
         assert_eq!(find.matches()[1], TextOffset(8)..TextOffset(11));
+    }
+
+    #[test]
+    fn the_query_edits_at_its_caret_and_replaces_a_selection() {
+        let mut editor = editor_with("one two one", 0);
+        let mut find = FindBar::new();
+        find.open(&mut editor, false);
+        find.type_text(&editor, "one");
+        find.edit(&editor, Direction::Left, false, false);
+        find.type_text(&editor, "c");
+        assert_eq!(find.query(), "once");
+
+        find.edit(&editor, Direction::Left, true, false);
+        assert_eq!(find.selection(FindField::Query), 2..3);
+        find.type_text(&editor, "i");
+        assert_eq!(find.query(), "onie");
     }
 
     #[test]

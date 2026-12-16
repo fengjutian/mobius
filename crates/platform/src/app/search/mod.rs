@@ -190,8 +190,39 @@ impl NativeApplication {
             }
             Key::Named(NamedKey::Tab) => find.toggle_field(),
             Key::Named(NamedKey::Backspace) => {
-                find.backspace(&self.panes[front_tab(&self.groups)].editor)
+                find.backspace(
+                    &self.panes[front_tab(&self.groups)].editor,
+                    self.modifiers.control_key(),
+                )
             }
+            Key::Named(NamedKey::Delete) => find.delete(
+                &self.panes[front_tab(&self.groups)].editor,
+                self.modifiers.control_key(),
+            ),
+            Key::Named(NamedKey::ArrowLeft) => find.edit(
+                &self.panes[front_tab(&self.groups)].editor,
+                mobius_ui::action::Direction::Left,
+                self.modifiers.shift_key(),
+                self.modifiers.control_key(),
+            ),
+            Key::Named(NamedKey::ArrowRight) => find.edit(
+                &self.panes[front_tab(&self.groups)].editor,
+                mobius_ui::action::Direction::Right,
+                self.modifiers.shift_key(),
+                self.modifiers.control_key(),
+            ),
+            Key::Named(NamedKey::Home) => find.edit(
+                &self.panes[front_tab(&self.groups)].editor,
+                mobius_ui::action::Direction::Start,
+                self.modifiers.shift_key(),
+                false,
+            ),
+            Key::Named(NamedKey::End) => find.edit(
+                &self.panes[front_tab(&self.groups)].editor,
+                mobius_ui::action::Direction::End,
+                self.modifiers.shift_key(),
+                false,
+            ),
             Key::Named(NamedKey::Space) => {
                 find.type_text(&self.panes[front_tab(&self.groups)].editor, " ")
             }
@@ -201,6 +232,8 @@ impl NativeApplication {
                 // behind the bar.
                 if letter.as_ref().eq_ignore_ascii_case("v") {
                     self.paste_into_the_find_bar(&mut find);
+                } else if letter.as_ref().eq_ignore_ascii_case("a") {
+                    find.select_all();
                 } else {
                     handled = false;
                 }

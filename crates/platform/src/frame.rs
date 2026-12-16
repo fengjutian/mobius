@@ -2168,6 +2168,8 @@ pub(crate) fn push_find_bar(
         viewport,
         query_field,
         find.query(),
+        find.caret(FindField::Query),
+        find.selection(FindField::Query),
         find.field() == FindField::Query,
         translator.t("find.title"),
         measurer,
@@ -2181,6 +2183,8 @@ pub(crate) fn push_find_bar(
             viewport,
             replacement_field,
             find.replacement(),
+            find.caret(FindField::Replacement),
+            find.selection(FindField::Replacement),
             find.field() == FindField::Replacement,
             translator.t("find.replace"),
             measurer,
@@ -2319,6 +2323,8 @@ pub(crate) fn push_find_field(
     viewport: Rect,
     field: Rect,
     text: &str,
+    caret: usize,
+    selection: std::ops::Range<usize>,
     active: bool,
     placeholder: &str,
     measurer: &mut dyn TextMeasurer,
@@ -2336,17 +2342,47 @@ pub(crate) fn push_find_field(
     );
     let empty = text.is_empty();
     let shown = if empty { placeholder } else { text };
-    let width = measurer.measure(shown, 14.0).width;
+    let metrics = measurer.measure(text, 14.0);
+    let layout = mobius_ui::text_input::TextInputLayout::new(
+        [
+            field.origin.x,
+            field.origin.y,
+            field.size.width,
+            field.size.height,
+        ],
+        &metrics,
+        caret,
+        20.0,
+        [6.0, 2.0],
+        None,
+        0.0,
+    );
+    let origin = layout.text_origin();
+    let text_viewport = layout.text_viewport();
+    if active
+        && let Some(selection) = layout.selection_rect(&metrics, selection, 20.0)
+    {
+        scene.push_overlay_quad(
+            Rect::new(selection[0], selection[1], selection[2], selection[3]),
+            theme.window.editor_selection_background,
+            field,
+        );
+    }
     scene.push_overlay_text(
         shown.to_owned(),
         Rect::new(
-            field.origin.x + 6.0,
-            field.origin.y + 2.0,
-            (field.size.width - 12.0).max(1.0),
-            (field.size.height - 4.0).max(1.0),
+            origin[0],
+            origin[1],
+            metrics.width.max(text_viewport[2]),
+            text_viewport[3],
         ),
         TextStyle {
-            clip: field,
+            clip: Rect::new(
+                text_viewport[0],
+                text_viewport[1],
+                text_viewport[2],
+                text_viewport[3],
+            ),
             color: if empty {
                 theme.window.text_ghost
             } else {
@@ -2358,14 +2394,9 @@ pub(crate) fn push_find_field(
         },
     );
     if active {
-        // The caret stands after the text that was typed.
+        let caret = layout.caret_rect(1.5, 16.0);
         scene.push_overlay_quad(
-            Rect::new(
-                field.origin.x + 6.0 + width + 1.0,
-                field.origin.y + 4.0,
-                1.5,
-                (field.size.height - 8.0).max(1.0),
-            ),
+            Rect::new(caret[0], caret[1] + 2.0, caret[2], caret[3]),
             theme.window.focus_border,
             field,
         );

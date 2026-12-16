@@ -149,6 +149,22 @@ fn the_find_bar_takes_the_keys_while_it_is_open() {
 }
 
 #[test]
+fn the_find_bar_selects_all_and_replaces_the_query() {
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    app.open_find(false);
+    app.handle_find_bar_key(&character("c"), Some("c"));
+    app.handle_find_bar_key(&character("a"), Some("a"));
+    app.handle_find_bar_key(&character("t"), Some("t"));
+
+    app.modifiers = ModifiersState::CONTROL;
+    assert!(app.handle_find_bar_key(&character("a"), None));
+    app.modifiers = ModifiersState::empty();
+    assert!(app.handle_find_bar_key(&character("d"), Some("d")));
+
+    assert_eq!(app.find.as_ref().expect("the bar is open").query(), "d");
+}
+
+#[test]
 fn escape_closes_the_find_bar() {
     let mut app = app_with_find("one two one");
     assert!(app.handle_find_bar_key(&named(NamedKey::Escape), None));

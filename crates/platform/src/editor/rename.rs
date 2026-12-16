@@ -188,6 +188,11 @@ impl RenameBox {
         self.field.selection().head
     }
 
+    /// The selection of the renderer-independent text field.
+    pub fn selection(&self) -> mobius_ui::text_field::Selection {
+        self.field.selection()
+    }
+
     /// Whether the name is still the one it was.
     pub fn is_unchanged(&self) -> bool {
         self.field.text() == self.original

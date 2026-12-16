@@ -477,6 +477,9 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 - **第一梯队：`focus`、`text_input`、`quick_pick_state`、`list_state`**。它们分别对应焦点还原、
   三个输入面的统一几何与编辑语义、快速选择的分组/描述/MRU，以及浮层列表可见光标。
   **`focus` 先接，`text_input` 紧随其后**；前者先建立控件级归属，后者再统一输入路由。
+  **✅ `focus` 已于 2026-12-16 接入**：命令面板、快速打开和查找栏共用每窗口的
+  `FocusManager` scope 栈，关闭、执行或点外部时恢复打开前的终端、控制台、资源管理器、
+  活动栏、Agent 输入或文档焦点。
 - **优先接 `tooltip` / `hover_overlay`**：整条提示通道在运行路径里**完全不存在**
   （全仓库 `tooltip` 仅 2 处命中，都在 `crates/platform/src/app/tests.rs` 的 `tooltip: None` 默认值里）。
   而 ui-kit 侧模型已经齐了——`TooltipLayout` 带箭头与方位（`crates/ui-kit/src/tooltip.rs`）、

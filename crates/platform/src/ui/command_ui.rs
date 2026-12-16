@@ -555,16 +555,34 @@ pub(crate) mod command_palette {
             } else {
                 text
             };
+            let input_bounds = [
+                header.origin.x + label_width + 8.0,
+                header.origin.y + 4.0,
+                (header.size.width - label_width - 16.0).max(1.0),
+                24.0,
+            ];
+            let metrics = measurer.measure(text, 14.0);
+            let input_layout = mobius_ui::text_input::TextInputLayout::new(
+                input_bounds,
+                &metrics,
+                palette.input().caret(),
+                20.0,
+                [0.0, 2.0],
+                None,
+                0.0,
+            );
+            let origin = input_layout.text_origin();
+            let clip = input_layout.text_viewport();
             painter.text_style(
                 shown_text.to_owned(),
                 Rect::new(
-                    header.origin.x + label_width + 8.0,
-                    header.origin.y + 4.0,
-                    (header.size.width - label_width - 16.0).max(1.0),
-                    24.0,
+                    origin[0],
+                    origin[1],
+                    metrics.width.max(clip[2]),
+                    clip[3],
                 ),
                 TextStyle {
-                    clip: header,
+                    clip: Rect::new(clip[0], clip[1], clip[2], clip[3]),
                     color: if text.is_empty() {
                         // The text that is not written yet is a hint, not a text.
                         theme.window.input_placeholder_foreground
@@ -575,6 +593,11 @@ pub(crate) mod command_palette {
                     line_height: 20.0,
                     family: TextFamily::SansSerif,
                 },
+            );
+            let caret = input_layout.caret_rect(1.0, 20.0);
+            painter.fill(
+                Rect::new(caret[0], caret[1], caret[2], caret[3]),
+                theme.window.focus_border,
             );
         }
         // The commands.
@@ -1788,18 +1811,24 @@ pub(crate) mod quick_open {
             return;
         }
         let clip = Rect::new(rect.origin.x + 12.0, rect.origin.y + 9.0, width, 24.0);
-        let layout = mobius_ui::single_line::SingleLineLayout::new(
+        let layout = mobius_ui::text_input::TextInputLayout::new(
+            [clip.origin.x, clip.origin.y, clip.size.width, clip.size.height],
             &metrics,
             label.len() + 2 + input.caret(),
-            width,
+            20.0,
+            [0.0, 0.0],
+            None,
+            0.0,
         );
+        let origin = layout.text_origin();
+        let text_viewport = layout.text_viewport();
         scene.push_overlay_text(
             query,
             Rect::new(
-                clip.origin.x + layout.text_x,
-                clip.origin.y,
-                layout.text_width,
-                clip.size.height,
+                origin[0],
+                origin[1],
+                metrics.width.max(text_viewport[2]),
+                text_viewport[3],
             ),
             TextStyle {
                 clip,
@@ -1809,13 +1838,9 @@ pub(crate) mod quick_open {
                 family: TextFamily::SansSerif,
             },
         );
+        let caret = layout.caret_rect(1.0, 16.0);
         scene.push_overlay_quad(
-            Rect::new(
-                clip.origin.x + layout.caret_x,
-                clip.origin.y + 3.0,
-                1.0,
-                16.0,
-            ),
+            Rect::new(caret[0], caret[1] + 2.0, caret[2], caret[3]),
             theme.window.quick_input_foreground,
             clip,
         );
