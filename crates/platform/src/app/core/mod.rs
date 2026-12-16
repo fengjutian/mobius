@@ -1142,6 +1142,7 @@ mod states {
                 rename_preview: None,
                 renaming: None,
                 document_preview: None,
+                cached_document_preview: None,
             }
         }
 

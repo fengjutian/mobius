@@ -94,6 +94,9 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         if self.pump_syntax() {
             self.ask_the_windows_to_be_drawn();
         }
+        if self.pump_document_preview() {
+            self.ask_the_windows_to_be_drawn();
+        }
         // And the debugger talks on a thread of its own: the place the
         // program stopped in, and the variables of that place, are its
         // answer. Without this, the program stops again and the window
@@ -260,6 +263,7 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                 let agent_started = self.pump_agent_start();
                 let agent_changed = self.pump_agent();
                 let task_changed = self.pump_task();
+                let document_preview_changed = self.pump_document_preview();
                 if explorer_changed
                     || syntax_changed
                     || lsp_changed
@@ -279,6 +283,7 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
                     || agent_started
                     || agent_changed
                     || task_changed
+                    || document_preview_changed
                 {
                     self.ask_the_windows_to_be_drawn();
                 }

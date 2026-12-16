@@ -1177,6 +1177,9 @@ pub struct LanguageState {
     /// for the text that was there when it was made.
     renaming: Option<RenameRequest>,
     document_preview: Option<document_preview::Preview>,
+    /// The last preview is kept while its source is on screen. Switching
+    /// back to the same unchanged document can then be instantaneous.
+    cached_document_preview: Option<document_preview::Preview>,
 }
 
 /// A terminal of the panel.

@@ -1,6 +1,7 @@
 //! Read-only document views drawn by the native editor renderer.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 
 use mobius_render::{FrameScene, Point, Rect, Renderer, Size, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
@@ -27,10 +28,18 @@ pub struct Preview {
     title: String,
     rows: Vec<Row>,
     tree: Option<TreeRows>,
+    source_path: Option<PathBuf>,
+    source_version: Option<u64>,
+    pending: Option<Receiver<PreviewData>>,
     first: usize,
     drag_offset: Option<f32>,
     markdown_offsets: Vec<f32>,
     markdown_width: f32,
+}
+
+struct PreviewData {
+    rows: Vec<Row>,
+    tree: Option<TreeRows>,
 }
 
 const ROW_HEIGHT: f32 = 32.0;
@@ -179,15 +188,110 @@ pub fn draw_toggle(
 }
 
 impl Preview {
+    #[cfg(test)]
     pub fn open(path: &Path, source: impl FnOnce() -> String) -> Option<Self> {
         if !supports(path) {
             return None;
         }
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+        let data = Self::build(&extension, source());
+        Some(Self::from_data(path, data))
+    }
+
+    /// Starts building a preview without making the window thread copy and
+    /// parse the whole document. Until the answer arrives, the preview draws
+    /// a small placeholder like any other document view.
+    pub fn start(
+        path: &Path,
+        version: u64,
+        source: impl FnOnce() -> String + Send + 'static,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Option<Self> {
+        if !supports(path) {
+            return None;
+        }
+        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+        let title = path.file_name()?.to_string_lossy().into_owned();
+        let source_path = path.to_path_buf();
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let data = Self::build(&extension, source());
+            if send.send(data).is_ok() {
+                wake();
+            }
+        });
+        Some(Self {
+            title,
+            rows: vec![Row {
+                text: "正在生成预览…".to_owned(),
+                indent: 0,
+                size: 16.0,
+                monospace: false,
+                table: None,
+            }],
+            tree: None,
+            source_path: Some(source_path),
+            source_version: Some(version),
+            pending: Some(receive),
+            first: 0,
+            drag_offset: None,
+            markdown_offsets: Vec::new(),
+            markdown_width: 0.0,
+        })
+    }
+
+    #[cfg(test)]
+    fn from_data(path: &Path, data: PreviewData) -> Self {
+        Self {
+            title: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            rows: data.rows,
+            tree: data.tree,
+            source_path: None,
+            source_version: None,
+            pending: None,
+            first: 0,
+            drag_offset: None,
+            markdown_offsets: Vec::new(),
+            markdown_width: 0.0,
+        }
+    }
+
+    pub fn belongs_to(&self, path: &Path, version: u64) -> bool {
+        self.source_path.as_deref() == Some(path) && self.source_version == Some(version)
+    }
+
+    /// Installs a completed background model. A disconnected worker is also
+    /// consumed so the event loop does not poll it forever.
+    pub fn poll(&mut self) -> bool {
+        let Some(pending) = self.pending.as_ref() else {
+            return false;
+        };
+        match pending.try_recv() {
+            Ok(data) => {
+                self.rows = data.rows;
+                self.tree = data.tree;
+                self.pending = None;
+                self.first = 0;
+                self.markdown_offsets.clear();
+                self.markdown_width = 0.0;
+                true
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending = None;
+                false
+            }
+            Err(mpsc::TryRecvError::Empty) => false,
+        }
+    }
+
+    fn build(extension: &str, source: String) -> PreviewData {
         let mut rows = Vec::new();
-        match extension.as_str() {
+        match extension {
             "json" | "yaml" | "yml" => {
-                let source = source();
                 let result = if extension == "json" {
                     serde_json::from_str::<serde_json::Value>(&source)
                         .map_err(|error| error.to_string())
@@ -204,20 +308,12 @@ impl Preview {
                     }
                 }
             }
-            "md" | "markdown" => markdown(&source(), &mut rows),
-            _ => return None,
+            "md" | "markdown" => markdown(&source, &mut rows),
+            _ => unreachable!("support was checked before building a preview"),
         }
-        let tree = matches!(extension.as_str(), "json" | "yaml" | "yml")
+        let tree = matches!(extension, "json" | "yaml" | "yml")
             .then(|| TreeRows::new(rows.iter().map(|row| row.indent)));
-        Some(Self {
-            title: path.file_name()?.to_string_lossy().into_owned(),
-            rows,
-            tree,
-            first: 0,
-            drag_offset: None,
-            markdown_offsets: Vec::new(),
-            markdown_width: 0.0,
-        })
+        PreviewData { rows, tree }
     }
 
     fn list(&self, height: f32) -> ListViewport {
@@ -918,5 +1014,37 @@ mod tests {
         }
         let invalid = Preview::open(Path::new("data.json"), || "{".to_owned()).unwrap();
         assert!(invalid.rows[0].text.starts_with("解析失败"));
+    }
+
+    #[test]
+    fn background_preview_is_versioned_and_installed_after_it_wakes_the_ui() {
+        let (allow_send, allow_receive) = mpsc::channel();
+        let (wake_send, wake_receive) = mpsc::channel();
+        let path = Path::new("notes.md");
+        let mut preview = Preview::start(
+            path,
+            7,
+            move || {
+                allow_receive.recv().unwrap();
+                "# Ready".to_owned()
+            },
+            move || {
+                wake_send.send(()).unwrap();
+            },
+        )
+        .unwrap();
+
+        assert!(preview.belongs_to(path, 7));
+        assert!(!preview.belongs_to(path, 8));
+        assert_eq!(preview.rows[0].text, "正在生成预览…");
+        assert!(!preview.poll());
+
+        allow_send.send(()).unwrap();
+        wake_receive
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap();
+        assert!(preview.poll());
+        assert_eq!(preview.rows[0].text, "Ready");
+        assert!(!preview.poll());
     }
 }

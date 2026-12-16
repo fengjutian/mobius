@@ -548,11 +548,17 @@ fn clicking_the_map_jumps_to_that_part_of_the_file() {
         "the view is in the middle of the file, got {first}"
     );
 
+    // The same press that jumped to the middle remains a drag: the pointer
+    // does not need to be released and pressed again on the viewport.
+    app.drag_minimap(point.y + 10.0 * geometry.line_height, &layout);
+    assert_eq!(app.panes[0].view.view.first_line, first + 10);
+
     let grab = Point {
         x: point.x,
-        y: minimap.origin.y + (first + 1) as f32 * geometry.line_height,
+        y: minimap.origin.y + (first + 11) as f32 * geometry.line_height,
     };
     app.press_minimap(grab, 0, &layout);
+    let first = first + 10;
     assert_eq!(app.panes[0].view.view.first_line, first);
     app.drag_minimap(grab.y + 20.0 * geometry.line_height, &layout);
     assert_eq!(app.panes[0].view.view.first_line, first + 20);

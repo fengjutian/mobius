@@ -572,7 +572,7 @@ impl NativeApplication {
                         y: point.y - area.origin.y,
                     };
                     if document_preview::Preview::close_hit(local, area.size) {
-                        self.language_state.document_preview = None;
+                        self.close_the_document_preview();
                     } else {
                         preview.press(local, area.size);
                     }
@@ -590,7 +590,7 @@ impl NativeApplication {
                     .zip(self.document_toggle_area(size))
                     .is_some_and(|(point, switch)| switch.contains(point));
                 if !on_the_switch {
-                    self.language_state.document_preview = None;
+                    self.close_the_document_preview();
                 }
             }
         }
@@ -927,7 +927,12 @@ impl NativeApplication {
                 .as_deref()
                 == Some("editor.documentPreview")
             {
-                self.language_state.document_preview = None;
+                self.close_the_document_preview();
+                self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+                return true;
+            }
+            if matches!(event.logical_key.as_ref(), Key::Named(NamedKey::Escape)) {
+                self.close_the_document_preview();
                 self.invalidate_window(window, app_invalidation::Invalidation::Layout);
                 return true;
             }
@@ -938,7 +943,6 @@ impl NativeApplication {
                 .expect("preview area belongs to an open preview");
             let height = area.size.height;
             match event.logical_key.as_ref() {
-                Key::Named(NamedKey::Escape) => self.language_state.document_preview = None,
                 Key::Named(NamedKey::ArrowDown) => preview.scroll(1, height),
                 Key::Named(NamedKey::ArrowUp) => preview.scroll(-1, height),
                 Key::Named(NamedKey::PageDown) => preview.scroll(15, height),

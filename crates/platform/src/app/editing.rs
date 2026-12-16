@@ -365,6 +365,16 @@ impl NativeApplication {
             .min(total.saturating_sub(visible));
         pane.view.view.first_line = first;
         pane.view.view.scroll_y = 0.0;
+        // A press outside the viewport first moves the viewport to that
+        // place. Keep the press as a drag as well: people commonly press a
+        // distant part of the minimap and continue moving without releasing
+        // the button.
+        self.layout_state.minimap_drag = Some(MinimapDrag {
+            column,
+            tab,
+            start_y: point.y,
+            first_line: first,
+        });
     }
 
     /// Puts the caret on a line of the file that is open.
@@ -493,7 +503,8 @@ impl NativeApplication {
     /// all come here: a person who switches back gets the text with the caret
     /// where it was, because the buffer was never touched.
     pub(crate) fn toggle_the_document_preview(&mut self) {
-        if self.language_state.document_preview.take().is_some() {
+        if self.language_state.document_preview.is_some() {
+            self.close_the_document_preview();
             return;
         }
         let pane = &self.panes[front_tab(&self.groups)];
@@ -505,11 +516,52 @@ impl NativeApplication {
             self.say_the_file_has_no_preview();
             return;
         };
-        self.language_state.document_preview =
-            document_preview::Preview::open(&path, || pane.editor.text());
+        let version = pane.editor.version();
+        if self
+            .language_state
+            .cached_document_preview
+            .as_ref()
+            .is_some_and(|preview| preview.belongs_to(&path, version))
+        {
+            self.language_state.document_preview =
+                self.language_state.cached_document_preview.take();
+            return;
+        }
+        self.language_state.cached_document_preview = None;
+        let snapshot = pane.editor.snapshot();
+        let event_proxy = self.event_proxy.clone();
+        self.language_state.document_preview = document_preview::Preview::start(
+            &path,
+            version,
+            move || snapshot.text(),
+            move || {
+                if let Some(event_proxy) = event_proxy {
+                    let _ = event_proxy.send_event(AppEvent::BackgroundReady);
+                }
+            },
+        );
         if self.language_state.document_preview.is_none() {
             self.say_the_file_has_no_preview();
         }
+    }
+
+    pub(crate) fn close_the_document_preview(&mut self) {
+        if let Some(preview) = self.language_state.document_preview.take() {
+            self.language_state.cached_document_preview = Some(preview);
+        }
+    }
+
+    /// Takes a completed preview model from its worker.
+    pub(crate) fn pump_document_preview(&mut self) -> bool {
+        self.language_state
+            .document_preview
+            .as_mut()
+            .is_some_and(document_preview::Preview::poll)
+            || self
+                .language_state
+                .cached_document_preview
+                .as_mut()
+                .is_some_and(document_preview::Preview::poll)
     }
 
     /// Says that a file of this kind has no preview to switch to.
