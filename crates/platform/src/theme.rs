@@ -80,6 +80,33 @@ pub struct Palette {
     pub text: Text,
 }
 
+impl Palette {
+    pub fn semantic_tokens(self) -> mobius_ui::theme::ThemeTokens {
+        use mobius_ui::theme::Rgba;
+        let rgba = |color: Color| Rgba::new(color.r, color.g, color.b, color.a);
+        mobius_ui::theme::ThemeTokens {
+            canvas: rgba(self.window.window_background),
+            surface: rgba(self.window.editor_background),
+            surface_raised: rgba(self.window.menu_background),
+            surface_hover: rgba(self.window.list_hover_background),
+            surface_pressed: rgba(self.window.menu_selection_background),
+            text: rgba(self.window.editor_foreground),
+            text_muted: rgba(self.window.description_foreground),
+            text_disabled: rgba(self.window.disabled_foreground),
+            border: rgba(self.window.widget_border),
+            border_strong: rgba(self.window.title_bar_border),
+            accent: rgba(self.window.activity_bar_badge_background),
+            accent_muted: rgba(self.window.menu_selection_background),
+            on_accent: rgba(self.window.activity_bar_badge_foreground),
+            focus_ring: rgba(self.window.focus_border),
+            danger: rgba(self.window.error_foreground),
+            danger_muted: rgba(self.window.menu_selection_background),
+            warning: rgba(self.window.warning_foreground),
+            success: rgba(self.window.git_added),
+        }
+    }
+}
+
 /// The colors of the parts of the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Window {

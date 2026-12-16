@@ -45,6 +45,20 @@ pub enum Role {
 }
 
 impl Role {
+    pub fn semantic(self) -> mobius_ui::accessibility::Role {
+        match self {
+            Role::Window => mobius_ui::accessibility::Role::Window,
+            Role::MenuBar => mobius_ui::accessibility::Role::Menu,
+            Role::ToolBar => mobius_ui::accessibility::Role::Toolbar,
+            Role::Pane | Role::Group => mobius_ui::accessibility::Role::Group,
+            Role::Tree => mobius_ui::accessibility::Role::Tree,
+            Role::List => mobius_ui::accessibility::Role::List,
+            Role::TextEditor => mobius_ui::accessibility::Role::TextField,
+            Role::Text => mobius_ui::accessibility::Role::StaticText,
+            Role::StatusBar => mobius_ui::accessibility::Role::Status,
+        }
+    }
+
     /// The name of the role, for the person.
     pub fn name(self) -> &'static str {
         match self {
@@ -102,16 +116,16 @@ impl Node {
         update: &mut accesskit::TreeUpdate,
     ) {
         use accesskit::Role as Uia;
-        let role = match self.role {
-            Role::Window => Uia::Window,
-            Role::MenuBar => Uia::MenuBar,
-            Role::ToolBar => Uia::Toolbar,
-            Role::Pane | Role::Group => Uia::Group,
-            Role::Tree => Uia::Tree,
-            Role::List => Uia::List,
-            Role::TextEditor => Uia::MultilineTextInput,
-            Role::Text => Uia::Label,
-            Role::StatusBar => Uia::Status,
+        let role = match self.role.semantic() {
+            mobius_ui::accessibility::Role::Window => Uia::Window,
+            mobius_ui::accessibility::Role::Menu => Uia::MenuBar,
+            mobius_ui::accessibility::Role::Toolbar => Uia::Toolbar,
+            mobius_ui::accessibility::Role::Tree => Uia::Tree,
+            mobius_ui::accessibility::Role::List => Uia::List,
+            mobius_ui::accessibility::Role::TextField => Uia::MultilineTextInput,
+            mobius_ui::accessibility::Role::StaticText => Uia::Label,
+            mobius_ui::accessibility::Role::Status => Uia::Status,
+            _ => Uia::Group,
         };
         let mut node = accesskit::Node::new(role);
         node.set_label(self.name.clone());

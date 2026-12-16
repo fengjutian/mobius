@@ -493,29 +493,35 @@ pub(crate) mod activity_bar {
         theme: &Palette,
     ) {
         let text = count.to_string();
-        // The badge is as wide as its number: a badge that is too wide covers the
-        // icon next to it.
-        let width = (text.len() as f32 * 7.0 + 8.0).min(item.size.width - 4.0);
-        let badge = Rect::new(
-            item.max_x() - width - 2.0,
-            item.max_y() - BADGE_HEIGHT - 4.0,
-            width,
+        let label_width = (text.len() as f32 * 7.0).min(item.size.width - 12.0);
+        let width = label_width + 8.0;
+        let layout = mobius_ui::badge::BadgeLayout::new(
+            [item.max_x() - width - 2.0, item.max_y() - BADGE_HEIGHT - 4.0],
+            [label_width, 12.0],
+            [4.0, 2.0],
             BADGE_HEIGHT,
+            None,
+            0.0,
         );
+        let [x, y, width, height] = layout.bounds();
+        let badge = Rect::new(x, y, width, height);
+        let [label_x, label_y, label_width, label_height] = layout.label_bounds();
+        let semantic = theme.semantic_tokens();
+        let color = |value: mobius_ui::theme::Rgba| Color {
+            r: value.red,
+            g: value.green,
+            b: value.blue,
+            a: value.alpha,
+        };
         // The color of the badge.
-        scene.push_quad(badge, theme.window.activity_bar_badge_background, viewport);
+        scene.push_quad(badge, color(semantic.accent), viewport);
         scene.push_text(
             text,
-            Rect::new(
-                badge.origin.x,
-                badge.origin.y + 1.0,
-                badge.size.width,
-                BADGE_HEIGHT,
-            ),
+            Rect::new(label_x, label_y, label_width, label_height),
             mobius_render::TextStyle {
                 clip: viewport,
                 // The color of the text of the badge.
-                color: theme.window.activity_bar_badge_foreground,
+                color: color(semantic.on_accent),
                 font_size: 10.0,
                 line_height: 12.0,
                 family: mobius_render::TextFamily::SansSerif,

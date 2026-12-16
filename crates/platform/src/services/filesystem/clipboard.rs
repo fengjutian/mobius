@@ -8,6 +8,15 @@
 //! of the window, they are quick, and when another program is holding the
 //! clipboard the editor says so instead of waiting for it.
 
+use mobius_ui::clipboard::{
+    ClipboardFormat, ClipboardOffer, ClipboardOperation, ClipboardState,
+};
+
+const TEXT_MIME: &str = "text/plain;charset=utf-8";
+
+static CLIPBOARD_STATE: std::sync::LazyLock<std::sync::Mutex<ClipboardState<()>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(ClipboardState::default()));
+
 /// The format of the clipboard that holds text.
 ///
 /// This is the `CF_UNICODETEXT` of Windows. It is written down here so that
@@ -24,6 +33,7 @@ static THE_CLIPBOARD: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(N
 ///
 /// The text of Windows is UTF-16, so the text is turned into that here.
 pub fn set_text(text: &str) -> Result<(), String> {
+    let result =
     #[cfg(windows)]
     {
         windows_clipboard::set_text(text)
@@ -35,7 +45,11 @@ pub fn set_text(text: &str) -> Result<(), String> {
             .map_err(|_| "剪贴板被锁住了".to_owned())?;
         *clipboard = Some(text.to_owned());
         Ok(())
+    };
+    if result.is_ok() {
+        remember(text, ClipboardOperation::Copy);
     }
+    result
 }
 
 /// The text of the clipboard of the system.
@@ -46,6 +60,7 @@ pub fn set_text(text: &str) -> Result<(), String> {
 /// The line breaks of Windows come back as they were written there, so the
 /// caller has to say what to do with them.
 pub fn text() -> Result<Option<String>, String> {
+    let result =
     #[cfg(windows)]
     {
         windows_clipboard::text()
@@ -56,6 +71,32 @@ pub fn text() -> Result<Option<String>, String> {
             .lock()
             .map_err(|_| "剪贴板被锁住了".to_owned())?;
         Ok(clipboard.clone())
+    };
+    if let Ok(Some(text)) = &result {
+        if let Ok(mut state) = CLIPBOARD_STATE.lock() {
+            let request = state.request_paste([TEXT_MIME.to_owned()]);
+            let offer = offer(text, ClipboardOperation::Copy);
+            state.resolve_paste(request.token, Ok(offer), &[TEXT_MIME]);
+            state.commit_preview();
+        }
+    }
+    result
+}
+
+fn offer(text: &str, operation: ClipboardOperation) -> ClipboardOffer<()> {
+    ClipboardOffer::new(
+        None,
+        operation,
+        [ClipboardFormat {
+            mime: TEXT_MIME.to_owned(),
+            data: text.as_bytes().to_vec(),
+        }],
+    )
+}
+
+fn remember(text: &str, operation: ClipboardOperation) {
+    if let Ok(mut state) = CLIPBOARD_STATE.lock() {
+        state.write(offer(text, operation));
     }
 }
 

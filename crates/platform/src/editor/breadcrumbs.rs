@@ -209,35 +209,25 @@ pub fn strip(rect: Rect, crumbs: &[Crumb], measurer: &mut dyn TextMeasurer) -> S
         .iter()
         .map(|crumb| measurer.measure(&crumb.label, FONT_SIZE).width)
         .collect();
-    let available = (rect.size.width - PADDING * 2.0).max(1.0);
-
-    // The last piece is always there: it is the name of the file.
-    let mut start = crumbs.len();
-    let mut used = 0.0f32;
-    for index in (0..crumbs.len()).rev() {
-        let need = widths[index] + GAP;
-        if used + need > available {
-            break;
-        }
-        used += need;
-        start = index;
-    }
-    if start == crumbs.len() && !crumbs.is_empty() {
-        // Even the name of the file does not fit: it is shown anyway, and it
-        // is cut off at the edge of the row.
-        start = crumbs.len() - 1;
-    }
-
     let separator_width = measurer.measure(SEPARATOR, FONT_SIZE).width;
     let dots_width = measurer.measure(DOTS, FONT_SIZE).width;
+    let layout = mobius_ui::breadcrumb::BreadcrumbLayout::new(
+        [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height],
+        &widths,
+        GAP,
+        dots_width,
+        PADDING,
+    );
     let mut strip = Strip::default();
-    let mut x = rect.origin.x + PADDING;
-    if start > 0 {
-        strip.dots = Some(Rect::new(x, rect.origin.y, dots_width, rect.size.height));
-        x += dots_width + GAP;
-    }
-    for index in start..crumbs.len() {
-        let place = Rect::new(x, rect.origin.y, widths[index], rect.size.height);
+    strip.dots = layout
+        .overflow_bounds()
+        .map(|[x, y, width, height]| Rect::new(x, y, width, height));
+    let visible: Vec<_> = layout.visible_indices().collect();
+    for (position, index) in visible.iter().copied().enumerate() {
+        let Some([x, y, width, height]) = layout.item_bounds(index) else {
+            continue;
+        };
+        let place = Rect::new(x, y, width, height);
         strip.crumbs.push(Crumb {
             label: crumbs[index].label.clone(),
             path: crumbs[index].path.clone(),
@@ -245,16 +235,15 @@ pub fn strip(rect: Rect, crumbs: &[Crumb], measurer: &mut dyn TextMeasurer) -> S
             line: crumbs[index].line,
             rect: place,
         });
-        x = place.max_x();
-        if index + 1 < crumbs.len() {
-            // The separator stands in the space between two pieces.
+        if let Some(next) = visible.get(position + 1).and_then(|next| layout.item_bounds(*next)) {
+            let gap_start = place.max_x();
+            let gap = next[0] - gap_start;
             strip.separators.push(Rect::new(
-                x + (GAP - separator_width) / 2.0,
+                gap_start + (gap - separator_width) / 2.0,
                 rect.origin.y,
                 separator_width,
                 rect.size.height,
             ));
-            x += GAP;
         }
     }
     strip
