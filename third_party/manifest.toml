@@ -251,6 +251,12 @@ source = "path"
 path = "crates/workspace"
 
 [[package]]
+name = "office_oxide"
+version = "0.1.17"
+license = "MIT OR Apache-2.0"
+source = "crates.io"
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 license = "MIT OR Apache-2.0"

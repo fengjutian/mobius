@@ -125,24 +125,71 @@ pub(super) fn is_word_document(path: &Path) -> bool {
 
 pub(super) fn is_common_text_file(path: &Path) -> bool {
     let Some(extension) = extension_of(path) else {
-        return path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
-            matches!(
-                name.to_ascii_lowercase().as_str(),
-                "dockerfile" | "makefile" | "rakefile" | "gemfile" | "license" | "readme"
-            )
-        });
+        return path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "dockerfile" | "makefile" | "rakefile" | "gemfile" | "license" | "readme"
+                )
+            });
     };
     matches!(
         extension.as_str(),
-        "txt" | "text" | "log" | "csv" | "tsv"
-            | "toml" | "xml" | "ini" | "cfg" | "conf" | "config" | "env"
-            | "properties" | "editorconfig" | "gitignore" | "gitattributes"
-            | "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "cmd"
-            | "java" | "kt" | "kts" | "cs" | "fs" | "fsx" | "vb"
-            | "php" | "rb" | "swift" | "scala" | "lua" | "r" | "sql"
-            | "css" | "scss" | "sass" | "less" | "vue" | "svelte"
-            | "graphql" | "gql" | "proto" | "gradle" | "cmake"
-            | "lock" | "diff" | "patch" | "rst" | "tex"
+        "txt"
+            | "text"
+            | "log"
+            | "csv"
+            | "tsv"
+            | "toml"
+            | "xml"
+            | "ini"
+            | "cfg"
+            | "conf"
+            | "config"
+            | "env"
+            | "properties"
+            | "editorconfig"
+            | "gitignore"
+            | "gitattributes"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "fish"
+            | "ps1"
+            | "bat"
+            | "cmd"
+            | "java"
+            | "kt"
+            | "kts"
+            | "cs"
+            | "fs"
+            | "fsx"
+            | "vb"
+            | "php"
+            | "rb"
+            | "swift"
+            | "scala"
+            | "lua"
+            | "r"
+            | "sql"
+            | "css"
+            | "scss"
+            | "sass"
+            | "less"
+            | "vue"
+            | "svelte"
+            | "graphql"
+            | "gql"
+            | "proto"
+            | "gradle"
+            | "cmake"
+            | "lock"
+            | "diff"
+            | "patch"
+            | "rst"
+            | "tex"
     )
 }
 
@@ -193,7 +240,10 @@ impl NativeApplication {
             Err(error) => {
                 self.status = Some(self.settings_state.translator.t_with(
                     "tabs.open_failed",
-                    &[("path", &path.display().to_string()), ("error", &error.to_string())],
+                    &[
+                        ("path", &path.display().to_string()),
+                        ("error", &error.to_string()),
+                    ],
                 ));
                 return false;
             }

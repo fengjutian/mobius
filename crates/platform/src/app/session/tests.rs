@@ -122,7 +122,9 @@ fn an_unsupported_file_is_refused_without_opening_a_tab() {
 
     assert_eq!(app.tabs_state.tabs.len(), before);
     assert!(
-        app.status.as_deref().is_some_and(|status| status.contains(".zip")),
+        app.status
+            .as_deref()
+            .is_some_and(|status| status.contains(".zip")),
         "got {:?}",
         app.status
     );
@@ -163,6 +165,11 @@ fn a_docx_file_opens_as_extracted_read_only_text() {
     assert!(pane.editor.text().contains("Hello from Word"));
     assert!(pane.read_only);
     assert!(!pane.is_dirty());
+
+    let started_with_word = NativeApplication::new(Some(file)).expect("the application starts");
+    let pane = &started_with_word.panes[front_tab(&started_with_word.groups)];
+    assert!(pane.editor.text().contains("Hello from Word"));
+    assert!(pane.read_only);
 }
 
 #[test]

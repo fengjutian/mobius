@@ -346,10 +346,10 @@ impl NativeApplication {
                 workspace_file_to_open = Some(path);
             }
             Some(path)
-                if session::is_supported_image(&path)
-                    || session::is_word_document(&path)
+                if crate::app_session::is_supported_image(&path)
+                    || crate::app_session::is_word_document(&path)
                     || (Language::from_path(&path).is_none()
-                        && !session::is_common_text_file(&path)) =>
+                        && !crate::app_session::is_common_text_file(&path)) =>
             {
                 // Extensions are loaded only after the window exists. Defer
                 // unknown names so an extension still gets a chance to claim
