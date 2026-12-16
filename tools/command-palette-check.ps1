@@ -7,8 +7,8 @@
 #
 # What the check proves, in the window and not in a unit test:
 #
-# 1. Ctrl+Shift+P opens the panel of the commands: the panel covers the whole
-#    window.
+# 1. Ctrl+Shift+P opens the panel of the commands: the box of the commands is
+#    on the screen, and the window behind it is still there.
 # 2. The commands of the editor are listed.
 # 3. Writing in the box narrows the list down to the command that is wanted.
 # 4. The escape key closes the panel, and the document is back.
@@ -146,11 +146,13 @@ $VK_P = 0x50
 # colour. The theme is the one the check writes into the settings of the
 # editor, so the colours do not depend on the theme of the person who runs
 # the check.
-$PALETTE_GROUND_RGB = @(14, 16, 21)  # the ground of the panel of the commands, panel.background
-$PALETTE_BOX_RGB = @(26, 28, 38)     # the ground of the box in it, quickInput.background
+$PALETTE_BOX_RGB = @(26, 28, 38)     # the ground of the box of the commands, quickInput.background
 $PALETTE_LINE_RGB = @(77, 148, 245)  # the line of colour on the top of the box, focusBorder
 $COMMAND_RGB = @(219, 227, 240)      # the names of the commands, list.foreground
 $SETTINGS_GROUND_RGB = @(3, 3, 4)    # the ground of the panel of the settings, editor.background
+
+# The height of the line the text is written in, in the pixels of the editor.
+$PALETTE_HEADER_HEIGHT = 36.0
 
 if (-not (Test-Path $exe)) {
     throw "the editor is not built; run 'cargo build -p mobius-editor' first"
@@ -331,6 +333,33 @@ function Count-Bright-In($shot, [int]$left, [int]$top, [int]$width, [int]$height
     return $count
 }
 
+# Counts the pixels that are not the same in the two pictures, in a rectangle
+# of the client area.
+#
+# The two pictures are of the same window, so the places of the client area
+# are the same in both of them.
+function Count-Differences($first, $second, [int]$left, [int]$top, [int]$width, [int]$height) {
+    $count = 0
+    for ($y = $top; $y -lt $top + $height; $y++) {
+        for ($x = $left; $x -lt $left + $width; $x++) {
+            $oneX = $first.Left + $x
+            $oneY = $first.Top + $y
+            $otherX = $second.Left + $x
+            $otherY = $second.Top + $y
+            if ($oneX -lt 0 -or $oneX -ge $first.Bitmap.Width) { continue }
+            if ($oneY -lt 0 -or $oneY -ge $first.Bitmap.Height) { continue }
+            if ($otherX -lt 0 -or $otherX -ge $second.Bitmap.Width) { continue }
+            if ($otherY -lt 0 -or $otherY -ge $second.Bitmap.Height) { continue }
+            $one = $first.Bitmap.GetPixel($oneX, $oneY)
+            $other = $second.Bitmap.GetPixel($otherX, $otherY)
+            if ($one.R -ne $other.R -or $one.G -ne $other.G -or $one.B -ne $other.B) {
+                $count++
+            }
+        }
+    }
+    return $count
+}
+
 # The place of the panel of the commands, in the pixels of the window.
 #
 # The panel is in the middle of the window, and its width is fixed, so where
@@ -350,7 +379,7 @@ function Get-PaletteRect($shot) {
         Top = 32.0
         Width = $width
         # The list of the commands starts under the line the text is written in.
-        ListTop = 32.0 + 8.0 + 36.0
+        ListTop = 32.0 + 8.0 + $PALETTE_HEADER_HEIGHT
         RowHeight = 24.0
         Rows = 10
     }
@@ -441,18 +470,15 @@ try {
 
         # Ctrl+Shift+P opens the panel of the commands.
         #
-        # The window is looked at before the panel is opened: the editor has
-        # some of the ground of the panel on the screen of its own, and the
-        # panel that covers the window is told apart from that by how much
-        # of it there is.
+        # The window is looked at before the panel is opened: the panel floats
+        # over the window, so the part of the window that is not under the
+        # panel has to be the same in the two pictures.
         $previous = Focus-Editor $handle
         $beforeShot = Save-Window $handle $shotBefore
         Write-Host "saved $shotBefore"
         $layout = Get-LayoutOf $layoutFile ($beforeShot.Height / $script:Scale)
         $places = Get-Places $layout
         Write-Host "the text of the document starts at $($places.TextLeft),$($places.TextTop)"
-        $groundBefore = Count-In $beforeShot 0 0 $beforeShot.Width $beforeShot.Height $PALETTE_GROUND_RGB 6
-        Write-Host "pixels of the ground of the panel before it is open: $groundBefore"
 
         $previous = Focus-Editor $handle
         Send-Chord @($VK_CONTROL, $VK_SHIFT) $VK_P
@@ -461,11 +487,22 @@ try {
         $openShot = Save-Window $handle $shotOpen
         Write-Host "saved $shotOpen"
         $palette = Get-PaletteRect $openShot
-        $area = $openShot.Width * $openShot.Height
-        $ground = Count-In $openShot 0 0 $openShot.Width $openShot.Height $PALETTE_GROUND_RGB 6
-        $share = $ground / $area
-        Write-Host "pixels of the ground of the panel: $ground of $area"
-        Check 'Ctrl+Shift+P opens the panel of the commands' ($share -gt 0.30) ("{0:N2} of the window is the ground of the panel" -f $share)
+        # The box of the commands is on the screen: its ground is the ground
+        # of the quick input, and it is there in the place of the box.
+        $boxArea = (To-Screen $palette.Width) * (To-Screen $PALETTE_HEADER_HEIGHT)
+        $box = Count-In $openShot (To-Screen $palette.Left) (To-Screen ($palette.Top + 2.0)) (To-Screen $palette.Width) (To-Screen $PALETTE_HEADER_HEIGHT) $PALETTE_BOX_RGB 2
+        Write-Host "pixels of the ground of the box: $box of $boxArea"
+        Check 'Ctrl+Shift+P opens the panel of the commands' ($box -gt ($boxArea / 2)) ("{0:N2} of the box of the commands is its own ground" -f ($box / $boxArea))
+
+        # The panel floats over the window: the part of the window that is not
+        # under the panel is the same as it was before the panel was opened.
+        # The document is still there behind the panel.
+        $logicalWidth = $openShot.Width / $script:Scale
+        $beside = $palette.Left + $palette.Width
+        $besideWidth = $logicalWidth - $beside - 8.0
+        $changed = Count-Differences $beforeShot $openShot (To-Screen $beside) (To-Screen 64.0) (To-Screen $besideWidth) (To-Screen 240.0)
+        Write-Host "pixels of the window beside the panel that changed: $changed"
+        Check 'the window behind the panel is still there' ($changed -lt 200) "$changed pixels of the window beside the panel changed"
 
         # The commands of the editor are listed.
         $listLeft = $palette.Left + 12.0
@@ -499,16 +536,13 @@ try {
 
         $closedShot = Save-Window $handle $shotClosed
         Write-Host "saved $shotClosed"
-        $left = Count-In $closedShot 0 0 $closedShot.Width $closedShot.Height $PALETTE_GROUND_RGB 6
+        # The box of the commands is gone: the ground of the box is not there
+        # any more, in the place where the box was.
+        $left = Count-In $closedShot (To-Screen $palette.Left) (To-Screen ($palette.Top + 2.0)) (To-Screen $palette.Width) (To-Screen $PALETTE_HEADER_HEIGHT) $PALETTE_BOX_RGB 2
         $body = Count-Bright-In $closedShot (To-Screen $places.TextLeft) (To-Screen $places.TextTop) (To-Screen 400) (To-Screen 200)
-        Write-Host "pixels of the ground of the panel: $left, bright pixels of the document: $body"
-        # The panel covered the whole window with its ground while it was
-        # open. When it is closed the window has as much of that ground as
-        # it had before the panel was opened.
-        $closedBelow = $groundBefore + (($ground - $groundBefore) / 4)
-        Write-Host "the ground of the panel may go down to $closedBelow before the panel counts as closed"
-        Check 'the escape key closes the panel' ($left -lt $closedBelow) "$left pixels of the ground of the panel are left"
-        Check 'the document is back' ($body -gt 20) "$body bright pixels of the document"
+        Write-Host "pixels of the ground of the box: $left, bright pixels of the document: $body"
+        Check 'the escape key closes the panel' ($left -lt ($boxArea / 10)) "$left pixels of the ground of the box are left"
+        Check 'the document is there' ($body -gt 20) "$body bright pixels of the document"
 
         # The enter key runs the command that is picked: the panel of the
         # settings is there, so the command ran.
@@ -556,8 +590,10 @@ try {
             checks = $script:checks
             project = $project
             pixels = @{
-                ground = $ground
-                groundBefore = $groundBefore
+                box = $box
+                boxArea = $boxArea
+                changedBesideThePanel = $changed
+                boxAfterClosing = $left
                 listed = $listed
                 line = $line
                 narrowed = $narrowed

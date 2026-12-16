@@ -494,8 +494,9 @@ pub(crate) mod command_palette {
 
     /// Draws the panel over the window.
     ///
-    /// The panel covers the window: it is what the person is looking at, and the
-    /// text behind it is not.
+    /// The panel floats over the window: the editor is still there behind it,
+    /// the way it is in VS Code. The panel is drawn in the overlay layer, so it
+    /// is over the text of the editor and not under it.
     pub fn draw(
         scene: &mut FrameScene,
         viewport: Rect,
@@ -507,16 +508,32 @@ pub(crate) mod command_palette {
         let layout = picker_layout::layout(viewport, WIDTH, rows.len());
         let [x, y, width, height] = layout.bounds();
         let panel = Rect::new(x, y, width, height);
-        // The ground of the panel: it covers the whole window.
         {
             let mut painter = crate::ui_painter::UiPainter::new(
                 scene,
                 viewport,
-                crate::ui_painter::PaintLayer::Content,
+                crate::ui_painter::PaintLayer::Overlay,
             );
-            painter.fill(viewport, theme.window.panel_background);
-
             painter.fill(panel, theme.window.quick_input_background);
+            // A line around the box: the box is over the text of the editor,
+            // and its edge is what says where it ends.
+            let border = theme.window.widget_border;
+            painter.fill(
+                Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 1.0),
+                border,
+            );
+            painter.fill(
+                Rect::new(panel.origin.x, panel.max_y() - 1.0, panel.size.width, 1.0),
+                border,
+            );
+            painter.fill(
+                Rect::new(panel.origin.x, panel.origin.y, 1.0, panel.size.height),
+                border,
+            );
+            painter.fill(
+                Rect::new(panel.max_x() - 1.0, panel.origin.y, 1.0, panel.size.height),
+                border,
+            );
             // The line on the top of the box: it says that the box has the focus.
             painter.fill(
                 Rect::new(panel.origin.x, panel.origin.y, panel.size.width, 2.0),
@@ -900,6 +917,50 @@ pub(crate) mod command_palette {
                 .find(|row| row.command.id == "editor.format")
                 .expect("the command is listed");
             assert_eq!(row.command.category, "编辑", "the group is in the row");
+        }
+
+        /// The panel floats over the window: the editor is still there behind
+        /// it, the way it is in VS Code.
+        #[test]
+        fn the_panel_floats_over_the_window() {
+            let palette = CommandPalette::open(
+                &registry(),
+                &Context::default(),
+                &ContextKeys::new(),
+                &translator(),
+                &[],
+            );
+            let viewport = Rect::new(0.0, 0.0, 1200.0, 800.0);
+            let mut scene = FrameScene::default();
+            let mut measurer = mobius_ui::MonospaceMeasurer::new(8.0);
+            let theme = crate::theme::builtin::registry().default_theme().palette;
+            draw(&mut scene, viewport, &palette, &mut measurer, &theme);
+
+            // The window is not covered: nothing fills it up.
+            assert!(
+                !scene.quads.iter().any(|quad| {
+                    quad.bounds.size.width >= viewport.size.width
+                        && quad.bounds.size.height >= viewport.size.height
+                }),
+                "the panel covers the whole window"
+            );
+            // The panel is over the text of the editor: its ground and its
+            // words are drawn after the words of the window.
+            let panel = palette.panel_bounds(viewport);
+            assert!(
+                scene.overlay_quads.iter().any(|quad| {
+                    quad.bounds == panel && quad.color == theme.window.quick_input_background
+                }),
+                "the ground of the panel is not drawn over the window"
+            );
+            assert!(
+                scene.glyph_runs.is_empty(),
+                "the words of the panel are under the words of the editor"
+            );
+            assert!(
+                !scene.overlay_glyph_runs.is_empty(),
+                "the words of the panel are drawn"
+            );
         }
 
         #[test]

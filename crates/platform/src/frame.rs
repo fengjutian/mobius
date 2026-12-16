@@ -741,11 +741,25 @@ pub(crate) fn build_scene(
         theme,
     );
 
+    // The panel that lists the commands floats over the window: the editor is
+    // still there behind it, the way it is in VS Code. It is drawn last of the
+    // window, so it is over the text of the editor.
+    //
     // A modal confirmation is the last thing painted. This is also important
     // for exported screenshots, which rebuild the complete scene instead of
     // copying the already presented surface.
-    if let Some(prompt) = chrome.prompt {
+    //
+    // The panel of the commands is a question of its own: while it is open,
+    // the window is not asked anything else, so the question of the window is
+    // not drawn.
+    if chrome.palette.is_none()
+        && let Some(prompt) = chrome.prompt
+    {
         push_prompt(&mut scene, viewport, prompt, &mut ui_measurer, theme);
+    }
+
+    if let Some(palette) = chrome.palette {
+        command_palette::draw(&mut scene, viewport, palette, &mut ui_measurer, theme);
     }
 
     scene
@@ -774,14 +788,6 @@ fn push_covering_panels(
     // window, the way the settings do.
     if let Some(panel) = chrome.developer {
         developer::draw(scene, viewport, size, panel, chrome.developer_lines, theme);
-        return true;
-    }
-
-    // The panel that lists the commands covers the window, the way the
-    // settings do.
-    if let Some(palette) = chrome.palette {
-        let mut ui_measurer = RendererMeasurer::new(renderer, TextFamily::SansSerif);
-        command_palette::draw(scene, viewport, palette, &mut ui_measurer, theme);
         return true;
     }
 
