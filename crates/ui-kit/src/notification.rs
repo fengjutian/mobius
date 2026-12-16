@@ -208,6 +208,25 @@ impl<ActionId: Clone + Eq> NotificationState<ActionId> {
         Some(NotificationEvent::Closed(id))
     }
 
+    /// Removes one notification from both the visible stack and history.
+    pub fn remove(&mut self, id: NotificationId) -> Option<NotificationEvent<ActionId>> {
+        let index = self
+            .history
+            .iter()
+            .position(|notification| notification.id == id)?;
+        self.history.remove(index);
+        self.visible.retain(|visible| *visible != id);
+        if let Some(selected) = self.center_selected {
+            self.center_selected = if self.history.is_empty() {
+                None
+            } else {
+                Some(selected.min(self.history.len() - 1))
+            };
+        }
+        self.promote();
+        Some(NotificationEvent::Closed(id))
+    }
+
     pub fn advance(&mut self, now: f32) -> Vec<NotificationEvent<ActionId>> {
         validate_time(now);
         let expired: Vec<_> = self
@@ -319,6 +338,15 @@ impl<ActionId: Clone + Eq> NotificationState<ActionId> {
         };
         self.center_selected = Some(selected);
         Some(selected)
+    }
+
+    pub fn select_center(&mut self, index: usize) -> bool {
+        if !self.center_open || index >= self.history.len() {
+            return false;
+        }
+        let changed = self.center_selected != Some(index);
+        self.center_selected = Some(index);
+        changed
     }
 
     pub fn clear_history(&mut self) -> Vec<NotificationEvent<ActionId>> {
@@ -456,5 +484,17 @@ mod tests {
         assert_eq!(state.visible_ids().len(), 2);
         assert_eq!(state.history().len(), 3);
         assert_eq!(state.clear_history().len(), 3);
+    }
+
+    #[test]
+    fn removing_one_history_item_repairs_the_center_selection() {
+        let mut state: NotificationState<u32> = NotificationState::new(2, 20);
+        let (old, _) = state.push("Old", NotificationOptions::default(), 0.0);
+        let (new, _) = state.push("New", NotificationOptions::default(), 0.0);
+        state.open_center();
+        assert!(state.select_center(1));
+        assert_eq!(state.remove(old), Some(NotificationEvent::Closed(old)));
+        assert_eq!(state.center_selected(), Some(0));
+        assert_eq!(state.history()[0].id, new);
     }
 }

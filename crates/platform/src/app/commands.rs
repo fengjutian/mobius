@@ -460,7 +460,7 @@ impl NativeApplication {
                 self.status = Some("消息都清掉了".to_owned());
             }
             "notifications.toggleDoNotDisturbMode" => {
-                self.toasts.do_not_disturb = !self.toasts.do_not_disturb;
+                self.toasts.toggle_do_not_disturb();
                 self.status = Some(self.the_said_of_the_quiet_mode());
             }
             "view.agentPanel" => self.toggle_agent_panel(),

@@ -17,6 +17,11 @@ use mobius_render::{Color, FrameScene, Point, Rect, TextFamily, TextStyle};
 use mobius_ui::{
     TextMeasurer,
     button::{ButtonAlignment, ButtonLayout},
+    notification::{
+        Notification, NotificationAction, NotificationOptions, NotificationSeverity,
+        NotificationState,
+    },
+    toast_stack::{ToastCorner, ToastStackLayout},
 };
 
 use crate::theme::Palette;
@@ -60,9 +65,6 @@ const CENTER_VISIBLE: usize = 6;
 
 /// How long a message that is said twice in a row is said once.
 ///
-/// The same thing said over and over is a message nobody reads.
-const THE_SAME_TWICE: Duration = Duration::from_millis(500);
-
 /// How loud a message is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
@@ -146,30 +148,19 @@ pub struct Toast {
 }
 
 /// The messages of the editor: the ones on the screen and every one of them.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Toasts {
-    /// The messages that are on the screen, the oldest first.
-    on_screen: Vec<Toast>,
-    /// Every message, the newest first.
-    history: Vec<Toast>,
-    /// How many messages have not been read.
-    ///
-    /// A message counts as unread until the person opens the list: opening
-    /// the list says "I have seen it".
-    unread: usize,
-    /// The last thing that was said, and when.
-    ///
-    /// The same thing said twice in a row is said once.
-    last: Option<(String, Instant)>,
-    /// Whether the list of the messages is open.
-    pub center_open: bool,
-    /// Which message of the list has the keyboard.
-    pub picked: usize,
-    /// Whether the messages stay off the screen.
-    ///
-    /// The messages are still written down, they are just not shown: the
-    /// person asked to be left alone.
-    pub do_not_disturb: bool,
+    state: NotificationState<String>,
+    started: Instant,
+}
+
+impl Default for Toasts {
+    fn default() -> Self {
+        Self {
+            state: NotificationState::new(MAX_ON_SCREEN, MAX_HISTORY),
+            started: Instant::now(),
+        }
+    }
 }
 
 impl Toasts {
@@ -194,48 +185,49 @@ impl Toasts {
         until: Option<Instant>,
         buttons: Vec<ToastButton>,
     ) {
-        // The same thing said twice in a row is said once: a message that
-        // repeats itself over and over is a message nobody reads.
-        if let Some((said, at)) = &self.last
-            && said == text
-            && at.elapsed() < THE_SAME_TWICE
-        {
-            return;
-        }
-        let toast = Toast {
-            text: text.to_owned(),
-            severity,
-            buttons,
-            until,
-        };
-        self.last = Some((text.to_owned(), Instant::now()));
-        self.history.insert(0, toast.clone());
-        if self.history.len() > MAX_HISTORY {
-            self.history.truncate(MAX_HISTORY);
-        }
-        self.unread += 1;
-        // The corner of the window is not a place for a wall of messages.
-        if self.on_screen.len() >= MAX_ON_SCREEN {
-            self.on_screen.remove(0);
-        }
-        if !self.do_not_disturb {
-            self.on_screen.push(toast);
-        }
+        let now = Instant::now();
+        let duration = until.map(|until| until.saturating_duration_since(now).as_secs_f32());
+        self.state.push(
+            text,
+            NotificationOptions {
+                severity: severity.into(),
+                duration,
+                progress: None,
+                actions: buttons
+                    .into_iter()
+                    .map(|button| NotificationAction {
+                        id: button.command,
+                        label: button.title,
+                    })
+                    .collect(),
+            },
+            self.time(now),
+        );
     }
 
     /// The messages that are on the screen.
-    pub fn the_visible(&self) -> &[Toast] {
-        &self.on_screen
+    pub fn the_visible(&self) -> Vec<Toast> {
+        self.state
+            .visible_ids()
+            .iter()
+            .rev()
+            .filter_map(|id| self.state.notification(*id))
+            .map(|notification| self.toast(notification))
+            .collect()
     }
 
     /// Every message, the newest first.
-    pub fn the_history(&self) -> &[Toast] {
-        &self.history
+    pub fn the_history(&self) -> Vec<Toast> {
+        self.state
+            .history()
+            .iter()
+            .map(|notification| self.toast(notification))
+            .collect()
     }
 
     /// How many messages have not been read.
     pub fn the_unread(&self) -> usize {
-        self.unread
+        self.state.unread_count()
     }
 
     /// Takes away the messages whose time is up.
@@ -243,35 +235,22 @@ impl Toasts {
     /// It says whether anything went: the window has to be drawn again when
     /// something went, or a message that should have gone stays on the screen.
     pub fn expire(&mut self, now: Instant) -> bool {
-        let before = self.on_screen.len();
-        self.on_screen
-            .retain(|toast| toast.until.is_none_or(|until| until > now));
-        before != self.on_screen.len()
-    }
-
-    /// Reads everything.
-    pub fn read_all(&mut self) {
-        self.unread = 0;
+        !self.state.advance(self.time(now)).is_empty()
     }
 
     /// Opens the list of the messages.
     pub fn open(&mut self) {
-        self.center_open = true;
-        self.picked = 0;
-        self.read_all();
+        self.state.open_center();
     }
 
     /// Closes the list of the messages.
     pub fn close(&mut self) {
-        self.center_open = false;
+        self.state.close_center();
     }
 
     /// Takes every message away.
     pub fn clear(&mut self) {
-        self.history.clear();
-        self.on_screen.clear();
-        self.unread = 0;
-        self.last = None;
+        self.state.clear_history();
     }
 
     /// Takes one message off the screen.
@@ -279,19 +258,21 @@ impl Toasts {
     /// The message stays in the list: the list is the history of what the
     /// editor said, and a message that was closed is still a message.
     pub fn dismiss(&mut self, index: usize) {
-        if index < self.on_screen.len() {
-            self.on_screen.remove(index);
+        let ids: Vec<_> = self.state.visible_ids().iter().rev().copied().collect();
+        if let Some(id) = ids.get(index) {
+            self.state.close(*id);
         }
     }
 
     /// Takes one message out of the list.
     pub fn forget(&mut self, index: usize) {
-        if index < self.history.len() {
-            self.history.remove(index);
-            self.unread = self.unread.saturating_sub(1);
-        }
-        if self.picked >= self.history.len() {
-            self.picked = self.history.len().saturating_sub(1);
+        if let Some(id) = self
+            .state
+            .history()
+            .get(index)
+            .map(|notification| notification.id)
+        {
+            self.state.remove(id);
         }
     }
 
@@ -300,29 +281,89 @@ impl Toasts {
     /// Only the messages that the list shows are walked through: a message
     /// that is not on the screen is not a message the keyboard can be on.
     pub fn pick_next(&mut self) {
-        let count = self.history.len().min(CENTER_VISIBLE);
+        let count = self.state.history().len().min(CENTER_VISIBLE);
         if count == 0 {
             return;
         }
-        self.picked = (self.picked + 1) % count;
+        let picked = (self.picked() + 1) % count;
+        self.state.select_center(picked);
     }
 
     /// Picks the message before this one.
     pub fn pick_previous(&mut self) {
-        let count = self.history.len().min(CENTER_VISIBLE);
+        let count = self.state.history().len().min(CENTER_VISIBLE);
         if count == 0 {
             return;
         }
-        self.picked = if self.picked == 0 {
+        let picked = if self.picked() == 0 {
             count - 1
         } else {
-            self.picked - 1
+            self.picked() - 1
         };
+        self.state.select_center(picked);
     }
 
     /// The message the keyboard is on in the list.
-    pub fn the_picked(&self) -> Option<&Toast> {
-        self.history.get(self.picked)
+    pub fn the_picked(&self) -> Option<Toast> {
+        self.state
+            .history()
+            .get(self.picked())
+            .map(|notification| self.toast(notification))
+    }
+
+    pub fn center_open(&self) -> bool {
+        self.state.center_open()
+    }
+
+    pub fn picked(&self) -> usize {
+        self.state.center_selected().unwrap_or(0)
+    }
+
+    pub fn do_not_disturb(&self) -> bool {
+        self.state.do_not_disturb()
+    }
+
+    pub fn toggle_do_not_disturb(&mut self) {
+        self.state.set_do_not_disturb(!self.state.do_not_disturb());
+    }
+
+    fn time(&self, now: Instant) -> f32 {
+        now.saturating_duration_since(self.started).as_secs_f32()
+    }
+
+    fn toast(&self, notification: &Notification<String>) -> Toast {
+        Toast {
+            text: notification.message.clone(),
+            severity: notification.severity.into(),
+            buttons: notification
+                .actions
+                .iter()
+                .map(|action| ToastButton::new(&action.label, &action.id))
+                .collect(),
+            until: notification
+                .deadline()
+                .map(|deadline| self.started + Duration::from_secs_f32(deadline)),
+        }
+    }
+}
+
+impl From<Severity> for NotificationSeverity {
+    fn from(value: Severity) -> Self {
+        match value {
+            Severity::Info => Self::Info,
+            Severity::Warning => Self::Warning,
+            Severity::Error => Self::Error,
+        }
+    }
+}
+
+impl From<NotificationSeverity> for Severity {
+    fn from(value: NotificationSeverity) -> Self {
+        match value {
+            NotificationSeverity::Info | NotificationSeverity::Success => Self::Info,
+            NotificationSeverity::Warning => Self::Warning,
+            NotificationSeverity::Error => Self::Error,
+        }
     }
 }
 
@@ -354,15 +395,41 @@ pub fn the_boxes(area: Rect, toasts: &Toasts, measurer: &mut dyn TextMeasurer) -
     }
     let width = WIDTH.min((area.size.width - PADDING * 2.0).max(160.0));
     let text_width = (width - PADDING * 2.0 - ICON - 8.0).max(40.0);
+    let prepared: Vec<_> = visible
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(index, toast)| {
+            let lines = the_lines_of(&toast.text, text_width, measurer);
+            let height = the_height_of(toast, lines.len());
+            (index, toast, lines, height)
+        })
+        .collect();
+    let sizes: Vec<_> = prepared
+        .iter()
+        .map(|(_, _, _, height)| [width, *height])
+        .collect();
+    let stack = ToastStackLayout::new(
+        [
+            area.origin.x,
+            area.origin.y,
+            area.size.width,
+            area.size.height,
+        ],
+        &sizes,
+        ToastCorner::BottomRight,
+        PADDING,
+        GAP,
+        MAX_ON_SCREEN,
+    );
     let mut boxes = Vec::new();
-    let mut bottom = area.max_y() - PADDING;
     // The newest message is the one at the bottom of the corner, the way VS
     // Code puts it: the message that is read last is the one that is read.
-    for (index, toast) in visible.iter().enumerate().rev() {
-        let lines = the_lines_of(&toast.text, text_width, measurer);
-        let height = the_height_of(toast, lines.len());
-        bottom -= height;
-        let rect = Rect::new(area.max_x() - PADDING - width, bottom, width, height);
+    for (position, (index, toast, lines, _)) in prepared.into_iter().enumerate() {
+        let Some([x, y, width, height]) = stack.toast_bounds(position) else {
+            break;
+        };
+        let rect = Rect::new(x, y, width, height);
         // The buttons are at the bottom of the message, one after the other.
         let mut buttons = Vec::new();
         if !toast.buttons.is_empty() {
@@ -390,7 +457,6 @@ pub fn the_boxes(area: Rect, toasts: &Toasts, measurer: &mut dyn TextMeasurer) -
             buttons,
             close,
         });
-        bottom -= GAP;
     }
     boxes.reverse();
     boxes
@@ -511,7 +577,7 @@ pub fn draw(
 ) {
     // The list of the messages takes the corner: two things in the same corner
     // is one thing too many.
-    if toasts.center_open {
+    if toasts.center_open() {
         return;
     }
     for box_ in the_boxes(area, toasts, measurer) {
@@ -714,7 +780,7 @@ pub fn draw_center(
         scene,
         viewport,
         center.quiet,
-        if toasts.do_not_disturb {
+        if toasts.do_not_disturb() {
             "不打扰：开"
         } else {
             "不打扰：关"
@@ -727,7 +793,7 @@ pub fn draw_center(
         let Some(toast) = history.get(*index) else {
             continue;
         };
-        if number == toasts.picked {
+        if number == toasts.picked() {
             scene.push_overlay_quad(
                 *rect,
                 theme.window.quick_input_list_focus_background,
@@ -966,7 +1032,7 @@ mod tests {
             toasts.pick_next();
         }
         assert!(
-            toasts.picked < CENTER_VISIBLE,
+            toasts.picked() < CENTER_VISIBLE,
             "the keyboard stays on a message that is on the screen"
         );
     }
@@ -979,15 +1045,13 @@ mod tests {
         assert_eq!(toasts.the_unread(), 2);
         toasts.open();
         assert_eq!(toasts.the_unread(), 0, "the person has seen them");
-        assert!(toasts.center_open);
+        assert!(toasts.center_open());
     }
 
     #[test]
     fn a_message_that_is_not_disturbing_stays_off_the_screen() {
-        let mut toasts = Toasts {
-            do_not_disturb: true,
-            ..Toasts::default()
-        };
+        let mut toasts = Toasts::default();
+        toasts.toggle_do_not_disturb();
         toasts.say("安静一点", Severity::Info);
         assert!(toasts.the_visible().is_empty(), "it is not on the screen");
         assert_eq!(toasts.the_history().len(), 1, "but it is written down");
@@ -1078,13 +1142,13 @@ mod tests {
         toasts.say("第一句", Severity::Info);
         toasts.say("第二句", Severity::Info);
         toasts.open();
-        assert_eq!(toasts.picked, 0);
+        assert_eq!(toasts.picked(), 0);
         toasts.pick_next();
-        assert_eq!(toasts.picked, 1);
+        assert_eq!(toasts.picked(), 1);
         toasts.pick_next();
-        assert_eq!(toasts.picked, 0, "the list goes round");
+        assert_eq!(toasts.picked(), 0, "the list goes round");
         toasts.pick_previous();
-        assert_eq!(toasts.picked, 1);
+        assert_eq!(toasts.picked(), 1);
     }
 
     #[test]

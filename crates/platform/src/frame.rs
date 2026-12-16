@@ -1287,7 +1287,7 @@ fn push_the_status_of_the_window(
     // in the same corner is one thing too many.
     let area = Rect::new(0.0, 0.0, size.width, layout.status_bar.origin.y.max(0.0));
     toast::draw(scene, viewport, area, chrome.toasts, ui_measurer, theme);
-    if chrome.toasts.center_open {
+    if chrome.toasts.center_open() {
         toast::draw_center(scene, viewport, area, chrome.toasts, ui_measurer, theme);
     }
 }

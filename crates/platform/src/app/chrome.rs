@@ -349,7 +349,7 @@ impl NativeApplication {
             // read, and a line through it while the messages are quiet.
             bell: Some(status_bar::Bell {
                 unread: self.toasts.the_unread(),
-                do_not_disturb: self.toasts.do_not_disturb,
+                do_not_disturb: self.toasts.do_not_disturb(),
             }),
         }
     }

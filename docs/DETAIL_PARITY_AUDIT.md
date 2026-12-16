@@ -501,6 +501,9 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
   一次解决 Ctrl+V、方向键、假光标三类问题。
 - **接 `notification` / `toast_stack`**：现在 `crates/platform/src/ui/toast.rs` 自带 `Toast`/`Toasts`/`ToastBox`，
   与 ui-kit 的 `notification`/`toast_stack` 并存。
+  **✅ 已于 2026-12-16 接入**：通知去重、可见队列、历史、未读数、超时、勿扰模式、通知中心
+  选择与单条删除统一由 `NotificationState` 管理；平台只保留主题绘制和命令按钮适配，角落堆叠与
+  命中几何改用 `ToastStackLayout`。
 - **接 `context_menu` / `drag_drop` / `accessibility` / `clipboard` / `menu_state` / `badge`**：
   这几处平台已经自己写了一套（见第一节 B 类），接组件层的收益是让同一类行为只有一处定义。
 - **架构上这条路是通的**：ui-kit 位于 `crates/ui` 之下、只依赖 `text`，

@@ -3027,12 +3027,12 @@ fn the_bell_of_the_messages_opens_the_list_of_them() {
         app.press_a_message(middle, size),
         "the click was on the bell"
     );
-    assert!(app.toasts.center_open, "the list of the messages is open");
+    assert!(app.toasts.center_open(), "the list of the messages is open");
     assert_eq!(app.toasts.the_unread(), 0, "the person has seen them");
 
     // A click outside of the list closes it.
     assert!(app.press_a_message(Point { x: 10.0, y: 10.0 }, size));
-    assert!(!app.toasts.center_open, "the list is closed");
+    assert!(!app.toasts.center_open(), "the list is closed");
 }
 
 #[test]
@@ -3097,7 +3097,7 @@ fn the_messages_go_away_when_their_time_is_up() {
 fn the_quiet_mode_keeps_the_messages_off_the_screen() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     app.run_named_command("notifications.toggleDoNotDisturbMode");
-    assert!(app.toasts.do_not_disturb, "the quiet mode is on");
+    assert!(app.toasts.do_not_disturb(), "the quiet mode is on");
     app.refuse("一件事");
     assert!(
         app.toasts.the_visible().is_empty(),
@@ -3110,9 +3110,9 @@ fn the_quiet_mode_keeps_the_messages_off_the_screen() {
 fn the_list_of_the_messages_is_opened_by_a_command() {
     let mut app = NativeApplication::new(None).expect("the application starts");
     assert!(app.run_named_command("notifications.showList"));
-    assert!(app.toasts.center_open);
+    assert!(app.toasts.center_open());
     assert!(app.run_named_command("notifications.hideList"));
-    assert!(!app.toasts.center_open);
+    assert!(!app.toasts.center_open());
 }
 
 #[test]

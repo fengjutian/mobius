@@ -29,7 +29,7 @@ impl NativeApplication {
 
     /// Opens or closes the list of the messages.
     pub(crate) fn toggle_the_list_of_the_messages(&mut self) {
-        if self.toasts.center_open {
+        if self.toasts.center_open() {
             self.close_the_list_of_the_messages();
         } else {
             self.open_the_list_of_the_messages();
@@ -50,7 +50,7 @@ impl NativeApplication {
 
     /// What the editor says about the quiet mode.
     pub(crate) fn the_said_of_the_quiet_mode(&self) -> String {
-        if self.toasts.do_not_disturb {
+        if self.toasts.do_not_disturb() {
             "不打扰模式开了：消息只写下来，不浮在角上".to_owned()
         } else {
             "不打扰模式关了".to_owned()
@@ -64,7 +64,7 @@ impl NativeApplication {
     pub(crate) fn press_a_message(&mut self, cursor: Point, size: Size) -> bool {
         // The list of the messages is over the window: while it is open it
         // takes the click, and a click outside of it closes it.
-        if self.toasts.center_open {
+        if self.toasts.center_open() {
             let area = self.the_area_of_the_messages(size);
             let center = toast::the_center(area, &self.toasts);
             match toast::hit_center(&center, cursor) {
@@ -73,7 +73,7 @@ impl NativeApplication {
                     self.status = Some("消息都清掉了".to_owned());
                 }
                 Some(toast::CenterHit::Quiet) => {
-                    self.toasts.do_not_disturb = !self.toasts.do_not_disturb;
+                    self.toasts.toggle_do_not_disturb();
                     let said = self.the_said_of_the_quiet_mode();
                     self.status = Some(said);
                 }
@@ -142,7 +142,7 @@ impl NativeApplication {
     /// The list takes every key while it is open: a key that is typed into
     /// the document is not a key of the list.
     pub(crate) fn handle_the_list_of_the_messages<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
-        if !self.toasts.center_open {
+        if !self.toasts.center_open() {
             return false;
         }
         match key {
@@ -158,8 +158,7 @@ impl NativeApplication {
                 let command = self
                     .toasts
                     .the_picked()
-                    .and_then(|toast| toast.buttons.first())
-                    .map(|button| button.command.clone());
+                    .and_then(|toast| toast.buttons.first().map(|button| button.command.clone()));
                 if let Some(command) = command {
                     self.run_the_command(&command);
                 }
