@@ -8,4 +8,4 @@ repository = "https://github.com/fengjutian/mobius-ui"
 readme = "README.md"
 license = "MIT"
 publish = ["crates-io"]
-include = ["src/**", "examples/**", "README.md", "Cargo.toml", "LICENSE"]
+include = ["/src/**", "/examples/**", "/README.md", "/Cargo.toml", "/LICENSE"]
