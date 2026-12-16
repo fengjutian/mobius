@@ -560,6 +560,14 @@ fn clicking_the_map_jumps_to_that_part_of_the_file() {
     app.press_minimap(grab, 0, &layout);
     let first = first + 10;
     assert_eq!(app.panes[0].view.view.first_line, first);
+
+    app.drag_minimap(grab.y + geometry.line_height / 2.0, &layout);
+    assert_eq!(app.panes[0].view.view.first_line, first);
+    assert_eq!(
+        app.panes[0].view.view.scroll_y,
+        app.panes[0].view.zoom().line_height() / 2.0
+    );
+
     app.drag_minimap(grab.y + 20.0 * geometry.line_height, &layout);
     assert_eq!(app.panes[0].view.view.first_line, first + 20);
     app.drag_minimap(minimap.origin.y - 100.0, &layout);

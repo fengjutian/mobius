@@ -1649,7 +1649,8 @@ struct MinimapDrag {
     column: usize,
     tab: usize,
     start_y: f32,
-    first_line: usize,
+    /// The first visible line, including the fraction hidden above the body.
+    start_line: f32,
 }
 
 /// 浮在正文上的面板：提示、比较、另存为、改名与冲突。
