@@ -137,7 +137,17 @@ mod windows_clipboard {
     /// No window owns it: the editor does not need one, and a window that
     /// owns the clipboard has to close it before the window goes away.
     unsafe fn open() -> windows::core::Result<()> {
-        unsafe { OpenClipboard(HWND(std::ptr::null_mut())) }
+        let mut last_error = None;
+        for attempt in 0..20 {
+            match unsafe { OpenClipboard(HWND(std::ptr::null_mut())) } {
+                Ok(()) => return Ok(()),
+                Err(error) => last_error = Some(error),
+            }
+            if attempt + 1 < 20 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        Err(last_error.expect("the clipboard open loop always runs"))
     }
 
     /// Puts the text into the clipboard that is open.

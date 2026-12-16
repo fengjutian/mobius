@@ -259,7 +259,7 @@ use developer::{DeveloperCommand, DeveloperPanel, Line as DeveloperLine};
 use devlog::DevLog;
 use editor_menu::{Action as EditorMenuAction, EditorMenu};
 use editor_view::{BodyOverlay, EditorView, FindOverlay, MarkSeverity, RendererMeasurer};
-use explorer_menu::{Action as ExplorerMenuAction, ExplorerMenu};
+use explorer_menu::{Command as ExplorerMenuCommand, ExplorerMenu};
 use extension_box::ExtensionBox;
 use find::{FindBar, FindField};
 use git::{GitAsking, GitBox, GitPanel, GitStatus, GitView};
@@ -370,7 +370,7 @@ use shortcuts::Page as ShortcutsPage;
 use sidebar::{Action as SideBarAction, Row as SideBarRow};
 use status_bar::StatusBar;
 use symbol_panel::{PlaceStyle, Source, SymbolCommand, SymbolPanel};
-use tab_menu::{Action as TabMenuAction, TabMenu};
+use tab_menu::TabMenu;
 use task::{Task, TaskOutput, TaskPanel, TaskState};
 use user_settings::UserSettings;
 use winit::{
@@ -842,9 +842,6 @@ pub struct ExplorerState {
     /// More than one at a time, the way VS Code picks them: a click picks one,
     /// Ctrl+click adds one or takes it away, and Shift+click picks everything
     /// between the anchor and the row that was clicked.
-    explorer_selection: Vec<PathBuf>,
-    /// The row the last click picked, where a Shift+click starts from.
-    explorer_anchor: Option<PathBuf>,
     /// Whether the keyboard is on the tree of the Explorer.
     ///
     /// The tree takes the keys when a row is clicked: the arrow keys walk the
@@ -1733,15 +1730,6 @@ pub struct TabsState {
     tabs: TabBar,
     /// Shared preview/pinning/MRU model; `TabBar` remains the document owner.
     tab_state: mobius_ui::tab_state::TabState<TabId>,
-    pinned_tabs: std::collections::HashSet<TabId>,
-    preview_tabs: std::collections::HashSet<TabId>,
-    /// The tabs that were used lately, the one that was used last first.
-    ///
-    /// The list says where the hand was a moment ago: Ctrl+Tab goes back to
-    /// the file that was in front before this one. A tab that is closed is
-    /// taken out of the list, so that the list only ever names tabs that are
-    /// open.
-    recent_tabs: Vec<TabId>,
     closed_tabs: Vec<PathBuf>,
     images: std::collections::HashMap<TabId, OpenImage>,
     /// The context menu opened over an editor tab.

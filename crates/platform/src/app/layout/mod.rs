@@ -44,7 +44,7 @@ impl NativeApplication {
                     .as_ref()
                     .is_some_and(|path| self.pinned_paths.contains(path))
                 {
-                    self.tabs_state.pinned_tabs.insert(tab.id);
+                    self.tabs_state.tab_state.set_pinned(&tab.id, true);
                 }
             }
         }

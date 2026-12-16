@@ -425,7 +425,8 @@ impl NativeApplication {
                         &row.action
                         && self
                             .explorer_state
-                            .explorer_selection
+                            .explorer_tree_state
+                            .selected()
                             .iter()
                             .any(|picked| picked == path)
                     {

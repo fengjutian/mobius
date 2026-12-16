@@ -7,16 +7,17 @@ use super::*;
 impl NativeApplication {
     /// Keeps ui-kit's reusable tab semantics aligned with the document-owning
     /// workbench strip. The latter deliberately remains responsible for panes.
-    fn sync_shared_tab_state(&mut self) {
+    pub(crate) fn sync_shared_tab_state(&mut self) {
+        let previous = std::mem::take(&mut self.tabs_state.tab_state);
         let mut state = mobius_ui::tab_state::TabState::default();
         for tab in self.tabs_state.tabs.tabs() {
             let mut shared = mobius_ui::tab_state::Tab::new(tab.id);
-            shared.pinned = self.tabs_state.pinned_tabs.contains(&tab.id);
-            shared.preview = self.tabs_state.preview_tabs.contains(&tab.id);
+            shared.pinned = previous.is_pinned(&tab.id);
+            shared.preview = previous.is_preview(&tab.id);
             shared.dirty = tab.dirty;
             state.open(shared, false);
         }
-        for id in self.tabs_state.recent_tabs.iter().rev() {
+        for id in previous.mru().iter().rev() {
             state.activate(id);
         }
         if let Some(active) = self.tabs_state.tabs.active().map(|tab| tab.id) {
@@ -92,8 +93,9 @@ impl NativeApplication {
             .tabs_state
             .tabs
             .open(path.to_path_buf(), shell::title_of(path));
+        self.sync_shared_tab_state();
         if self.pinned_paths.contains(path) {
-            self.tabs_state.pinned_tabs.insert(tab);
+            self.tabs_state.tab_state.set_pinned(&tab, true);
         }
         // What kind of file was opened is written down when the person allows
         // it. **The name of the file is not**: the name says which project the
@@ -115,7 +117,7 @@ impl NativeApplication {
             .expect("the tab was just opened, so it is in the list");
         if self.tabs_state.tabs.len() == before {
             if !preview {
-                self.tabs_state.preview_tabs.remove(&tab);
+                self.tabs_state.tab_state.make_permanent(&tab);
             }
             // The file was already open.
             self.activate_tab(index);
@@ -203,8 +205,8 @@ impl NativeApplication {
                 .copied()
                 .find(|other| {
                     self.tabs_state
-                        .preview_tabs
-                        .contains(&self.panes[*other].tab)
+                        .tab_state
+                        .is_preview(&self.panes[*other].tab)
                 })
         } else {
             None
@@ -232,14 +234,14 @@ impl NativeApplication {
             self.git_state.current_branch = None;
         }
         if preview {
-            self.tabs_state.preview_tabs.insert(tab);
+            self.tabs_state.tab_state.set_preview(&tab, true);
             if let Some(previous) = previous {
                 if !self.panes[previous].is_dirty() {
                     self.close_tab_without_saving(previous);
                 } else {
                     self.tabs_state
-                        .preview_tabs
-                        .remove(&self.panes[previous].tab);
+                        .tab_state
+                        .make_permanent(&self.panes[previous].tab);
                 }
             }
         }
@@ -274,6 +276,7 @@ impl NativeApplication {
         if index >= self.panes.len() {
             return false;
         }
+        self.sync_shared_tab_state();
         // The tab is the one that is being used now, whether it came to the
         // front or it was in front already: the list of the files that were
         // used has to say so in both cases.
@@ -310,9 +313,7 @@ impl NativeApplication {
         let Some(id) = self.tabs_state.tabs.tabs().get(index).map(|tab| tab.id) else {
             return;
         };
-        self.tabs_state.recent_tabs.retain(|old| *old != id);
-        self.tabs_state.recent_tabs.insert(0, id);
-        self.sync_shared_tab_state();
+        self.tabs_state.tab_state.activate(&id);
     }
 
     /// 走到下一个标签页去。
@@ -404,7 +405,8 @@ impl NativeApplication {
         // 名单只在这一栏里算：VS Code 的那个键说的是「这一栏里的」。
         let list: Vec<TabId> = self
             .tabs_state
-            .recent_tabs
+            .tab_state
+            .mru()
             .iter()
             .copied()
             .filter(|id| {
@@ -741,11 +743,8 @@ impl NativeApplication {
             return false;
         }
         let tab = self.tabs_state.tabs.tabs()[index].id;
-        self.tabs_state.pinned_tabs.remove(&tab);
-        // A tab that is closed is not in the list of the files that were used
-        // any more: the list only ever names tabs that are open.
-        self.tabs_state.recent_tabs.retain(|old| *old != tab);
-        let preview = self.tabs_state.preview_tabs.remove(&tab);
+        let preview = self.tabs_state.tab_state.is_preview(&tab);
+        self.tabs_state.tab_state.close_force(&[tab]);
         if let Some(image) = self.tabs_state.images.remove(&tab) {
             if !preview {
                 self.tabs_state.closed_tabs.push(image.path);
@@ -856,7 +855,7 @@ impl NativeApplication {
             .tabs()
             .iter()
             .filter(|tab| {
-                !tab.dirty && (!saved_only || !self.tabs_state.pinned_tabs.contains(&tab.id))
+                !tab.dirty && (!saved_only || !self.tabs_state.tab_state.is_pinned(&tab.id))
             })
             .map(|tab| tab.id)
             .collect();
@@ -893,7 +892,7 @@ impl NativeApplication {
             let id = tab.id;
             let dirty = self.panes[index].is_dirty();
             if dirty {
-                self.tabs_state.preview_tabs.remove(&id);
+                self.tabs_state.tab_state.make_permanent(&id);
             }
             if tab.dirty != dirty {
                 self.tabs_state.tabs.mark_dirty(id, dirty);
@@ -1029,10 +1028,10 @@ impl NativeApplication {
     pub(crate) fn display_tabs(&self, column: usize) -> Vec<(Tab, bool)> {
         let mut tabs = tabs_of_a_column(&self.tabs_state.tabs, &self.groups, column);
         for (tab, _) in &mut tabs {
-            if self.tabs_state.pinned_tabs.contains(&tab.id) {
+            if self.tabs_state.tab_state.is_pinned(&tab.id) {
                 tab.title
                     .insert_str(0, self.settings_state.translator.t("tabs.pinned_prefix"));
-            } else if self.tabs_state.preview_tabs.contains(&tab.id) {
+            } else if self.tabs_state.tab_state.is_preview(&tab.id) {
                 tab.title
                     .insert_str(0, self.settings_state.translator.t("tabs.preview_prefix"));
             }
@@ -1089,7 +1088,7 @@ impl NativeApplication {
             if self.groups.len() != columns {
                 self.layout_state.split_ratios.clear();
             }
-            self.tabs_state.preview_tabs.remove(&tab);
+            self.tabs_state.tab_state.make_permanent(&tab);
             self.activate_tab(index);
             self.save_session();
         }
@@ -1191,22 +1190,21 @@ impl NativeApplication {
         true
     }
 
-    pub(crate) fn run_tab_menu_action(&mut self, menu: &TabMenu, action: TabMenuAction) {
+    pub(crate) fn run_tab_menu_action(&mut self, menu: &TabMenu, command: String) {
         let Some(target) = self.tabs_state.tabs.index_of(menu.tab) else {
             return;
         };
-        if action == TabMenuAction::TogglePinned {
-            self.tabs_state.preview_tabs.remove(&menu.tab);
-            if !self.tabs_state.pinned_tabs.remove(&menu.tab) {
-                self.tabs_state.pinned_tabs.insert(menu.tab);
-            }
+        if command == "workbench.action.togglePinnedEditor" {
+            self.tabs_state.tab_state.make_permanent(&menu.tab);
+            let pinned = !self.tabs_state.tab_state.is_pinned(&menu.tab);
+            self.tabs_state.tab_state.set_pinned(&menu.tab, pinned);
             if let Some(path) = self
                 .tabs_state
                 .tabs
                 .tab(menu.tab)
                 .and_then(|tab| tab.path.clone())
             {
-                if self.tabs_state.pinned_tabs.contains(&menu.tab) {
+                if self.tabs_state.tab_state.is_pinned(&menu.tab) {
                     self.pinned_paths.insert(path);
                 } else {
                     self.pinned_paths.remove(&path);
@@ -1216,12 +1214,12 @@ impl NativeApplication {
             self.save_session();
             return;
         }
-        if action == TabMenuAction::KeepPreview {
-            self.tabs_state.preview_tabs.remove(&menu.tab);
+        if command == "workbench.action.keepEditor" {
+            self.tabs_state.tab_state.make_permanent(&menu.tab);
             self.sync_shared_tab_state();
             return;
         }
-        if action == TabMenuAction::Close {
+        if command == "workbench.action.closeActiveEditor" {
             self.request_close(target);
             return;
         }
@@ -1233,13 +1231,13 @@ impl NativeApplication {
             .iter()
             .enumerate()
             .filter_map(|(index, tab)| {
-                let close = match action {
-                    TabMenuAction::CloseOthers => index != place,
-                    TabMenuAction::CloseRight => index > place,
+                let close = match command.as_str() {
+                    "workbench.action.closeOtherEditors" => index != place,
+                    "workbench.action.closeEditorsToTheRight" => index > place,
                     _ => false,
                 };
                 let id = self.tabs_state.tabs.tabs().get(*tab)?.id;
-                (close && !self.tabs_state.pinned_tabs.contains(&id)).then_some(id)
+                (close && !self.tabs_state.tab_state.is_pinned(&id)).then_some(id)
             })
             .collect();
         self.sync_dirty_flags();

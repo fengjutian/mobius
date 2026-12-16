@@ -511,10 +511,13 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
   `DragDropState` 的目标与效果协商；系统剪贴板操作同步 `ClipboardState`；平台无障碍角色
   显式映射到 ui-kit 语义角色；活动栏角标使用 `BadgeLayout`；面包屑截断使用
   `BreadcrumbLayout`；平台具体色槽通过 `ThemeTokens` 暴露语义颜色。
-  Explorer 的稳定 identity、过滤与键盘游标同步到 `TreeState`；标签页预览、固定、脏状态与
-  MRU 同步到 `TabState`。`tabs::TabStripLayout` 原本就已被编辑器标签条用于绘制、命中、关闭
+  Explorer 的稳定 identity、过滤、选择/范围锚点与键盘游标由 `TreeState` 持有；标签页旧有的
+  `pinned_tabs`、`preview_tabs`、`recent_tabs` 已删除，预览、固定、脏状态与 MRU 以 `TabState`
+  为唯一状态源。`tabs::TabStripLayout` 原本就已被编辑器标签条用于绘制、命中、关闭
   和插入位置，初版“零引用”结论在这一项上已过时。平台仍保留文件操作、文档/pane 所有权及
   系统适配，这些是业务组合而不是重复的通用组件。
+  Explorer 与标签页菜单原有的本地业务动作枚举也已删除；指针命中与键盘确认统一返回命令 ID，
+  平台执行层只负责把命令 ID 分派到文件、标签和会话业务。
 - **架构上这条路是通的**：ui-kit 位于 `crates/ui` 之下、只依赖 `text`，
   `platform -> ui -> ui-kit` 已在依赖图里（`docs/ARCHITECTURE.md:29`），
   `crates/ui/src/lib.rs:15` 已经在再导出全部模块。接组件不需要新的依赖方向。

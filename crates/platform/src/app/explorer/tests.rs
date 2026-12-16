@@ -199,7 +199,7 @@ fn the_key_of_everything_selects_every_file_of_the_tree() {
     assert!(app.run_the_command_of_the_key(&character("a")));
 
     assert_eq!(
-        app.explorer_state.explorer_selection.len(),
+        app.explorer_state.explorer_tree_state.selected().len(),
         2,
         "every file of the tree is picked"
     );
@@ -429,7 +429,7 @@ fn the_name_of_a_new_folder_is_typed_where_the_folder_will_stand() {
     let panel = Rect::new(0.0, 0.0, 220.0, 300.0);
 
     // The folder that is selected is the one the entry goes into.
-    app.explorer_state.explorer_selection = vec![root.join("internal")];
+    app.explorer_pick(&root.join("internal"));
     app.open_explorer_edit("newFolder");
     assert!(app.explorer_state.explorer_edit.is_some());
     app.explorer_state
@@ -464,7 +464,7 @@ fn the_name_of_a_new_file_goes_to_the_top_of_the_tree_when_nothing_is_selected()
     let root = scratch_dir("explorer-new-file-row");
     fs::write(root.join("main.go"), "package worker\n").expect("the file is written");
     assert!(app.open_project_folder(&root));
-    app.explorer_state.explorer_selection.clear();
+    app.explorer_state.explorer_tree_state.clear_selection();
     app.open_explorer_edit("newFile");
     assert!(app.explorer_state.explorer_edit.is_some());
     app.explorer_state
@@ -546,11 +546,14 @@ fn ctrl_click_picks_more_than_one_row() {
     app.explorer_pick(&first);
     app.explorer_pick_more(&second);
     assert_eq!(
-        app.explorer_state.explorer_selection,
+        app.explorer_state.explorer_tree_state.selected(),
         vec![first.clone(), second.clone()]
     );
     app.explorer_pick_more(&first);
-    assert_eq!(app.explorer_state.explorer_selection, vec![second.clone()]);
+    assert_eq!(
+        app.explorer_state.explorer_tree_state.selected(),
+        std::slice::from_ref(&second)
+    );
 }
 
 #[test]

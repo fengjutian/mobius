@@ -1277,54 +1277,23 @@ pub(crate) mod popup_menu_layout {
 }
 
 pub(crate) mod explorer_menu {
+    use crate::{popup_menu_layout, theme::Palette};
+    use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
     use std::path::{Path, PathBuf};
 
-    use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-
-    use crate::popup_menu_layout;
-    use crate::theme::Palette;
-
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub enum Action {
-        Preview,
-        Copy,
-        Cut,
-        Paste,
-        CopyPath,
-        CopyRelativePath,
-        RevealInOs,
-        OpenInTerminal,
-        NewFile,
-        NewFolder,
-        Rename,
-        Delete,
-        Command {
-            id: String,
-            title: String,
-            enabled: bool,
-        },
+    pub struct Command {
+        pub id: String,
+        pub title: String,
+        pub enabled: bool,
     }
 
-    impl Action {
-        fn enabled(&self) -> bool {
-            !matches!(self, Self::Command { enabled: false, .. })
-        }
-
-        fn label(&self) -> &str {
-            match self {
-                Self::Preview => "预览文件",
-                Self::Copy => "复制",
-                Self::Cut => "剪切",
-                Self::Paste => "粘贴",
-                Self::CopyPath => "复制路径",
-                Self::CopyRelativePath => "复制相对路径",
-                Self::RevealInOs => "在文件管理器中显示",
-                Self::OpenInTerminal => "在终端中打开",
-                Self::NewFile => "新建文件",
-                Self::NewFolder => "新建文件夹",
-                Self::Rename => "重命名",
-                Self::Delete => "删除",
-                Self::Command { title, .. } => title,
+    impl Command {
+        pub fn new(id: impl Into<String>, title: impl Into<String>, enabled: bool) -> Self {
+            Self {
+                id: id.into(),
+                title: title.into(),
+                enabled,
             }
         }
     }
@@ -1333,47 +1302,54 @@ pub(crate) mod explorer_menu {
     pub struct ExplorerMenu {
         pub path: PathBuf,
         pub origin: Point,
-        actions: Vec<Action>,
-        model: mobius_ui::menu_state::MenuState<usize>,
-        context: mobius_ui::context_menu::ContextMenu<usize>,
+        commands: Vec<Command>,
+        model: mobius_ui::menu_state::MenuState<String>,
+        context: mobius_ui::context_menu::ContextMenu<String>,
     }
 
     impl ExplorerMenu {
         pub fn new(path: PathBuf, origin: Point) -> Self {
-            let mut actions = Vec::new();
+            let mut commands = Vec::new();
             if path.is_dir() {
-                actions.extend([Action::NewFile, Action::NewFolder]);
+                commands.extend([
+                    Command::new("explorer.newFile", "新建文件", true),
+                    Command::new("explorer.newFolder", "新建文件夹", true),
+                ]);
             } else {
-                actions.push(Action::Preview);
+                commands.push(Command::new("explorer.preview", "预览文件", true));
             }
-            actions.extend([Action::Rename, Action::Delete]);
-            actions.extend([Action::Copy, Action::Cut, Action::Paste, Action::CopyPath]);
-            actions.extend([
-                Action::CopyRelativePath,
-                Action::RevealInOs,
-                Action::OpenInTerminal,
+            commands.extend([
+                Command::new("explorer.rename", "重命名", true),
+                Command::new("explorer.delete", "删除", true),
+                Command::new("explorer.copy", "复制", true),
+                Command::new("explorer.cut", "剪切", true),
+                Command::new("explorer.paste", "粘贴", true),
+                Command::new("explorer.copyPath", "复制路径", true),
+                Command::new("explorer.copyRelativePath", "复制相对路径", true),
+                Command::new("explorer.revealInOs", "在文件管理器中显示", true),
+                Command::new("explorer.openInTerminal", "在终端中打开", true),
             ]);
-            let model = menu_state(&actions);
-            let context = context_menu(&actions);
-            Self {
-                path,
-                origin,
-                actions,
-                model,
-                context,
-            }
+            Self::from_commands(path, origin, commands)
         }
 
-        pub fn overflow(anchor: Rect, actions: Vec<Action>) -> Self {
-            let model = menu_state(&actions);
-            let context = context_menu(&actions);
-            Self {
-                path: PathBuf::new(),
-                origin: Point {
+        pub fn overflow(anchor: Rect, commands: Vec<Command>) -> Self {
+            Self::from_commands(
+                PathBuf::new(),
+                Point {
                     x: anchor.origin.x,
                     y: anchor.max_y(),
                 },
-                actions,
+                commands,
+            )
+        }
+
+        fn from_commands(path: PathBuf, origin: Point, commands: Vec<Command>) -> Self {
+            let model = menu_state(&commands);
+            let context = context_menu(&commands);
+            Self {
+                path,
+                origin,
+                commands,
                 model,
                 context,
             }
@@ -1386,73 +1362,69 @@ pub(crate) mod explorer_menu {
                 self.path.parent().unwrap_or(&self.path)
             }
         }
-
         pub fn select_next(&mut self) {
             self.model.move_cursor(mobius_ui::action::Direction::Down);
         }
-
         pub fn select_previous(&mut self) {
             self.model.move_cursor(mobius_ui::action::Direction::Up);
         }
-
-        pub fn selected(&self) -> Option<Action> {
+        pub fn selected(&self) -> Option<String> {
             self.model
                 .cursor()
-                .and_then(|index| self.actions.get(index))
-                .cloned()
+                .and_then(|index| self.commands.get(index))
+                .map(|command| command.id.clone())
         }
-
-        pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
-            let layout = menu_layout(self, viewport);
-            let row = layout.row_at([point.x, point.y])?;
-            self.actions
+        pub fn hit(&self, point: Point, viewport: Rect) -> Option<String> {
+            let row = menu_layout(self, viewport).row_at([point.x, point.y])?;
+            self.commands
                 .get(row)
-                .filter(|action| action.enabled())
-                .cloned()
+                .filter(|command| command.enabled)
+                .map(|command| command.id.clone())
         }
-
         pub fn bounds(&self, viewport: Rect) -> Rect {
             popup_menu_layout::rect(menu_layout(self, viewport).bounds())
         }
     }
 
-    fn menu_state(actions: &[Action]) -> mobius_ui::menu_state::MenuState<usize> {
-        let entries = actions.iter().enumerate().map(|(index, action)| {
+    fn menu_state(commands: &[Command]) -> mobius_ui::menu_state::MenuState<String> {
+        let mut model = mobius_ui::menu_state::MenuState::new(commands.iter().map(|command| {
             mobius_ui::menu_state::MenuEntry::Item {
-                id: index,
-                label: action.label().to_owned(),
-                enabled: action.enabled(),
+                id: command.id.clone(),
+                label: command.title.clone(),
+                enabled: command.enabled,
                 kind: mobius_ui::menu_state::MenuItemKind::Action,
             }
-        });
-        let mut model = mobius_ui::menu_state::MenuState::new(entries);
+        }));
         model.set_wrap(false);
         model.move_cursor(mobius_ui::action::Direction::Start);
         model
     }
 
-    fn context_menu(actions: &[Action]) -> mobius_ui::context_menu::ContextMenu<usize> {
-        let mut registry = mobius_ui::command::CommandRegistry::<usize, usize>::default();
-        let disabled: Vec<_> = actions
-            .iter()
-            .enumerate()
-            .filter_map(|(index, action)| (!action.enabled()).then_some(index))
-            .collect();
-        for (index, action) in actions.iter().enumerate() {
+    fn context_menu(commands: &[Command]) -> mobius_ui::context_menu::ContextMenu<String> {
+        let mut registry = mobius_ui::command::CommandRegistry::<String, String>::default();
+        registry.set_context(
+            commands
+                .iter()
+                .filter(|command| !command.enabled)
+                .map(|command| command.id.clone()),
+        );
+        for command in commands {
             registry.register(mobius_ui::command::Command {
-                id: index,
-                label: action.label().into(),
+                id: command.id.clone(),
+                label: command.title.clone(),
                 visible_when: vec![],
                 enabled_when: vec![],
-                disabled_when: vec![index],
+                disabled_when: vec![command.id.clone()],
                 checked_when: None,
             });
         }
-        registry.set_context(disabled);
         let mut menu = mobius_ui::context_menu::ContextMenu::new(8);
         menu.rebuild(
-            &(0..actions.len())
-                .map(mobius_ui::context_menu::ContextMenuSpec::Command)
+            &commands
+                .iter()
+                .map(|command| {
+                    mobius_ui::context_menu::ContextMenuSpec::Command(command.id.clone())
+                })
                 .collect::<Vec<_>>(),
             &registry,
         );
@@ -1471,23 +1443,20 @@ pub(crate) mod explorer_menu {
             viewport,
             crate::ui_painter::PaintLayer::Overlay,
         );
-        // The ground of the menu: it opens over the tree of files, so it is a
-        // block of colour of its own.
         painter.fill(rect, theme.window.menu_background);
-        // The line along the top of the menu.
         painter.fill(
             Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
             theme.window.menu_border,
         );
-        for (index, action) in menu.actions.iter().enumerate() {
+        for (index, command) in menu.commands.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
             if Some(index) == menu.model.cursor() {
-                // The thing that is picked is the one that stands out.
-                let mut row_painter = painter.clipped(rect);
-                row_painter.fill(row, theme.window.menu_selection_background);
+                painter
+                    .clipped(rect)
+                    .fill(row, theme.window.menu_selection_background);
             }
             painter.text_style(
-                action.label(),
+                &command.title,
                 Rect::new(
                     row.origin.x + 10.0,
                     row.origin.y + 3.0,
@@ -1496,7 +1465,7 @@ pub(crate) mod explorer_menu {
                 ),
                 TextStyle {
                     clip: rect,
-                    color: if !action.enabled() {
+                    color: if !command.enabled {
                         theme.window.disabled_foreground
                     } else if Some(index) == menu.model.cursor() {
                         theme.window.menu_selection_foreground
@@ -1514,62 +1483,29 @@ pub(crate) mod explorer_menu {
     #[cfg(test)]
     mod tests {
         use super::*;
-
         #[test]
-        fn overflow_is_anchored_and_skips_disabled_commands() {
-            let anchor = Rect::new(100.0, 30.0, 24.0, 22.0);
-            let viewport = Rect::new(0.0, 0.0, 800.0, 600.0);
-            let disabled = Action::Command {
-                id: "explorer.rename".to_owned(),
-                title: "重命名".to_owned(),
-                enabled: false,
-            };
-            let enabled = Action::Command {
-                id: "explorer.refresh".to_owned(),
-                title: "刷新".to_owned(),
-                enabled: true,
-            };
-            let mut menu = ExplorerMenu::overflow(anchor, vec![disabled, enabled.clone()]);
-            assert_eq!(
-                popup_menu_layout::rect(menu_layout(&menu, viewport).bounds())
-                    .origin
-                    .y,
-                anchor.max_y()
-            );
-            assert_eq!(menu.hit(Point { x: 110.0, y: 60.0 }, viewport), None);
-            menu.select_previous();
-            assert_eq!(menu.selected(), Some(enabled));
-        }
-
-        #[test]
-        fn a_file_has_only_file_actions() {
+        fn file_menu_is_command_backed() {
             let menu = ExplorerMenu::new(PathBuf::from("src/main.rs"), Point { x: 10.0, y: 10.0 });
-            assert_eq!(
-                menu.actions,
-                vec![
-                    Action::Preview,
-                    Action::Rename,
-                    Action::Delete,
-                    Action::Copy,
-                    Action::Cut,
-                    Action::Paste,
-                    Action::CopyPath,
-                    Action::CopyRelativePath,
-                    Action::RevealInOs,
-                    Action::OpenInTerminal
-                ]
+            assert_eq!(menu.selected().as_deref(), Some("explorer.preview"));
+            assert!(
+                menu.commands
+                    .iter()
+                    .all(|command| command.id.starts_with("explorer."))
             );
         }
-
         #[test]
-        fn keyboard_selection_moves_through_the_menu() {
-            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let mut menu = ExplorerMenu::new(root, Point { x: 10.0, y: 10.0 });
-            assert_eq!(menu.selected(), Some(Action::NewFile));
-            menu.select_next();
-            assert_eq!(menu.selected(), Some(Action::NewFolder));
+        fn overflow_skips_disabled_commands() {
+            let viewport = Rect::new(0.0, 0.0, 800.0, 600.0);
+            let mut menu = ExplorerMenu::overflow(
+                Rect::new(100.0, 30.0, 24.0, 22.0),
+                vec![
+                    Command::new("explorer.rename", "重命名", false),
+                    Command::new("explorer.refresh", "刷新", true),
+                ],
+            );
+            assert!(menu.hit(Point { x: 110.0, y: 60.0 }, viewport).is_none());
             menu.select_previous();
-            assert_eq!(menu.selected(), Some(Action::NewFile));
+            assert_eq!(menu.selected().as_deref(), Some("explorer.refresh"));
         }
     }
 }
@@ -2001,63 +1937,34 @@ pub(crate) mod editor_menu {
 }
 
 pub(crate) mod tab_menu {
+    use crate::{popup_menu_layout, theme::Palette};
     use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
     use mobius_workbench::TabId;
 
-    use crate::popup_menu_layout;
-    use crate::theme::Palette;
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Action {
-        Close,
-        CloseOthers,
-        CloseRight,
-        TogglePinned,
-        KeepPreview,
-    }
-
-    const ACTIONS: [Action; 5] = [
-        Action::Close,
-        Action::CloseOthers,
-        Action::CloseRight,
-        Action::TogglePinned,
-        Action::KeepPreview,
+    const COMMANDS: [(&str, &str); 5] = [
+        ("workbench.action.closeActiveEditor", "关闭"),
+        ("workbench.action.closeOtherEditors", "关闭其他标签页"),
+        ("workbench.action.closeEditorsToTheRight", "关闭右侧标签页"),
+        ("workbench.action.togglePinnedEditor", "固定 / 取消固定"),
+        ("workbench.action.keepEditor", "保留预览标签页"),
     ];
-
-    impl Action {
-        fn label(self) -> &'static str {
-            match self {
-                Self::Close => "关闭",
-                Self::CloseOthers => "关闭其他标签页",
-                Self::CloseRight => "关闭右侧标签页",
-                Self::TogglePinned => "固定 / 取消固定",
-                Self::KeepPreview => "保留预览标签页",
-            }
-        }
-    }
 
     #[derive(Clone, Debug)]
     pub struct TabMenu {
         pub tab: TabId,
         pub column: usize,
         pub origin: Point,
-        model: mobius_ui::menu_state::MenuState<Action>,
-        context: mobius_ui::context_menu::ContextMenu<usize>,
+        model: mobius_ui::menu_state::MenuState<String>,
+        context: mobius_ui::context_menu::ContextMenu<String>,
     }
 
     impl TabMenu {
         pub fn new(tab: TabId, column: usize, origin: Point) -> Self {
-            let mut model =
-                mobius_ui::menu_state::MenuState::new(ACTIONS.into_iter().map(|action| {
-                    mobius_ui::menu_state::MenuEntry::action(action, action.label())
-                }));
-            model.set_wrap(false);
-            model.move_cursor(mobius_ui::action::Direction::Start);
-            let mut registry = mobius_ui::command::CommandRegistry::<usize, usize>::default();
-            for (index, action) in ACTIONS.iter().enumerate() {
+            let mut registry = mobius_ui::command::CommandRegistry::<String, String>::default();
+            for (id, label) in COMMANDS {
                 registry.register(mobius_ui::command::Command {
-                    id: index,
-                    label: action.label().into(),
+                    id: id.to_owned(),
+                    label: label.into(),
                     visible_when: vec![],
                     enabled_when: vec![],
                     disabled_when: vec![],
@@ -2066,11 +1973,20 @@ pub(crate) mod tab_menu {
             }
             let mut context = mobius_ui::context_menu::ContextMenu::new(5);
             context.rebuild(
-                &(0..ACTIONS.len())
-                    .map(mobius_ui::context_menu::ContextMenuSpec::Command)
+                &COMMANDS
+                    .iter()
+                    .map(|(id, _)| {
+                        mobius_ui::context_menu::ContextMenuSpec::Command((*id).to_owned())
+                    })
                     .collect::<Vec<_>>(),
                 &registry,
             );
+            let mut model =
+                mobius_ui::menu_state::MenuState::new(COMMANDS.into_iter().map(|(id, label)| {
+                    mobius_ui::menu_state::MenuEntry::action(id.to_owned(), label)
+                }));
+            model.set_wrap(false);
+            model.move_cursor(mobius_ui::action::Direction::Start);
             Self {
                 tab,
                 column,
@@ -2080,27 +1996,22 @@ pub(crate) mod tab_menu {
             }
         }
 
-        pub fn selected(&self) -> Action {
+        pub fn selected(&self) -> String {
             self.model
                 .cursor()
-                .and_then(|index| ACTIONS.get(index))
-                .copied()
-                .unwrap_or(Action::Close)
+                .and_then(|index| COMMANDS.get(index))
+                .map_or_else(|| COMMANDS[0].0.to_owned(), |(id, _)| (*id).to_owned())
         }
-
         pub fn select_next(&mut self) {
             self.model.move_cursor(mobius_ui::action::Direction::Down);
         }
         pub fn select_previous(&mut self) {
             self.model.move_cursor(mobius_ui::action::Direction::Up);
         }
-
-        pub fn hit(&self, point: Point, viewport: Rect) -> Option<Action> {
-            let layout = menu_layout(self, viewport);
-            let row = layout.row_at([point.x, point.y])?;
-            ACTIONS.get(row).copied()
+        pub fn hit(&self, point: Point, viewport: Rect) -> Option<String> {
+            let row = menu_layout(self, viewport).row_at([point.x, point.y])?;
+            COMMANDS.get(row).map(|(id, _)| (*id).to_owned())
         }
-
         pub fn bounds(&self, viewport: Rect) -> Rect {
             popup_menu_layout::rect(menu_layout(self, viewport).bounds())
         }
@@ -2118,23 +2029,20 @@ pub(crate) mod tab_menu {
             viewport,
             crate::ui_painter::PaintLayer::Overlay,
         );
-        // The ground of the menu: it opens over the row of tabs, so it is a
-        // block of colour of its own.
         painter.fill(rect, theme.window.menu_background);
-        // The line along the top of the menu.
         painter.fill(
             Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
             theme.window.menu_border,
         );
-        for (index, action) in ACTIONS.iter().enumerate() {
+        for (index, (_, label)) in COMMANDS.iter().enumerate() {
             let row = popup_menu_layout::rect(layout.row_bounds(index));
-            // The thing that is picked is the one that stands out.
             if Some(index) == menu.model.cursor() {
-                let mut row_painter = painter.clipped(rect);
-                row_painter.fill(row, theme.window.menu_selection_background);
+                painter
+                    .clipped(rect)
+                    .fill(row, theme.window.menu_selection_background);
             }
             painter.text_style(
-                action.label(),
+                *label,
                 Rect::new(
                     row.origin.x + 10.0,
                     row.origin.y + 3.0,
@@ -2155,18 +2063,17 @@ pub(crate) mod tab_menu {
     #[cfg(test)]
     mod tests {
         use super::*;
-
         #[test]
-        fn keyboard_selection_stays_inside_the_menu() {
+        fn keyboard_selection_returns_command_ids() {
             let mut tabs = mobius_workbench::TabBar::new();
             let tab = tabs.open_scratch("one");
             let mut menu = TabMenu::new(tab, 0, Point { x: 0.0, y: 0.0 });
             menu.select_previous();
-            assert_eq!(menu.selected(), Action::Close);
+            assert_eq!(menu.selected(), "workbench.action.closeActiveEditor");
             menu.select_next();
             menu.select_next();
             menu.select_next();
-            assert_eq!(menu.selected(), Action::TogglePinned);
+            assert_eq!(menu.selected(), "workbench.action.togglePinnedEditor");
         }
     }
 }

@@ -217,7 +217,7 @@ impl NativeApplication {
             .expect("the image tab was just opened");
         if self.tabs_state.tabs.len() == before {
             if !preview {
-                self.tabs_state.preview_tabs.remove(&tab);
+                self.tabs_state.tab_state.make_permanent(&tab);
             }
             self.activate_tab(index);
             self.remember_the_file(path);
@@ -256,8 +256,8 @@ impl NativeApplication {
                 .copied()
                 .find(|other| {
                     self.tabs_state
-                        .preview_tabs
-                        .contains(&self.panes[*other].tab)
+                        .tab_state
+                        .is_preview(&self.panes[*other].tab)
                 })
         } else {
             None
@@ -275,7 +275,7 @@ impl NativeApplication {
         self.groups.add(index);
         self.activate_tab(index);
         if preview {
-            self.tabs_state.preview_tabs.insert(tab);
+            self.tabs_state.tab_state.set_preview(&tab, true);
             if let Some(previous) = previous {
                 self.close_tab(previous);
             }
@@ -655,8 +655,7 @@ impl NativeApplication {
         self.git_state.source_control = None;
         self.open_the_folders_that_were_open();
         self.explorer_state.folder_opened_explicitly = true;
-        self.explorer_state.explorer_selection.clear();
-        self.explorer_state.explorer_anchor = None;
+        self.explorer_state.explorer_tree_state.clear_selection();
         self.explorer_state.explorer_focus = false;
         self.session_state
             .recent_projects

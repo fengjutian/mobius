@@ -75,7 +75,11 @@ impl NativeApplication {
         keys.set_bool("viewFocus", self.explorer_state.explorer_focus);
         keys.set_bool(
             "explorerHasSelection",
-            !self.explorer_state.explorer_selection.is_empty(),
+            !self
+                .explorer_state
+                .explorer_tree_state
+                .selected()
+                .is_empty(),
         );
 
         // The state of the editor.

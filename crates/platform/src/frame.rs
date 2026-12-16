@@ -643,7 +643,7 @@ pub(crate) fn build_scene(
     // The panel of the agent is drawn only when it is open: a closed panel
     // takes no room from the text.
     if layout.agent_panel.size.width > 0.0 {
-        push_the_agent_of_the_window(&mut scene, renderer, size, &layout, &chrome, input, theme);
+        push_the_agent_of_the_window(&mut scene, renderer, &layout, &chrome, input, theme);
     }
 
     // The find bar is drawn in the sans-serif face, so it gets a measurer of
@@ -1101,7 +1101,6 @@ fn draw_image_page(
 fn push_the_agent_of_the_window(
     scene: &mut FrameScene,
     renderer: &mut Renderer,
-    size: Size,
     layout: &WindowLayout,
     chrome: &Chrome<'_>,
     input: &TextInputState,
@@ -1111,7 +1110,6 @@ fn push_the_agent_of_the_window(
         push_agent_panel(
             scene,
             renderer,
-            size,
             layout,
             chrome.agent(),
             chrome.agent_error(),
@@ -3632,7 +3630,6 @@ pub(crate) fn agent_header_actions(
 pub(crate) fn push_agent_panel(
     scene: &mut FrameScene,
     renderer: &mut Renderer,
-    size: Size,
     layout: &WindowLayout,
     agent: Option<&AgentSession>,
     agent_error: Option<&str>,
@@ -3655,7 +3652,6 @@ pub(crate) fn push_agent_panel(
     theme: &theme::Palette,
     translator: &i18n::Translator,
 ) {
-    let viewport = Rect::new(0.0, 0.0, size.width, size.height);
     let panel = layout.agent_panel;
     let header_height = sidebar::TITLE_HEIGHT;
     let composer_height = 104.0;
@@ -3671,7 +3667,6 @@ pub(crate) fn push_agent_panel(
 
     push_the_header_of_the_agent(
         scene,
-        viewport,
         panel,
         header_height,
         agent,
@@ -3773,7 +3768,6 @@ pub(crate) fn push_agent_panel(
 /// Draws the head of the panel of the agent.
 fn push_the_header_of_the_agent(
     scene: &mut FrameScene,
-    viewport: Rect,
     panel: Rect,
     header_height: f32,
     agent: Option<&AgentSession>,
@@ -3781,11 +3775,11 @@ fn push_the_header_of_the_agent(
     theme: &theme::Palette,
     translator: &i18n::Translator,
 ) {
-    scene.push_quad(panel, theme.window.side_bar_background, viewport);
+    scene.push_quad(panel, theme.window.side_bar_background, panel);
     scene.push_quad(
         Rect::new(panel.origin.x, panel.origin.y, 1.0, panel.size.height),
         theme.window.side_bar_border,
-        viewport,
+        panel,
     );
 
     let header = Rect::new(

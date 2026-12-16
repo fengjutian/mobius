@@ -141,15 +141,15 @@ impl NativeApplication {
                             "explorer.rename" | "explorer.delete"
                         );
                         let enabled = (!requires_selection
-                            || !self.explorer_state.explorer_selection.is_empty())
+                            || !self
+                                .explorer_state
+                                .explorer_tree_state
+                                .selected()
+                                .is_empty())
                             && self
                                 .commands
                                 .is_enabled_with(&action.command, &context, &keys);
-                        ExplorerMenuAction::Command {
-                            id: action.command,
-                            title: action.title,
-                            enabled,
-                        }
+                        ExplorerMenuCommand::new(action.command, action.title, enabled)
                     })
                     .collect();
                 self.take_the_keyboard_from_the_terminal();
@@ -173,8 +173,7 @@ impl NativeApplication {
             if content.contains(point)
                 && self.layout_state.sidebar.section == Section::Builtin(Activity::Files)
             {
-                self.explorer_state.explorer_selection.clear();
-                self.explorer_state.explorer_anchor = None;
+                self.explorer_state.explorer_tree_state.clear_selection();
             }
             return;
         };
@@ -603,48 +602,35 @@ impl NativeApplication {
         self.explorer_state.explorer_menu = Some(ExplorerMenu::new(path, cursor));
     }
 
-    pub(crate) fn run_explorer_menu_action(
-        &mut self,
-        menu: &ExplorerMenu,
-        action: ExplorerMenuAction,
-    ) {
-        if let ExplorerMenuAction::Command { id, enabled, .. } = &action {
-            if *enabled {
-                self.run_the_command_of_the_side_bar(id);
-            }
-            return;
-        }
+    pub(crate) fn run_explorer_menu_action(&mut self, menu: &ExplorerMenu, command: String) {
         self.explorer_pick(&menu.path);
-        let command = match action {
-            ExplorerMenuAction::Copy => return self.remember_explorer_clipboard(false),
-            ExplorerMenuAction::Cut => return self.remember_explorer_clipboard(true),
-            ExplorerMenuAction::Paste => return self.paste_explorer_clipboard(),
-            ExplorerMenuAction::CopyPath => return self.copy_explorer_path(),
-            ExplorerMenuAction::CopyRelativePath => return self.copy_the_relative_path(),
-            ExplorerMenuAction::RevealInOs => {
+        let edit = match command.as_str() {
+            "explorer.copy" => return self.remember_explorer_clipboard(false),
+            "explorer.cut" => return self.remember_explorer_clipboard(true),
+            "explorer.paste" => return self.paste_explorer_clipboard(),
+            "explorer.copyPath" => return self.copy_explorer_path(),
+            "explorer.copyRelativePath" => return self.copy_the_relative_path(),
+            "explorer.revealInOs" => {
                 return self.reveal_the_picked_path_in_the_file_manager();
             }
-            ExplorerMenuAction::OpenInTerminal => {
+            "explorer.openInTerminal" => {
                 return self.open_the_terminal_at_the_picked_path();
             }
-            ExplorerMenuAction::Preview => {
+            "explorer.preview" => {
                 self.open_file_with_preview(&menu.path, true);
                 return;
             }
-            ExplorerMenuAction::NewFile => "newFile",
-            ExplorerMenuAction::NewFolder => "newFolder",
-            ExplorerMenuAction::Rename => "rename",
-            ExplorerMenuAction::Delete => "delete",
-            ExplorerMenuAction::Command { .. } => unreachable!(),
+            "explorer.newFile" => "newFile",
+            "explorer.newFolder" => "newFolder",
+            "explorer.rename" => "rename",
+            "explorer.delete" => "delete",
+            id => return self.run_the_command_of_the_side_bar(id),
         };
-        if matches!(
-            action,
-            ExplorerMenuAction::NewFile | ExplorerMenuAction::NewFolder
-        ) {
+        if matches!(command.as_str(), "explorer.newFile" | "explorer.newFolder") {
             let directory = menu.target_directory().to_path_buf();
             self.explorer_pick(&directory);
         }
-        self.open_explorer_edit(command);
+        self.open_explorer_edit(edit);
     }
 
     pub(crate) fn handle_explorer_menu_key<T: AsRef<str>>(&mut self, key: &Key<T>) -> bool {
@@ -807,19 +793,18 @@ impl NativeApplication {
     /// the one the tree walks from.
     pub(crate) fn explorer_primary(&self) -> Option<&Path> {
         self.explorer_state
-            .explorer_selection
+            .explorer_tree_state
+            .selected()
             .last()
             .map(PathBuf::as_path)
     }
 
     /// Picks one path and lets the rest go.
     pub(crate) fn explorer_pick(&mut self, path: &Path) {
-        self.explorer_state.explorer_selection = vec![path.to_path_buf()];
-        self.explorer_state.explorer_anchor = Some(path.to_path_buf());
         self.sync_explorer_tree_state();
         self.explorer_state
             .explorer_tree_state
-            .set_cursor(Some(&path.to_path_buf()));
+            .select(&path.to_path_buf(), false, false);
     }
 
     /// Mirrors the business-owned forest into ui-kit's stable identity model.
@@ -863,68 +848,40 @@ impl NativeApplication {
             .as_ref()
             .or(self.explorer_state.tree.as_ref());
         let Some(tree) = tree else {
-            self.explorer_state.explorer_selection.clear();
-            self.explorer_state.explorer_anchor = None;
+            self.explorer_state.explorer_tree_state.clear_selection();
             return;
         };
-        self.explorer_state.explorer_selection =
-            tree.nodes().iter().map(|node| node.path.clone()).collect();
-        self.explorer_state.explorer_anchor =
-            self.explorer_state.explorer_selection.first().cloned();
-        self.status = Some(format!(
-            "选中了 {} 个",
-            self.explorer_state.explorer_selection.len()
-        ));
+        let count = tree.nodes().len();
+        self.sync_explorer_tree_state();
+        self.explorer_state.explorer_tree_state.select_all_visible();
+        self.status = Some(format!("选中了 {} 个", count));
     }
 
     /// Adds a path to the pick, or takes it away when it was already picked.
     pub(crate) fn explorer_pick_more(&mut self, path: &Path) {
-        if let Some(index) = self
-            .explorer_state
-            .explorer_selection
-            .iter()
-            .position(|picked| picked == path)
-        {
-            self.explorer_state.explorer_selection.remove(index);
-        } else {
-            self.explorer_state
-                .explorer_selection
-                .push(path.to_path_buf());
-        }
-        self.explorer_state.explorer_anchor = Some(path.to_path_buf());
+        self.sync_explorer_tree_state();
+        self.explorer_state
+            .explorer_tree_state
+            .select(&path.to_path_buf(), false, true);
     }
 
     /// Picks every path between the anchor and this one, the way a Shift+click
     /// does in VS Code.
     pub(crate) fn explorer_pick_until(&mut self, path: &Path) {
-        let rows = self.visible_explorer_rows();
-        let paths: Vec<PathBuf> = rows
-            .iter()
-            .filter_map(|row| match &row.action {
-                SideBarAction::OpenFile(path) | SideBarAction::ToggleDirectory(path) => {
-                    Some(path.clone())
-                }
-                _ => None,
-            })
-            .collect();
         let anchor = self
             .explorer_state
-            .explorer_anchor
-            .clone()
+            .explorer_tree_state
+            .anchor()
+            .cloned()
             .or_else(|| self.explorer_primary().map(Path::to_path_buf));
-        let Some(anchor) = anchor else {
+        let Some(_anchor) = anchor else {
             self.explorer_pick(path);
             return;
         };
-        let (Some(from), Some(to)) = (
-            paths.iter().position(|picked| picked == &anchor),
-            paths.iter().position(|picked| picked == path),
-        ) else {
-            self.explorer_pick(path);
-            return;
-        };
-        let (from, to) = if from <= to { (from, to) } else { (to, from) };
-        self.explorer_state.explorer_selection = paths[from..=to].to_vec();
+        self.sync_explorer_tree_state();
+        self.explorer_state
+            .explorer_tree_state
+            .select(&path.to_path_buf(), true, false);
     }
 
     /// Handles the keys of the tree of the Explorer.
@@ -1075,19 +1032,6 @@ impl NativeApplication {
         self.reveal_the_explorer_row(index, rows.len());
     }
 
-    /// The rows of the Explorer as they are drawn right now.
-    pub(crate) fn visible_explorer_rows(&self) -> Vec<SideBarRow> {
-        let scale_factor = self
-            .window
-            .as_ref()
-            .map(|window| window.scale_factor())
-            .unwrap_or(1.0);
-        let content = self
-            .window_layout(self.window_size(scale_factor))
-            .sidebar_content();
-        self.sidebar_rows(content)
-    }
-
     pub(crate) fn explorer_target_directory(&self) -> Option<PathBuf> {
         if let Some(path) = self.explorer_primary() {
             if path.is_dir() {
@@ -1129,18 +1073,17 @@ impl NativeApplication {
             self.ask_git_about_the_badges();
         }
         let badges_changed = self.take_the_badges();
-        let Some(tree) = self.explorer_state.tree.as_mut() else {
-            return badges_changed;
+        let tree_changed = {
+            let Some(tree) = self.explorer_state.tree.as_mut() else {
+                return badges_changed;
+            };
+            self.explorer_state.explorer_refresh_at = Some(Instant::now());
+            let before = tree.nodes().to_vec();
+            let _ = tree.refresh();
+            before != tree.nodes()
         };
-        self.explorer_state.explorer_refresh_at = Some(Instant::now());
-        let before = tree.nodes().to_vec();
-        let _ = tree.refresh();
-        self.explorer_state
-            .explorer_selection
-            .retain(|path| path.exists());
-        let anchor = self.explorer_state.explorer_anchor.take();
-        self.explorer_state.explorer_anchor = anchor.filter(|path| path.exists());
-        before != tree.nodes() || badges_changed
+        self.sync_explorer_tree_state();
+        tree_changed || badges_changed
     }
 
     /// Looks at the directories the tree has read, and says what changed.
@@ -1183,14 +1126,7 @@ impl NativeApplication {
         if let Some(tree) = self.explorer_state.tree.as_mut() {
             let _ = tree.refresh();
         }
-        self.explorer_state
-            .explorer_selection
-            .retain(|path| path.exists());
-        self.explorer_state.explorer_anchor = self
-            .explorer_state
-            .explorer_anchor
-            .take()
-            .filter(|path| path.exists());
+        self.sync_explorer_tree_state();
         self.status = Some(the_words_of(&changes));
         true
     }
@@ -1750,7 +1686,8 @@ impl NativeApplication {
                 .map(ExplorerEdit::Rename),
             "delete" => self
                 .explorer_state
-                .explorer_selection
+                .explorer_tree_state
+                .selected()
                 .first()
                 .cloned()
                 .map(ExplorerEdit::Delete),
@@ -1815,10 +1752,14 @@ impl NativeApplication {
         // whole selection, and the question is asked once.
         let deleting: Vec<PathBuf> = match &edit {
             ExplorerEdit::Delete(path) => {
-                if self.explorer_state.explorer_selection.contains(path)
-                    && self.explorer_state.explorer_selection.len() > 1
+                if self
+                    .explorer_state
+                    .explorer_tree_state
+                    .selected()
+                    .contains(path)
+                    && self.explorer_state.explorer_tree_state.selected().len() > 1
                 {
-                    self.explorer_state.explorer_selection.clone()
+                    self.explorer_state.explorer_tree_state.selected().to_vec()
                 } else {
                     vec![path.clone()]
                 }
@@ -1969,8 +1910,14 @@ impl NativeApplication {
         if new_file && let Some(path) = changed.as_ref() {
             self.open_file(path);
         }
-        self.explorer_state.explorer_selection = changed.clone().into_iter().collect();
-        self.explorer_state.explorer_anchor = changed.clone();
+        self.sync_explorer_tree_state();
+        if let Some(path) = changed.as_ref() {
+            self.explorer_state
+                .explorer_tree_state
+                .select(path, false, false);
+        } else {
+            self.explorer_state.explorer_tree_state.clear_selection();
+        }
         Ok(changed)
     }
 

@@ -870,9 +870,6 @@ mod states {
             TabsState {
                 tabs,
                 tab_state,
-                pinned_tabs: Default::default(),
-                preview_tabs: Default::default(),
-                recent_tabs: Vec::new(),
                 closed_tabs: Vec::new(),
                 images: Default::default(),
                 tab_menu: None,
@@ -1177,8 +1174,6 @@ mod states {
                 tree,
                 folder_opened_explicitly: false,
                 folder_picker: None,
-                explorer_selection: Vec::new(),
-                explorer_anchor: None,
                 explorer_focus: false,
                 explorer_deleted: Vec::new(),
                 explorer_clipboard: None,

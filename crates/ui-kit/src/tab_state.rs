@@ -79,6 +79,15 @@ impl<TabId: Clone + Eq> TabState<TabId> {
     pub fn mru(&self) -> &[TabId] {
         &self.mru
     }
+    pub fn tab(&self, id: &TabId) -> Option<&Tab<TabId>> {
+        self.tabs.iter().find(|tab| tab.id == *id)
+    }
+    pub fn is_pinned(&self, id: &TabId) -> bool {
+        self.tab(id).is_some_and(|tab| tab.pinned)
+    }
+    pub fn is_preview(&self, id: &TabId) -> bool {
+        self.tab(id).is_some_and(|tab| tab.preview)
+    }
 
     /// Opens a tab. A clean, unpinned preview is replaced by the next preview.
     pub fn open(&mut self, mut tab: Tab<TabId>, activate: bool) -> bool {
@@ -168,6 +177,18 @@ impl<TabId: Clone + Eq> TabState<TabId> {
             tab.preview = false;
         }
         self.insert_tab(tab, None);
+        true
+    }
+
+    pub fn set_preview(&mut self, id: &TabId, preview: bool) -> bool {
+        let Some(tab) = self.tab_mut(id) else {
+            return false;
+        };
+        let preview = preview && !tab.pinned && !tab.dirty;
+        if tab.preview == preview {
+            return false;
+        }
+        tab.preview = preview;
         true
     }
 
@@ -421,9 +442,6 @@ impl<TabId: Clone + Eq> TabState<TabId> {
     fn index_of(&self, id: &TabId) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.id == *id)
     }
-    fn tab(&self, id: &TabId) -> Option<&Tab<TabId>> {
-        self.tabs.iter().find(|tab| tab.id == *id)
-    }
     fn tab_mut(&mut self, id: &TabId) -> Option<&mut Tab<TabId>> {
         self.tabs.iter_mut().find(|tab| tab.id == *id)
     }
@@ -487,6 +505,17 @@ mod tests {
             vec![2, 3]
         );
         assert!(!tabs.tabs()[0].preview);
+    }
+
+    #[test]
+    fn preview_and_pinned_queries_follow_the_single_tab_record() {
+        let mut tabs = TabState::new([Tab::new(1)]);
+        assert!(tabs.set_preview(&1, true));
+        assert!(tabs.is_preview(&1));
+        assert!(tabs.set_pinned(&1, true));
+        assert!(tabs.is_pinned(&1));
+        assert!(!tabs.is_preview(&1));
+        assert_eq!(tabs.tab(&1).map(|tab| tab.id), Some(1));
     }
 
     #[test]

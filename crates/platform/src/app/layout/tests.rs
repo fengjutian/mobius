@@ -2761,7 +2761,7 @@ fn a_preview_replaces_only_a_clean_unpinned_preview() {
     assert!(app.tabs_state.closed_tabs.is_empty());
     let second_id = app.pane_mut().tab;
     let menu = TabMenu::new(second_id, 0, Point { x: 0.0, y: 0.0 });
-    app.run_tab_menu_action(&menu, TabMenuAction::TogglePinned);
+    app.run_tab_menu_action(&menu, "workbench.action.togglePinnedEditor".to_owned());
     assert!(app.open_file_with_preview(&third, true));
     app.close_tabs_in_bulk(true);
     assert!(app.tabs_state.tabs.tab(second_id).is_some());
@@ -2968,7 +2968,7 @@ fn panel_dimensions_centering_and_file_pins_are_restored() {
     let id = app.pane_mut().tab;
     app.run_tab_menu_action(
         &TabMenu::new(id, 0, Point { x: 0.0, y: 0.0 }),
-        TabMenuAction::TogglePinned,
+        "workbench.action.togglePinnedEditor".to_owned(),
     );
     let mut restored = NativeApplication::new(Some(file)).unwrap();
     restored.set_session_path(session);
@@ -2976,7 +2976,7 @@ fn panel_dimensions_centering_and_file_pins_are_restored() {
     assert_eq!(restored.layout_state.agent_width, Some(350.0));
     assert!(restored.layout_state.centered_layout);
     let restored_id = restored.pane_mut().tab;
-    assert!(restored.tabs_state.pinned_tabs.contains(&restored_id));
+    assert!(restored.tabs_state.tab_state.is_pinned(&restored_id));
     // F11 is the step into of the debugger now: the keys of the debugger are
     // in the command table, and not written down in the window.
     restored.modifiers = ModifiersState::default();

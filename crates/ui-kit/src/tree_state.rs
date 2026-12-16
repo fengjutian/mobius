@@ -76,6 +76,8 @@ pub struct TreeState<Id> {
     checked: Vec<Id>,
     filter: String,
     cursor: Option<Id>,
+    selected: Vec<Id>,
+    anchor: Option<Id>,
 }
 
 impl<Id: Clone + Eq> TreeState<Id> {
@@ -86,6 +88,8 @@ impl<Id: Clone + Eq> TreeState<Id> {
             checked: Vec::new(),
             filter: String::new(),
             cursor: None,
+            selected: Vec::new(),
+            anchor: None,
         };
         state.set_nodes(nodes);
         state
@@ -109,6 +113,12 @@ impl<Id: Clone + Eq> TreeState<Id> {
     pub fn filter(&self) -> &str {
         &self.filter
     }
+    pub fn selected(&self) -> &[Id] {
+        &self.selected
+    }
+    pub fn anchor(&self) -> Option<&Id> {
+        self.anchor.as_ref()
+    }
     pub fn is_expanded(&self, id: &Id) -> bool {
         self.expanded.contains(id)
     }
@@ -127,9 +137,54 @@ impl<Id: Clone + Eq> TreeState<Id> {
         let valid: Vec<_> = self.nodes.iter().map(|node| node.id.clone()).collect();
         self.expanded.retain(|id| valid.contains(id));
         self.checked.retain(|id| valid.contains(id));
+        self.selected.retain(|id| valid.contains(id));
+        if self.anchor.as_ref().is_some_and(|id| !valid.contains(id)) {
+            self.anchor = None;
+        }
         if self.cursor.as_ref().is_some_and(|id| !valid.contains(id)) {
             self.cursor = None;
         }
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected.clear();
+        self.anchor = None;
+    }
+
+    /// Selects one identity, toggles it, or extends from the stable anchor.
+    pub fn select(&mut self, id: &Id, extend: bool, toggle: bool) -> bool {
+        let visible = self.visible_ids();
+        let Some(index) = visible.iter().position(|candidate| candidate == id) else {
+            return false;
+        };
+        let before = self.selected.clone();
+        if extend {
+            let anchor = self
+                .anchor
+                .as_ref()
+                .and_then(|anchor| visible.iter().position(|candidate| candidate == anchor))
+                .unwrap_or(index);
+            self.selected = visible[anchor.min(index)..=anchor.max(index)].to_vec();
+        } else if toggle {
+            if let Some(position) = self.selected.iter().position(|candidate| candidate == id) {
+                self.selected.remove(position);
+            } else {
+                self.selected.push(id.clone());
+            }
+            self.anchor = Some(id.clone());
+        } else {
+            self.selected.clear();
+            self.selected.push(id.clone());
+            self.anchor = Some(id.clone());
+        }
+        self.cursor = Some(id.clone());
+        self.selected != before
+    }
+
+    pub fn select_all_visible(&mut self) {
+        self.selected = self.visible_ids();
+        self.anchor = self.selected.first().cloned();
+        self.cursor = self.selected.last().cloned();
     }
 
     pub fn set_filter(&mut self, filter: impl Into<String>) {
@@ -496,6 +551,21 @@ mod tests {
         assert_eq!(tree.visible_ids(), vec![1, 3, 4]);
         assert_eq!(tree.move_cursor(Direction::End, 10), Some(4));
         assert_eq!(tree.depth(&4), Some(2));
+    }
+
+    #[test]
+    fn selection_uses_visible_identity_and_a_stable_range_anchor() {
+        let mut tree = TreeState::new(nodes());
+        tree.toggle_expanded(&1);
+        assert!(tree.select(&2, false, false));
+        assert!(tree.select(&3, true, false));
+        assert_eq!(tree.selected(), &[2, 3]);
+        assert_eq!(tree.anchor(), Some(&2));
+        assert!(tree.select(&2, false, true));
+        assert_eq!(tree.selected(), &[3]);
+        tree.clear_selection();
+        assert!(tree.selected().is_empty());
+        assert_eq!(tree.anchor(), None);
     }
 
     #[test]
