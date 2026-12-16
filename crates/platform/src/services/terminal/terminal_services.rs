@@ -283,7 +283,7 @@ pub(crate) mod shell {
     /// The size of the close button itself.
     pub const CLOSE_SIZE: f32 = 14.0;
     /// The visual breathing room between the close button and the tab edge.
-    pub const CLOSE_TRAILING_PADDING: f32 = 8.0;
+    pub const CLOSE_TRAILING_PADDING: f32 = TAB_PADDING;
     /// The room the mark of a page takes in the tab.
     pub const ICON_ROOM: f32 = 18.0;
 
@@ -470,6 +470,11 @@ pub(crate) mod shell {
             assert_eq!(tab_icon_room(TabKind::Welcome), ICON_ROOM);
             assert_eq!(tab_icon_room(TabKind::Scratch), 0.0);
             assert_eq!(tab_icon_room(TabKind::Shortcuts), 0.0);
+        }
+
+        #[test]
+        fn tabs_have_the_same_leading_and_trailing_padding() {
+            assert_eq!(CLOSE_TRAILING_PADDING, TAB_PADDING);
         }
     }
 }
