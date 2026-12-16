@@ -107,10 +107,43 @@ fn explorer_loader_keeps_only_the_latest_queued_file() {
     assert_eq!(pending.path, Path::new("last.log"));
 }
 
-fn is_supported_image(path: &Path) -> bool {
+pub(super) fn is_supported_image(path: &Path) -> bool {
     path.extension()
         .and_then(|value| value.to_str())
         .is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg"))
+}
+
+fn extension_of(path: &Path) -> Option<String> {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+}
+
+pub(super) fn is_word_document(path: &Path) -> bool {
+    extension_of(path).is_some_and(|extension| matches!(extension.as_str(), "doc" | "docx"))
+}
+
+pub(super) fn is_common_text_file(path: &Path) -> bool {
+    let Some(extension) = extension_of(path) else {
+        return path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+            matches!(
+                name.to_ascii_lowercase().as_str(),
+                "dockerfile" | "makefile" | "rakefile" | "gemfile" | "license" | "readme"
+            )
+        });
+    };
+    matches!(
+        extension.as_str(),
+        "txt" | "text" | "log" | "csv" | "tsv"
+            | "toml" | "xml" | "ini" | "cfg" | "conf" | "config" | "env"
+            | "properties" | "editorconfig" | "gitignore" | "gitattributes"
+            | "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "cmd"
+            | "java" | "kt" | "kts" | "cs" | "fs" | "fsx" | "vb"
+            | "php" | "rb" | "swift" | "scala" | "lua" | "r" | "sql"
+            | "css" | "scss" | "sass" | "less" | "vue" | "svelte"
+            | "graphql" | "gql" | "proto" | "gradle" | "cmake"
+            | "lock" | "diff" | "patch" | "rst" | "tex"
+    )
 }
 
 impl NativeApplication {
@@ -134,7 +167,53 @@ impl NativeApplication {
         if is_supported_image(path) {
             return self.open_the_image(path, preview);
         }
-        self.open_the_text_of_the_file(path, preview)
+        if is_word_document(path) {
+            return self.open_the_word_document(path, preview);
+        }
+        if self.the_language_of(path).is_some() || is_common_text_file(path) {
+            return self.open_the_text_of_the_file(path, preview);
+        }
+        self.say_the_file_format_is_not_supported(path);
+        false
+    }
+
+    fn say_the_file_format_is_not_supported(&mut self, path: &Path) {
+        let format = extension_of(path)
+            .map(|extension| format!(".{extension}"))
+            .unwrap_or_else(|| "无扩展名".to_owned());
+        self.status = Some(self.settings_state.translator.t_with(
+            "tabs.unsupported_format",
+            &[("path", &path.display().to_string()), ("format", &format)],
+        ));
+    }
+
+    fn open_the_word_document(&mut self, path: &Path, preview: bool) -> bool {
+        let text = match office_oxide::extract_text(path) {
+            Ok(text) => text,
+            Err(error) => {
+                self.status = Some(self.settings_state.translator.t_with(
+                    "tabs.open_failed",
+                    &[("path", &path.display().to_string()), ("error", &error.to_string())],
+                ));
+                return false;
+            }
+        };
+        let workspace = self.workspace.clone();
+        let opened = self.open_loaded_text(path, preview, None, || {
+            workspace
+                .open(path)
+                .map(|document| (document, Some(Editor::new(&text))))
+        });
+        if opened {
+            self.panes[front_tab(&self.groups)].read_only = true;
+            self.status = Some(
+                self.settings_state
+                    .translator
+                    .t("tabs.word_read_only")
+                    .to_owned(),
+            );
+        }
+        opened
     }
 
     pub(crate) fn open_from_explorer(&mut self, path: &Path, preview: bool) {
@@ -144,6 +223,8 @@ impl NativeApplication {
         };
         if workspace_file::is_workspace_file(path)
             || is_supported_image(path)
+            || is_word_document(path)
+            || (self.the_language_of(path).is_none() && !is_common_text_file(path))
             || self
                 .tabs_state
                 .tabs

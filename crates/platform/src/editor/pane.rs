@@ -286,6 +286,9 @@ impl EditorPane {
     /// keystroke and copying the whole document to compare it is what makes a
     /// big file feel slow.
     pub fn is_dirty(&self) -> bool {
+        if self.read_only {
+            return false;
+        }
         match self.document.as_ref() {
             Some(document) => !self.editor.buffer().equals(document.saved_text()),
             None => !self.editor.buffer().is_empty(),

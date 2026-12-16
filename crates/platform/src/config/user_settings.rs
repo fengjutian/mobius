@@ -26,6 +26,7 @@
 //! and it is written by [`crate::workspace_file`].
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -188,8 +189,19 @@ impl UserSettings {
             fs::create_dir_all(folder)
                 .map_err(|error| format!("{} 建不出来：{error}", folder.display()))?;
         }
-        fs::write(path, self.to_text())
-            .map_err(|error| format!("{} 写不进去：{error}", path.display()))
+        let text = self.to_text();
+        match fs::write(path, &text) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                replace_a_file(path, text.as_bytes()).map_err(|replacement_error| {
+                    format!(
+                        "{} 写不进去：{error}；替换文件也失败：{replacement_error}",
+                        path.display()
+                    )
+                })
+            }
+            Err(error) => Err(format!("{} 写不进去：{error}", path.display())),
+        }
     }
 
     /// The file as it is written.
@@ -213,6 +225,73 @@ impl UserSettings {
         text.push_str("}\n");
         text
     }
+}
+
+/// Replaces a settings file through its parent directory.
+///
+/// Some Windows launchers give an existing file a narrower ACL than its
+/// directory. Opening that file for truncation then fails even though the
+/// application is allowed to create and rename files beside it. A fresh file
+/// inherits the directory ACL. The old file is kept until the fresh one is in
+/// place, so a failed second rename can be rolled back.
+fn replace_a_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    let Some(folder) = path.parent() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the settings file has no parent directory",
+        ));
+    };
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("settings.json");
+    let nonce = std::process::id();
+    let mut last_collision = None;
+    for attempt in 0..100_u32 {
+        let temporary = folder.join(format!(".{name}.{nonce}.{attempt}.tmp"));
+        let backup = folder.join(format!(".{name}.{nonce}.{attempt}.bak"));
+        let mut output = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(output) => output,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_collision = Some(error);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if let Err(error) = output.write_all(contents).and_then(|()| output.sync_all()) {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
+        drop(output);
+
+        if path.exists() {
+            if let Err(error) = fs::rename(path, &backup) {
+                let _ = fs::remove_file(&temporary);
+                return Err(error);
+            }
+        }
+        if let Err(error) = fs::rename(&temporary, path) {
+            if backup.exists() {
+                let _ = fs::rename(&backup, path);
+            }
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
+        if backup.exists() {
+            let _ = fs::remove_file(backup);
+        }
+        return Ok(());
+    }
+    Err(last_collision.unwrap_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "no temporary settings filename was available",
+        )
+    }))
 }
 
 #[cfg(test)]
@@ -309,5 +388,22 @@ mod tests {
             text.starts_with("{\n    \"editor.fontSize\": 16\n}\n"),
             "got {text}"
         );
+    }
+
+    #[test]
+    fn a_settings_file_can_be_replaced_without_truncating_the_old_file() {
+        let folder = a_folder("replace");
+        let path = folder.join(FILE_NAME);
+        fs::write(&path, "old").expect("the old file is written");
+
+        replace_a_file(&path, b"new").expect("the file is replaced");
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(
+            fs::read_dir(&folder).unwrap().count(),
+            1,
+            "the temporary file and backup are cleaned up"
+        );
+        let _ = fs::remove_dir_all(folder);
     }
 }

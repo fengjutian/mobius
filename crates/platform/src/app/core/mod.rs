@@ -30,6 +30,8 @@ struct ThePreparation {
     tree: Option<FileForest>,
     /// The workspace file that is to be opened.
     workspace_file_to_open: Option<PathBuf>,
+    /// A non-plain-text or extension-defined file opened after startup.
+    file_to_open: Option<PathBuf>,
     /// Where the size of the text is remembered.
     settings_path: Option<PathBuf>,
     /// The settings of the person.
@@ -254,6 +256,7 @@ impl NativeApplication {
             &mut application,
             preparation.repository_root,
             preparation.workspace_file_to_open,
+            preparation.file_to_open,
             settings.keybindings_changed,
             settings.keybinding_errors,
         );
@@ -290,6 +293,7 @@ impl NativeApplication {
         // that happens once the window is there, so that what went wrong can
         // be said out loud.
         let mut workspace_file_to_open = None;
+        let mut file_to_open = None;
 
         // The size of the text the person chose is remembered in a file of the
         // user, next to the file of the keys.
@@ -340,6 +344,19 @@ impl NativeApplication {
                 let tab = tabs.open_scratch("untitled");
                 panes.push(EditorPane::scratch(tab, None));
                 workspace_file_to_open = Some(path);
+            }
+            Some(path)
+                if session::is_supported_image(&path)
+                    || session::is_word_document(&path)
+                    || (Language::from_path(&path).is_none()
+                        && !session::is_common_text_file(&path)) =>
+            {
+                // Extensions are loaded only after the window exists. Defer
+                // unknown names so an extension still gets a chance to claim
+                // them; images and Word documents also need their own loader.
+                let tab = tabs.open_scratch("untitled");
+                panes.push(EditorPane::scratch(tab, None));
+                file_to_open = Some(path);
             }
             Some(path) => {
                 let opened = workspace.open(&path).map_err(|error| {
@@ -418,6 +435,7 @@ impl NativeApplication {
             detector,
             tree,
             workspace_file_to_open,
+            file_to_open,
             settings_path,
             user_settings,
             secrets,
@@ -650,6 +668,7 @@ impl NativeApplication {
         application: &mut NativeApplication,
         repository_root: Option<PathBuf>,
         workspace_file_to_open: Option<PathBuf>,
+        file_to_open: Option<PathBuf>,
         keybindings_changed: usize,
         keybinding_errors: Vec<String>,
     ) {
@@ -686,6 +705,13 @@ impl NativeApplication {
         // The extensions are read once the project is known: the folder of the
         // project is one of the places they are looked for.
         application.load_extensions();
+        if let Some(path) = file_to_open
+            && application.open_file(&path)
+        {
+            // The scratch pane existed only so startup always had a valid
+            // front pane while the special file waited for its loader.
+            application.close_tab(0);
+        }
         // A file of a language that an extension brought may have a language
         // server of its own. The extensions were not known when the file was
         // opened, so that server is started now.

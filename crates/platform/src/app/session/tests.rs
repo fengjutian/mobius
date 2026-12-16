@@ -111,6 +111,61 @@ fn a_file_that_is_opened_later_is_drawn_at_the_size_of_the_window() {
 }
 
 #[test]
+fn an_unsupported_file_is_refused_without_opening_a_tab() {
+    let directory = scratch_dir("unsupported-file");
+    let file = directory.join("archive.zip");
+    fs::write(&file, b"PK\x03\x04not a document").unwrap();
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    let before = app.tabs_state.tabs.len();
+
+    assert!(!app.open_file(&file));
+
+    assert_eq!(app.tabs_state.tabs.len(), before);
+    assert!(
+        app.status.as_deref().is_some_and(|status| status.contains(".zip")),
+        "got {:?}",
+        app.status
+    );
+}
+
+#[test]
+fn a_plain_text_file_still_opens() {
+    let directory = scratch_dir("supported-text-file");
+    let file = directory.join("notes.txt");
+    fs::write(&file, "hello\n").unwrap();
+    let mut app = NativeApplication::new(None).expect("the application starts");
+
+    assert!(app.open_file(&file));
+    assert_eq!(app.editor().text(), "hello\n");
+}
+
+#[test]
+fn a_docx_file_opens_as_extracted_read_only_text() {
+    use std::io::Write;
+
+    let directory = scratch_dir("docx-read-only");
+    let file = directory.join("letter.docx");
+    let cursor = std::io::Cursor::new(Vec::new());
+    let mut archive = zip::ZipWriter::new(cursor);
+    let options = zip::write::SimpleFileOptions::default();
+    archive.start_file("[Content_Types].xml", options).unwrap();
+    archive.write_all(br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#).unwrap();
+    archive.start_file("_rels/.rels", options).unwrap();
+    archive.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#).unwrap();
+    archive.start_file("word/document.xml", options).unwrap();
+    archive.write_all(br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello from Word</w:t></w:r></w:p><w:sectPr/></w:body></w:document>"#).unwrap();
+    let bytes = archive.finish().unwrap().into_inner();
+    fs::write(&file, bytes).unwrap();
+    let mut app = NativeApplication::new(None).expect("the application starts");
+
+    assert!(app.open_file(&file), "got {:?}", app.status);
+    let pane = &app.panes[front_tab(&app.groups)];
+    assert!(pane.editor.text().contains("Hello from Word"));
+    assert!(pane.read_only);
+    assert!(!pane.is_dirty());
+}
+
+#[test]
 fn the_window_says_what_it_is_in_words() {
     let directory = scratch_project("accessibility-tree");
     let file = directory.join("main.rs");
