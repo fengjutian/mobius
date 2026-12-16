@@ -3163,6 +3163,31 @@ pub(crate) mod settings {
         }
 
         #[test]
+        fn an_open_dropdown_is_drawn_above_the_settings_text() {
+            let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
+            select(&mut page, COLOR_THEME);
+            assert!(page.open_choices());
+            let body = Rect::new(0.0, 0.0, 1000.0, 700.0);
+            let layout = layout(body);
+            let palette = crate::theme::builtin::registry()
+                .first()
+                .expect("there is a built-in theme")
+                .clone();
+            let colors = colors(&palette);
+            let mut scene = FrameScene::default();
+
+            draw_choices(&mut scene, body, &layout, &page, &colors);
+
+            assert!(!scene.overlay_quads.is_empty(), "the popup covers normal text");
+            assert!(
+                !scene.overlay_glyph_runs.is_empty(),
+                "the popup labels are in the same overlay round"
+            );
+            assert!(scene.quads.is_empty());
+            assert!(scene.glyph_runs.is_empty());
+        }
+
+        #[test]
         fn a_setting_that_is_not_a_list_has_no_list_to_open() {
             let mut page = Page::new(catalog(&values(), &crate::theme::builtin::registry()));
             select(&mut page, FONT_SIZE);
