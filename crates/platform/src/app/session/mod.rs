@@ -240,23 +240,25 @@ impl NativeApplication {
         let format = extension_of(path)
             .map(|extension| format!(".{extension}"))
             .unwrap_or_else(|| "无扩展名".to_owned());
-        self.status = Some(self.settings_state.translator.t_with(
+        let message = self.settings_state.translator.t_with(
             "tabs.unsupported_format",
             &[("path", &path.display().to_string()), ("format", &format)],
-        ));
+        );
+        self.refuse(&message);
     }
 
     fn open_the_office_document(&mut self, path: &Path, preview: bool) -> bool {
         let text = match office_oxide::extract_text(path) {
             Ok(text) => text,
             Err(error) => {
-                self.status = Some(self.settings_state.translator.t_with(
+                let message = self.settings_state.translator.t_with(
                     "tabs.open_failed",
                     &[
                         ("path", &path.display().to_string()),
                         ("error", &error.to_string()),
                     ],
-                ));
+                );
+                self.refuse(&message);
                 return false;
             }
         };
@@ -267,10 +269,11 @@ impl NativeApplication {
         let text = match zip_listing(path) {
             Ok(text) => text,
             Err(error) => {
-                self.status = Some(self.settings_state.translator.t_with(
+                let message = self.settings_state.translator.t_with(
                     "tabs.open_failed",
                     &[("path", &path.display().to_string()), ("error", &error)],
-                ));
+                );
+                self.refuse(&message);
                 return false;
             }
         };

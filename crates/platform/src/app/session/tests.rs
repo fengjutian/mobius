@@ -128,6 +128,8 @@ fn an_unsupported_file_is_refused_without_opening_a_tab() {
         "got {:?}",
         app.status
     );
+    assert_eq!(app.toasts.the_visible().len(), 1);
+    assert!(app.toasts.the_visible()[0].text.contains(".bin"));
 }
 
 #[test]
@@ -165,6 +167,21 @@ fn office_file_extensions_are_supported() {
         );
     }
     assert!(crate::app_session::is_zip_archive(Path::new("a.ZIP")));
+}
+
+#[test]
+fn an_office_file_that_cannot_be_read_uses_a_message_and_does_not_open() {
+    let directory = scratch_dir("broken-office-message");
+    let file = directory.join("broken.xls");
+    fs::write(&file, b"not an Excel document").unwrap();
+    let mut app = NativeApplication::new(None).expect("the application starts");
+    let before = app.tabs_state.tabs.len();
+
+    assert!(!app.open_file(&file));
+
+    assert_eq!(app.tabs_state.tabs.len(), before);
+    assert_eq!(app.toasts.the_visible().len(), 1);
+    assert!(app.toasts.the_visible()[0].text.contains("broken.xls"));
 }
 
 #[test]

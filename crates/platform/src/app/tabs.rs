@@ -130,13 +130,14 @@ impl NativeApplication {
         let (opened, editor) = match load() {
             Ok(document) => document,
             Err(error) => {
-                self.status = Some(self.settings_state.translator.t_with(
+                let message = self.settings_state.translator.t_with(
                     "tabs.open_failed",
                     &[
                         ("path", &path.display().to_string()),
                         ("error", &error.to_string()),
                     ],
-                ));
+                );
+                self.refuse(&message);
                 self.tabs_state.tabs.close(tab);
                 return false;
             }
