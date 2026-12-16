@@ -1873,7 +1873,6 @@ pub struct NativeApplication {
     /// double click picks the word under the pointer, the triple click picks
     /// the line, the way they do in VS Code.
     clicks: Clicks,
-    wheel_remainder: f32,
     window_focused: bool,
     last_gpu_poll: Option<std::time::Instant>,
     caret_blink_epoch: std::time::Instant,

@@ -9,9 +9,14 @@ fn the_wheel_turned_towards_the_user_scrolls_down() {
     app.scroll_body_by_wheel(lines, 2);
     assert_eq!(app.view().view.first_line, 3);
     app.scroll_body_by_wheel(0.5, 2);
-    assert_eq!(app.view().view.first_line, 3);
+    assert_eq!(app.view().view.first_line, 2);
+    assert_eq!(
+        app.view().view.scroll_y,
+        app.view().zoom().line_height() / 2.0
+    );
     app.scroll_body_by_wheel(1.5, 2);
     assert_eq!(app.view().view.first_line, 1);
+    assert_eq!(app.view().view.scroll_y, 0.0);
 }
 
 #[test]

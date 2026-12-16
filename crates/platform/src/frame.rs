@@ -262,9 +262,9 @@ pub(crate) fn push_the_chrome_of_a_column(
     active: usize,
     crumbs: &[breadcrumbs::Crumb],
     logo: Option<mobius_render::ImageId>,
-    // The switch between the source and the preview, when the column has
-    // one: the word it says, and whether the preview is what is on screen.
-    toggle: Option<(&str, bool)>,
+    // The source/preview selector, when the column has one: both labels and
+    // whether the preview is what is on screen.
+    toggle: Option<(&str, &str, bool)>,
     ui_measurer: &mut RendererMeasurer,
     theme: &theme::Palette,
 ) {
@@ -287,13 +287,14 @@ pub(crate) fn push_the_chrome_of_a_column(
     };
     let pieces = breadcrumbs::strip(path_row, crumbs, ui_measurer);
     breadcrumbs::draw(scene, viewport, row, &pieces, theme);
-    if let Some((label, on)) = toggle {
+    if let Some((source_label, preview_label, preview_open)) = toggle {
         document_preview::draw_toggle(
             scene,
             viewport,
             document_preview::toggle_rect(row),
-            label,
-            on,
+            source_label,
+            preview_label,
+            preview_open,
             ui_measurer,
             theme,
         );
@@ -369,10 +370,16 @@ pub(crate) fn push_the_text_of_a_column(
     // The line numbers are on the left of the text.
     let current_line = editor.buffer().line_of_offset(editor.caret().0);
     let arrows = folds.arrows(editor.buffer(), foldables);
+    let gutter_for_content = Rect::new(
+        layout.gutter.origin.x,
+        layout.gutter.origin.y - view.view.scroll_y,
+        layout.gutter.size.width,
+        layout.gutter.size.height + view.view.scroll_y,
+    );
     let numbers = gutter::lines_with_git(
         editor.buffer(),
         view.visual_lines(),
-        layout.gutter,
+        gutter_for_content,
         current_line,
         view.zoom().line_height(),
         &arrows,
@@ -380,8 +387,8 @@ pub(crate) fn push_the_text_of_a_column(
     );
     gutter::draw(
         scene,
-        viewport,
         layout.gutter,
+        gutter_for_content,
         &numbers,
         view.zoom().gutter_font_size(),
         view.zoom().line_height(),
@@ -394,13 +401,14 @@ pub(crate) fn push_the_text_of_a_column(
     let first_line = view.view.first_line;
     let visible_lines = ((body.size.height / view.zoom().line_height()).floor() as usize).max(1);
     if let Some(minimap) = layout.minimap {
+        let first_line_fraction = view.view.scroll_y / view.zoom().line_height();
         let map = view.minimap(editor.buffer());
         minimap::draw(
             scene,
             viewport,
             minimap,
             map,
-            first_line,
+            first_line as f32 + first_line_fraction,
             visible_lines,
             theme,
         );
@@ -869,18 +877,18 @@ fn push_the_chrome_of_the_columns(
             // The switch between the source and the preview is the one of the
             // column that has the keyboard: a preview is of the file that is
             // on screen, and the other columns have no preview of their own.
-            let toggle = if index == active_column {
-                if preview_open {
-                    Some((translator.t("document.source"), true))
-                } else if pane
-                    .document
-                    .as_ref()
-                    .is_some_and(|document| document_preview::supports(document.path()))
-                {
-                    Some((translator.t("document.preview"), false))
-                } else {
-                    None
-                }
+            let toggle = if index == active_column
+                && (preview_open
+                    || pane
+                        .document
+                        .as_ref()
+                        .is_some_and(|document| document_preview::supports(document.path())))
+            {
+                Some((
+                    translator.t("document.source"),
+                    translator.t("document.preview"),
+                    preview_open,
+                ))
             } else {
                 None
             };

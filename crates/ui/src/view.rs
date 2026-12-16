@@ -12,6 +12,8 @@ use crate::layout::TextLayout;
 pub struct ViewState {
     /// The first logical line that is visible.
     pub first_line: usize,
+    /// The number of pixels hidden above the viewport within `first_line`.
+    pub scroll_y: f32,
     /// The horizontal scroll, in pixels.
     pub scroll_x: f32,
 }
@@ -29,15 +31,19 @@ impl ViewState {
         let last = total_lines.saturating_sub(1);
         let next = self.first_line as isize + delta;
         self.first_line = next.clamp(0, last as isize) as usize;
+        self.scroll_y = 0.0;
     }
 
     /// Scrolls by a number of pixels.
     pub fn scroll_pixels(&mut self, delta: f32, line_height: f32, total_lines: usize) {
-        if line_height <= 0.0 {
+        if line_height <= 0.0 || !delta.is_finite() {
             return;
         }
-        let delta_lines = (delta / line_height).round() as isize;
-        self.scroll_lines(delta_lines, total_lines);
+        let last = total_lines.saturating_sub(1);
+        let current = self.first_line as f32 * line_height + self.scroll_y;
+        let offset = (current + delta).clamp(0.0, last as f32 * line_height);
+        self.first_line = ((offset / line_height).floor() as usize).min(last);
+        self.scroll_y = offset - self.first_line as f32 * line_height;
     }
 
     /// Makes sure a logical line is visible.
@@ -45,6 +51,7 @@ impl ViewState {
     /// `visible_lines` is how many logical lines fit on screen. The line is
     /// scrolled into view only when it is outside it.
     pub fn ensure_line_visible(&mut self, line: usize, visible_lines: usize, total_lines: usize) {
+        let previous = self.first_line;
         let visible_lines = visible_lines.max(1);
         if line < self.first_line {
             self.first_line = line;
@@ -53,6 +60,9 @@ impl ViewState {
         }
         let last = total_lines.saturating_sub(1);
         self.first_line = self.first_line.min(last);
+        if self.first_line != previous {
+            self.scroll_y = 0.0;
+        }
     }
 }
 
@@ -138,8 +148,21 @@ mod tests {
         let mut view = ViewState::new();
         view.scroll_pixels(45.0, 20.0, 100);
         assert_eq!(view.first_line, 2);
+        assert_eq!(view.scroll_y, 5.0);
         view.scroll_pixels(-25.0, 20.0, 100);
         assert_eq!(view.first_line, 1);
+        assert_eq!(view.scroll_y, 0.0);
+    }
+
+    #[test]
+    fn pixel_scrolling_keeps_sub_line_offsets() {
+        let mut view = ViewState::new();
+        view.scroll_pixels(7.5, 20.0, 100);
+        assert_eq!(view.first_line, 0);
+        assert_eq!(view.scroll_y, 7.5);
+        view.scroll_pixels(15.0, 20.0, 100);
+        assert_eq!(view.first_line, 1);
+        assert_eq!(view.scroll_y, 2.5);
     }
 
     #[test]

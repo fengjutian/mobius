@@ -209,6 +209,7 @@ impl NativeApplication {
         let delta = ((y - drag.start_y) / map.geometry(strip).line_height).round() as isize;
         let last = map.len().saturating_sub(visible);
         pane.view.view.first_line = drag.first_line.saturating_add_signed(delta).min(last);
+        pane.view.view.scroll_y = 0.0;
     }
 
     /// The size of the window, in logical pixels.

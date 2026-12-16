@@ -4,6 +4,7 @@ use std::path::Path;
 
 use mobius_render::{FrameScene, Point, Rect, Renderer, Size, TextFamily, TextStyle};
 use mobius_ui::TextMeasurer;
+use mobius_ui::form::SegmentedLayout;
 use mobius_ui::list::ListViewport;
 use mobius_ui::scroll_view::{ScrollViewLayout, ScrollbarLayout};
 use mobius_ui::tree::{TreeRows, indent_x};
@@ -34,7 +35,7 @@ const ROW_HEIGHT: f32 = 32.0;
 const HEADER: f32 = 56.0;
 
 /// The width of the switch between the source and the preview.
-pub const TOGGLE_WIDTH: f32 = 72.0;
+pub const TOGGLE_WIDTH: f32 = 144.0;
 /// The room between the switch and the right edge of the row above the text.
 const TOGGLE_MARGIN: f32 = 10.0;
 /// How high the switch is drawn.
@@ -77,53 +78,80 @@ pub fn toggle_rect(row: Rect) -> Rect {
     )
 }
 
-/// Draws the switch: the word that says what a click does, and whether the
-/// preview is the thing that is on screen.
+fn segmented_layout(rect: Rect) -> SegmentedLayout {
+    SegmentedLayout::new(
+        [
+            rect.origin.x,
+            rect.origin.y,
+            rect.size.width,
+            rect.size.height,
+        ],
+        2,
+    )
+}
+
+/// Which view a point in the source/preview selector names.
+pub fn toggle_choice(rect: Rect, point: Point) -> Option<bool> {
+    segmented_layout(rect)
+        .hit([point.x, point.y])
+        .map(|index| index == 1)
+}
+
+/// Draws the source/preview segmented selector. Both choices stay visible;
+/// the selected segment says which view is currently on screen.
 pub fn draw_toggle(
     scene: &mut FrameScene,
     viewport: Rect,
     rect: Rect,
-    label: &str,
-    on: bool,
+    source_label: &str,
+    preview_label: &str,
+    preview_open: bool,
     measurer: &mut dyn TextMeasurer,
     theme: &Palette,
 ) {
-    // The frame of the switch says which view the person is in: the accent is
-    // the one of the editor, and it is on only while the preview is what the
-    // column shows.
-    scene.push_quad(
-        rect,
-        if on {
-            theme.window.focus_border
+    let layout = segmented_layout(rect);
+    for (index, bounds) in layout.segments().iter().enumerate() {
+        let segment = Rect::new(bounds[0], bounds[1], bounds[2], bounds[3]);
+        let selected = (index == 1) == preview_open;
+        scene.push_quad(
+            segment,
+            if selected {
+                theme.window.focus_border
+            } else {
+                theme.window.widget_border
+            },
+            viewport,
+        );
+        let inner = Rect::new(
+            segment.origin.x + 1.0,
+            segment.origin.y + 1.0,
+            (segment.size.width - 2.0).max(1.0),
+            (segment.size.height - 2.0).max(1.0),
+        );
+        scene.push_quad(inner, theme.window.button_background, viewport);
+        let label = if index == 0 {
+            source_label
         } else {
-            theme.window.widget_border
-        },
-        viewport,
-    );
-    let inner = Rect::new(
-        rect.origin.x + 1.0,
-        rect.origin.y + 1.0,
-        (rect.size.width - 2.0).max(1.0),
-        (rect.size.height - 2.0).max(1.0),
-    );
-    scene.push_quad(inner, theme.window.button_background, viewport);
-    let width = measurer.measure(label, 12.0).width;
-    scene.push_text(
-        label.to_owned(),
-        Rect::new(
-            inner.origin.x + ((inner.size.width - width) / 2.0).max(0.0),
-            inner.origin.y + 1.0,
-            width.max(1.0),
-            14.0,
-        ),
-        TextStyle {
-            clip: inner,
-            color: theme.window.button_foreground,
-            font_size: 12.0,
-            line_height: 14.0,
-            family: TextFamily::SansSerif,
-        },
-    );
+            preview_label
+        };
+        let width = measurer.measure(label, 12.0).width;
+        scene.push_text(
+            label.to_owned(),
+            Rect::new(
+                inner.origin.x + ((inner.size.width - width) / 2.0).max(0.0),
+                inner.origin.y + 1.0,
+                width.max(1.0),
+                14.0,
+            ),
+            TextStyle {
+                clip: inner,
+                color: theme.window.button_foreground,
+                font_size: 12.0,
+                line_height: 14.0,
+                family: TextFamily::SansSerif,
+            },
+        );
+    }
 }
 
 impl Preview {
@@ -698,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn the_switch_is_drawn_with_the_word_it_says_and_the_colour_of_the_view() {
+    fn the_switch_draws_both_views_and_marks_the_selected_one() {
         let window = crate::theme::Window::from_colors(&std::collections::BTreeMap::new());
         let theme = Palette {
             text: crate::theme::Text::from_colors(&std::collections::HashMap::new(), &window),
@@ -711,27 +739,48 @@ mod tests {
             &mut scene,
             viewport,
             switch,
+            "源码",
             "预览",
             false,
             &mut MonospaceMeasurer::new(8.0),
             &theme,
         );
-        // The frame of the switch, the ground of it, and the word.
-        assert_eq!(scene.quads.len(), 2);
-        assert_eq!(scene.glyph_runs.len(), 1);
-        let border = scene.quads[0].color;
-        assert_ne!(border, scene.quads[1].color, "the frame is not the ground");
+        // Each segment has a frame, a ground and a label.
+        assert_eq!(scene.quads.len(), 4);
+        assert_eq!(scene.glyph_runs.len(), 2);
+        assert_eq!(scene.quads[0].color, theme.window.focus_border);
         let mut on = FrameScene::default();
         draw_toggle(
             &mut on,
             viewport,
             switch,
             "源码",
+            "预览",
             true,
             &mut MonospaceMeasurer::new(8.0),
             &theme,
         );
-        assert_eq!(on.quads[0].color, theme.window.focus_border);
+        assert_eq!(on.quads[2].color, theme.window.focus_border);
+        assert_eq!(
+            toggle_choice(
+                switch,
+                Point {
+                    x: switch.origin.x + 4.0,
+                    y: switch.origin.y + 4.0,
+                }
+            ),
+            Some(false)
+        );
+        assert_eq!(
+            toggle_choice(
+                switch,
+                Point {
+                    x: switch.max_x() - 4.0,
+                    y: switch.origin.y + 4.0,
+                }
+            ),
+            Some(true)
+        );
     }
 
     #[test]

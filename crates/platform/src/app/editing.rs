@@ -343,10 +343,11 @@ impl NativeApplication {
         let visible =
             ((place.body.size.height / pane.view.zoom().line_height()).floor() as usize).max(1);
         let first = pane.view.view.first_line;
+        let fraction = pane.view.view.scroll_y / pane.view.zoom().line_height();
         let map = pane.view.minimap(pane.editor.buffer());
-        let (top, bottom) = map
-            .geometry(minimap)
-            .viewport_edges(minimap, first, visible);
+        let (top, bottom) =
+            map.geometry(minimap)
+                .viewport_edges(minimap, first as f32 + fraction, visible);
         if point.y >= top && point.y <= bottom {
             self.layout_state.minimap_drag = Some(MinimapDrag {
                 column,
@@ -363,6 +364,7 @@ impl NativeApplication {
             .saturating_sub(visible / 2)
             .min(total.saturating_sub(visible));
         pane.view.view.first_line = first;
+        pane.view.view.scroll_y = 0.0;
     }
 
     /// Puts the caret on a line of the file that is open.
@@ -954,8 +956,13 @@ impl NativeApplication {
                 let switch = (column == self.groups.active())
                     .then(|| self.document_toggle_area_in(place))
                     .flatten();
-                if switch.is_some_and(|rect| rect.contains(cursor)) {
-                    self.toggle_the_document_preview();
+                if let Some(choice) =
+                    switch.and_then(|rect| document_preview::toggle_choice(rect, cursor))
+                {
+                    let preview_open = self.language_state.document_preview.is_some();
+                    if choice != preview_open {
+                        self.toggle_the_document_preview();
+                    }
                 } else {
                     self.press_breadcrumbs(cursor, column, layout);
                 }
@@ -1323,13 +1330,10 @@ impl NativeApplication {
     /// A positive delta means the wheel was turned away from the user, which
     /// shows the text above.
     pub(crate) fn scroll_body_by_wheel(&mut self, delta: f32, visible_lines: usize) {
-        let accumulated = self.wheel_remainder + delta;
-        let lines = accumulated.trunc();
-        self.wheel_remainder = accumulated - lines;
-        if lines != 0.0 {
+        if delta != 0.0 {
             let pane = &mut self.panes[front_tab(&self.groups)];
-            pane.view.scroll(
-                -(lines as isize),
+            pane.view.scroll_pixels(
+                -delta * pane.view.zoom().line_height(),
                 pane.editor.buffer().line_count(),
                 visible_lines,
             );

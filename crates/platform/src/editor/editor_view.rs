@@ -312,11 +312,15 @@ impl EditorView {
         measurer: &mut dyn TextMeasurer,
     ) {
         let line_height = self.zoom.line_height();
-        let lines = ((height / line_height).floor() as usize).max(1);
+        let visible_lines = ((height / line_height).floor() as usize).max(1);
+        let lines = visible_lines.saturating_add(1);
         self.view.first_line = self
             .view
             .first_line
-            .min(buffer.line_count().saturating_sub(lines));
+            .min(buffer.line_count().saturating_sub(visible_lines));
+        if self.view.first_line == buffer.line_count().saturating_sub(visible_lines) {
+            self.view.scroll_y = 0.0;
+        }
         let built = Built {
             hints_revision: self.hints_revision,
             lenses_revision: self.lenses_revision,
@@ -368,7 +372,7 @@ impl EditorView {
     /// that is what the server is asked about.
     pub fn offset_at(&self, x: f32, y: f32) -> Option<usize> {
         self.layout
-            .hit_position(x, y)
+            .hit_position(x, y + self.view.scroll_y)
             .map(|position| position.offset)
     }
 
@@ -377,7 +381,7 @@ impl EditorView {
     /// With `add` the caret is added to the ones that are already there
     /// instead of replacing them, which is what Ctrl+click does.
     pub fn press(&mut self, editor: &mut Editor, x: f32, y: f32, add: bool) {
-        let Some(position) = self.layout.hit_position(x, y) else {
+        let Some(position) = self.layout.hit_position(x, y + self.view.scroll_y) else {
             return;
         };
         if !add {
@@ -401,7 +405,7 @@ impl EditorView {
         let (Some(anchor), Some(index)) = (self.drag_anchor, self.drag_index) else {
             return;
         };
-        let Some(position) = self.layout.hit_position(x, y) else {
+        let Some(position) = self.layout.hit_position(x, y + self.view.scroll_y) else {
             return;
         };
         if let Some(selection) = editor.selections().get(index) {
@@ -427,6 +431,18 @@ impl EditorView {
     pub fn scroll(&mut self, lines: isize, total_lines: usize, visible_lines: usize) {
         let last = total_lines.saturating_sub(visible_lines.max(1));
         self.view.first_line = self.view.first_line.saturating_add_signed(lines).min(last);
+        self.view.scroll_y = 0.0;
+    }
+
+    /// Scrolls the body by logical pixels, preserving offsets within a line.
+    pub fn scroll_pixels(&mut self, pixels: f32, total_lines: usize, visible_lines: usize) {
+        let line_height = self.zoom.line_height();
+        self.view.scroll_pixels(pixels, line_height, total_lines);
+        let last = total_lines.saturating_sub(visible_lines.max(1));
+        if self.view.first_line >= last {
+            self.view.first_line = last;
+            self.view.scroll_y = 0.0;
+        }
     }
 
     /// Moves the caret one visual line up or down.
@@ -640,6 +656,12 @@ impl EditorView {
         theme: &Palette,
     ) {
         let clip = body;
+        let body = Rect::new(
+            body.origin.x,
+            body.origin.y - self.view.scroll_y,
+            body.size.width,
+            body.size.height + self.view.scroll_y,
+        );
         let find = &overlay.find;
         let line_height = self.zoom.line_height();
         // The kinds the server gave to the pieces of the text. They are about

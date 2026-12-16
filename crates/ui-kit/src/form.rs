@@ -475,6 +475,51 @@ impl<Id: Clone + Eq> SegmentedState<Id> {
     }
 }
 
+/// Equal-width geometry for a segmented selector.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SegmentedLayout {
+    bounds: [f32; 4],
+    segments: Vec<[f32; 4]>,
+}
+
+impl SegmentedLayout {
+    pub fn new(bounds: [f32; 4], count: usize) -> Self {
+        let width = if count == 0 {
+            0.0
+        } else {
+            bounds[2].max(0.0) / count as f32
+        };
+        let segments = (0..count)
+            .map(|index| {
+                [
+                    bounds[0] + width * index as f32,
+                    bounds[1],
+                    width,
+                    bounds[3].max(0.0),
+                ]
+            })
+            .collect();
+        Self { bounds, segments }
+    }
+
+    pub fn bounds(&self) -> [f32; 4] {
+        self.bounds
+    }
+
+    pub fn segments(&self) -> &[[f32; 4]] {
+        &self.segments
+    }
+
+    pub fn hit(&self, point: [f32; 2]) -> Option<usize> {
+        self.segments.iter().position(|rect| {
+            point[0] >= rect[0]
+                && point[0] < rect[0] + rect[2]
+                && point[1] >= rect[1]
+                && point[1] < rect[1] + rect[3]
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -561,5 +606,17 @@ mod tests {
         assert_eq!(state.move_selection(Direction::Right), Some(3));
         assert_eq!(state.move_selection(Direction::Right), Some(1));
         assert!(!state.select(&2));
+    }
+
+    #[test]
+    fn segmented_layout_divides_bounds_and_hits_each_segment() {
+        let layout = SegmentedLayout::new([10.0, 20.0, 120.0, 24.0], 2);
+        assert_eq!(
+            layout.segments(),
+            &[[10.0, 20.0, 60.0, 24.0], [70.0, 20.0, 60.0, 24.0]]
+        );
+        assert_eq!(layout.hit([20.0, 30.0]), Some(0));
+        assert_eq!(layout.hit([100.0, 30.0]), Some(1));
+        assert_eq!(layout.hit([140.0, 30.0]), None);
     }
 }

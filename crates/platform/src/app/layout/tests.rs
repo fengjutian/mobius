@@ -2661,14 +2661,33 @@ fn the_switch_on_the_row_of_the_path_turns_the_text_into_the_preview_and_back() 
     assert!(switch.max_x() <= place.breadcrumbs.max_x());
     assert!(switch.origin.x > place.breadcrumbs.origin.x + place.breadcrumbs.size.width / 2.0);
 
+    app.press_in_the_body(
+        Point {
+            x: switch.origin.x + 4.0,
+            y: switch.origin.y + 4.0,
+        },
+        size,
+        1.0,
+    );
+    assert!(
+        app.language_state.document_preview.is_none(),
+        "clicking the selected source segment keeps the source open"
+    );
+
     let point = Point {
-        x: switch.origin.x + 4.0,
+        x: switch.max_x() - 4.0,
         y: switch.origin.y + 4.0,
     };
     app.press_in_the_body(point, size, 1.0);
     assert!(
         app.language_state.document_preview.is_some(),
         "a click on the switch shows the preview"
+    );
+
+    app.press_in_the_body(point, size, 1.0);
+    assert!(
+        app.language_state.document_preview.is_some(),
+        "clicking the selected preview segment keeps the preview open"
     );
 
     let layout = app.window_layout(size);

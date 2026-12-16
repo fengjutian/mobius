@@ -40,9 +40,9 @@ pub struct Geometry {
 }
 
 impl Geometry {
-    pub fn viewport_edges(self, strip: Rect, first: usize, visible: usize) -> (f32, f32) {
-        let top = strip.origin.y + first as f32 * self.line_height;
-        let bottom = strip.origin.y + (first + visible) as f32 * self.line_height;
+    pub fn viewport_edges(self, strip: Rect, first: f32, visible: usize) -> (f32, f32) {
+        let top = strip.origin.y + first * self.line_height;
+        let bottom = top + visible as f32 * self.line_height;
         (top, bottom.min(strip.max_y()).max(top + 1.0))
     }
 }
@@ -128,7 +128,7 @@ pub fn draw(
     viewport: Rect,
     strip: Rect,
     map: &Minimap,
-    first_line: usize,
+    first_line: f32,
     visible_lines: usize,
     theme: &Palette,
 ) {
@@ -153,7 +153,8 @@ pub fn draw(
         if width <= 0.0 {
             continue;
         }
-        let on_screen = from >= first_line && from < first_line + visible_lines;
+        let on_screen =
+            from as f32 >= first_line && (from as f32) < first_line + visible_lines as f32;
         let length = (width * CHARACTER).min(strip.size.width - 4.0).max(1.0);
         scene.push_quad(
             Rect::new(
@@ -279,7 +280,7 @@ mod tests {
             Rect::new(0.0, 0.0, 1280.0, 800.0),
             strip(),
             &map,
-            0,
+            0.0,
             10,
             &theme(),
         );
