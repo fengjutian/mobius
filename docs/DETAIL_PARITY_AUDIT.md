@@ -442,7 +442,7 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 | 8 | **Ctrl+P 与 Ctrl+Shift+P 是两个面板；命令面板打开时整窗铺底变白** | `crates/platform/src/app/panels.rs:892-913` 与 `app/session/mod.rs:903-908`（两个独立模型）；`crates/platform/src/ui/command_ui.rs:476-483`（先把整个 viewport 铺成不透明 `panel_background`） | VS Code 是**一个** quick input widget，前缀只是输入框里的一个字（`quickAccess.ts:214-228`）。这一个结构差异同时造成外观、焦点归属、Esc 层级三类问题，**合并它比逐条修划算** |
 | 9 | **命令面板排序把匹配质量放在 MRU 之上** | `crates/ui-kit/src/command_palette.rs:153-162,267-283`（先按 `fuzzy_score`，MRU 只在同分时当次级键） | VS Code 是命中集合内按 MRU 排（`commandsQuickAccess.ts:147-175`）。体感是「常用的命令被一条更字面匹配但没用过的挤下去」 |
 | 10 | **设置页数字控件不可键入** | `crates/platform/src/ui/settings_ui.rs:2158-2186`（只读文本框）；`crates/platform/src/app/settings/mod.rs:915-924`（只能 ←/→）、`:1525-1531`（点击无反应）；`settings_ui.rs:1460-1483`（`begin_editing` 只允许 Text/Secret） | 改字号/缩进是设置页最高频动作，现在一次改动要按十次方向键 |
-| 11 | **快速打开缺命中高亮、文件图标、描述列只画目录、最近打开不置顶** | `crates/platform/src/ui/command_ui.rs:1702-1727`（右侧画整条路径含文件名，左边已画过文件名）；单文件 grep `highlight\|icon\|separator\|range` 零命中；`:1237-1266`（查询非空时 `recent` 不参与排序） | 每天 20–50 次开文件，每次都在眼前。ui-kit 里已有带区间的 `fuzzy_match`（`crates/ui-kit/src/quick_pick_state.rs:328-369`）只是没接上 |
+| 11 | **快速打开缺命中高亮、文件图标、描述列只画目录、最近打开不置顶** | **部分完成（2026-12-16）**：文件模式已接 `QuickPickState`，最近打开独立分组且查询时仍置顶，文件名返回 UTF-8 匹配区间并高亮，同名文件用父目录 description 区分；尚缺文件类型图标（`crates/platform/src/ui/command_ui.rs`） | 每天 20–50 次开文件，每次都在眼前。剩余工作已收敛为文件类型图标，不再需要维护第二套过滤/选择状态 |
 | 12 | **Git 面板用中文词代替 git 字母，颜色只按「暂存与否」两分；资源管理器角标只有一种颜色** | `crates/workspace/src/git.rs:30-51`（`GitEntry::label()` 返回中文词）；`crates/platform/src/services/source_control/git.rs:850-854`；`crates/platform/src/ui/workbench_chrome.rs:1759-1766` | 资源管理器里用的是正确的 M/A/U/`!` 字母，SCM 面板里却换成中文——**同一处产品自相矛盾**，改动量小但每天被看见几十次 |
 | 13 | **浮层关闭后焦点不回到来源处** | `crates/ui-kit/src/focus.rs:148-189`（`FocusManager`/`push_scope`/`pop_scope`）与 `crates/ui-kit/src/overlay.rs:59,205-207`（`Overlay::restore_focus`、`OverlayEvent::RestoreFocus`）**都写好了，但 `crates/platform` 里零引用**；platform 建 overlay 时一律留 `None`（`crates/platform/src/app/window_events.rs:26-32,93-97,126-130`），实际「恢复」只是 `the_keyboard()` 的区域级推断（`:1682-1697`） | **成本最低的一条，建议第一个做**：`FocusManager` 现成可用，开浮层 `push_scope` 记焦点、关时 `pop_scope` 还原。一次改动消掉「关掉浮层后焦点跳回编辑器/侧栏而不是我刚点的地方」这类每天 20–50 次的别扭感 |
 
@@ -484,6 +484,9 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
   计算裁剪、水平滚动与光标几何；查找栏的 query/replacement 改用 `TextFieldState`，支持
   中间插入、选区替换、Home/End、方向键、按词移动、Delete 与 Ctrl+A，不再是只能在行尾
   追加和退格的“假输入框”。设置页文本框仍留在后续迁移范围。
+  **✅ `quick_pick_state` 已于 2026-12-16 接入文件模式**：统一文件过滤、分组、选择与异步
+  刷新恢复；最近打开在有查询时仍置顶，匹配区间进入绘制层，description 只显示父目录以
+  区分同名文件。`:` / `@` / `>` 模式暂时保留各自专用模型，避免扩大迁移边界。
 - **优先接 `tooltip` / `hover_overlay`**：整条提示通道在运行路径里**完全不存在**
   （全仓库 `tooltip` 仅 2 处命中，都在 `crates/platform/src/app/tests.rs` 的 `tooltip: None` 默认值里）。
   而 ui-kit 侧模型已经齐了——`TooltipLayout` 带箭头与方位（`crates/ui-kit/src/tooltip.rs`）、

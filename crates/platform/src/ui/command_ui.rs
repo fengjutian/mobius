@@ -1049,7 +1049,12 @@ pub(crate) mod quick_open {
     use crate::rename::RenameBox;
     use crate::theme::Palette;
     use mobius_render::{FrameScene, Point, Rect, TextFamily, TextStyle};
-    use mobius_ui::TextMeasurer;
+    use mobius_ui::{
+        TextMeasurer,
+        action::Direction,
+        list_state::SelectionMode,
+        quick_pick_state::{QuickPickAction, QuickPickItem, QuickPickRow, QuickPickState},
+    };
     use mobius_workspace::ignore::{self, IgnoreRules};
     use mobius_workspace::index::SymbolEntry;
     use mobius_workspace::tree;
@@ -1111,7 +1116,7 @@ pub(crate) mod quick_open {
         input: RenameBox,
         roots: Vec<PathBuf>,
         files: Vec<PathBuf>,
-        shown: Vec<usize>,
+        file_picker: QuickPickState<PathBuf>,
         selected: usize,
         worktree: Worktree,
         /// What git said is ignored, per root. Asking git is slower than walking
@@ -1153,11 +1158,15 @@ pub(crate) mod quick_open {
                 .map(|root| ignore::ignored_by_git(root))
                 .collect();
             let files = list_files(worktree, &roots, &git_ignored);
-            let mut picker = Self {
+            let file_picker = QuickPickState::new(
+                file_items(&roots, &files, &recent),
+                SelectionMode::Single,
+            );
+            Self {
                 input: RenameBox::message("快速打开"),
                 roots,
                 files,
-                shown: Vec::new(),
+                file_picker,
                 selected: 0,
                 worktree: worktree.clone(),
                 git_ignored,
@@ -1168,10 +1177,7 @@ pub(crate) mod quick_open {
                 line: None,
                 symbols: Vec::new(),
                 shown_symbols: Vec::new(),
-            };
-            // The files that were opened lately come first.
-            picker.shown = picker.in_the_order_of_use();
-            picker
+            }
         }
 
         /// Polls the background directory refresh. Returns true when the picker changed.
@@ -1203,25 +1209,52 @@ pub(crate) mod quick_open {
             if files == self.files {
                 return false;
             }
-            let old_row = self.selected;
-            let selected_path = self.shown().nth(old_row).cloned();
+            let old_row = self.file_picker.highlighted().unwrap_or(0);
+            let old_item_position = self.file_picker.rows()[..old_row]
+                .iter()
+                .filter(|row| matches!(row, QuickPickRow::Item { .. }))
+                .count();
+            let selected_path = self.path_at(old_row);
             self.files = files;
             if self.mode() != Mode::Files {
                 return false;
             }
-            self.filter();
-            let restored_row = selected_path
-                .and_then(|path| self.shown().position(|candidate| *candidate == path));
-            self.selected =
-                restored_row.unwrap_or_else(|| old_row.min(self.shown.len().saturating_sub(1)));
+            self.file_picker
+                .set_items(file_items(&self.roots, &self.files, &self.recent));
+            let query = self.the_needle().trim().to_owned();
+            self.file_picker.set_query(query);
+            if selected_path.is_some_and(|path| !self.files.contains(&path)) {
+                self.file_picker.move_highlight(Direction::Start, VISIBLE_ROWS);
+                let item_count = self
+                    .file_picker
+                    .rows()
+                    .iter()
+                    .filter(|row| matches!(row, QuickPickRow::Item { .. }))
+                    .count();
+                for _ in 0..old_item_position.min(item_count.saturating_sub(1)) {
+                    self.file_picker.move_highlight(Direction::Down, VISIBLE_ROWS);
+                }
+            }
             true
         }
 
+        #[cfg(test)]
         pub fn shown(&self) -> impl Iterator<Item = &PathBuf> {
-            self.shown.iter().filter_map(|i| self.files.get(*i))
+            self.file_picker.rows().iter().filter_map(|row| {
+                let QuickPickRow::Item { source_index, .. } = row else {
+                    return None;
+                };
+                self.file_picker
+                    .items()
+                    .get(*source_index)
+                    .map(|item| &item.id)
+            })
         }
         pub fn selected(&self) -> usize {
-            self.selected
+            match self.mode() {
+                Mode::Files => self.file_picker.highlighted().unwrap_or(0),
+                _ => self.selected,
+            }
         }
         pub fn input(&self) -> &RenameBox {
             &self.input
@@ -1267,7 +1300,7 @@ pub(crate) mod quick_open {
         /// How many files the list has now.
         pub fn len(&self) -> usize {
             match self.mode() {
-                Mode::Files => self.shown.len(),
+                Mode::Files => self.file_picker.rows().len(),
                 Mode::Commands => self
                     .commands
                     .as_ref()
@@ -1312,10 +1345,13 @@ pub(crate) mod quick_open {
         /// A click gives a place on the screen; the panel turns it into a place in
         /// the list with [`row_at`] and then asks for the path.
         pub fn path_at(&self, row: usize) -> Option<PathBuf> {
-            self.shown
-                .get(row)
-                .and_then(|index| self.files.get(*index))
-                .cloned()
+            let QuickPickRow::Item { source_index, .. } = self.file_picker.rows().get(row)? else {
+                return None;
+            };
+            self.file_picker
+                .items()
+                .get(*source_index)
+                .map(|item| item.id.clone())
         }
 
         /// What is at that place in the list.
@@ -1350,14 +1386,6 @@ pub(crate) mod quick_open {
             }
         }
 
-        pub fn place(&self, path: &Path) -> String {
-            self.roots
-                .iter()
-                .find_map(|root| path.strip_prefix(root).ok())
-                .unwrap_or(path)
-                .to_string_lossy()
-                .replace('\\', "/")
-        }
         fn filter(&mut self) {
             match self.mode() {
                 Mode::Files => self.filter_the_files(),
@@ -1397,54 +1425,7 @@ pub(crate) mod quick_open {
         /// Keeps the files that hold what is written.
         fn filter_the_files(&mut self) {
             let query = self.input.text().trim();
-            if query.is_empty() {
-                // Nothing has been written: the files that were opened lately come
-                // first, and the rest keep the order they were found in.
-                self.shown = self.in_the_order_of_use();
-                self.selected = 0;
-                return;
-            }
-            let roots = &self.roots;
-            let mut scored: Vec<(i32, usize)> = self
-                .files
-                .iter()
-                .enumerate()
-                .filter_map(|(index, path)| {
-                    let relative = roots
-                        .iter()
-                        .find_map(|root| path.strip_prefix(root).ok())
-                        .unwrap_or(path);
-                    let relative = relative.to_string_lossy().replace('\\', "/");
-                    let score = crate::fuzzy::the_score_of(&relative, query)?;
-                    Some((score, index))
-                })
-                .collect();
-            // The sort is stable: the files that match the word equally well keep
-            // the order they were found in.
-            scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
-            self.shown = scored.into_iter().map(|(_, index)| index).collect();
-            self.selected = 0;
-        }
-
-        /// The files in the order they are shown when nothing has been written.
-        ///
-        /// The files that were opened lately come first, the newest first. The
-        /// rest keep the order they were found in.
-        fn in_the_order_of_use(&self) -> Vec<usize> {
-            let mut order: Vec<usize> = Vec::with_capacity(self.files.len());
-            for path in &self.recent {
-                if let Some(index) = self.files.iter().position(|file| file == path)
-                    && !order.contains(&index)
-                {
-                    order.push(index);
-                }
-            }
-            for index in 0..self.files.len() {
-                if !order.contains(&index) {
-                    order.push(index);
-                }
-            }
-            order
+            self.file_picker.set_query(query);
         }
         pub fn handle<T: AsRef<str>>(
             &mut self,
@@ -1473,15 +1454,12 @@ pub(crate) mod quick_open {
         }
 
         /// What the picked row means.
-        fn pick(&self) -> Command {
+        fn pick(&mut self) -> Command {
             match self.mode() {
-                Mode::Files => self
-                    .shown
-                    .get(self.selected)
-                    .and_then(|index| self.files.get(*index))
-                    .cloned()
-                    .map(Command::Open)
-                    .unwrap_or(Command::None),
+                Mode::Files => match self.file_picker.choose_highlighted() {
+                    Some(QuickPickAction::Choose(path)) => Command::Open(path),
+                    _ => Command::None,
+                },
                 Mode::Commands => self
                     .commands
                     .as_ref()
@@ -1507,9 +1485,7 @@ pub(crate) mod quick_open {
                     }
                 }
                 Mode::Files => {
-                    if !self.shown.is_empty() {
-                        self.selected = (self.selected + 1) % self.shown.len();
-                    }
+                    self.file_picker.move_highlight(Direction::Down, VISIBLE_ROWS);
                 }
                 Mode::Commands => {
                     if let Some(commands) = self.commands.as_mut() {
@@ -1536,10 +1512,7 @@ pub(crate) mod quick_open {
                     }
                 }
                 Mode::Files => {
-                    if !self.shown.is_empty() {
-                        self.selected =
-                            self.selected.checked_sub(1).unwrap_or(self.shown.len() - 1);
-                    }
+                    self.file_picker.move_highlight(Direction::Up, VISIBLE_ROWS);
                 }
                 Mode::Commands => {
                     if let Some(commands) = self.commands.as_mut() {
@@ -1553,6 +1526,57 @@ pub(crate) mod quick_open {
                 }
             }
         }
+    }
+
+    fn file_items(
+        roots: &[PathBuf],
+        files: &[PathBuf],
+        recent: &[PathBuf],
+    ) -> Vec<QuickPickItem<PathBuf>> {
+        let mut ordered = Vec::with_capacity(files.len());
+        let available: HashSet<_> = files.iter().collect();
+        let recent_files: HashSet<_> = recent.iter().collect();
+        let mut seen = HashSet::with_capacity(files.len());
+        for path in recent {
+            if available.contains(path) && seen.insert(path.clone()) {
+                ordered.push(path.clone());
+            }
+        }
+        for path in files {
+            if seen.insert(path.clone()) {
+                ordered.push(path.clone());
+            }
+        }
+        ordered
+            .into_iter()
+            .map(|path| {
+                let relative = roots
+                    .iter()
+                    .find_map(|root| path.strip_prefix(root).ok())
+                    .unwrap_or(&path);
+                let label = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.to_string_lossy().into_owned());
+                let description = relative
+                    .parent()
+                    .map(|parent| parent.to_string_lossy().replace('\\', "/"))
+                    .filter(|parent| !parent.is_empty())
+                    .unwrap_or_default();
+                let group = if recent_files.contains(&path) {
+                    Some("最近打开".to_owned())
+                } else {
+                    None
+                };
+                QuickPickItem {
+                    id: path,
+                    label,
+                    description,
+                    group,
+                    enabled: true,
+                }
+            })
+            .collect()
     }
 
     /// The files of the project that can be picked.
@@ -1856,9 +1880,38 @@ pub(crate) mod quick_open {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
-        let shown: Vec<_> = panel.shown().skip(first).take(VISIBLE_ROWS).collect();
-        for (row, path) in shown.into_iter().enumerate() {
+        let shown = panel
+            .file_picker
+            .rows()
+            .iter()
+            .skip(first)
+            .take(VISIBLE_ROWS);
+        for (row, entry) in shown.enumerate() {
             let y = rect.origin.y + HEADER_HEIGHT + row as f32 * ROW_HEIGHT;
+            let QuickPickRow::Item {
+                source_index,
+                matched_label,
+            } = entry
+            else {
+                let QuickPickRow::Group(group) = entry else {
+                    continue;
+                };
+                scene.push_overlay_text(
+                    group.clone(),
+                    Rect::new(rect.origin.x + 12.0, y + 3.0, rect.size.width - 24.0, 18.0),
+                    TextStyle {
+                        clip: rect,
+                        color: theme.window.description_foreground,
+                        font_size: 11.0,
+                        line_height: 17.0,
+                        family: TextFamily::SansSerif,
+                    },
+                );
+                continue;
+            };
+            let Some(item) = panel.file_picker.items().get(*source_index) else {
+                continue;
+            };
             // The row that is picked is the one that stands out.
             if first + row == panel.selected() {
                 scene.push_overlay_quad(
@@ -1867,23 +1920,50 @@ pub(crate) mod quick_open {
                     viewport,
                 );
             }
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("?");
+            let label_bounds = Rect::new(
+                rect.origin.x + 12.0,
+                y + 2.0,
+                (rect.size.width * 0.55).max(1.0),
+                20.0,
+            );
             scene.push_overlay_text(
-                name.to_owned(),
-                Rect::new(rect.origin.x + 12.0, y + 2.0, rect.size.width * 0.4, 20.0),
+                item.label.clone(),
+                label_bounds,
                 TextStyle {
-                    clip: rect,
+                    clip: label_bounds.intersection(rect).unwrap_or(label_bounds),
                     color: theme.window.quick_input_foreground,
                     font_size: 13.0,
                     line_height: 19.0,
                     family: TextFamily::SansSerif,
                 },
             );
-            // The place of the file is said quietly: it is the detail of the file.
-            let place = panel.place(path);
-            let measured = measurer.measure(&place, 12.0).width;
+            let label_metrics = measurer.measure(&item.label, 13.0);
+            for range in matched_label {
+                let Some(text) = item.label.get(range.clone()) else {
+                    continue;
+                };
+                scene.push_overlay_text(
+                    text.to_owned(),
+                    Rect::new(
+                        label_bounds.origin.x + label_metrics.offset_at(range.start),
+                        label_bounds.origin.y,
+                        label_metrics.offset_at(range.end) - label_metrics.offset_at(range.start),
+                        label_bounds.size.height,
+                    ),
+                    TextStyle {
+                        clip: label_bounds.intersection(rect).unwrap_or(label_bounds),
+                        color: theme.window.quick_input_list_focus_foreground,
+                        font_size: 13.0,
+                        line_height: 19.0,
+                        family: TextFamily::SansSerif,
+                    },
+                );
+            }
+            // Only the parent directory is the description; repeating the file
+            // name here makes duplicate names harder rather than easier to tell apart.
+            let measured = measurer.measure(&item.description, 12.0).width;
             scene.push_overlay_text(
-                place,
+                item.description.clone(),
                 Rect::new(rect.max_x() - measured - 12.0, y + 3.0, measured, 18.0),
                 TextStyle {
                     clip: rect,
@@ -2053,13 +2133,13 @@ pub(crate) mod quick_open {
             fs::write(root.join("a.txt"), "").unwrap();
             fs::write(root.join("ignored.md"), "").unwrap();
             refresh_now(&mut panel);
-            assert_eq!(panel.shown().nth(panel.selected()), Some(&selected));
+            assert_eq!(panel.path_at(panel.selected()), Some(selected.clone()));
             assert_eq!(panel.shown().count(), 3);
             assert_eq!(panel.shown().last(), Some(&renamed));
 
             fs::remove_file(&selected).unwrap();
             refresh_now(&mut panel);
-            assert_eq!(panel.shown().nth(panel.selected()), Some(&renamed));
+            assert_eq!(panel.path_at(panel.selected()), Some(renamed.clone()));
             assert_eq!(panel.input().text(), "txt");
         }
 
@@ -2121,7 +2201,8 @@ pub(crate) mod quick_open {
             let viewport = Rect::new(0.0, 0.0, 1024.0, 768.0);
             let rect = panel_rect(viewport, body, panel.len());
 
-            // The first row is under the text that is written in.
+            // The first file row is directly under the input when there is no
+            // special recent-files group.
             let point = Point {
                 x: rect.origin.x + 20.0,
                 y: rect.origin.y + HEADER_HEIGHT + ROW_HEIGHT / 2.0,
@@ -2193,6 +2274,51 @@ pub(crate) mod quick_open {
                 vec![root.join("beta.rs"), root.join("alpha.rs")],
                 "the file that was opened lately comes first, the rest keep the order they were found in"
             );
+        }
+
+        #[test]
+        fn recent_files_stay_above_other_matches_and_rows_carry_highlights() {
+            let root = crate::testing::scratch_dir("quick-open-recent-filtered");
+            let recent = root.join("zeta.rs");
+            fs::write(root.join("alpha.rs"), "").unwrap();
+            fs::write(&recent, "").unwrap();
+            let mut panel = QuickOpen::with_worktree_and_recent(
+                vec![root.clone()],
+                &Worktree::default(),
+                vec![recent.clone()],
+                None,
+            );
+
+            panel.handle(&Key::Character("a"), Some("a"), false);
+
+            assert_eq!(panel.shown().next(), Some(&recent));
+            assert!(matches!(
+                panel.file_picker.rows().first(),
+                Some(QuickPickRow::Group(group)) if group == "最近打开"
+            ));
+            assert!(panel.file_picker.rows().iter().any(|row| matches!(
+                row,
+                QuickPickRow::Item { matched_label, .. } if !matched_label.is_empty()
+            )));
+        }
+
+        #[test]
+        fn duplicate_file_names_are_distinguished_by_parent_description() {
+            let root = crate::testing::scratch_dir("quick-open-duplicate-names");
+            fs::create_dir_all(root.join("src")).unwrap();
+            fs::create_dir_all(root.join("tests")).unwrap();
+            fs::write(root.join("src/main.rs"), "").unwrap();
+            fs::write(root.join("tests/main.rs"), "").unwrap();
+            let panel = QuickOpen::new(vec![root]);
+            let descriptions: Vec<_> = panel
+                .file_picker
+                .items()
+                .iter()
+                .map(|item| item.description.as_str())
+                .collect();
+
+            assert!(descriptions.contains(&"src"));
+            assert!(descriptions.contains(&"tests"));
         }
 
         #[test]
