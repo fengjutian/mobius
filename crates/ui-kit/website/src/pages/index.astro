@@ -44,7 +44,7 @@ const groups = [...new Set(components.map(([group]) => group))];
         <a href="#components">Components</a>
         <a href="#start">Get started</a>
       </nav>
-      <a class="github-link" href="https://github.com/anthropics/mobius-ui">GitHub <span>↗</span></a>
+      <a class="github-link" href="https://github.com/fengjutian/mobius">GitHub <span>↗</span></a>
     </header>
 
     <main id="top">
@@ -132,9 +132,9 @@ const groups = [...new Set(components.map(([group]) => group))];
         <div class="start-copy"><span>03 / Get started</span><h2>From zero to<br />interaction in minutes.</h2><p>Bring your own event loop, drawing code, text measurement, and business actions. mobius-ui supplies the difficult state transitions and geometry.</p></div>
         <div class="code-panel">
           <div class="code-tabs"><span>button.rs</span><button data-copy={`use mobius_ui::button::{ButtonAlignment, ButtonLayout};\n\nlet button = ButtonLayout::new(\n    [24.0, 16.0, 120.0, 32.0],\n    [64.0, 16.0],\n    Some([16.0, 16.0]),\n    [12.0, 8.0],\n    8.0,\n    ButtonAlignment::Center,\n);`}>Copy</button></div>
-          <pre><code><span class="kw">use</span> mobius_ui::button::{
+          <pre><code><span class="kw">use</span> mobius_ui::button::&#123;
   ButtonAlignment, ButtonLayout,
-};
+&#125;;
 
 <span class="kw">let</span> button = ButtonLayout::<span class="fn">new</span>(
   [<span class="num">24.0</span>, <span class="num">16.0</span>, <span class="num">120.0</span>, <span class="num">32.0</span>],
@@ -151,17 +151,18 @@ const groups = [...new Set(components.map(([group]) => group))];
     <footer><div class="brand"><span class="mark"></span><span>mobius-ui</span></div><p>MIT licensed · Built for native Rust applications.</p><a href="#top">Back to top ↑</a></footer>
 
     <script>
-      const search = document.querySelector('.catalog-search input');
-      const filters = [...document.querySelectorAll('.filter-list button')];
-      const cards = [...document.querySelectorAll('.component-card')];
-      const empty = document.querySelector('.empty-state');
+      const search = document.querySelector<HTMLInputElement>('.catalog-search input');
+      const filters = [...document.querySelectorAll<HTMLButtonElement>('.filter-list button')];
+      const cards = [...document.querySelectorAll<HTMLElement>('.component-card')];
+      const empty = document.querySelector<HTMLElement>('.empty-state');
+      if (!search || !empty) throw new Error('Component catalog controls are missing.');
       let group = 'All';
       const apply = () => {
         const query = search.value.trim().toLowerCase();
         let visible = 0;
         cards.forEach((card) => {
           const matchesGroup = group === 'All' || card.dataset.group === group;
-          const matchesQuery = !query || card.dataset.name.includes(query) || card.textContent.toLowerCase().includes(query);
+          const matchesQuery = !query || card.dataset.name?.includes(query) || card.textContent?.toLowerCase().includes(query);
           card.hidden = !(matchesGroup && matchesQuery);
           if (!card.hidden) visible++;
         });
@@ -169,18 +170,18 @@ const groups = [...new Set(components.map(([group]) => group))];
       };
       search.addEventListener('input', apply);
       filters.forEach((button) => button.addEventListener('click', () => {
-        group = button.dataset.filter;
+        group = button.dataset.filter ?? 'All';
         filters.forEach((item) => item.classList.toggle('active', item === button));
         apply();
       }));
-      document.querySelectorAll('[data-copy]').forEach((button) => button.addEventListener('click', async () => {
-        await navigator.clipboard.writeText(button.dataset.copy);
-        const label = button.querySelector('.copy-icon') || button;
+      document.querySelectorAll<HTMLElement>('[data-copy]').forEach((button) => button.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(button.dataset.copy ?? '');
+        const label = button.querySelector<HTMLElement>('.copy-icon') ?? button;
         const before = label.textContent;
         label.textContent = 'Copied';
         setTimeout(() => label.textContent = before, 1200);
       }));
-      document.querySelectorAll('.command-row').forEach((row) => row.addEventListener('pointerenter', () => {
+      document.querySelectorAll<HTMLElement>('.command-row').forEach((row) => row.addEventListener('pointerenter', () => {
         document.querySelectorAll('.command-row').forEach((item) => item.classList.remove('selected'));
         row.classList.add('selected');
       }));
