@@ -1,0 +1,189 @@
+---
+import "../styles.css";
+
+const components = [
+  ["Foundations", "interaction", "A single priority model for disabled, loading, drag, press, hover, and focus."],
+  ["Foundations", "theme", "Semantic light and dark tokens with consistent component state colors."],
+  ["Foundations", "accessibility", "Roles, focus ancestry, values, and live announcements without a platform dependency."],
+  ["Navigation", "focus", "Scope-aware keyboard navigation that restores focus after modal flows."],
+  ["Navigation", "tabs", "Scrollable tab geometry, close targets, reveal behavior, and insertion slots."],
+  ["Navigation", "breadcrumb", "Keep the useful suffix visible while collapsing a long path."],
+  ["Collections", "list_state", "Stable selection, range selection, type-ahead, paging, and optional wrapping."],
+  ["Collections", "tree_state", "Lazy nodes, filtering, range selection, checks, and drop targets."],
+  ["Collections", "table_state", "Sorting, column pinning, row selection, resizing, and cell edits."],
+  ["Inputs", "text_field", "UTF-8 editing, word movement, selection, IME preedit, undo, and redo."],
+  ["Inputs", "quick_pick_state", "Grouped fuzzy results, async versions, descriptions, and multi-select."],
+  ["Inputs", "form", "Validation, submission, numeric input, sliders, and segmented values."],
+  ["Overlays", "context_menu", "Command-backed nested menus with live state, shortcuts, and recents."],
+  ["Overlays", "dialog", "Modal layout, dismissal policy, async actions, and multi-step flows."],
+  ["Overlays", "notification", "Deduplicated history, progress, actions, timing, and do-not-disturb."],
+  ["Layout", "dock", "Nested tab stacks, constrained splits, drop zones, and snapshots."],
+  ["Layout", "grid", "Fixed, intrinsic, and fractional rows and columns."],
+  ["Layout", "scroll_view", "Two-axis scrolling, reveal behavior, and overlay scrollbar geometry."],
+];
+
+const groups = [...new Set(components.map(([group]) => group))];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="description" content="Renderer-independent Rust UI state and geometry for native applications." />
+    <title>mobius-ui · Native UI primitives for Rust</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="mobius-ui home">
+        <span class="mark" aria-hidden="true"></span>
+        <span>mobius-ui</span>
+      </a>
+      <nav aria-label="Primary navigation">
+        <a href="#principles">Principles</a>
+        <a href="#components">Components</a>
+        <a href="#start">Get started</a>
+      </nav>
+      <a class="github-link" href="https://github.com/anthropics/mobius-ui">GitHub <span>↗</span></a>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span></span> Renderer-independent Rust UI</div>
+          <h1>Behavior first.<br /><em>Pixels are yours.</em></h1>
+          <p class="hero-lede">
+            State machines and layout geometry for serious native interfaces—without choosing your renderer,
+            window system, or application architecture.
+          </p>
+          <div class="hero-actions">
+            <a class="button primary" href="#start">Start building <span>→</span></a>
+            <button class="button command" data-copy="cargo add mobius-ui" aria-label="Copy install command">
+              <code>cargo add mobius-ui</code><span class="copy-icon">Copy</span>
+            </button>
+          </div>
+          <div class="facts" aria-label="Project facts">
+            <span><strong>0</strong> Cargo dependencies</span>
+            <span><strong>50+</strong> focused modules</span>
+            <span><strong>100%</strong> renderer agnostic</span>
+          </div>
+        </div>
+
+        <div class="hero-demo" aria-label="Interactive component preview">
+          <div class="demo-window">
+            <div class="window-bar"><i></i><i></i><i></i><span>command_palette.rs</span></div>
+            <div class="demo-body">
+              <div class="demo-label">COMMAND PALETTE</div>
+              <div class="search-box"><span>›</span><span class="query">Open</span><b></b></div>
+              <div class="command-list">
+                <button class="command-row selected"><span class="row-icon">⌘</span><span><strong>Open File…</strong><small>File</small></span><kbd>Ctrl P</kbd></button>
+                <button class="command-row"><span class="row-icon">⌁</span><span><strong>Open Recent</strong><small>File</small></span><kbd></kbd></button>
+                <button class="command-row"><span class="row-icon">↗</span><span><strong>Open Folder…</strong><small>Workspace</small></span><kbd>Ctrl K O</kbd></button>
+                <button class="command-row"><span class="row-icon">◇</span><span><strong>Open Settings</strong><small>Preferences</small></span><kbd>Ctrl ,</kbd></button>
+              </div>
+              <div class="demo-footer"><span><b>↑↓</b> navigate</span><span><b>↵</b> select</span><span><b>esc</b> close</span></div>
+            </div>
+          </div>
+          <div class="floating-note note-a">stable identity<span>Selection survives refresh</span></div>
+          <div class="floating-note note-b">pure geometry<span>[x, y, width, height]</span></div>
+        </div>
+      </section>
+
+      <section class="marquee" aria-label="Supported UI patterns">
+        <div>FOCUS <i>◆</i> MENUS <i>◆</i> TREES <i>◆</i> TABS <i>◆</i> INPUTS <i>◆</i> DIALOGS <i>◆</i> DOCKING <i>◆</i> TABLES <i>◆</i></div>
+      </section>
+
+      <section class="principles section" id="principles">
+        <div class="section-heading">
+          <span>01 / Principles</span>
+          <h2>Own the interaction.<br />Keep the integration.</h2>
+        </div>
+        <div class="principle-grid">
+          <article><span class="number">01</span><h3>Deterministic state</h3><p>Every transition is plain Rust. Replay it in a test without a window, GPU, or event loop.</p></article>
+          <article><span class="number">02</span><h3>Geometry, not drawing</h3><p>Receive logical-pixel rectangles and semantic actions. Render them with wgpu, Skia, or anything else.</p></article>
+          <article><span class="number">03</span><h3>Composition over framework</h3><p>Use one primitive or build a complete workbench. Your application remains the owner of business state.</p></article>
+        </div>
+      </section>
+
+      <section class="catalog section" id="components">
+        <div class="section-heading split-heading">
+          <div><span>02 / Component index</span><h2>Small modules.<br />Complete behaviors.</h2></div>
+          <p>Search the selected foundation modules. The crate also includes animation, clipboard, drag and drop, keybinding editing, toolbars, virtualization, and more.</p>
+        </div>
+        <div class="catalog-tools">
+          <label class="catalog-search"><span>⌕</span><input type="search" placeholder="Filter components" aria-label="Filter components" /></label>
+          <div class="filter-list" role="group" aria-label="Component group">
+            <button class="active" data-filter="All">All</button>
+            {groups.map((group) => <button data-filter={group}>{group}</button>)}
+          </div>
+        </div>
+        <div class="component-grid">
+          {components.map(([group, name, description], index) => (
+            <article class="component-card" data-group={group} data-name={name} style={`--delay:${index * 20}ms`}>
+              <div><span class="component-group">{group}</span><span class="arrow">↗</span></div>
+              <h3>{name}</h3><p>{description}</p>
+            </article>
+          ))}
+        </div>
+        <p class="empty-state" hidden>No components match that filter.</p>
+      </section>
+
+      <section class="start section" id="start">
+        <div class="start-copy"><span>03 / Get started</span><h2>From zero to<br />interaction in minutes.</h2><p>Bring your own event loop, drawing code, text measurement, and business actions. mobius-ui supplies the difficult state transitions and geometry.</p></div>
+        <div class="code-panel">
+          <div class="code-tabs"><span>button.rs</span><button data-copy={`use mobius_ui::button::{ButtonAlignment, ButtonLayout};\n\nlet button = ButtonLayout::new(\n    [24.0, 16.0, 120.0, 32.0],\n    [64.0, 16.0],\n    Some([16.0, 16.0]),\n    [12.0, 8.0],\n    8.0,\n    ButtonAlignment::Center,\n);`}>Copy</button></div>
+          <pre><code><span class="kw">use</span> mobius_ui::button::{
+  ButtonAlignment, ButtonLayout,
+};
+
+<span class="kw">let</span> button = ButtonLayout::<span class="fn">new</span>(
+  [<span class="num">24.0</span>, <span class="num">16.0</span>, <span class="num">120.0</span>, <span class="num">32.0</span>],
+  [<span class="num">64.0</span>, <span class="num">16.0</span>],
+  <span class="type">Some</span>([<span class="num">16.0</span>, <span class="num">16.0</span>]),
+  [<span class="num">12.0</span>, <span class="num">8.0</span>],
+  <span class="num">8.0</span>,
+  ButtonAlignment::Center,
+);</code></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer><div class="brand"><span class="mark"></span><span>mobius-ui</span></div><p>MIT licensed · Built for native Rust applications.</p><a href="#top">Back to top ↑</a></footer>
+
+    <script>
+      const search = document.querySelector('.catalog-search input');
+      const filters = [...document.querySelectorAll('.filter-list button')];
+      const cards = [...document.querySelectorAll('.component-card')];
+      const empty = document.querySelector('.empty-state');
+      let group = 'All';
+      const apply = () => {
+        const query = search.value.trim().toLowerCase();
+        let visible = 0;
+        cards.forEach((card) => {
+          const matchesGroup = group === 'All' || card.dataset.group === group;
+          const matchesQuery = !query || card.dataset.name.includes(query) || card.textContent.toLowerCase().includes(query);
+          card.hidden = !(matchesGroup && matchesQuery);
+          if (!card.hidden) visible++;
+        });
+        empty.hidden = visible !== 0;
+      };
+      search.addEventListener('input', apply);
+      filters.forEach((button) => button.addEventListener('click', () => {
+        group = button.dataset.filter;
+        filters.forEach((item) => item.classList.toggle('active', item === button));
+        apply();
+      }));
+      document.querySelectorAll('[data-copy]').forEach((button) => button.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        const label = button.querySelector('.copy-icon') || button;
+        const before = label.textContent;
+        label.textContent = 'Copied';
+        setTimeout(() => label.textContent = before, 1200);
+      }));
+      document.querySelectorAll('.command-row').forEach((row) => row.addEventListener('pointerenter', () => {
+        document.querySelectorAll('.command-row').forEach((item) => item.classList.remove('selected'));
+        row.classList.add('selected');
+      }));
+    </script>
+  </body>
+</html>

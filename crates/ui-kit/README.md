@@ -20,6 +20,16 @@ tests from the editor repository root:
 cargo test --manifest-path Cargo.toml -p mobius-ui
 ```
 
+The Astro component website lives in `website/` inside this crate:
+
+```powershell
+cd crates/ui-kit/website
+npm ci
+npm run dev
+```
+
+Run `npm run build` to generate the static site in `website/dist/`.
+
 The standalone repository is a publishing mirror. After committing changes to
 this directory, synchronize it without including the rest of the editor:
 
