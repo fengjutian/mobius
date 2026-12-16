@@ -2020,7 +2020,7 @@ pub(crate) mod settings {
         draw_header(scene, viewport, &layout, page, &colors, measurer);
         draw_tree(scene, viewport, &layout, page, &colors, measurer);
         draw_list(scene, viewport, &layout, page, &colors, measurer);
-        draw_choices(scene, viewport, &layout, page, &colors, measurer);
+        draw_choices(scene, viewport, &layout, page, &colors);
     }
 
     /// Draws the list of choices that is open.
@@ -2033,7 +2033,6 @@ pub(crate) mod settings {
         layout: &Layout,
         page: &Page,
         colors: &Colors,
-        _measurer: &mut dyn TextMeasurer,
     ) {
         let Some(open) = page.open() else {
             return;
@@ -2049,7 +2048,7 @@ pub(crate) mod settings {
         };
         // A small layered shadow separates the popup from the settings rows
         // beneath it without introducing a renderer-specific effect.
-        scene.push_quad(
+        scene.push_overlay_quad(
             Rect::new(
                 rect.origin.x - 3.0,
                 rect.origin.y + 3.0,
@@ -2064,7 +2063,7 @@ pub(crate) mod settings {
             },
             viewport,
         );
-        scene.push_quad(
+        scene.push_overlay_quad(
             Rect::new(
                 rect.origin.x - 1.0,
                 rect.origin.y + 1.0,
@@ -2079,12 +2078,12 @@ pub(crate) mod settings {
             },
             viewport,
         );
-        scene.push_quad(rect, colors.widget, viewport);
-        stroke(scene, viewport, rect, colors.accent);
+        scene.push_overlay_quad(rect, colors.widget, viewport);
+        overlay_stroke(scene, viewport, rect, colors.accent);
         for (index, option) in options.iter().enumerate() {
             let y = rect.origin.y + index as f32 * CHOICE_HEIGHT;
             if index == open.choice {
-                scene.push_quad(
+                scene.push_overlay_quad(
                     Rect::new(
                         rect.origin.x + 2.0,
                         y + 2.0,
@@ -2097,7 +2096,7 @@ pub(crate) mod settings {
             }
             let selected = option.value == *value;
             if selected {
-                icons::draw(
+                icons::draw_overlay(
                     scene,
                     viewport,
                     Rect::new(rect.origin.x + 8.0, y + 8.0, 14.0, 14.0),
@@ -2110,7 +2109,7 @@ pub(crate) mod settings {
                 );
             }
             let text_left = rect.origin.x + 30.0;
-            scene.push_text(
+            scene.push_overlay_text(
                 option.title.clone(),
                 Rect::new(
                     text_left,
@@ -2131,6 +2130,13 @@ pub(crate) mod settings {
                 },
             );
         }
+    }
+
+    fn overlay_stroke(scene: &mut FrameScene, viewport: Rect, rect: Rect, color: Color) {
+        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0), color, viewport);
+        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0), color, viewport);
+        scene.push_overlay_quad(Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height), color, viewport);
+        scene.push_overlay_quad(Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height), color, viewport);
     }
 
     /// Draws the row at the top: the search box and the scopes.
