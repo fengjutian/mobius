@@ -1,28 +1,8 @@
 ---
 import "../styles.css";
+import { components } from "../data/components";
 
-const components = [
-  ["Foundations", "interaction", "A single priority model for disabled, loading, drag, press, hover, and focus."],
-  ["Foundations", "theme", "Semantic light and dark tokens with consistent component state colors."],
-  ["Foundations", "accessibility", "Roles, focus ancestry, values, and live announcements without a platform dependency."],
-  ["Navigation", "focus", "Scope-aware keyboard navigation that restores focus after modal flows."],
-  ["Navigation", "tabs", "Scrollable tab geometry, close targets, reveal behavior, and insertion slots."],
-  ["Navigation", "breadcrumb", "Keep the useful suffix visible while collapsing a long path."],
-  ["Collections", "list_state", "Stable selection, range selection, type-ahead, paging, and optional wrapping."],
-  ["Collections", "tree_state", "Lazy nodes, filtering, range selection, checks, and drop targets."],
-  ["Collections", "table_state", "Sorting, column pinning, row selection, resizing, and cell edits."],
-  ["Inputs", "text_field", "UTF-8 editing, word movement, selection, IME preedit, undo, and redo."],
-  ["Inputs", "quick_pick_state", "Grouped fuzzy results, async versions, descriptions, and multi-select."],
-  ["Inputs", "form", "Validation, submission, numeric input, sliders, and segmented values."],
-  ["Overlays", "context_menu", "Command-backed nested menus with live state, shortcuts, and recents."],
-  ["Overlays", "dialog", "Modal layout, dismissal policy, async actions, and multi-step flows."],
-  ["Overlays", "notification", "Deduplicated history, progress, actions, timing, and do-not-disturb."],
-  ["Layout", "dock", "Nested tab stacks, constrained splits, drop zones, and snapshots."],
-  ["Layout", "grid", "Fixed, intrinsic, and fractional rows and columns."],
-  ["Layout", "scroll_view", "Two-axis scrolling, reveal behavior, and overlay scrollbar geometry."],
-];
-
-const groups = [...new Set(components.map(([group]) => group))];
+const groups = [...new Set(components.map(({ group }) => group))];
 ---
 
 <!doctype html>
@@ -118,10 +98,11 @@ const groups = [...new Set(components.map(([group]) => group))];
           </div>
         </div>
         <div class="component-grid">
-          {components.map(([group, name, description], index) => (
+          {components.map(({ group, name, description }, index) => (
             <article class="component-card" data-group={group} data-name={name} style={`--delay:${index * 20}ms`}>
               <div><span class="component-group">{group}</span><span class="arrow">↗</span></div>
               <h3>{name}</h3><p>{description}</p>
+              <button class="card-link" data-component={name} aria-label={`View ${name} usage and properties`}>View API</button>
             </article>
           ))}
         </div>
@@ -149,6 +130,32 @@ const groups = [...new Set(components.map(([group]) => group))];
     </main>
 
     <footer><div class="brand"><span class="mark"></span><span>mobius-ui</span></div><p>MIT licensed · Built for native Rust applications.</p><a href="#top">Back to top ↑</a></footer>
+
+    <dialog class="api-dialog" aria-label="Component documentation">
+      <button class="dialog-close" aria-label="Close component documentation">×</button>
+      {components.map((component) => (
+        <article class="component-doc" data-doc={component.name} hidden>
+          <p class="doc-kicker">{component.group} / Component API</p>
+          <h2>{component.name}</h2>
+          <p class="doc-lede">{component.description}</p>
+          <section>
+            <h3>Properties & methods</h3>
+            <div class="property-list">
+              {component.properties.map((property) => (
+                <div class="property-row">
+                  <code>{property.name}</code><span class="property-type">{property.type}</span><p>{property.description}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section>
+            <div class="doc-code-heading"><h3>Usage</h3><button data-copy={component.usage}>Copy</button></div>
+            <pre><code>{component.usage}</code></pre>
+          </section>
+          <a class="source-link" href={`https://github.com/fengjutian/mobius/blob/main/crates/ui-kit/src/${component.name}.rs`}>View source on GitHub ↗</a>
+        </article>
+      ))}
+    </dialog>
 
     <script>
       const search = document.querySelector<HTMLInputElement>('.catalog-search input');
@@ -185,6 +192,18 @@ const groups = [...new Set(components.map(([group]) => group))];
         document.querySelectorAll('.command-row').forEach((item) => item.classList.remove('selected'));
         row.classList.add('selected');
       }));
+      const apiDialog = document.querySelector<HTMLDialogElement>('.api-dialog');
+      const closeDialog = document.querySelector<HTMLButtonElement>('.dialog-close');
+      document.querySelectorAll<HTMLButtonElement>('[data-component]').forEach((button) => button.addEventListener('click', () => {
+        document.querySelectorAll<HTMLElement>('[data-doc]').forEach((doc) => {
+          doc.hidden = doc.dataset.doc !== button.dataset.component;
+        });
+        apiDialog?.showModal();
+      }));
+      closeDialog?.addEventListener('click', () => apiDialog?.close());
+      apiDialog?.addEventListener('click', (event) => {
+        if (event.target === apiDialog) apiDialog.close();
+      });
     </script>
   </body>
 </html>
