@@ -1581,6 +1581,7 @@ impl NativeApplication {
             &self.input,
             Chrome {
                 title_bar_logo,
+                cursor: self.cursor,
                 document_preview: self.language_state.document_preview.as_mut(),
                 theme: &self.theme.palette,
                 replace_review: self.search_state.replace_review.as_ref(),

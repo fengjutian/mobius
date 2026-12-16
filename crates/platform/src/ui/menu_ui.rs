@@ -608,6 +608,7 @@ pub(crate) mod menu_bar {
         bar: Rect,
         logo: Option<mobius_render::ImageId>,
         open: Option<usize>,
+        cursor: Option<Point>,
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
@@ -713,12 +714,34 @@ pub(crate) mod menu_bar {
         .into_iter()
         .enumerate()
         {
+            let button = Rect::new(
+                controls_left + index as f32 * CAPTION_BUTTON_WIDTH,
+                bar.origin.y,
+                CAPTION_BUTTON_WIDTH,
+                bar.size.height,
+            );
+            let hovered = cursor.is_some_and(|point| button.contains(point));
+            if hovered {
+                scene.push_quad(
+                    button,
+                    if index == 2 {
+                        Color::rgb(0.77, 0.17, 0.12)
+                    } else {
+                        theme.window.list_hover_background
+                    },
+                    bar,
+                );
+            }
             icons::draw(
                 scene,
                 bar,
                 Rect::new(x + index as f32 * CAPTION_BUTTON_WIDTH, y, 12.0, 12.0),
                 icon,
-                color,
+                if hovered && index == 2 {
+                    Color::rgb(1.0, 1.0, 1.0)
+                } else {
+                    color
+                },
             );
         }
     }

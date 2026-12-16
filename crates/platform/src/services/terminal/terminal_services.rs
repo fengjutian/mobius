@@ -279,9 +279,11 @@ pub(crate) mod shell {
     /// The space a tab needs for the dot that says it has unsaved changes.
     pub const DIRTY_SPACE: f32 = 12.0;
     /// The room the close button of a tab takes.
-    pub const CLOSE_ROOM: f32 = 20.0;
+    pub const CLOSE_ROOM: f32 = 26.0;
     /// The size of the close button itself.
     pub const CLOSE_SIZE: f32 = 14.0;
+    /// The visual breathing room between the close button and the tab edge.
+    pub const CLOSE_TRAILING_PADDING: f32 = 8.0;
     /// The room the mark of a page takes in the tab.
     pub const ICON_ROOM: f32 = 18.0;
 
@@ -384,7 +386,7 @@ pub(crate) mod shell {
                     let [close_x, close_y, close_width, close_height] = layout.close_bounds(
                         index,
                         [CLOSE_SIZE, CLOSE_SIZE],
-                        (CLOSE_ROOM - CLOSE_SIZE) / 2.0,
+                        CLOSE_TRAILING_PADDING,
                     )?;
                     let dirty_marker = dirty.then(|| {
                         Rect::new(
@@ -425,7 +427,7 @@ pub(crate) mod shell {
                 .close_at(
                     [point.x, point.y],
                     [CLOSE_SIZE, CLOSE_SIZE],
-                    (CLOSE_ROOM - CLOSE_SIZE) / 2.0,
+                    CLOSE_TRAILING_PADDING,
                 )
                 .and_then(|index| self.items.get(index))
                 .map(|item| item.id)
