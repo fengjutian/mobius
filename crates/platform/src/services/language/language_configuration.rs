@@ -97,6 +97,15 @@ pub struct OnEnterRule {
     pub action: EnterAction,
 }
 
+/// The comments of a language.
+#[derive(Clone, Debug, Default)]
+pub struct Comments {
+    /// The token that starts a comment of a line: `//`.
+    pub line: Option<String>,
+    /// The tokens that start and end a block of comments: `/*` and `*/`.
+    pub block: Option<(String, String)>,
+}
+
 /// The configuration of a language.
 #[derive(Clone, Debug, Default)]
 pub struct LanguageConfiguration {
@@ -108,7 +117,9 @@ pub struct LanguageConfiguration {
     pub surrounding_pairs: Vec<(String, String)>,
     /// The characters that stand in front of the caret when a pair does not
     /// close itself.
-    pub auto_close_before: String,
+    pub auto_close_before: Option<String>,
+    /// The comments of the language.
+    pub comments: Comments,
     /// The rules of the indentation.
     pub indentation_rules: Option<IndentationRules>,
     /// The rules of the enter key.
@@ -225,19 +236,62 @@ fn the_configurations() -> &'static HashMap<String, LanguageConfiguration> {
 /// Reads the configuration of a language out of the file of VS Code.
 fn parse(text: &str) -> Result<LanguageConfiguration, String> {
     let value = jsonc::read(text)?;
+    let brackets = pairs_of(value.get("brackets"));
+    // A language that has no pairs of its own uses its brackets: this is
+    // what VS Code does.
+    let auto_closing_pairs = match value.get("autoClosingPairs") {
+        Some(_) => auto_closing_pairs_of(value.get("autoClosingPairs")),
+        None => brackets
+            .iter()
+            .map(|(open, close)| AutoClosingPair {
+                open: open.clone(),
+                close: close.clone(),
+                not_in: Vec::new(),
+            })
+            .collect(),
+    };
+    // The pairs that go around a selection are the pairs that close
+    // themselves, when the language says nothing about it.
+    let surrounding_pairs = match value.get("surroundingPairs") {
+        Some(_) => pairs_of(value.get("surroundingPairs")),
+        None => auto_closing_pairs
+            .iter()
+            .map(|pair| (pair.open.clone(), pair.close.clone()))
+            .collect(),
+    };
     Ok(LanguageConfiguration {
-        brackets: pairs_of(value.get("brackets")),
-        auto_closing_pairs: auto_closing_pairs_of(value.get("autoClosingPairs")),
-        surrounding_pairs: pairs_of(value.get("surroundingPairs")),
+        brackets,
+        auto_closing_pairs,
+        surrounding_pairs,
         auto_close_before: value
             .get("autoCloseBefore")
             .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned(),
+            .map(str::to_owned),
+        comments: comments_of(value.get("comments")),
         indentation_rules: indentation_rules_of(value.get("indentationRules")),
         on_enter_rules: on_enter_rules_of(value.get("onEnterRules")),
         word_pattern: pattern_text_of(value.get("wordPattern")),
     })
+}
+
+/// The comments of a language, as the file writes them.
+fn comments_of(value: Option<&Value>) -> Comments {
+    let Some(object) = value.and_then(Value::as_object) else {
+        return Comments::default();
+    };
+    let line = object
+        .get("lineComment")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let block = object
+        .get("blockComment")
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            let start = items.first().and_then(Value::as_str)?;
+            let end = items.get(1).and_then(Value::as_str)?;
+            Some((start.to_owned(), end.to_owned()))
+        });
+    Comments { line, block }
 }
 
 /// The pairs of brackets, as the file writes them: `[["{", "}"], ...]`.
@@ -403,6 +457,36 @@ fn read_pattern(value: Option<&Value>) -> Option<Option<Regex>> {
 }
 
 impl LanguageConfiguration {
+    /// The characters that stand in front of the caret when a pair does not
+    /// close itself.
+    ///
+    /// A language that says nothing gets the characters VS Code uses: the
+    /// ones that cannot start an expression. A quote has fewer of them than
+    /// a bracket: a quote may follow a bracket.
+    pub fn the_auto_close_before(&self, for_quotes: bool) -> &str {
+        if let Some(text) = &self.auto_close_before {
+            return text;
+        }
+        if for_quotes {
+            ";:.,=}])> \n\t"
+        } else {
+            "\"'`;:.,=}])> \n\t"
+        }
+    }
+
+    /// The quotes of the language that do not close themselves inside a
+    /// string.
+    ///
+    /// They are the ones the language says so: a quote that closes itself
+    /// inside a string would open a second string.
+    pub fn the_quotes_inside_a_string(&self) -> Vec<&str> {
+        self.auto_closing_pairs
+            .iter()
+            .filter(|pair| pair.not_in.iter().any(|place| place == "string"))
+            .map(|pair| pair.open.as_str())
+            .collect()
+    }
+
     /// What the enter key does, when it is pressed in this language.
     ///
     /// The text is the text of the line the caret is on: `before` is the text

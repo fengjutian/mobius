@@ -1398,11 +1398,13 @@ impl NativeApplication {
                 && let Some(text) = event.text
                 && !text.chars().any(char::is_control) =>
             {
+                // The language says which pairs close themselves.
+                let configuration = self.the_configuration_of_the_front_pane();
                 let editor = &mut self.panes[front_tab(&self.groups)].editor;
                 // What typing the character does: it may go around the
                 // selection, it may bring its pair with it, or it may
                 // go in as it is.
-                let outcome = smart_edit::type_text(editor, &text).map(|written| {
+                let outcome = smart_edit::type_text(editor, &text, configuration).map(|written| {
                     if !written.is_empty() {
                         typed = Some(written);
                     }

@@ -2,7 +2,9 @@ use mobius_editor_core::Editor;
 use mobius_editor_core::indent::Indent;
 use mobius_text::{ApplyError, TextOffset};
 
-use crate::services::language_configuration::{EnterAction, IndentAction, LanguageConfiguration};
+use crate::services::language_configuration::{
+    AutoClosingPair, EnterAction, IndentAction, LanguageConfiguration,
+};
 
 /// The pairs that can go around a selection.
 ///
@@ -199,13 +201,20 @@ fn one_step_less(indentation: &str, indent: &Indent) -> String {
 /// may go in as it is. What was typed is returned: it is empty when the
 /// character only stepped over another one and nothing went into the
 /// document.
-pub fn type_text(editor: &mut Editor, text: &str) -> Result<String, ApplyError> {
+///
+/// The language says which pairs close themselves: a language the editor has
+/// no configuration for gets the pairs the editor has always known.
+pub fn type_text(
+    editor: &mut Editor,
+    text: &str,
+    configuration: Option<&LanguageConfiguration>,
+) -> Result<String, ApplyError> {
     // A selection that is not empty: the character may go around it.
-    if let Some(outcome) = surround_selection(editor, text) {
+    if let Some(outcome) = surround_selection(editor, text, configuration) {
         return outcome;
     }
     // A pair of delimiters: the character may bring its other half with it.
-    if let Some(outcome) = type_pair(editor, text) {
+    if let Some(outcome) = type_pair(editor, text, configuration) {
         return outcome;
     }
     editor.insert(text)?;
@@ -219,7 +228,11 @@ pub fn type_text(editor: &mut Editor, text: &str) -> Result<String, ApplyError> 
 ///
 /// Returns `None` when the selection is not wrapped: then the character is
 /// typed in the ordinary way.
-pub fn surround_selection(editor: &mut Editor, text: &str) -> Option<Result<String, ApplyError>> {
+pub fn surround_selection(
+    editor: &mut Editor,
+    text: &str,
+    configuration: Option<&LanguageConfiguration>,
+) -> Option<Result<String, ApplyError>> {
     // More than one selection: the pairs would fight over the text, so the
     // character is typed in the ordinary way.
     if editor.cursor_count() != 1 {
@@ -230,9 +243,7 @@ pub fn surround_selection(editor: &mut Editor, text: &str) -> Option<Result<Stri
     if characters.next().is_some() {
         return None;
     }
-    let (open, close) = THE_PAIRS
-        .iter()
-        .find(|(open, _)| open.starts_with(character))?;
+    let (open, close) = the_surrounding_pair(configuration, character)?;
     let range = editor.selection().range(editor.buffer());
     if range.is_empty() {
         return None;
@@ -253,8 +264,8 @@ pub fn surround_selection(editor: &mut Editor, text: &str) -> Option<Result<Stri
     }
     // The pair goes around the text in one change: one undo takes it off.
     let edits = vec![
-        (range.start..range.start, (*open).to_owned()),
-        (range.end..range.end, (*close).to_owned()),
+        (range.start..range.start, open.clone()),
+        (range.end..range.end, close.clone()),
     ];
     let applied = editor.replace_edits(edits);
     if applied.is_ok() {
@@ -267,9 +278,34 @@ pub fn surround_selection(editor: &mut Editor, text: &str) -> Option<Result<Stri
     Some(applied.map(|()| text.to_owned()))
 }
 
+/// The pair that goes around a selection, when the character is one.
+///
+/// The language says which pairs those are. A language the editor has no
+/// configuration for gets the pairs the editor has always known.
+fn the_surrounding_pair(
+    configuration: Option<&LanguageConfiguration>,
+    character: char,
+) -> Option<(String, String)> {
+    match configuration {
+        Some(configuration) => configuration
+            .surrounding_pairs
+            .iter()
+            .find(|(open, _)| open.starts_with(character))
+            .map(|(open, close)| (open.clone(), close.clone())),
+        None => THE_PAIRS
+            .iter()
+            .find(|(open, _)| open.starts_with(character))
+            .map(|(open, close)| ((*open).to_owned(), (*close).to_owned())),
+    }
+}
+
 /// Inserts paired delimiters or steps over a closing delimiter already there.
 /// Returns `None` when ordinary text insertion should handle the text.
-pub fn type_pair(editor: &mut Editor, text: &str) -> Option<Result<String, ApplyError>> {
+pub fn type_pair(
+    editor: &mut Editor,
+    text: &str,
+    configuration: Option<&LanguageConfiguration>,
+) -> Option<Result<String, ApplyError>> {
     if editor.cursor_count() != 1 || !editor.selection().is_empty(editor.buffer()) {
         return None;
     }
@@ -282,6 +318,59 @@ pub fn type_pair(editor: &mut Editor, text: &str) -> Option<Result<String, Apply
         editor.move_right();
         return Some(Ok(String::new()));
     }
+    let Some(configuration) = configuration else {
+        // No language: the pairs the editor has always known.
+        return the_pair_the_editor_has_always_known(editor, character, after);
+    };
+    let Some(pair) = the_pair_that_closes_itself(configuration, editor, character) else {
+        return None;
+    };
+    // The character behind the caret may stop the pair from closing itself.
+    if let Some(character_after) = after
+        && configuration
+            .the_auto_close_before(is_a_quote(character))
+            .contains(character_after)
+    {
+        return None;
+    }
+    // A quote does not close itself after a word: `don't` is not a quote
+    // that opens a string.
+    if is_a_quote(character)
+        && editor
+            .char_before_caret()
+            .is_some_and(|previous| previous.is_alphanumeric() || previous == '_')
+    {
+        return None;
+    }
+    // A pair does not close itself inside a string or a comment when the
+    // language says so.
+    if pair.not_in.iter().any(|place| place == "string" || place == "comment") {
+        let (in_a_string, in_a_comment) = where_the_caret_is(editor, configuration);
+        let in_a_string = pair.not_in.iter().any(|place| place == "string") && in_a_string;
+        let in_a_comment = pair.not_in.iter().any(|place| place == "comment") && in_a_comment;
+        if in_a_string || in_a_comment {
+            return None;
+        }
+    }
+    let close = pair.close.clone();
+    let pair = format!("{character}{close}");
+    let length = close.chars().count();
+    Some(editor.insert(&pair).map(|()| {
+        // The caret goes between the two halves of the pair.
+        for _ in 0..length {
+            editor.move_left();
+        }
+        pair
+    }))
+}
+
+/// The pairs the editor has always known, for a language it knows nothing
+/// about.
+fn the_pair_the_editor_has_always_known(
+    editor: &mut Editor,
+    character: char,
+    after: Option<char>,
+) -> Option<Result<String, ApplyError>> {
     let close = match character {
         '(' => ')',
         '[' => ']',
@@ -306,6 +395,139 @@ pub fn type_pair(editor: &mut Editor, text: &str) -> Option<Result<String, Apply
         editor.move_left();
         pair
     }))
+}
+
+/// The pair that closes itself when this character is typed.
+///
+/// The language says which pairs those are. The pair whose opening text is
+/// the longest wins: a language may have a pair of one character and a pair
+/// of several, and the longer one is the one that was meant.
+fn the_pair_that_closes_itself<'a>(
+    configuration: &'a LanguageConfiguration,
+    editor: &Editor,
+    character: char,
+) -> Option<&'a AutoClosingPair> {
+    let before = editor.line_prefix_at_caret();
+    let mut found: Option<&AutoClosingPair> = None;
+    for pair in &configuration.auto_closing_pairs {
+        if !pair.open.ends_with(character) {
+            continue;
+        }
+        // The text in front of the caret and the character that was typed
+        // must be the opening text of the pair.
+        let wanted = pair.open.chars().count();
+        let taken = wanted.saturating_sub(1);
+        let prefix: String = before
+            .chars()
+            .rev()
+            .take(taken)
+            .collect::<Vec<char>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if format!("{prefix}{character}") != pair.open {
+            continue;
+        }
+        if found.is_none_or(|current| pair.open.len() > current.open.len()) {
+            found = Some(pair);
+        }
+    }
+    found
+}
+
+/// Where the caret is: inside a string, or inside a comment.
+///
+/// The text of the line in front of the caret is read, and the tokens of the
+/// language are used: the quotes that the language says do not close
+/// themselves inside a string, and the tokens that start a comment.
+fn where_the_caret_is(
+    editor: &Editor,
+    configuration: &LanguageConfiguration,
+) -> (bool, bool) {
+    let text = editor.line_prefix_at_caret();
+    let quotes = configuration.the_quotes_inside_a_string();
+    let line_comment = configuration.comments.line.as_deref();
+    let block_comment = configuration
+        .comments
+        .block
+        .as_ref()
+        .map(|(start, end)| (start.as_str(), end.as_str()));
+    scan_the_line(&text, &quotes, line_comment, block_comment)
+}
+
+/// Reads the line and says where the caret is.
+///
+/// It is a reading of the line and not a reading of the whole file: a
+/// string or a comment of a line does not go past the end of the line,
+/// except for a block of comments, which does.
+fn scan_the_line(
+    text: &str,
+    quotes: &[&str],
+    line_comment: Option<&str>,
+    block_comment: Option<(&str, &str)>,
+) -> (bool, bool) {
+    let mut in_a_string = false;
+    let mut in_a_comment = false;
+    let mut closing = '\0';
+    let mut index = 0;
+    while index < text.len() {
+        let rest = &text[index..];
+        let character = rest.chars().next().unwrap_or('\0');
+        if in_a_string {
+            // A backslash takes the character after it into the string.
+            if character == '\\' {
+                index += 1;
+                if let Some(next) = text[index..].chars().next() {
+                    index += next.len_utf8();
+                }
+                continue;
+            }
+            if character == closing {
+                in_a_string = false;
+            }
+            index += character.len_utf8();
+            continue;
+        }
+        if in_a_comment {
+            // The rest of a line that is a comment of a line is a comment.
+            if let Some((_, end)) = block_comment
+                && !end.is_empty()
+                && rest.starts_with(end)
+            {
+                in_a_comment = false;
+                index += end.len();
+                continue;
+            }
+            index += character.len_utf8();
+            continue;
+        }
+        // A comment of a line takes the rest of the line with it.
+        if let Some(token) = line_comment
+            && !token.is_empty()
+            && rest.starts_with(token)
+        {
+            in_a_comment = true;
+            break;
+        }
+        // A block of comments.
+        if let Some((start, _)) = block_comment
+            && !start.is_empty()
+            && rest.starts_with(start)
+        {
+            in_a_comment = true;
+            index += start.len();
+            continue;
+        }
+        // A quote opens a string.
+        if let Some(quote) = quotes.iter().find(|quote| rest.starts_with(**quote)) {
+            in_a_string = true;
+            closing = quote.chars().last().unwrap_or('\0');
+            index += quote.len();
+            continue;
+        }
+        index += character.len_utf8();
+    }
+    (in_a_string, in_a_comment)
 }
 
 #[cfg(test)]
@@ -458,9 +680,9 @@ mod tests {
     #[test]
     fn an_opening_delimiter_inserts_its_pair() {
         let mut editor = Editor::new(String::new());
-        type_pair(&mut editor, "(").unwrap().unwrap();
+        type_pair(&mut editor, "(", None).unwrap().unwrap();
         editor.insert("x").unwrap();
-        type_pair(&mut editor, ")").unwrap().unwrap();
+        type_pair(&mut editor, ")", None).unwrap().unwrap();
         assert_eq!(editor.text(), "(x)");
         assert_eq!(editor.caret().0, 3);
     }
@@ -471,14 +693,14 @@ mod tests {
         for _ in 0..3 {
             editor.move_right();
         }
-        assert!(type_pair(&mut editor, "'").is_none());
+        assert!(type_pair(&mut editor, "'", None).is_none());
     }
 
     #[test]
     fn a_pair_steps_over_the_closing_delimiter_already_there() {
         let mut editor = Editor::new("()".to_owned());
         editor.move_right();
-        let stepped = type_pair(&mut editor, ")").unwrap().unwrap();
+        let stepped = type_pair(&mut editor, ")", None).unwrap().unwrap();
         assert_eq!(stepped, "");
         assert_eq!(editor.caret().0, 2);
         assert_eq!(editor.text(), "()");
@@ -490,7 +712,7 @@ mod tests {
         for _ in 0..2 {
             editor.move_right();
         }
-        type_pair(&mut editor, "\"").unwrap().unwrap();
+        type_pair(&mut editor, "\"", None).unwrap().unwrap();
         assert_eq!(editor.text(), "中 \"\"文");
         assert_eq!(editor.caret().0, 5);
     }
@@ -499,7 +721,7 @@ mod tests {
     fn a_quote_goes_around_a_selection() {
         let mut editor = Editor::new("say hi".to_owned());
         editor.select_range(TextOffset(0), TextOffset(3));
-        let typed = type_text(&mut editor, "\"").unwrap();
+        let typed = type_text(&mut editor, "\"", None).unwrap();
         assert_eq!(typed, "\"");
         assert_eq!(editor.text(), "\"say\" hi");
         assert_eq!(
@@ -513,7 +735,7 @@ mod tests {
     fn a_bracket_goes_around_a_selection() {
         let mut editor = Editor::new("value".to_owned());
         editor.select_range(TextOffset(0), TextOffset(5));
-        type_text(&mut editor, "(").unwrap();
+        type_text(&mut editor, "(", None).unwrap();
         assert_eq!(editor.text(), "(value)");
     }
 
@@ -521,7 +743,7 @@ mod tests {
     fn a_pair_goes_around_a_selection_in_one_step() {
         let mut editor = Editor::new("say hi".to_owned());
         editor.select_range(TextOffset(0), TextOffset(3));
-        type_text(&mut editor, "\"").unwrap();
+        type_text(&mut editor, "\"", None).unwrap();
         editor.undo().unwrap();
         assert_eq!(editor.text(), "say hi");
     }
@@ -530,7 +752,7 @@ mod tests {
     fn the_wrap_leaves_no_place_for_the_caret_to_go_back_to() {
         let mut editor = Editor::new("say hi".to_owned());
         editor.select_range(TextOffset(0), TextOffset(3));
-        type_text(&mut editor, "\"").unwrap();
+        type_text(&mut editor, "\"", None).unwrap();
         assert!(
             !editor.cursor_undo(),
             "the text changed, so the old place is no place"
@@ -542,7 +764,7 @@ mod tests {
         let mut editor = Editor::new("a   b".to_owned());
         editor.select_range(TextOffset(1), TextOffset(4));
         // The person is indenting, not quoting: the spaces are typed over.
-        type_text(&mut editor, "\"").unwrap();
+        type_text(&mut editor, "\"", None).unwrap();
         assert_eq!(editor.text(), "a\"b");
     }
 
@@ -550,7 +772,7 @@ mod tests {
     fn a_quote_on_top_of_a_quote_is_not_wrapped() {
         let mut editor = Editor::new("\"".to_owned());
         editor.select_range(TextOffset(0), TextOffset(1));
-        type_text(&mut editor, "\"").unwrap();
+        type_text(&mut editor, "\"", None).unwrap();
         assert_eq!(editor.text(), "\"");
     }
 
@@ -558,16 +780,16 @@ mod tests {
     fn a_character_that_is_not_a_pair_is_not_wrapped() {
         let mut editor = Editor::new("say".to_owned());
         editor.select_range(TextOffset(0), TextOffset(3));
-        type_text(&mut editor, "x").unwrap();
+        type_text(&mut editor, "x", None).unwrap();
         assert_eq!(editor.text(), "x");
     }
 
     #[test]
     fn a_selection_is_not_wrapped_when_nothing_is_selected() {
         let mut editor = Editor::new(String::new());
-        assert!(surround_selection(&mut editor, "\"").is_none());
+        assert!(surround_selection(&mut editor, "\"", None).is_none());
         // The quote brings its other half with it, the way it always does.
-        assert_eq!(type_text(&mut editor, "\"").unwrap(), "\"\"");
+        assert_eq!(type_text(&mut editor, "\"", None).unwrap(), "\"\"");
         assert_eq!(editor.text(), "\"\"");
     }
 }
