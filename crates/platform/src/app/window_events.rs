@@ -1064,6 +1064,11 @@ impl NativeApplication {
             self.invalidate_window(window, app_invalidation::Invalidation::Layout);
             return true;
         }
+        // The page of a video takes Space and the arrows while it is in front.
+        if self.handle_video_key(&event.logical_key.as_ref(), event.repeat) {
+            self.invalidate_window(window, app_invalidation::Invalidation::Layout);
+            return true;
+        }
         // The pages of the editor take every key while they are in
         // front, and Ctrl+, opens the settings.
         if self.handle_page_key(&event.logical_key.as_ref(), event.text.as_deref()) {

@@ -574,6 +574,18 @@ impl NativeApplication {
                         .texture
                         .map(|texture| (texture, image.width, image.height))
                 });
+            let video = tab
+                .and_then(|place| self.panes.get(place))
+                .and_then(|pane| self.tabs_state.videos.get(&pane.tab))
+                .map(|video| VideoData {
+                    texture: video
+                        .texture
+                        .map(|texture| (texture, video.width, video.height)),
+                    duration: video.player.info().duration,
+                    position: video.player.position(),
+                    playing: video.player.playing(),
+                    error: video.player.error().map(str::to_owned),
+                });
             columns.push(ColumnData {
                 tab,
                 tabs,
@@ -581,6 +593,7 @@ impl NativeApplication {
                 breakpoints,
                 kind,
                 image,
+                video,
             });
         }
         columns

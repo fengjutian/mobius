@@ -836,6 +836,7 @@ impl NativeApplication {
         }
         match self.page_in_front() {
             Some(TabKind::Welcome) => true,
+            Some(TabKind::Video) => true,
             Some(TabKind::Settings) => {
                 if self
                     .settings_state

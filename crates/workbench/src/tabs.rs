@@ -66,6 +66,8 @@ pub enum TabKind {
     File,
     /// A raster image on disk, shown read-only.
     Image,
+    /// A video on disk, played read-only.
+    Video,
     /// A file that has never been saved.
     ///
     /// A scratch tab has no path behind it, so it is never merged with
@@ -160,6 +162,18 @@ impl TabBar {
         let id = self.open(path, title);
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
             tab.kind = TabKind::Image;
+        }
+        id
+    }
+
+    /// Opens a video as a tab and focuses it.
+    ///
+    /// Like an image, a video is a file that is shown rather than edited; the
+    /// tab carries the path so that the session can put it back.
+    pub fn open_video(&mut self, path: impl Into<PathBuf>, title: impl Into<String>) -> TabId {
+        let id = self.open(path, title);
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+            tab.kind = TabKind::Video;
         }
         id
     }
@@ -380,11 +394,14 @@ impl TabBar {
     }
 
     /// Finds the tab that shows `path`, if the strip has one.
+    ///
+    /// A picture or a video is the file it shows: opening the same one twice
+    /// focuses the tab that is already there, the way a text file does.
     fn find_file(&self, path: &Path) -> Option<TabId> {
         self.tabs
             .iter()
             .find(|tab| {
-                tab.kind == TabKind::File
+                matches!(tab.kind, TabKind::File | TabKind::Image | TabKind::Video)
                     && tab
                         .path
                         .as_deref()
@@ -540,6 +557,18 @@ mod tests {
         assert_eq!(tab.path.as_deref(), Some(Path::new("src/main.rs")));
         assert_eq!(tab.title, "main.rs");
         assert!(!tab.dirty);
+    }
+
+    #[test]
+    fn a_video_is_a_tab_of_its_own_kind_and_its_path_is_kept() {
+        let mut bar = TabBar::new();
+        let id = bar.open_video("media/clip.mp4", "clip.mp4");
+        let tab = bar.tab(id).expect("the video tab is open");
+        assert_eq!(tab.kind, TabKind::Video);
+        assert_eq!(tab.path.as_deref(), Some(Path::new("media/clip.mp4")));
+        assert_eq!(bar.open_video("media/clip.mp4", "another title"), id);
+        assert_eq!(bar.len(), 1, "one video, one tab");
+        assert_eq!(bar.tab(id).expect("the tab is still there").title, "clip.mp4");
     }
 
     #[test]

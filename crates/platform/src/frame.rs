@@ -546,6 +546,17 @@ pub(crate) struct ColumnData {
     /// page and not a document.
     pub(crate) kind: TabKind,
     pub(crate) image: Option<(ImageId, u32, u32)>,
+    /// The video the column shows, when its tab is a video.
+    pub(crate) video: Option<VideoData>,
+}
+
+/// What the page of a video needs to draw itself.
+pub(crate) struct VideoData {
+    pub(crate) texture: Option<(ImageId, u32, u32)>,
+    pub(crate) duration: f64,
+    pub(crate) position: f64,
+    pub(crate) playing: bool,
+    pub(crate) error: Option<String>,
 }
 
 pub(crate) fn build_scene(
@@ -936,6 +947,27 @@ fn push_the_preview_and_the_pages(
                         draw_image_page(scene, page_area(place), image, width, height, theme);
                     }
                 }
+                TabKind::Video => {
+                    if let Some(video) = column.video.as_ref() {
+                        let words = video_player::Words {
+                            play: chrome.translator.t("video.play"),
+                            pause: chrome.translator.t("video.pause"),
+                            loading: chrome.translator.t("video.loading"),
+                        };
+                        video_player::draw(
+                            scene,
+                            page_area(place),
+                            video.texture,
+                            video.duration,
+                            video.position,
+                            video.playing,
+                            video.error.as_deref(),
+                            &words,
+                            &mut page_measurer,
+                            theme,
+                        );
+                    }
+                }
                 TabKind::Welcome => welcome::draw(
                     scene,
                     viewport,
@@ -1013,7 +1045,11 @@ fn push_the_text_of_the_columns(
             if (index == active_column && chrome.document_preview.is_some())
                 || matches!(
                     column.kind,
-                    TabKind::Welcome | TabKind::Settings | TabKind::Shortcuts | TabKind::Image
+                    TabKind::Welcome
+                        | TabKind::Settings
+                        | TabKind::Shortcuts
+                        | TabKind::Image
+                        | TabKind::Video
                 )
             {
                 continue;

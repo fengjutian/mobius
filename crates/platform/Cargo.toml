@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 base64 = "0.22"
+cpal = "0.17"
 mobius-agent-acp = { path = "../agent-acp" }
 mobius-agent-ui = { path = "../agent-ui" }
 mobius-context = { path = "../context" }

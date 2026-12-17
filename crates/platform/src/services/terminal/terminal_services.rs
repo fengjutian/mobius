@@ -290,7 +290,7 @@ pub(crate) mod shell {
     pub fn tab_icon_room(kind: TabKind) -> f32 {
         if matches!(
             kind,
-            TabKind::File | TabKind::Image | TabKind::Settings | TabKind::Welcome
+            TabKind::File | TabKind::Image | TabKind::Video | TabKind::Settings | TabKind::Welcome
         ) {
             ICON_ROOM
         } else {

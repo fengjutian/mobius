@@ -555,6 +555,13 @@ impl NativeApplication {
                     caret: None,
                     scroll: None,
                 });
+            } else if let Some(video) = self.tabs_state.videos.get(&pane.tab) {
+                places[index] = Some(files.len());
+                files.push(session::OpenFile {
+                    path: video.path.to_string_lossy().to_string(),
+                    caret: None,
+                    scroll: None,
+                });
             }
         }
         let mut columns = Vec::new();
@@ -751,6 +758,14 @@ impl NativeApplication {
                 self.tabs_state.closed_tabs.push(image.path);
             }
             if let (Some(renderer), Some(texture)) = (self.renderer.as_mut(), image.texture) {
+                renderer.textures_mut().remove(texture);
+            }
+        }
+        if let Some(video) = self.tabs_state.videos.remove(&tab) {
+            if !preview {
+                self.tabs_state.closed_tabs.push(video.path);
+            }
+            if let (Some(renderer), Some(texture)) = (self.renderer.as_mut(), video.texture) {
                 renderer.textures_mut().remove(texture);
             }
         }

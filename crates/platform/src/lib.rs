@@ -20,7 +20,7 @@ mod services;
 use services::{
     agent, ai_services, clipboard, context, device, extension_services, git, gpu_gate, inline,
     language_services, large_file, launch, logging_services, opener, paths, remote_repository,
-    screenshot, secrets, telemetry, terminal_services,
+    screenshot, secrets, telemetry, terminal_services, video,
 };
 pub use services::{crash_report, debug, index_process, workspace_undo};
 #[path = "config/auto_save.rs"]
@@ -108,6 +108,8 @@ pub use logging_services::logging;
 mod document_preview;
 #[path = "editor/minimap.rs"]
 mod minimap;
+#[path = "ui/video_player.rs"]
+mod video_player;
 use bottom_panel_ui::profile_picker;
 use bottom_panel_ui::task_picker;
 use command_ui::quick_open;
@@ -228,6 +230,8 @@ mod app_settings;
 mod app_tabs;
 #[path = "app/tasks/mod.rs"]
 mod app_tasks;
+#[path = "app/video.rs"]
+mod app_video;
 #[path = "app/window.rs"]
 mod app_window;
 #[path = "app/window_events.rs"]
@@ -1743,6 +1747,7 @@ pub struct TabsState {
     tab_state: mobius_ui::tab_state::TabState<TabId>,
     closed_tabs: Vec<PathBuf>,
     images: std::collections::HashMap<TabId, OpenImage>,
+    videos: std::collections::HashMap<TabId, OpenVideo>,
     /// The context menu opened over an editor tab.
     tab_menu: Option<TabMenu>,
     /// The menu of the bar that is open.
@@ -1764,6 +1769,16 @@ pub struct TabsState {
 
 struct OpenImage {
     path: PathBuf,
+    width: u32,
+    height: u32,
+    texture: Option<ImageId>,
+}
+
+/// A video that is open in a tab: its player, and the picture on the screen.
+struct OpenVideo {
+    path: PathBuf,
+    player: video::Player,
+    /// The width and height of the last picture on the screen.
     width: u32,
     height: u32,
     texture: Option<ImageId>,

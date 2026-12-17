@@ -131,6 +131,18 @@ debug = false
 [profile.dev.package.tree-sitter-yaml]
 debug = false
 
+[profile.dev.package.tree-sitter-xml]
+debug = false
+
+[profile.dev.package.tree-sitter-bash]
+debug = false
+
+[profile.dev.package.tree-sitter-css]
+debug = false
+
+[profile.dev.package.tree-sitter-toml-ng]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

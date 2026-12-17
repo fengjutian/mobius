@@ -546,5 +546,8 @@
   "status.no_word_at_cursor": "光标处没有词",
   "status.save_failed": "保存失败：{error}",
   "status.saved": "已保存 {path}",
-  "status.selected": "选中了 {text}"
+  "status.selected": "选中了 {text}",
+  "video.play": "播放",
+  "video.pause": "暂停",
+  "video.loading": "正在加载视频…"
 }

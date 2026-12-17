@@ -898,6 +898,7 @@ mod states {
                 tab_state,
                 closed_tabs: Vec::new(),
                 images: Default::default(),
+                videos: Default::default(),
                 tab_menu: None,
                 app_menu: None,
                 tab_drag: None,

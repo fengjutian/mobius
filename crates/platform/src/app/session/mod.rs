@@ -223,6 +223,9 @@ impl NativeApplication {
         if is_supported_image(path) {
             return self.open_the_image(path, preview);
         }
+        if video::supports(path) {
+            return self.open_the_video(path, preview);
+        }
         if is_office_document(path) {
             return self.open_the_office_document(path, preview);
         }
@@ -308,6 +311,7 @@ impl NativeApplication {
         };
         if workspace_file::is_workspace_file(path)
             || is_supported_image(path)
+            || video::supports(path)
             || is_office_document(path)
             || is_zip_archive(path)
             || (self.the_language_of(path).is_none() && !is_common_text_file(path))
@@ -436,6 +440,82 @@ impl NativeApplication {
                 width,
                 height,
                 texture,
+            },
+        );
+        self.panes.push(EditorPane::scratch(tab, None));
+        self.groups.add(index);
+        self.activate_tab(index);
+        if preview {
+            self.tabs_state.tab_state.set_preview(&tab, true);
+            if let Some(previous) = previous {
+                self.close_tab(previous);
+            }
+        }
+        self.remember_the_file(path);
+        self.save_session();
+        true
+    }
+
+    /// Opens a video in a tab.
+    ///
+    /// The tab is put in the strip at once, the way an image is: the header
+    /// is read and the first picture is decoded afterwards, on the window
+    /// thread's own time. A file the decoder cannot read closes its tab again
+    /// and says why.
+    fn open_the_video(&mut self, path: &Path, preview: bool) -> bool {
+        let before = self.tabs_state.tabs.len();
+        let tab = self
+            .tabs_state
+            .tabs
+            .open_video(path.to_path_buf(), shell::title_of(path));
+        let index = self
+            .tabs_state
+            .tabs
+            .index_of(tab)
+            .expect("the video tab was just opened");
+        if self.tabs_state.tabs.len() == before {
+            if !preview {
+                self.tabs_state.tab_state.make_permanent(&tab);
+            }
+            self.activate_tab(index);
+            self.remember_the_file(path);
+            return true;
+        }
+        let player = match video::Player::open(path) {
+            Ok(player) => player,
+            Err(error) => {
+                self.tabs_state.tabs.close(tab);
+                let message = self.settings_state.translator.t_with(
+                    "tabs.open_failed",
+                    &[("path", &path.display().to_string()), ("error", &error)],
+                );
+                self.refuse(&message);
+                return false;
+            }
+        };
+        let width = player.info().width;
+        let height = player.info().height;
+        let previous = if preview {
+            self.groups
+                .tabs_of(self.groups.active())
+                .iter()
+                .copied()
+                .find(|other| {
+                    self.tabs_state
+                        .tab_state
+                        .is_preview(&self.panes[*other].tab)
+                })
+        } else {
+            None
+        };
+        self.tabs_state.videos.insert(
+            tab,
+            OpenVideo {
+                path: path.to_path_buf(),
+                player,
+                width,
+                height,
+                texture: None,
             },
         );
         self.panes.push(EditorPane::scratch(tab, None));

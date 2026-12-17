@@ -301,7 +301,10 @@ impl NativeApplication {
         }
         if matches!(
             self.page_in_front(),
-            Some(TabKind::Welcome) | Some(TabKind::Settings) | Some(TabKind::Shortcuts)
+            Some(TabKind::Welcome)
+                | Some(TabKind::Settings)
+                | Some(TabKind::Shortcuts)
+                | Some(TabKind::Video)
         ) {
             return Keyboard::Page;
         }

@@ -1030,6 +1030,14 @@ impl NativeApplication {
                 self.press_the_page(cursor, place, kind);
                 return;
             }
+            // A video page is a player: the click plays, pauses, or moves the
+            // play head. It never reaches a document behind the page.
+            if kind == Some(TabKind::Video) {
+                if place.body.contains(cursor) {
+                    self.press_video_page(cursor, place);
+                }
+                return;
+            }
             // The path above the text: a click on a piece of it says where the
             // person wants to be. The switch at its right end is not a piece
             // of the path: a click on it switches the source and the preview.

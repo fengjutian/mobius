@@ -546,5 +546,8 @@
   "status.no_word_at_cursor": "No word at the cursor",
   "status.save_failed": "Save failed: {error}",
   "status.saved": "Saved {path}",
-  "status.selected": "Selected {text}"
+  "status.selected": "Selected {text}",
+  "video.play": "Play",
+  "video.pause": "Pause",
+  "video.loading": "Loading video…"
 }

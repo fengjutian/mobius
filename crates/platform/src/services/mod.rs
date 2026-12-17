@@ -49,5 +49,7 @@ pub(crate) mod snippets;
 pub(crate) mod telemetry;
 #[path = "terminal/terminal_services.rs"]
 pub(crate) mod terminal_services;
+#[path = "media/video.rs"]
+pub(crate) mod video;
 #[path = "filesystem/workspace_undo.rs"]
 pub mod workspace_undo;

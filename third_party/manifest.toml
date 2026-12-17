@@ -55,6 +55,12 @@ license = "Apache-2.0 OR MIT"
 source = "crates.io"
 
 [[package]]
+name = "cpal"
+version = "0.17.3"
+license = "Apache-2.0"
+source = "crates.io"
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 license = "CC0-1.0 OR MIT-0 OR Apache-2.0"

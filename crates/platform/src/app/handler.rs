@@ -97,6 +97,9 @@ impl ApplicationHandler<AppEvent> for NativeApplication {
         if self.pump_document_preview() {
             self.ask_the_windows_to_be_drawn();
         }
+        if self.pump_video() {
+            self.ask_the_windows_to_be_drawn();
+        }
         // And the debugger talks on a thread of its own: the place the
         // program stopped in, and the variables of that place, are its
         // answer. Without this, the program stops again and the window

@@ -51,7 +51,14 @@ impl NativeApplication {
     /// is written as the pieces of the answer arrive, and an answer that
     /// waits for the next wake-up is an answer the person sees late.
     pub(crate) fn how_long_to_wait(&self) -> Duration {
-        if self.inline.is_waiting() || self.explorer_open.is_some() {
+        if self.inline.is_waiting()
+            || self.explorer_open.is_some()
+            || self
+                .tabs_state
+                .videos
+                .values()
+                .any(|video| video.player.playing())
+        {
             Duration::from_millis(16)
         } else if !self.window_focused {
             Duration::from_millis(250)
