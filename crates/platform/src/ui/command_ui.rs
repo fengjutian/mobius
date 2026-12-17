@@ -1460,14 +1460,21 @@ pub(crate) mod quick_open {
         }
 
         fn filter_symbols(&mut self) {
-            let needle = self.the_needle().trim().to_lowercase();
-            self.shown_symbols = self
+            let needle = self.the_needle().trim();
+            // The symbols are ranked by the scorer of VS Code: the ones whose
+            // name holds the letters of the word best come first.
+            let mut ranked: Vec<(usize, i32)> = self
                 .symbols
                 .iter()
                 .enumerate()
-                .filter(|(_, symbol)| symbol.name.to_lowercase().contains(&needle))
-                .map(|(index, _)| index)
+                .filter_map(|(index, symbol)| {
+                    mobius_ui::fuzzy::the_score_of_a_thing(&symbol.name, None, needle)
+                        .map(|found| (index, found.score))
+                })
                 .collect();
+            // The sort keeps the order of the symbols that are worth the same.
+            ranked.sort_by_key(|(_, score)| std::cmp::Reverse(*score));
+            self.shown_symbols = ranked.into_iter().map(|(index, _)| index).collect();
             self.symbol_list.set_items(
                 self.shown_symbols
                     .iter()

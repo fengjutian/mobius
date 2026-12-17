@@ -1888,10 +1888,12 @@ pub(crate) mod task_picker {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, row)| {
-                    let score = crate::fuzzy::the_best_score_of(
-                        [row.label.as_str(), row.detail.as_str()],
+                    let score = mobius_ui::fuzzy::the_score_of_a_thing(
+                        &row.label,
+                        Some(&row.detail),
                         needle,
-                    )?;
+                    )
+                    .map(|found| found.score)?;
                     Some((score, index))
                 })
                 .collect();
@@ -2323,10 +2325,12 @@ pub(crate) mod profile_picker {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, row)| {
-                    let score = crate::fuzzy::the_best_score_of(
-                        [row.label.as_str(), row.detail.as_str()],
+                    let score = mobius_ui::fuzzy::the_score_of_a_thing(
+                        &row.label,
+                        Some(&row.detail),
                         needle,
-                    )?;
+                    )
+                    .map(|found| found.score)?;
                     Some((score, index))
                 })
                 .collect();

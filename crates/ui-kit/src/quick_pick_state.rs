@@ -240,21 +240,16 @@ impl<Id: Clone + Eq> QuickPickState<Id> {
                     if item.group != group {
                         return None;
                     }
-                    let label_match = fuzzy_match(&item.label, &self.query);
-                    let description_match = fuzzy_match(&item.description, &self.query);
-                    match (label_match, description_match) {
-                        (Some((score, ranges)), _) => Some(Match {
-                            source_index,
-                            score,
-                            ranges,
-                        }),
-                        (None, Some((score, _))) => Some(Match {
-                            source_index,
-                            score: score - 5,
-                            ranges: Vec::new(),
-                        }),
-                        _ => None,
-                    }
+                    let found = crate::fuzzy::the_score_of_a_thing(
+                        &item.label,
+                        Some(&item.description),
+                        &self.query,
+                    )?;
+                    Some(Match {
+                        source_index,
+                        score: found.score,
+                        ranges: found.label_match,
+                    })
                 })
                 .collect();
             matches.sort_by_key(|matched| (std::cmp::Reverse(matched.score), matched.source_index));
@@ -324,50 +319,6 @@ impl<Id: Clone + Eq> QuickPickState<Id> {
     }
 }
 
-/// Returns a score and merged UTF-8 byte ranges for a subsequence match.
-pub fn fuzzy_match(haystack: &str, needle: &str) -> Option<(i32, Vec<Range<usize>>)> {
-    if needle.is_empty() {
-        return Some((0, Vec::new()));
-    }
-    let mut search = 0;
-    let mut positions = Vec::new();
-    let mut score = 0;
-    for wanted in needle.chars() {
-        let wanted = wanted.to_lowercase().next().unwrap_or(wanted);
-        let mut found = None;
-        for (relative, candidate) in haystack[search..].char_indices() {
-            if candidate.to_lowercase().next().unwrap_or(candidate) == wanted {
-                found = Some((search + relative, candidate.len_utf8()));
-                break;
-            }
-        }
-        let (index, length) = found?;
-        let gap = index.saturating_sub(search);
-        score += 10 - gap.min(9) as i32;
-        if index == 0
-            || haystack[..index]
-                .chars()
-                .next_back()
-                .is_some_and(|c| !c.is_alphanumeric())
-        {
-            score += 5;
-        }
-        positions.push(index..index + length);
-        search = index + length;
-    }
-    let mut ranges: Vec<Range<usize>> = Vec::new();
-    for position in positions {
-        if let Some(last) = ranges.last_mut()
-            && last.end == position.start
-        {
-            last.end = position.end;
-        } else {
-            ranges.push(position);
-        }
-    }
-    Some((score, ranges))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,18 +350,11 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_matching_returns_merged_utf8_ranges() {
-        let (_, ranges) = fuzzy_match("打开文档", "开文").unwrap();
-        assert_eq!(ranges, vec![3..9]);
-        let (_, ranges) = fuzzy_match("Open File", "ope").unwrap();
-        assert_eq!(ranges, vec![0..3]);
-        assert_eq!(fuzzy_match("Open", "xyz"), None);
-    }
-
-    #[test]
     fn filtering_groups_rows_and_skips_disabled_navigation() {
         let mut state = QuickPickState::new(items(), SelectionMode::Single);
-        state.set_query("of");
+        // The word is in the names of the two files of the group, and in
+        // neither the name nor the description of the command.
+        state.set_query("op");
         assert!(matches!(state.rows()[0], QuickPickRow::Group(_)));
         assert_eq!(state.highlighted(), Some(1));
         assert_eq!(state.move_highlight(Direction::Down, 5), Some(1));

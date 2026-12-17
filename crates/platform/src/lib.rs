@@ -71,8 +71,6 @@ pub use icon_ui::file_icons;
 mod clicks;
 #[path = "editor/find.rs"]
 pub mod find;
-#[path = "fuzzy.rs"]
-mod fuzzy;
 #[path = "ui/picker_ui.rs"]
 mod picker_ui;
 use command_ui::goto_line;

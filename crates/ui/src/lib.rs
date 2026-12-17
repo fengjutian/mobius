@@ -15,11 +15,11 @@ pub mod view;
 pub use mobius_ui_kit::{
     accessibility, action, anchored_popup, animation, badge, breadcrumb, button, clipboard,
     command, command_palette, context_menu, dialog, dock, drag_drop, focus, form, form_controls,
-    grid, hover_overlay, interaction, keybinding_editor, list, list_state, measure, menu_state,
-    multi_split, notification, overlay, picker, popup_menu, progress, quick_pick, quick_pick_state,
-    scroll_view, select, single_line, split_pane, tab_state, table, table_state, tabs, text_field,
-    text_input, theme, toast_stack, toolbar, tooltip, tree, tree_state, variable_list,
-    virtual_tree,
+    fuzzy, grid, hover_overlay, interaction, keybinding_editor, list, list_state, measure,
+    menu_state, multi_split, notification, overlay, picker, popup_menu, progress, quick_pick,
+    quick_pick_state, scroll_view, select, single_line, split_pane, tab_state, table, table_state,
+    tabs, text_field, text_input, theme, toast_stack, toolbar, tooltip, tree, tree_state,
+    variable_list, virtual_tree,
 };
 
 pub use layout::{

@@ -598,7 +598,7 @@ pub fn matching(items: Vec<CompletionItem>, prefix: &str) -> Vec<CompletionItem>
         items
             .into_iter()
             .filter_map(|item| {
-                let score = crate::fuzzy::the_score_of(item.filter_text(), prefix)?;
+                let score = mobius_ui::fuzzy::the_score_of(item.filter_text(), prefix)?;
                 Some((score, item))
             })
             .collect()

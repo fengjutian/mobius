@@ -17,6 +17,7 @@ pub mod drag_drop;
 pub mod focus;
 pub mod form;
 pub mod form_controls;
+pub mod fuzzy;
 pub mod grid;
 pub mod hover_overlay;
 pub mod interaction;

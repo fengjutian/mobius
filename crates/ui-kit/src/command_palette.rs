@@ -159,7 +159,7 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
         registry: &CommandRegistry<CommandId, ContextKey>,
     ) {
         self.query = query.into();
-        let needle = self.query.trim().to_lowercase();
+        let needle = self.query.trim();
         self.matches.clear();
         for (source_order, command) in registry.commands().iter().enumerate() {
             let Some(status) = registry.status(&command.id).filter(|status| status.visible) else {
@@ -167,18 +167,24 @@ impl<CommandId: Clone + Eq> CommandPalette<CommandId> {
             };
             let metadata = self.metadata.iter().find(|item| item.id == command.id);
             let category = metadata.and_then(|item| item.category.clone());
-            let haystacks = std::iter::once(command.label.as_str())
-                .chain(category.as_deref())
-                .chain(
-                    metadata
-                        .into_iter()
-                        .flat_map(|item| item.keywords.iter().map(String::as_str)),
-                );
             let score = if needle.is_empty() {
                 0
             } else {
-                haystacks
-                    .filter_map(|value| fuzzy_score(value, &needle))
+                // The name of the command is looked at first: a name that
+                // begins with the word is worth much more than one that holds
+                // the word somewhere. The group and the words of the command
+                // are looked at after it.
+                let by_name =
+                    crate::fuzzy::the_score_of_a_thing(&command.label, category.as_deref(), needle)
+                        .map(|found| found.score);
+                let by_words = metadata.into_iter().flat_map(|item| {
+                    item.keywords
+                        .iter()
+                        .filter_map(|word| crate::fuzzy::the_score_of(word, needle))
+                });
+                by_name
+                    .into_iter()
+                    .chain(by_words)
                     .max()
                     .unwrap_or(i32::MIN)
             };
@@ -332,24 +338,6 @@ fn recent_position<Id: Eq>(recent: &[Id], id: &Id) -> usize {
         .iter()
         .position(|candidate| candidate == id)
         .unwrap_or(usize::MAX)
-}
-
-fn fuzzy_score(value: &str, needle: &str) -> Option<i32> {
-    let value = value.to_lowercase();
-    let mut search_from = 0;
-    let mut score = 0;
-    let mut previous = None;
-    for character in needle.chars() {
-        let offset = value[search_from..].find(character)?;
-        let index = search_from + offset;
-        score += 10 - offset.min(9) as i32;
-        if previous.is_some_and(|previous| previous + character.len_utf8() == index) {
-            score += 8;
-        }
-        previous = Some(index);
-        search_from = index + character.len_utf8();
-    }
-    Some(score)
 }
 
 #[cfg(test)]
