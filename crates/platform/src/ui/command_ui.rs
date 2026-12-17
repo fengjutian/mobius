@@ -1796,29 +1796,13 @@ pub(crate) mod quick_open {
         let empty = panel.is_empty();
         let rect = panel_bounds(viewport, body, panel);
         // The box of the picker, and the ground it stands on.
-        scene.push_overlay_quad(rect, theme.window.quick_input_background, viewport);
-        // A line around the box: the box is over the text, and its edge is what
-        // says where it ends.
-        let border = theme.window.widget_border;
-        scene.push_overlay_quad(
-            Rect::new(rect.origin.x, rect.origin.y, rect.size.width, 1.0),
-            border,
+        crate::picker_ui::floating_box::draw(
+            scene,
             viewport,
-        );
-        scene.push_overlay_quad(
-            Rect::new(rect.origin.x, rect.max_y() - 1.0, rect.size.width, 1.0),
-            border,
-            viewport,
-        );
-        scene.push_overlay_quad(
-            Rect::new(rect.origin.x, rect.origin.y, 1.0, rect.size.height),
-            border,
-            viewport,
-        );
-        scene.push_overlay_quad(
-            Rect::new(rect.max_x() - 1.0, rect.origin.y, 1.0, rect.size.height),
-            border,
-            viewport,
+            rect,
+            theme.window.quick_input_background,
+            0.0,
+            theme,
         );
         draw_query(scene, rect, panel, measurer, theme);
         match panel.mode() {

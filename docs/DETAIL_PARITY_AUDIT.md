@@ -247,6 +247,16 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 | 18 | 上下键到头 | 列表循环（`vscode-main/src/vs/platform/quickinput/browser/quickInput.ts:1091`） | 也循环（`crates/platform/src/ui/command_ui.rs:1350,1380`） | 相同 | — | 不用改 |
 | 19 | Esc 与关闭后的焦点 | Esc 关掉整个快输，焦点回到之前的元素（`vscode-main/src/vs/workbench/browser/actions/quickAccessActions.ts:32-39`；`quickInputController.ts:939-949`） | Esc → `Command::Close`，焦点回到原处（`crates/platform/src/ui/command_ui.rs:1295`；`crates/platform/src/app/layout/tests.rs:52-55` 断言 Esc 后侧栏重新拿到焦点） | 相同 | — | 不用改 |
 
+> **2026-12-16 一并修掉的同类问题**：命令面板之外，**任务选择器**（`crates/platform/src/ui/bottom_panel_ui.rs`
+> 的 `task_picker`）、**终端配置选择器**（同文件的 `profile_picker`）与**调试启动配置选择器**
+> （`crates/platform/src/services/debugging/launch.rs`）当时也是「先把整个 viewport 铺成不透明底、
+> 再画浮框」，而且都算 `crates/platform/src/frame.rs` 里「盖住窗口的面板」——编辑器根本不被画。
+> 现在三者都改成浮在窗口上的浮框，点浮框外面就关掉，跟快速打开一样。五个浮框（快速打开、
+> 命令面板、任务选择器、终端配置选择器、调试启动配置选择器）共用
+> `crates/platform/src/ui/picker_ui.rs` 的 `floating_box`：浮框画在 overlay 层（压在编辑器
+> 文字之上，而不是被编辑器文字盖住）、自身底色不透明、四周描一圈 `widget.border`，顶部一条
+> 焦点线。
+
 ### 2.4 查找与替换（Ctrl+F / Ctrl+H / Ctrl+Shift+F）
 
 **差距不在「有没有功能」，而在「动作有没有产生可见后果」。**
@@ -439,7 +449,7 @@ MRU 之上——所以体感最强的差异是「常用的那条命令被一条�
 |---|---|---|---|
 | 6 | **查找时不动光标、不选区、不滚动** | `crates/platform/src/editor/find.rs:149-155,200-225`（只更新匹配列表与高亮）；`crates/platform/src/app/core/tests.rs:46-54`（只断言 `current_index` 变化） | VS Code 每敲一个字就跳到并选中匹配（`findModel.ts:234-236,255-265`）。我们的体感是「编辑器在闪，但没把我带过去」。**一处改动覆盖三条**（查找、Enter 下一个、当前匹配高亮） |
 | 7 | **补全不自动弹出** | `crates/platform/src/app/language/mod.rs:2682-2695,1140-1143`（只有服务器声明的触发字符才弹） | VS Code 打字就弹（`suggestModel.ts:395-398`，10ms 去抖）。**一天 100–500 次**的期望落空 |
-| 8 | **Ctrl+P 与 Ctrl+Shift+P 是两个面板；命令面板打开时整窗铺底变白** | `crates/platform/src/app/panels.rs:892-913` 与 `app/session/mod.rs:903-908`（两个独立模型）；`crates/platform/src/ui/command_ui.rs:476-483`（先把整个 viewport 铺成不透明 `panel_background`） | VS Code 是**一个** quick input widget，前缀只是输入框里的一个字（`quickAccess.ts:214-228`）。这一个结构差异同时造成外观、焦点归属、Esc 层级三类问题，**合并它比逐条修划算** |
+| 8 | **Ctrl+P 与 Ctrl+Shift+P 是两个面板**（整窗铺底那条已于 2026-12-16 修掉） | `crates/platform/src/app/panels.rs:892-913` 与 `app/session/mod.rs:903-908`（两个独立模型） | VS Code 是**一个** quick input widget，前缀只是输入框里的一个字（`quickAccess.ts:214-228`）。这一个结构差异同时造成外观、焦点归属、Esc 层级三类问题，**合并它比逐条修划算** |
 | 9 | **命令面板排序把匹配质量放在 MRU 之上** | `crates/ui-kit/src/command_palette.rs:153-162,267-283`（先按 `fuzzy_score`，MRU 只在同分时当次级键） | VS Code 是命中集合内按 MRU 排（`commandsQuickAccess.ts:147-175`）。体感是「常用的命令被一条更字面匹配但没用过的挤下去」 |
 | 10 | **设置页数字控件不可键入** | `crates/platform/src/ui/settings_ui.rs:2158-2186`（只读文本框）；`crates/platform/src/app/settings/mod.rs:915-924`（只能 ←/→）、`:1525-1531`（点击无反应）；`settings_ui.rs:1460-1483`（`begin_editing` 只允许 Text/Secret） | 改字号/缩进是设置页最高频动作，现在一次改动要按十次方向键 |
 | 11 | **快速打开缺命中高亮、文件图标、描述列只画目录、最近打开不置顶** | **部分完成（2026-12-16）**：文件模式已接 `QuickPickState`，最近打开独立分组且查询时仍置顶，文件名返回 UTF-8 匹配区间并高亮，同名文件用父目录 description 区分；尚缺文件类型图标（`crates/platform/src/ui/command_ui.rs`） | 每天 20–50 次开文件，每次都在眼前。剩余工作已收敛为文件类型图标，不再需要维护第二套过滤/选择状态 |

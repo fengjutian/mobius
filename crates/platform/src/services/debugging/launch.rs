@@ -358,10 +358,7 @@ const VISIBLE: usize = 8;
 ///
 /// The box floats over the window, so the place of it is asked for by the
 /// drawing and by the click: a click that misses it closes it.
-pub fn panel_bounds(
-    size: mobius_render::Size,
-    configurations: usize,
-) -> mobius_render::Rect {
+pub fn panel_bounds(size: mobius_render::Size, configurations: usize) -> mobius_render::Rect {
     let rows = configurations.min(VISIBLE);
     let height = 46.0 + rows as f32 * ROW_HEIGHT + 30.0;
     mobius_render::Rect::new(

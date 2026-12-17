@@ -741,10 +741,6 @@ pub(crate) fn build_scene(
         theme,
     );
 
-    // The panel that lists the commands floats over the window: the editor is
-    // still there behind it, the way it is in VS Code. It is drawn last of the
-    // window, so it is over the text of the editor.
-    //
     // A modal confirmation is the last thing painted. This is also important
     // for exported screenshots, which rebuild the complete scene instead of
     // copying the already presented surface.
@@ -758,6 +754,9 @@ pub(crate) fn build_scene(
         push_prompt(&mut scene, viewport, prompt, &mut ui_measurer, theme);
     }
 
+    // The pickers float over the window: the editor is still there behind
+    // them, the way it is in VS Code. They are drawn last of the window, so
+    // they are over the text of the editor.
     if let Some(picker) = chrome.profile_picker {
         profile_picker::draw(&mut scene, viewport, picker, &mut ui_measurer, theme);
     }

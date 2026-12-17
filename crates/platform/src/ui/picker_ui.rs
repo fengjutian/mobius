@@ -68,11 +68,14 @@ pub(crate) mod floating_box {
             viewport,
         );
         // The line on the top of the box: it says that the box has the focus.
-        scene.push_overlay_quad(
-            Rect::new(panel.origin.x, panel.origin.y, panel.size.width, focus_line),
-            theme.window.focus_border,
-            viewport,
-        );
+        // A box without a line of its own says nothing about the focus.
+        if focus_line > 0.0 {
+            scene.push_overlay_quad(
+                Rect::new(panel.origin.x, panel.origin.y, panel.size.width, focus_line),
+                theme.window.focus_border,
+                viewport,
+            );
+        }
     }
 }
 
