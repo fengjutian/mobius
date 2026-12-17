@@ -31,6 +31,12 @@ license = "MIT OR Apache-2.0"
 source = "crates.io"
 
 [[package]]
+name = "base64"
+version = "0.22.1"
+license = "MIT OR Apache-2.0"
+source = "crates.io"
+
+[[package]]
 name = "bytemuck"
 version = "1.25.2"
 license = "Zlib OR Apache-2.0 OR MIT"
@@ -231,7 +237,7 @@ path = "crates/text"
 
 [[package]]
 name = "mobius-ui"
-version = "0.1.1"
+version = "0.1.2"
 license = "MIT"
 source = "path"
 path = "crates/ui-kit"
@@ -402,6 +408,12 @@ license = "MIT"
 source = "crates.io"
 
 [[package]]
+name = "tree-sitter-bash"
+version = "0.25.1"
+license = "MIT"
+source = "crates.io"
+
+[[package]]
 name = "tree-sitter-c"
 version = "0.24.2"
 license = "MIT"
@@ -410,6 +422,12 @@ source = "crates.io"
 [[package]]
 name = "tree-sitter-cpp"
 version = "0.23.4"
+license = "MIT"
+source = "crates.io"
+
+[[package]]
+name = "tree-sitter-css"
+version = "0.25.0"
 license = "MIT"
 source = "crates.io"
 
@@ -456,8 +474,20 @@ license = "MIT"
 source = "crates.io"
 
 [[package]]
+name = "tree-sitter-toml-ng"
+version = "0.7.0"
+license = "MIT"
+source = "crates.io"
+
+[[package]]
 name = "tree-sitter-typescript"
 version = "0.23.2"
+license = "MIT"
+source = "crates.io"
+
+[[package]]
+name = "tree-sitter-xml"
+version = "0.7.0"
 license = "MIT"
 source = "crates.io"
 

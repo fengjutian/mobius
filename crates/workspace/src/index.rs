@@ -28,7 +28,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mobius_syntax::{Language, SymbolKind, SymbolScanner};
+use mobius_syntax::{LanguageId, SymbolKind, SymbolScanner};
 
 use crate::tree;
 
@@ -247,7 +247,7 @@ impl SymbolIndex {
     /// roots are what says that two files are one file.
     pub fn refresh_in(&self, roots: &[PathBuf], options: IndexOptions) -> SymbolIndex {
         let mut index = SymbolIndex::default();
-        let mut scanners: Vec<(Language, SymbolScanner)> = Vec::new();
+        let mut scanners: Vec<(LanguageId, SymbolScanner)> = Vec::new();
         // The symbols of the files that are not read again, grouped by the
         // file they are in.
         let mut known: HashMap<&Path, Vec<&SymbolEntry>> = HashMap::new();
@@ -532,7 +532,7 @@ pub fn index_in(roots: &[PathBuf], options: IndexOptions) -> SymbolIndex {
     // The grammar and the queries of a language are built once: a project
     // holds thousands of files, and building them again for every file would
     // cost more than the parsing itself.
-    let mut scanners: Vec<(Language, SymbolScanner)> = Vec::new();
+    let mut scanners: Vec<(LanguageId, SymbolScanner)> = Vec::new();
     walk_files(roots, |path, metadata| {
         if index.files >= options.max_files {
             index.truncated = true;
@@ -629,7 +629,7 @@ where
 fn symbols_of(
     path: &Path,
     metadata: &fs::Metadata,
-    scanners: &mut Vec<(Language, SymbolScanner)>,
+    scanners: &mut Vec<(LanguageId, SymbolScanner)>,
 ) -> Option<Vec<SymbolEntry>> {
     let language = language_of(path)?;
     if metadata.len() > MAX_FILE_BYTES {
@@ -659,14 +659,14 @@ fn symbols_of(
 
 /// The scanner of a language, built once for the whole project.
 fn scanner_for(
-    language: Language,
-    scanners: &mut Vec<(Language, SymbolScanner)>,
+    language: LanguageId,
+    scanners: &mut Vec<(LanguageId, SymbolScanner)>,
 ) -> &mut SymbolScanner {
     let position = scanners.iter().position(|(known, _)| *known == language);
     match position {
         Some(position) => &mut scanners[position].1,
         None => {
-            scanners.push((language, SymbolScanner::new(language)));
+            scanners.push((language.clone(), SymbolScanner::new(language)));
             let last = scanners.len() - 1;
             &mut scanners[last].1
         }
@@ -753,11 +753,11 @@ fn starts_a_word(letters: &[char], at: usize) -> bool {
 ///
 /// The extension decides, and not the name of the file: a `Cargo.toml` is a
 /// manifest and holds no symbols, even though the highlighter reads it as
-/// Rust.
-fn language_of(path: &Path) -> Option<Language> {
+/// TOML.
+fn language_of(path: &Path) -> Option<LanguageId> {
     let extension = path.extension()?.to_str()?;
-    let language = Language::from_extension(extension)?;
-    if language.tag_queries().is_empty() {
+    let language = mobius_syntax::registry::language_of_the_extension(extension)?;
+    if mobius_syntax::registry::tag_queries_of(&language).is_empty() {
         return None;
     }
     Some(language)

@@ -1322,7 +1322,7 @@ impl NativeApplication {
     pub(crate) fn all_foldables_of(&self, tab: usize) -> Option<Vec<Foldable>> {
         let pane = &self.panes[tab];
         let path = pane.document.as_ref()?.path();
-        let language = Language::from_path(path)?;
+        let language = mobius_syntax::language_of_path(path)?;
         let text = pane.editor.text();
         let mut syntax = Syntax::new();
         syntax.set_language(Some(language));
@@ -1762,7 +1762,7 @@ impl NativeApplication {
         let language = document
             .and_then(|document| self.the_language_id_of(document.path()))
             .map(|language| self.the_label_of_the_language(&language))
-            .unwrap_or_else(|| language_label(None).to_owned());
+            .unwrap_or_else(|| language_label(None));
         let question = ai_ask::about_the_selection(&path, &text, &language);
         self.ask_the_agent_about(question);
     }

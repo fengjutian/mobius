@@ -1794,7 +1794,7 @@ pub(crate) mod extension_contrib {
 
     use mobius_extensions::Installed;
     use mobius_lsp::protocol::CompletionItem;
-    use mobius_syntax::Language;
+    use mobius_syntax::LanguageId;
 
     use crate::theme::{self, Kind};
 
@@ -1823,7 +1823,7 @@ pub(crate) mod extension_contrib {
         /// An extension may say which files are in a language the editor was
         /// built with. A language the editor does not know has none here: it is
         /// a language of its own.
-        pub language: Option<Language>,
+        pub language: Option<LanguageId>,
         /// The extensions of the files, with the dot.
         pub extensions: Vec<String>,
         /// The token that starts a comment of a line, if the language has one.
@@ -1987,14 +1987,14 @@ pub(crate) mod extension_contrib {
         /// one wins, and the others are left alone. A file the editor knows by
         /// itself is not changed: an extension adds files, it does not take the
         /// files of the editor away.
-        pub fn language_of(&self, path: &Path) -> Option<Language> {
+        pub fn language_of(&self, path: &Path) -> Option<LanguageId> {
             let extension = path.extension()?.to_str()?;
             let extension = format!(".{extension}");
             let found = self
                 .languages
                 .iter()
                 .find(|language| language.extensions.contains(&extension))?;
-            found.language
+            found.language.clone()
         }
 
         /// The language server of a language, when an extension brings one.
@@ -2065,7 +2065,10 @@ pub(crate) mod extension_contrib {
     /// differently: `Rust` and `rust` are one language, and so are `c++` and
     /// `cpp`.
     fn same_language(one: &str, other: &str) -> bool {
-        match (Language::of_name(one), Language::of_name(other)) {
+        match (
+            mobius_syntax::registry::language_of(one),
+            mobius_syntax::registry::language_of(other),
+        ) {
             (Some(one), Some(other)) => one == other,
             _ => one.trim().eq_ignore_ascii_case(other.trim()),
         }
@@ -2185,7 +2188,7 @@ pub(crate) mod extension_contrib {
             // A language the editor knows is the one the extension is naming.
             // One it does not know is a language of its own, and the registry
             // is where it is put.
-            language: Language::of_name(&contribution.id),
+            language: mobius_syntax::registry::language_of(&contribution.id),
             extensions,
             line_comment: contribution.line_comment.clone(),
             block_comment: contribution.block_comment.clone(),
@@ -2405,7 +2408,7 @@ pub(crate) mod extension_contrib {
             assert_eq!(contributions.languages.len(), 1);
             assert_eq!(
                 contributions.language_of(Path::new("a/b.rs")),
-                Some(Language::Rust)
+                Some(mobius_syntax::registry::language_of("rust").expect("rust is there"))
             );
             assert_eq!(contributions.language_of(Path::new("a/b.py")), None);
         }
@@ -2566,7 +2569,7 @@ pub(crate) mod extension_contrib {
             let contributions = Contributions::of(&[installed]);
             assert_eq!(
                 contributions.language_of(Path::new("a/b.rs")),
-                Some(Language::Rust)
+                Some(mobius_syntax::registry::language_of("rust").expect("rust is there"))
             );
         }
 

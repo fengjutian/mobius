@@ -348,7 +348,7 @@ impl NativeApplication {
                 if crate::app_session::is_supported_image(&path)
                     || crate::app_session::is_office_document(&path)
                     || crate::app_session::is_zip_archive(&path)
-                    || (Language::from_path(&path).is_none()
+                    || (mobius_syntax::language_of_path(&path).is_none()
                         && !crate::app_session::is_common_text_file(&path)) =>
             {
                 // Extensions are loaded only after the window exists. Defer
@@ -363,7 +363,7 @@ impl NativeApplication {
                     anyhow::anyhow!("could not open {}: {error}", path.display())
                 })?;
                 // The language of the file decides how the text is highlighted.
-                let language = Language::from_path(opened.path()).map(Language::id);
+                let language = mobius_syntax::language_of_path(opened.path());
                 mixed_endings = opened.mixed_endings();
                 let tab = tabs.open(path.clone(), shell::title_of(&path));
                 let mut pane = EditorPane::opened(tab, opened, language.clone());

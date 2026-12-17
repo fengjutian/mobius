@@ -272,8 +272,12 @@ pub fn arrow_at(arrows: &[FoldArrow], line: usize) -> Option<FoldArrow> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mobius_syntax::Language;
     use mobius_text::{TextEdit, Transaction};
+
+    /// The handle of the language of that name.
+    fn lang(name: &str) -> mobius_syntax::LanguageId {
+        mobius_syntax::registry::language_of(name).unwrap_or_else(|| panic!("{name} is a language"))
+    }
 
     /// The text of a file with two functions in it.
     const TEXT: &str = "fn a() {\n    let x = 1;\n}\n\nfn b() {\n    let y = 2;\n}\n";
@@ -281,7 +285,7 @@ mod tests {
     /// The regions of the text that can be folded.
     fn foldables(text: &str) -> Vec<Foldable> {
         let mut syntax = mobius_syntax::Syntax::new();
-        syntax.set_language(Some(Language::Rust));
+        syntax.set_language(Some(lang("rust")));
         syntax.parse_text(text, 1, text.lines().count());
         syntax.foldables_of_text(text, 0..text.len())
     }
@@ -408,7 +412,7 @@ mod tests {
             .unwrap();
         let text = buffer.text();
         let mut syntax = mobius_syntax::Syntax::new();
-        syntax.set_language(Some(Language::Rust));
+        syntax.set_language(Some(lang("rust")));
         syntax.parse_text(&text, 2, text.lines().count());
         let regions = syntax.foldables_of_text(&text, 0..text.len());
 

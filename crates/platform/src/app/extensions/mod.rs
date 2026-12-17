@@ -224,8 +224,8 @@ impl NativeApplication {
     ///
     /// What the editor knows comes first: an extension adds files, it does
     /// not take the files of the editor away.
-    pub(crate) fn the_language_of(&self, path: &Path) -> Option<Language> {
-        Language::from_path(path)
+    pub(crate) fn the_language_of(&self, path: &Path) -> Option<LanguageId> {
+        mobius_syntax::language_of_path(path)
             .or_else(|| self.extensions_state.extension_contrib.language_of(path))
     }
 

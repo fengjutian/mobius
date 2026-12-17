@@ -287,7 +287,7 @@ use mobius_render::{
     Color, FrameScene, GpuContext, ImageId, Point, Rect, Renderer, RendererError, Size, TextFamily,
     TextStyle,
 };
-use mobius_syntax::{Foldable, Language, LanguageId, Syntax, registry};
+use mobius_syntax::{Foldable, LanguageId, Syntax, registry};
 use mobius_text::{Bias, BufferVersion, TextOffset};
 use mobius_ui::TextMeasurer;
 use mobius_workbench::{CloseDecision, Tab, TabBar, TabId, TabKind, close_decision};
@@ -2161,21 +2161,15 @@ fn the_program_is_there(path: &str) -> bool {
 ///
 /// A file the editor has no grammar for is not a failure: it is text, and the
 /// bar says so.
-fn language_label(language: Option<Language>) -> &'static str {
+///
+/// The name comes out of the registry, so a language an extension brought is
+/// named the way the extension named it.
+fn language_label(language: Option<&LanguageId>) -> String {
     match language {
-        Some(Language::Rust) => "Rust",
-        Some(Language::Python) => "Python",
-        Some(Language::JavaScript) => "JavaScript",
-        Some(Language::TypeScript) => "TypeScript",
-        Some(Language::Tsx) => "TypeScript React",
-        Some(Language::Json) => "JSON",
-        Some(Language::Yaml) => "YAML",
-        Some(Language::Html) => "HTML",
-        Some(Language::C) => "C",
-        Some(Language::Cpp) => "C++",
-        Some(Language::Go) => "Go",
-        Some(Language::Markdown) => "Markdown",
-        None => "纯文本",
+        Some(language) => registry::info_of(language)
+            .map(|info| info.label.to_string())
+            .unwrap_or_else(|| language.name().to_owned()),
+        None => "纯文本".to_owned(),
     }
 }
 

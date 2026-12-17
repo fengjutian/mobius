@@ -31,7 +31,7 @@ impl FenceCache {
                 .expect("the matching fence exists")
         } else {
             let mut syntax = Syntax::new();
-            syntax.set_language(Some(language));
+            syntax.set_language(Some(language.clone()));
             syntax.parse_text(text, 0, text.lines().count());
             #[cfg(test)]
             {

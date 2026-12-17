@@ -131,7 +131,7 @@ impl NativeApplication {
     /// registry is where the languages of the extensions are remembered.
     pub(crate) fn the_language_id_of(&self, path: &Path) -> Option<LanguageId> {
         if let Some(language) = self.the_language_of(path) {
-            return Some(language.id());
+            return Some(language);
         }
         let extension = path.extension()?.to_str()?;
         registry::language_of_the_extension(extension)
@@ -142,12 +142,7 @@ impl NativeApplication {
     /// It is the name of a language of the editor, or the name an extension
     /// gave the language it brought.
     pub(crate) fn the_label_of_the_language(&self, language: &LanguageId) -> String {
-        if let Some(language) = Language::of_name(language.name()) {
-            return language_label(Some(language)).to_owned();
-        }
-        registry::info_of(language)
-            .map(|info| info.label.to_string())
-            .unwrap_or_else(|| language.name().to_owned())
+        language_label(Some(language))
     }
 
     /// Puts the languages of the extensions into the registry.

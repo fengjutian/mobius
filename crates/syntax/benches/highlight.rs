@@ -22,8 +22,13 @@
 
 use std::time::{Duration, Instant};
 
-use mobius_syntax::{HighlightPolicy, Language, Syntax, SyntaxWorker};
+use mobius_syntax::{HighlightPolicy, LanguageId, Syntax, SyntaxWorker};
 use mobius_text::{Buffer, TextEdit, TextOffset, Transaction};
+
+/// The handle of the language of that name.
+fn lang(name: &str) -> LanguageId {
+    mobius_syntax::registry::language_of(name).unwrap_or_else(|| panic!("{name} is a language"))
+}
 
 /// The statistics a benchmark reports.
 struct Measurement {
@@ -94,7 +99,7 @@ fn bench_parse_cold(lines: usize) -> Measurement {
     let mut measurement = Measurement::new(format!("parse_cold/{lines}-lines"));
     for _ in 0..20 {
         let mut syntax = Syntax::new();
-        syntax.set_language(Some(Language::Rust));
+        syntax.set_language(Some(lang("rust")));
         let start = Instant::now();
         syntax.update(&buffer, None);
         measurement.record(start.elapsed());
@@ -109,7 +114,7 @@ fn bench_parse_cold(lines: usize) -> Measurement {
 fn bench_parse_warm(lines: usize) -> Measurement {
     let mut buffer = document(lines);
     let mut syntax = Syntax::new();
-    syntax.set_language(Some(Language::Rust));
+    syntax.set_language(Some(lang("rust")));
     syntax.update(&buffer, None);
 
     // The place the keystroke happens: in the middle of the document.
@@ -146,7 +151,7 @@ fn bench_parse_warm(lines: usize) -> Measurement {
 fn bench_highlights(lines: usize, visible: usize) -> Measurement {
     let buffer = document(lines);
     let mut syntax = Syntax::new();
-    syntax.set_language(Some(Language::Rust));
+    syntax.set_language(Some(lang("rust")));
     syntax.update(&buffer, None);
 
     // Two ranges of the size of the screen, next to each other.
@@ -291,7 +296,7 @@ fn bench_background(lines: usize) -> Measurement {
     let text = source_of(lines);
     let bytes = text.len();
     let visible = (bytes * VISIBLE_LINES / lines).min(bytes);
-    let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+    let mut worker = SyntaxWorker::new(Some(lang("rust")));
     let mut measurement = Measurement::new(format!("background/{lines}-lines"));
     for round in 0..5u64 {
         // The copy is what the thread that draws the picture pays, and it is

@@ -38,6 +38,11 @@ GPUI 的单向状态更新、帧调度和组件化思想，但不依赖 GPUI，�
 - 崩溃报告：编辑器自己崩了会把报告写在 `%APPDATA%\CodeWeaver\crash\` 里
   （崩的原因、在哪里崩的、崩的时候在看哪个文件），下次启动时状态栏会把
   报告的位置说出来；
+- **高亮的语言**：Rust、Python、JavaScript、TypeScript、TSX、JSON、YAML、HTML、
+  C、C++、Go、Markdown，外加 CSS、Shell、TOML、XML。语言定义写在一张表里
+  （`crates/syntax/src/packages.rs`），扩展名和别名照 VS Code 的写法，所以
+  `settings.json` 换过去也能用；加一门语言是往表里加一条数据，不是改十几处
+  `match`。
 - 语言服务器的语义 token（`textDocument/semanticTokens/full`）、签名提示
   （`textDocument/signatureHelp`）和代码透镜（`textDocument/codeLens`）；
 - 语言服务器说的「地方」：转到定义、转到类型定义、转到实现、查找所有引用，

@@ -1523,7 +1523,7 @@ impl TextMeasurer for ShaperMeasurer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mobius_syntax::{Language, Syntax};
+    use mobius_syntax::Syntax;
     use mobius_ui::MonospaceMeasurer;
 
     fn view_of(text: &str) -> (EditorView, Editor) {
@@ -1880,7 +1880,9 @@ mod tests {
         let text = "fn main() {}\n";
         let (view, editor) = view_of(text);
         let mut syntax = Syntax::new();
-        syntax.set_language(Some(Language::Rust));
+        syntax.set_language(Some(
+            mobius_syntax::registry::language_of("rust").expect("rust is there"),
+        ));
         syntax.update(editor.buffer(), None);
         let highlights = syntax.highlights(editor.buffer(), 0..editor.buffer().len().0);
         assert!(!highlights.is_empty(), "the text should be highlighted");

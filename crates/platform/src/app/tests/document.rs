@@ -19,6 +19,28 @@ fn the_status_line_names_the_open_file() {
 }
 
 #[test]
+fn the_status_line_names_the_language_of_the_file() {
+    // The languages that came with the migration: the status bar says which
+    // language the file is in, and it is the name a person reads.
+    for (name, text, language) in [
+        ("style.css", "body { color: red; }\n", "CSS"),
+        ("run.sh", "echo hi\n", "Shell"),
+        ("Cargo.toml", "title = \"a\"\n", "TOML"),
+        ("pom.xml", "<project/>\n", "XML"),
+        ("main.rs", "fn main() {}\n", "Rust"),
+    ] {
+        let path = scratch(name);
+        fs::write(&path, text).unwrap();
+        let app = NativeApplication::new(Some(path)).expect("the application starts");
+        assert_eq!(
+            app.language_of_the_open_file(),
+            language,
+            "the language of {name} is named in the status bar"
+        );
+    }
+}
+
+#[test]
 fn an_application_without_a_file_starts_on_an_empty_document() {
     let app = NativeApplication::new(None).expect("the application starts");
     assert_eq!(app.editor().text(), "");

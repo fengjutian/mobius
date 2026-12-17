@@ -1265,16 +1265,14 @@ fn the_language_of_an_extension_says_which_files_are_in_it() {
                 ] } }"#,
     );
     let path = Path::new("C:/work/a.rsx");
+    let rust = mobius_syntax::registry::language_of("rust").expect("rust is there");
     assert_eq!(
         app.the_language_of(path),
-        Some(mobius_syntax::Language::Rust),
+        Some(rust.clone()),
         "the extension says the file is Rust"
     );
     // A file the editor knows by itself is not changed.
-    assert_eq!(
-        app.the_language_of(Path::new("C:/work/a.rs")),
-        Some(mobius_syntax::Language::Rust)
-    );
+    assert_eq!(app.the_language_of(Path::new("C:/work/a.rs")), Some(rust));
 }
 
 #[test]
