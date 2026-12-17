@@ -160,10 +160,15 @@ impl Syntax {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Language, Syntax};
+    use crate::{LanguageId, Syntax};
+
+    /// The handle of the language of that name.
+    fn lang(name: &str) -> LanguageId {
+        crate::registry::language_of(name).unwrap_or_else(|| panic!("{name} is a language"))
+    }
 
     /// The regions of the text that can be folded.
-    fn foldables_of_text(language: Language, text: &str) -> Vec<Foldable> {
+    fn foldables_of_text(language: LanguageId, text: &str) -> Vec<Foldable> {
         let mut syntax = Syntax::new();
         syntax.set_language(Some(language));
         syntax.parse_text(text, 1, text.lines().count().max(1));
@@ -171,7 +176,7 @@ mod tests {
     }
 
     /// The lines of the regions that can be folded.
-    fn lines_of(language: Language, text: &str) -> Vec<usize> {
+    fn lines_of(language: LanguageId, text: &str) -> Vec<usize> {
         foldables_of_text(language, text)
             .iter()
             .map(|foldable| foldable.line)
@@ -181,7 +186,7 @@ mod tests {
     #[test]
     fn a_function_can_be_folded() {
         let text = "fn main() {\n    let x = 1;\n}\n";
-        let foldables = foldables_of_text(Language::Rust, text);
+        let foldables = foldables_of_text(lang("rust"), text);
         assert_eq!(foldables.len(), 1, "one region: the function");
         assert_eq!(foldables[0].line, 0);
         assert_eq!(foldables[0].end_line, 2);
@@ -190,7 +195,7 @@ mod tests {
     #[test]
     fn the_folded_part_is_the_text_between_the_two_lines() {
         let text = "fn main() {\n    let x = 1;\n}\n";
-        let foldable = foldables_of_text(Language::Rust, text)[0];
+        let foldable = foldables_of_text(lang("rust"), text)[0];
         assert_eq!(&text[foldable.start..], "\n    let x = 1;\n}\n");
         assert_eq!(&text[..foldable.end], "fn main() {\n    let x = 1;\n}");
     }
@@ -198,32 +203,32 @@ mod tests {
     #[test]
     fn a_line_on_its_own_cannot_be_folded() {
         let text = "fn main() {}\n";
-        assert!(foldables_of_text(Language::Rust, text).is_empty());
+        assert!(foldables_of_text(lang("rust"), text).is_empty());
     }
 
     #[test]
     fn the_functions_of_a_file_are_folded_one_by_one() {
         let text = "fn a() {\n    let x = 1;\n}\n\nfn b() {\n    let y = 2;\n}\n";
-        assert_eq!(lines_of(Language::Rust, text), vec![0, 4]);
+        assert_eq!(lines_of(lang("rust"), text), vec![0, 4]);
     }
 
     #[test]
     fn a_function_inside_a_function_has_its_own_region() {
         let text = "fn a() {\n    fn b() {\n        let x = 1;\n    }\n}\n";
-        assert_eq!(lines_of(Language::Rust, text), vec![0, 1]);
+        assert_eq!(lines_of(lang("rust"), text), vec![0, 1]);
     }
 
     #[test]
     fn the_region_of_a_function_starts_at_its_first_line() {
         let text = "fn a() {\n    let x = 1;\n}\n";
-        let foldable = foldables_of_text(Language::Rust, text)[0];
+        let foldable = foldables_of_text(lang("rust"), text)[0];
         assert_eq!(foldable.origin, 0);
     }
 
     #[test]
     fn the_regions_of_python_are_found() {
         let text = "def f(a):\n    return a\n\n\nclass C:\n    def g(self):\n        return 1\n";
-        let lines = lines_of(Language::Python, text);
+        let lines = lines_of(lang("python"), text);
         assert!(lines.contains(&0), "the function: {lines:?}");
         assert!(lines.contains(&4), "the class: {lines:?}");
     }
@@ -231,14 +236,14 @@ mod tests {
     #[test]
     fn the_regions_of_javascript_are_found() {
         let text = "function f(a) {\n  return a;\n}\n";
-        assert_eq!(lines_of(Language::JavaScript, text), vec![0]);
+        assert_eq!(lines_of(lang("javascript"), text), vec![0]);
     }
 
     #[test]
     fn a_region_that_is_not_on_the_screen_is_not_found() {
         let text = "fn a() {\n    let x = 1;\n}\n";
         let mut syntax = Syntax::new();
-        syntax.set_language(Some(Language::Rust));
+        syntax.set_language(Some(lang("rust")));
         syntax.parse_text(text, 1, 3);
         // The range is the second line only: the region starts before it.
         let range = 13..25;
@@ -254,7 +259,7 @@ mod tests {
         // the carriage return belongs to it, not to the line that is left on
         // the screen.
         let text = "fn main() {\r\n    let x = 1;\r\n}\r\n";
-        let foldable = foldables_of_text(Language::Rust, text)[0];
+        let foldable = foldables_of_text(lang("rust"), text)[0];
         assert_eq!(
             &text[foldable.start..],
             "\r\n    let x = 1;\r\n}\r\n",
@@ -271,7 +276,7 @@ mod tests {
     fn a_region_that_begins_where_the_screen_ends_is_not_found() {
         let text = "fn a() {\n    let x = 1;\n}\n\nfn b() {\n    let y = 2;\n}\n";
         let mut syntax = Syntax::new();
-        syntax.set_language(Some(Language::Rust));
+        syntax.set_language(Some(lang("rust")));
         syntax.parse_text(text, 1, text.lines().count());
         // The second function begins at byte 27, which is the first byte that
         // is not on the screen.

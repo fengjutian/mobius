@@ -12,7 +12,7 @@
 
 use tree_sitter::{Node, Parser, Query, QueryCursor, StreamingIterator};
 
-use crate::Language;
+use crate::LanguageId;
 
 /// What a symbol is.
 ///
@@ -147,19 +147,26 @@ impl SymbolScanner {
     ///
     /// A language whose queries cannot be built has no symbols: the caller
     /// is told so by the empty list it gets.
-    pub fn new(language: Language) -> Self {
-        let grammar = language.grammar();
+    pub fn new(language: LanguageId) -> Self {
+        let Some(grammar) = crate::registry::grammar_of(&language) else {
+            // A language whose grammar is not there has no symbols: the
+            // caller is told so by the empty list it gets.
+            return SymbolScanner {
+                parser: Parser::new(),
+                query: None,
+            };
+        };
         let mut parser = Parser::new();
         let _ = parser.set_language(&grammar);
         // The queries of one language are put together: TypeScript knows
         // everything JavaScript knows, and a little more.
-        let sources = language.tag_queries();
+        let sources = crate::registry::tag_queries_of(&language);
         let query = if sources.is_empty() {
             None
         } else {
             let mut joined = String::new();
             for source in sources {
-                joined.push_str(source);
+                joined.push_str(source.as_ref());
                 joined.push('\n');
             }
             Query::new(&grammar, &joined).ok()
@@ -221,7 +228,7 @@ impl SymbolScanner {
 ///
 /// This is the way a single text is looked at. A project is read with a
 /// [`SymbolScanner`], so that its grammar and its queries are built once.
-pub fn symbols_of_text(language: Language, text: &str) -> Vec<Symbol> {
+pub fn symbols_of_text(language: LanguageId, text: &str) -> Vec<Symbol> {
     SymbolScanner::new(language).symbols_of(text)
 }
 
@@ -282,8 +289,13 @@ impl<'a> tree_sitter::TextProvider<&'a [u8]> for TextOf<'a> {
 mod tests {
     use super::*;
 
+    /// The handle of the language of that name.
+    fn lang(name: &str) -> LanguageId {
+        crate::registry::language_of(name).unwrap_or_else(|| panic!("{name} is a language"))
+    }
+
     /// The names of the symbols of the given text.
-    fn names_of(language: Language, text: &str) -> Vec<String> {
+    fn names_of(language: LanguageId, text: &str) -> Vec<String> {
         symbols_of_text(language, text)
             .into_iter()
             .map(|symbol| symbol.name)
@@ -291,7 +303,7 @@ mod tests {
     }
 
     /// The kinds of the symbols of the given text, by name.
-    fn kinds_of(language: Language, text: &str) -> Vec<(String, SymbolKind)> {
+    fn kinds_of(language: LanguageId, text: &str) -> Vec<(String, SymbolKind)> {
         symbols_of_text(language, text)
             .into_iter()
             .map(|symbol| (symbol.name, symbol.kind))
@@ -300,18 +312,13 @@ mod tests {
 
     #[test]
     fn every_query_of_the_symbols_can_be_built() {
-        for language in [
-            Language::Rust,
-            Language::Python,
-            Language::JavaScript,
-            Language::TypeScript,
-            Language::Tsx,
-            Language::Go,
-        ] {
-            let grammar = language.grammar();
-            for text in language.tag_queries() {
+        for package in crate::packages::LANGUAGE_PACKAGES {
+            let Some(grammar) = crate::packages::grammar_of_name(package.grammar) else {
+                continue;
+            };
+            for text in package.tag_queries {
                 Query::new(&grammar, text).unwrap_or_else(|error| {
-                    panic!("the query of {language:?} is written right: {error}")
+                    panic!("the query of {} is written right: {error}", package.id)
                 });
             }
         }
@@ -319,8 +326,8 @@ mod tests {
 
     #[test]
     fn a_language_without_queries_has_no_symbols() {
-        assert!(symbols_of_text(Language::Json, "{\"a\": 1}").is_empty());
-        assert!(symbols_of_text(Language::C, "int main(void) { return 0; }").is_empty());
+        assert!(symbols_of_text(lang("json"), "{\"a\": 1}").is_empty());
+        assert!(symbols_of_text(lang("c"), "int main(void) { return 0; }").is_empty());
     }
 
     #[test]
@@ -336,7 +343,7 @@ const MAX: usize = 10;
 macro_rules! mac { () => {} }
 "#;
         assert_eq!(
-            names_of(Language::Rust, text),
+            names_of(lang("rust"), text),
             vec![
                 "hello", "Person", "Color", "Red", "Green", "Speak", "talk", "inner", "Alias",
                 "MAX", "mac",
@@ -348,7 +355,7 @@ macro_rules! mac { () => {} }
     fn the_function_of_an_implementation_is_a_method() {
         let text = "impl Person { pub fn new() -> Self { Self { age: 0 } } }";
         assert_eq!(
-            kinds_of(Language::Rust, text),
+            kinds_of(lang("rust"), text),
             vec![("new".to_owned(), SymbolKind::Method)]
         );
     }
@@ -356,13 +363,13 @@ macro_rules! mac { () => {} }
     #[test]
     fn a_call_is_not_a_definition() {
         let text = "fn main() { println!(\"hi\"); }";
-        assert_eq!(names_of(Language::Rust, text), vec!["main"]);
+        assert_eq!(names_of(lang("rust"), text), vec!["main"]);
     }
 
     #[test]
     fn the_line_of_a_symbol_is_the_line_it_is_on() {
         let text = "fn first() {}\n\nfn second() {}\n";
-        let symbols = symbols_of_text(Language::Rust, text);
+        let symbols = symbols_of_text(lang("rust"), text);
         assert_eq!(symbols[0].line, 1);
         assert_eq!(symbols[1].line, 3);
     }
@@ -371,7 +378,7 @@ macro_rules! mac { () => {} }
     fn the_definitions_of_python_are_found() {
         let text = "def top(a):\n    pass\n\nclass Thing:\n    def method(self):\n        pass\n";
         assert_eq!(
-            names_of(Language::Python, text),
+            names_of(lang("python"), text),
             vec!["top", "Thing", "method"]
         );
     }
@@ -380,7 +387,7 @@ macro_rules! mac { () => {} }
     fn the_method_of_a_class_is_a_method() {
         let text = "class Thing:\n    def method(self):\n        pass\n";
         assert_eq!(
-            kinds_of(Language::Python, text),
+            kinds_of(lang("python"), text),
             vec![
                 ("Thing".to_owned(), SymbolKind::Class),
                 ("method".to_owned(), SymbolKind::Method),
@@ -392,7 +399,7 @@ macro_rules! mac { () => {} }
     fn the_definitions_of_javascript_are_found() {
         let text = "function top() {}\nclass Thing {\n  method() {}\n}\nconst value = 1;\n";
         assert_eq!(
-            names_of(Language::JavaScript, text),
+            names_of(lang("javascript"), text),
             vec!["top", "Thing", "method", "value"]
         );
     }
@@ -400,7 +407,7 @@ macro_rules! mac { () => {} }
     #[test]
     fn a_variable_inside_a_function_is_not_a_symbol() {
         let text = "function top() { const inside = 1; }\nconst outside = 2;\n";
-        assert_eq!(names_of(Language::JavaScript, text), vec!["top", "outside"]);
+        assert_eq!(names_of(lang("javascript"), text), vec!["top", "outside"]);
     }
 
     #[test]
@@ -408,7 +415,7 @@ macro_rules! mac { () => {} }
         let text =
             "interface Shape { area(): number; }\ntype Alias = string;\nenum Color { Red }\n";
         assert_eq!(
-            kinds_of(Language::TypeScript, text),
+            kinds_of(lang("typescript"), text),
             vec![
                 ("Shape".to_owned(), SymbolKind::Interface),
                 ("area".to_owned(), SymbolKind::Method),
@@ -423,7 +430,7 @@ macro_rules! mac { () => {} }
         let text =
             "func Top() {}\nfunc (t *Thing) Method() {}\ntype Thing struct {}\nconst Max = 10\n";
         assert_eq!(
-            kinds_of(Language::Go, text),
+            kinds_of(lang("go"), text),
             vec![
                 ("Top".to_owned(), SymbolKind::Function),
                 ("Method".to_owned(), SymbolKind::Method),
@@ -436,7 +443,7 @@ macro_rules! mac { () => {} }
     #[test]
     fn the_column_of_a_symbol_is_where_its_name_starts() {
         let text = "    fn indented() {}";
-        let symbols = symbols_of_text(Language::Rust, text);
+        let symbols = symbols_of_text(lang("rust"), text);
         assert_eq!(symbols[0].column, 7);
     }
 }

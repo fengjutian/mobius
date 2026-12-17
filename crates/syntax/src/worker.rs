@@ -29,7 +29,7 @@ use std::{
 
 use mobius_text::{Buffer, BufferVersion};
 
-use crate::{Foldable, Highlight, HighlightPolicy, Language, LanguageId, Syntax};
+use crate::{Foldable, Highlight, HighlightPolicy, LanguageId, Syntax};
 
 /// What the window asks the highlighter for.
 enum Job {
@@ -147,23 +147,20 @@ impl SyntaxWorker {
         self.the_language.as_ref()
     }
 
-    /// The language that is highlighted, when the editor knows it.
+    /// The language that is highlighted, if any.
     ///
-    /// A language an extension brought has none here: the editor was not
-    /// built with it.
-    pub fn language(&self) -> Option<Language> {
-        let name = self.the_language.as_ref()?.name();
-        Language::all()
-            .into_iter()
-            .find(|language| language.id_name() == name)
+    /// It is the handle of the language, and it may name a language the
+    /// editor was not built with: one an extension brought.
+    pub fn language(&self) -> Option<&LanguageId> {
+        self.the_language.as_ref()
     }
 
     /// Changes the language that is highlighted.
     ///
     /// The new language is used from the next request on; the tree of the old
     /// language is dropped with it.
-    pub fn set_language(&mut self, language: Option<Language>) {
-        self.set_the_language(language.map(Language::id));
+    pub fn set_language(&mut self, language: Option<LanguageId>) {
+        self.set_the_language(language);
     }
 
     /// Changes the language that is highlighted, with the queries of the
@@ -174,10 +171,10 @@ impl SyntaxWorker {
     /// the colour of what is already there away.
     pub fn set_language_with_queries(
         &mut self,
-        language: Option<Language>,
+        language: Option<LanguageId>,
         extra_queries: &[String],
     ) {
-        self.set_the_language_with_queries(language.map(Language::id), extra_queries);
+        self.set_the_language_with_queries(language, extra_queries);
     }
 
     /// Changes the language that is highlighted, by its handle.
@@ -441,6 +438,11 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
+    /// The handle of the language of that name.
+    fn lang(name: &str) -> LanguageId {
+        crate::registry::language_of(name).unwrap_or_else(|| panic!("{name} is a language"))
+    }
+
     /// Waits for the answer of the highlighter.
     fn wait_for(worker: &mut SyntaxWorker) -> Outcome {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -458,7 +460,7 @@ mod tests {
 
     #[test]
     fn an_unused_worker_and_plain_text_need_no_thread() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
         assert!(worker.channels.is_none());
         worker.set_language(None);
         worker.request(1, "plain text".to_owned(), 0..10, 1, 0);
@@ -470,7 +472,7 @@ mod tests {
 
     #[test]
     fn the_worker_answers_with_the_highlights_of_the_text() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
         let text = "fn main() {}\n".to_owned();
         worker.request(1, text.clone(), 0..text.len(), 1, 0);
 
@@ -491,7 +493,7 @@ mod tests {
     fn an_answer_wakes_the_owner() {
         let woke = Arc::new(AtomicBool::new(false));
         let worker_woke = Arc::clone(&woke);
-        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
         worker.set_wake(Arc::new(move || {
             worker_woke.store(true, Ordering::Release);
         }));
@@ -503,7 +505,7 @@ mod tests {
 
     #[test]
     fn a_document_that_is_too_big_is_reported_as_degraded() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
         worker.set_policy(HighlightPolicy {
             max_bytes: 10,
             max_lines: 10,
@@ -521,7 +523,7 @@ mod tests {
 
     #[test]
     fn the_newest_request_is_the_one_that_is_answered() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
         for version in 1..=4u64 {
             let text = format!("fn main() {{}}\n// {version}\n");
             worker.request(version, text.clone(), 0..text.len(), 2, 0);
@@ -541,7 +543,7 @@ mod tests {
 
     #[test]
     fn a_worker_that_is_dropped_does_not_keep_the_thread_alive() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
         let text = "fn main() {}\n".to_owned();
         worker.request(1, text.clone(), 0..text.len(), 1, 0);
         drop(worker);
@@ -550,7 +552,7 @@ mod tests {
 
     #[test]
     fn the_worker_finds_the_bracket_next_to_the_caret() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
         let text = "fn main() {\n    foo(1);\n}\n".to_owned();
         let caret = text.find("foo(").unwrap() + 4;
         worker.request(1, text.clone(), 0..text.len(), 4, caret);
@@ -562,7 +564,7 @@ mod tests {
 
     #[test]
     fn the_worker_finds_no_bracket_when_the_caret_is_elsewhere() {
-        let mut worker = SyntaxWorker::new(Some(Language::Rust.id()));
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
         let text = "fn main() {\n    foo(1);\n}\n".to_owned();
         worker.request(1, text.clone(), 0..text.len(), 4, 3);
 

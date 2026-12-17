@@ -151,10 +151,15 @@ impl Syntax {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Language;
+    use crate::LanguageId;
+
+    /// The handle of the language of that name.
+    fn lang(name: &str) -> LanguageId {
+        crate::registry::language_of(name).unwrap_or_else(|| panic!("{name} is a language"))
+    }
 
     /// The bracket that goes with the one next to the caret of the text.
-    fn matching_of(language: Language, text: &str, caret: usize) -> Option<Range<usize>> {
+    fn matching_of(language: LanguageId, text: &str, caret: usize) -> Option<Range<usize>> {
         let mut syntax = Syntax::new();
         syntax.set_language(Some(language));
         syntax.parse_text(text, 1, text.lines().count().max(1));
@@ -162,7 +167,7 @@ mod tests {
     }
 
     /// The text of the bracket that was found.
-    fn found(language: Language, text: &str, caret: usize) -> Option<String> {
+    fn found(language: LanguageId, text: &str, caret: usize) -> Option<String> {
         matching_of(language, text, caret).map(|range| text[range].to_owned())
     }
 
@@ -170,35 +175,35 @@ mod tests {
     fn the_bracket_of_a_call_is_found() {
         let text = "fn main() {\n    foo(1);\n}\n";
         let caret = text.find("foo(").unwrap() + 4;
-        assert_eq!(found(Language::Rust, text, caret), Some(")".to_owned()));
+        assert_eq!(found(lang("rust"), text, caret), Some(")".to_owned()));
     }
 
     #[test]
     fn the_bracket_behind_the_caret_is_found() {
         let text = "fn main() {\n    foo(1);\n}\n";
         let caret = text.find("foo(1)").unwrap() + 5;
-        assert_eq!(found(Language::Rust, text, caret), Some("(".to_owned()));
+        assert_eq!(found(lang("rust"), text, caret), Some("(".to_owned()));
     }
 
     #[test]
     fn the_bracket_in_front_of_the_caret_is_found() {
         let text = "fn main() {\n    let value = compute(first_argument, second_argument);\n}\n";
         let caret = text.find("second_argument)").unwrap() + "second_argument)".len();
-        assert_eq!(found(Language::Rust, text, caret), Some("(".to_owned()));
+        assert_eq!(found(lang("rust"), text, caret), Some("(".to_owned()));
     }
 
     #[test]
     fn the_braces_of_a_block_are_paired() {
         let text = "fn main() {\n    let x = 1;\n}\n";
         let caret = text.find('{').unwrap() + 1;
-        assert_eq!(found(Language::Rust, text, caret), Some("}".to_owned()));
+        assert_eq!(found(lang("rust"), text, caret), Some("}".to_owned()));
     }
 
     #[test]
     fn the_brackets_of_an_array_are_paired() {
         let text = "fn main() {\n    let a = [1, 2];\n}\n";
         let caret = text.find('[').unwrap() + 1;
-        assert_eq!(found(Language::Rust, text, caret), Some("]".to_owned()));
+        assert_eq!(found(lang("rust"), text, caret), Some("]".to_owned()));
     }
 
     #[test]
@@ -206,61 +211,61 @@ mod tests {
         let text = "fn main() {\n    foo((1));\n}\n";
         let outer = text.find("foo(").unwrap() + 4;
         let inner = outer + 1;
-        assert_eq!(found(Language::Rust, text, outer), Some(")".to_owned()));
-        assert_eq!(found(Language::Rust, text, inner), Some(")".to_owned()));
+        assert_eq!(found(lang("rust"), text, outer), Some(")".to_owned()));
+        assert_eq!(found(lang("rust"), text, inner), Some(")".to_owned()));
     }
 
     #[test]
     fn the_brackets_of_different_kinds_are_not_mixed() {
         let text = "fn main() {\n    let a = [1, (2)];\n}\n";
         let caret = text.find('[').unwrap() + 1;
-        assert_eq!(found(Language::Rust, text, caret), Some("]".to_owned()));
+        assert_eq!(found(lang("rust"), text, caret), Some("]".to_owned()));
         let inner = text.find("(2)").unwrap() + 1;
-        assert_eq!(found(Language::Rust, text, inner), Some(")".to_owned()));
+        assert_eq!(found(lang("rust"), text, inner), Some(")".to_owned()));
     }
 
     #[test]
     fn a_bracket_in_a_string_is_not_paired() {
         let text = "fn main() {\n    let s = \"(\";\n}\n";
         let caret = text.find("\"(").unwrap() + 2;
-        assert_eq!(found(Language::Rust, text, caret), None);
+        assert_eq!(found(lang("rust"), text, caret), None);
     }
 
     #[test]
     fn a_bracket_in_a_comment_is_not_paired() {
         let text = "fn main() {\n    // (\n}\n";
         let caret = text.find("// (").unwrap() + 3;
-        assert_eq!(found(Language::Rust, text, caret), None);
+        assert_eq!(found(lang("rust"), text, caret), None);
     }
 
     #[test]
     fn a_bracket_without_a_pair_finds_nothing() {
         let text = "fn main() {\n";
         let caret = text.find('{').unwrap() + 1;
-        assert_eq!(found(Language::Rust, text, caret), None);
+        assert_eq!(found(lang("rust"), text, caret), None);
     }
 
     #[test]
     fn a_character_that_is_not_a_bracket_finds_nothing() {
         let text = "fn main() {\n    let x = 1;\n}\n";
         let caret = text.find("let").unwrap() + 1;
-        assert_eq!(found(Language::Rust, text, caret), None);
+        assert_eq!(found(lang("rust"), text, caret), None);
     }
 
     #[test]
     fn the_caret_between_two_brackets_finds_the_other_half() {
         let text = "fn main() {\n    let a = (1);\n}\n";
         let caret = text.find('(').unwrap() + 1;
-        assert_eq!(found(Language::Rust, text, caret), Some(")".to_owned()));
+        assert_eq!(found(lang("rust"), text, caret), Some(")".to_owned()));
     }
 
     #[test]
     fn the_brackets_of_python_are_found() {
         let text = "def f(a):\n    return [a]\n";
         let caret = text.find('(').unwrap() + 1;
-        assert_eq!(found(Language::Python, text, caret), Some(")".to_owned()));
+        assert_eq!(found(lang("python"), text, caret), Some(")".to_owned()));
         let bracket = text.find('[').unwrap() + 1;
-        assert_eq!(found(Language::Python, text, bracket), Some("]".to_owned()));
+        assert_eq!(found(lang("python"), text, bracket), Some("]".to_owned()));
     }
 
     #[test]
@@ -268,12 +273,12 @@ mod tests {
         let text = "function f(a) {\n  return [a];\n}\n";
         let caret = text.find('(').unwrap() + 1;
         assert_eq!(
-            found(Language::JavaScript, text, caret),
+            found(lang("javascript"), text, caret),
             Some(")".to_owned())
         );
         let brace = text.find('{').unwrap() + 1;
         assert_eq!(
-            found(Language::JavaScript, text, brace),
+            found(lang("javascript"), text, brace),
             Some("}".to_owned())
         );
     }
@@ -282,23 +287,23 @@ mod tests {
     fn the_brackets_of_go_are_found() {
         let text = "package main\n\nfunc f(a int) int {\n\treturn a\n}\n";
         let caret = text.find('(').unwrap() + 1;
-        assert_eq!(found(Language::Go, text, caret), Some(")".to_owned()));
+        assert_eq!(found(lang("go"), text, caret), Some(")".to_owned()));
     }
 
     #[test]
     fn the_brackets_of_c_are_found() {
         let text = "int main(void) {\n  return 0;\n}\n";
         let caret = text.find('(').unwrap() + 1;
-        assert_eq!(found(Language::C, text, caret), Some(")".to_owned()));
+        assert_eq!(found(lang("c"), text, caret), Some(")".to_owned()));
     }
 
     #[test]
     fn the_brackets_of_json_are_found() {
         let text = "{\n  \"a\": [1, 2]\n}\n";
         let brace = text.find('{').unwrap() + 1;
-        assert_eq!(found(Language::Json, text, brace), Some("}".to_owned()));
+        assert_eq!(found(lang("json"), text, brace), Some("}".to_owned()));
         let bracket = text.find('[').unwrap() + 1;
-        assert_eq!(found(Language::Json, text, bracket), Some("]".to_owned()));
+        assert_eq!(found(lang("json"), text, bracket), Some("]".to_owned()));
     }
 
     #[test]
@@ -313,7 +318,7 @@ mod tests {
     fn the_bracket_found_is_the_whole_bracket() {
         let text = "fn main() {\n    foo(1);\n}\n";
         let caret = text.find("foo(").unwrap() + 4;
-        let range = matching_of(Language::Rust, text, caret).expect("a bracket is found");
+        let range = matching_of(lang("rust"), text, caret).expect("a bracket is found");
         assert_eq!(range.len(), 1);
         assert_eq!(&text[range], ")");
     }

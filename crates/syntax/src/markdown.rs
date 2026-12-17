@@ -2,7 +2,7 @@ use std::{collections::VecDeque, ops::Range};
 
 use tree_sitter::Node;
 
-use crate::{Highlight, Language, Syntax};
+use crate::{Highlight, LanguageId, Syntax};
 
 const MAX_CACHED_FENCES: usize = 32;
 
@@ -14,13 +14,13 @@ pub(super) struct FenceCache {
 }
 
 struct Fence {
-    language: Language,
+    language: LanguageId,
     text: String,
     syntax: Syntax,
 }
 
 impl FenceCache {
-    fn syntax_for(&mut self, language: Language, text: &str) -> &mut Syntax {
+    fn syntax_for(&mut self, language: LanguageId, text: &str) -> &mut Syntax {
         let existing = self
             .entries
             .iter()
@@ -82,15 +82,11 @@ pub(super) fn highlight_fences(
         return;
     };
     let label = label.to_ascii_lowercase();
-    let language = match label.as_str() {
-        "rust" => Some(Language::Rust),
-        "python" => Some(Language::Python),
-        "javascript" => Some(Language::JavaScript),
-        "typescript" => Some(Language::TypeScript),
-        "c++" => Some(Language::Cpp),
-        _ => Language::from_extension(&label),
-    };
-    let Some(language) = language.filter(|language| *language != Language::Markdown) else {
+    // The name of the language of the fence is the name the person wrote:
+    // `rust`, `c++`, `sh`, `toml`. The registry knows the language, and the
+    // names it goes by.
+    let language = crate::registry::language_of(&label);
+    let Some(language) = language.filter(|language| language.name() != "markdown") else {
         return;
     };
     let Some(content) = children.find(|child| child.kind() == "code_fence_content") else {
@@ -120,11 +116,16 @@ mod tests {
     use super::*;
     use crate::HighlightKind;
 
+    /// The handle of the language of that name.
+    fn lang(name: &str) -> LanguageId {
+        crate::registry::language_of(name).unwrap_or_else(|| panic!("{name} is a language"))
+    }
+
     #[test]
     fn scrolling_and_edits_reuse_unchanged_fences() {
         let original = "```rust\nfn first() {}\n```\n\n```python\ndef second(): pass\n```\n";
         let mut syntax = Syntax::new();
-        syntax.set_language(Some(Language::Markdown));
+        syntax.set_language(Some(lang("markdown")));
         syntax.parse_text(original, 0, original.lines().count());
         syntax.highlights_of_text(original, 0..original.len());
         syntax.highlights_of_text(original, 8..15);
@@ -146,7 +147,7 @@ mod tests {
     fn highlights_known_fences_at_document_byte_offsets() {
         let text = "标题\n\n```rust\nfn main() {}\n```\n\n~~~unknown\nfn ignored() {}\n~~~\n";
         let mut syntax = Syntax::new();
-        syntax.set_language(Some(Language::Markdown));
+        syntax.set_language(Some(lang("markdown")));
         assert!(syntax.parse_text(text, 0, text.lines().count()));
         let highlights = syntax.highlights_of_text(text, 0..text.len());
         let start = text.find("fn main").unwrap();
@@ -159,5 +160,30 @@ mod tests {
                 .iter()
                 .all(|highlight| highlight.range.end <= unknown)
         );
+    }
+
+    #[test]
+    fn a_fence_of_a_language_that_came_later_is_highlighted() {
+        // The name of the fence is the name the person wrote: `toml`, `sh`
+        // and `css` are the languages that came with this migration, and
+        // `c++` is the name C++ goes by.
+        for (label, code, word) in [
+            ("toml", "title = \"a\"\n", "title"),
+            ("sh", "echo \"hi\"\n", "echo"),
+            ("css", "body { color: red; }\n", "body"),
+            ("c++", "int main() { return 0; }\n", "int"),
+        ] {
+            let text = format!("```{label}\n{code}```\n");
+            let mut syntax = Syntax::new();
+            syntax.set_language(Some(lang("markdown")));
+            assert!(syntax.parse_text(&text, 0, text.lines().count()));
+            let highlights = syntax.highlights_of_text(&text, 0..text.len());
+            assert!(
+                highlights
+                    .iter()
+                    .any(|highlight| text[highlight.range.clone()].contains(word)),
+                "the fence of {label} is not highlighted: {highlights:?}"
+            );
+        }
     }
 }
