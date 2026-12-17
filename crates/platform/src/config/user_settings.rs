@@ -230,10 +230,12 @@ impl UserSettings {
 /// Replaces a settings file through its parent directory.
 ///
 /// Some Windows launchers give an existing file a narrower ACL than its
-/// directory. Opening that file for truncation then fails even though the
-/// application is allowed to create and rename files beside it. A fresh file
-/// inherits the directory ACL. The old file is kept until the fresh one is in
-/// place, so a failed second rename can be rolled back.
+/// directory. That file can refuse to be opened for truncation, or refuse to
+/// be renamed aside, while still allowing a fresh file beside it to replace
+/// it. A fresh file inherits the directory ACL, so it is filled first and then
+/// renamed directly over the old file. The old file is only moved aside when
+/// that direct replacement is refused (a read-only target does this), and is
+/// put back if the fresh file still cannot take its place.
 fn replace_a_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     let Some(folder) = path.parent() else {
         return Err(std::io::Error::new(
@@ -268,21 +270,24 @@ fn replace_a_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
         }
         drop(output);
 
-        if path.exists() {
-            if let Err(error) = fs::rename(path, &backup) {
+        if let Err(error) = fs::rename(&temporary, path) {
+            // A read-only target refuses a direct replacement. Move it aside
+            // and put the fresh file in its place, with the old file restored
+            // if that second step fails.
+            if let Err(move_error) = fs::rename(path, &backup) {
+                let _ = fs::remove_file(&temporary);
+                return Err(if move_error.kind() == std::io::ErrorKind::NotFound {
+                    error
+                } else {
+                    move_error
+                });
+            }
+            if let Err(error) = fs::rename(&temporary, path) {
+                let _ = fs::rename(&backup, path);
                 let _ = fs::remove_file(&temporary);
                 return Err(error);
             }
-        }
-        if let Err(error) = fs::rename(&temporary, path) {
-            if backup.exists() {
-                let _ = fs::rename(&backup, path);
-            }
-            let _ = fs::remove_file(&temporary);
-            return Err(error);
-        }
-        if backup.exists() {
-            let _ = fs::remove_file(backup);
+            remove_backup(&backup);
         }
         return Ok(());
     }
@@ -292,6 +297,19 @@ fn replace_a_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
             "no temporary settings filename was available",
         )
     }))
+}
+
+/// Removes the old file after the fresh one is in place.
+fn remove_backup(path: &Path) {
+    if fs::remove_file(path).is_ok() {
+        return;
+    }
+    // A read-only old file cannot be removed until that bit is cleared.
+    if let Ok(mut permissions) = fs::metadata(path).map(|data| data.permissions()) {
+        permissions.set_readonly(false);
+        let _ = fs::set_permissions(path, permissions);
+    }
+    let _ = fs::remove_file(path);
 }
 
 #[cfg(test)]
@@ -403,6 +421,26 @@ mod tests {
             fs::read_dir(&folder).unwrap().count(),
             1,
             "the temporary file and backup are cleaned up"
+        );
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn a_read_only_settings_file_can_be_replaced() {
+        let folder = a_folder("read-only-replace");
+        let path = folder.join(FILE_NAME);
+        fs::write(&path, "old").expect("the old file is written");
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+
+        replace_a_file(&path, b"new").expect("the read-only file is replaced");
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(
+            fs::read_dir(&folder).unwrap().count(),
+            1,
+            "the temporary file is cleaned up"
         );
         let _ = fs::remove_dir_all(folder);
     }

@@ -793,6 +793,7 @@ impl EditorView {
 
         self.push_text_lines(
             scene,
+            editor.buffer(),
             preedit,
             body,
             clip,
@@ -1101,6 +1102,7 @@ impl EditorView {
     fn push_text_lines(
         &self,
         scene: &mut FrameScene,
+        buffer: &Buffer,
         preedit: &str,
         body: Rect,
         clip: Rect,
@@ -1113,6 +1115,15 @@ impl EditorView {
         measurer: &mut dyn TextMeasurer,
         theme: &Palette,
     ) {
+        // Inline hints take room in the line and move the text after them.
+        // A row drawn from the shape of the whole line would be put at the
+        // wrong x when a hint is on the line, so the rows fall back to the
+        // pieces when there is a hint to draw.
+        let any_hint = self
+            .layout
+            .lines
+            .iter()
+            .any(|row| row.kind == RowKind::Text && !row.hints.is_empty());
         for (row, line) in self.layout.lines.iter().enumerate() {
             // A row that holds a lens is not a row of the document: it is
             // drawn on its own further down.
@@ -1121,29 +1132,77 @@ impl EditorView {
             }
             let y = body.origin.y + line.y;
             // A line that runs under the floating part stops at its edge.
-            let line_clip = match find.bar {
-                Some(bar) if y + line_height > bar.origin.y && y < bar.max_y() => Rect::new(
-                    body.origin.x,
-                    body.origin.y,
-                    (bar.origin.x - body.origin.x).max(1.0),
-                    body.size.height,
-                ),
-                _ => clip,
-            };
-            self.push_line(
-                scene,
-                line,
-                overlay.highlights,
-                semantic,
-                overlay.bracket.as_ref(),
-                body,
-                y,
-                line_clip,
-                caret,
-                if Some(row) == caret_row { preedit } else { "" },
-                measurer,
-                theme,
-            );
+            let line_clip = row_clip(find, y, line_height, body, clip);
+            let plain = !(any_hint
+                || (Some(row) == caret_row && !preedit.is_empty())
+                || overlay.highlights.iter().any(|highlight| {
+                    overlaps(
+                        highlight.range.start,
+                        highlight.range.end,
+                        line.range.start,
+                        line.range.end,
+                    )
+                })
+                || semantic.iter().any(|token| {
+                    overlaps(
+                        token.range.start,
+                        token.range.end,
+                        line.range.start,
+                        line.range.end,
+                    )
+                })
+                || overlay.bracket.as_ref().is_some_and(|bracket| {
+                    overlaps(
+                        bracket.near.start,
+                        bracket.near.end,
+                        line.range.start,
+                        line.range.end,
+                    ) || bracket.mate.as_ref().is_some_and(|mate| {
+                        overlaps(mate.start, mate.end, line.range.start, line.range.end)
+                    })
+                }));
+            if plain {
+                // The row is drawn from the shape of its whole logical line
+                // and clipped to the row. The line is shaped once, not once
+                // for every row it wraps into.
+                let logical_line = buffer.line_of_offset(line.range.start);
+                let line_range = buffer.line_range(logical_line);
+                let text = buffer.slice(line_range.start..line_range.end);
+                if text.is_empty() {
+                    continue;
+                }
+                scene.push_text_unwrapped(
+                    text,
+                    Rect::new(
+                        body.origin.x - line.source_x,
+                        y,
+                        line.source_x + body.size.width * 2.0,
+                        line_height,
+                    ),
+                    TextStyle {
+                        clip: line_clip,
+                        color: theme.window.editor_foreground,
+                        font_size: self.zoom.font_size(),
+                        line_height,
+                        family: TextFamily::Monospace,
+                    },
+                );
+            } else {
+                self.push_line(
+                    scene,
+                    line,
+                    overlay.highlights,
+                    semantic,
+                    overlay.bracket.as_ref(),
+                    body,
+                    y,
+                    line_clip,
+                    caret,
+                    if Some(row) == caret_row { preedit } else { "" },
+                    measurer,
+                    theme,
+                );
+            }
         }
     }
 
@@ -1606,6 +1665,30 @@ fn push_piece(
             line_height,
         );
     }
+}
+
+/// The clip of a row: a row that runs under the find bar stops at its edge.
+fn row_clip(
+    find: &FindOverlay<'_>,
+    y: f32,
+    line_height: f32,
+    body: Rect,
+    clip: Rect,
+) -> Rect {
+    match find.bar {
+        Some(bar) if y + line_height > bar.origin.y && y < bar.max_y() => Rect::new(
+            body.origin.x,
+            body.origin.y,
+            (bar.origin.x - body.origin.x).max(1.0),
+            body.size.height,
+        ),
+        _ => clip,
+    }
+}
+
+/// Whether two half-open byte ranges share a byte.
+fn overlaps(a_start: usize, a_end: usize, b_start: usize, b_end: usize) -> bool {
+    a_start < b_end && a_end > b_start
 }
 
 /// Draws a run of text.
@@ -2435,6 +2518,36 @@ mod tests {
         // nothing is drawn on it.
         assert_eq!(scene.glyph_runs.len(), 2, "one run per line with text");
         assert_eq!(scene.glyph_runs[0].text, "abc");
+    }
+
+    #[test]
+    fn the_rows_of_a_wrapped_line_share_the_shape_of_the_whole_line() {
+        let (mut view, editor) = view_of("abcdefghij\n");
+        let mut measurer = MonospaceMeasurer::new(10.0);
+        let body = Rect::new(0.0, 0.0, 40.0, 200.0);
+        view.layout(editor.buffer(), body.size.width, body.size.height, &mut measurer);
+
+        let mut scene = FrameScene::default();
+        view.draw(
+            &mut scene,
+            &editor,
+            "",
+            body,
+            no_overlay(&[]),
+            &mut measurer,
+            &theme(),
+        );
+
+        assert_eq!(scene.glyph_runs.len(), 3, "the line wraps into three rows");
+        assert!(
+            scene
+                .glyph_runs
+                .iter()
+                .all(|run| run.text == "abcdefghij" && run.no_wrap),
+            "every row draws from the one shape of the whole line"
+        );
+        assert_eq!(scene.glyph_runs[1].bounds.origin.x, -40.0);
+        assert_eq!(scene.glyph_runs[2].bounds.origin.x, -80.0);
     }
 
     #[test]

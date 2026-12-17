@@ -37,6 +37,12 @@ pub struct VisualLine {
     pub text: String,
     /// The x offset of every byte boundary, relative to the line's start.
     pub boundaries: Vec<f32>,
+    /// Where this row starts in the logical line, in pixels.
+    ///
+    /// A wrapped row is a piece of the logical line. Its glyphs can be drawn
+    /// from the shape of the whole line when the run is moved left by this
+    /// much: the shape does not have to be made again for the piece.
+    pub source_x: f32,
     /// The y offset of the line, in pixels from the top of the layout.
     pub y: f32,
     /// What this row holds.
@@ -435,6 +441,7 @@ pub fn lay_out_line(
             range: line_range.start.0..line_range.start.0,
             text: decoration.text.clone(),
             boundaries: vec![0.0],
+            source_x: 0.0,
             y: rows.len() as f32 * line_height,
             kind: RowKind::Decoration,
         });
@@ -523,6 +530,7 @@ pub fn lay_out_line(
             range: start..end,
             text: text[segment.clone()].to_owned(),
             boundaries: bounds,
+            source_x: origin,
             y: rows.len() as f32 * line_height,
             kind: RowKind::Text,
         });
