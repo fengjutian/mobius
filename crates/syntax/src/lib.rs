@@ -18,6 +18,7 @@ pub mod folding;
 pub mod highlight;
 pub mod language;
 mod markdown;
+pub mod packages;
 pub mod policy;
 pub mod registry;
 pub mod symbols;
@@ -31,7 +32,8 @@ use tree_sitter::{InputEdit, Node, Parser, Point, Query, QueryCursor, StreamingI
 
 pub use folding::Foldable;
 pub use highlight::{Highlight, HighlightKind};
-pub use language::Language;
+pub use language::{language_of_name, language_of_path};
+pub use packages::{LANGUAGE_PACKAGES, LanguagePackage};
 pub use policy::HighlightPolicy;
 pub use registry::{LanguageId, LanguageInfo};
 pub use symbols::{Symbol, SymbolKind, SymbolScanner, symbols_of_text};
@@ -95,18 +97,10 @@ impl Syntax {
 
     /// The language that is highlighted, if any.
     ///
-    /// It is `None` when the language is one an extension brought: the
-    /// editor was not built with it, and there is no way to say it with the
-    /// closed list of the languages of the editor.
-    pub fn language(&self) -> Option<Language> {
-        // The name of the handle is the name the language is known by, and
-        // that name is not always one `Language::of_name` takes: the name of
-        // TSX is `typescriptreact`, because that is the name the protocol
-        // knows it by.
-        let name = self.the_language.as_ref()?.name();
-        Language::all()
-            .into_iter()
-            .find(|language| language.id_name() == name)
+    /// It is the handle of the language, and it may name a language that the
+    /// editor was not built with: one an extension brought.
+    pub fn language(&self) -> Option<&LanguageId> {
+        self.the_language.as_ref()
     }
 
     /// The language that is highlighted, by its handle.
@@ -166,8 +160,8 @@ impl Syntax {
     ///
     /// Returns `true` when the language changed. The tree of the old language
     /// is then gone, and the document has to be parsed again.
-    pub fn set_language(&mut self, language: Option<Language>) -> bool {
-        self.set_language_with_queries(language, &[])
+    pub fn set_language(&mut self, language: Option<LanguageId>) -> bool {
+        self.set_the_language(language, &[])
     }
 
     /// Sets the language that is highlighted, with the queries of an
@@ -183,10 +177,10 @@ impl Syntax {
     /// parsed again.
     pub fn set_language_with_queries(
         &mut self,
-        language: Option<Language>,
+        language: Option<LanguageId>,
         extra_queries: &[String],
     ) -> bool {
-        self.set_the_language(language.map(Language::id), extra_queries)
+        self.set_the_language(language, extra_queries)
     }
 
     /// Sets the language that is highlighted, by its handle.
@@ -596,8 +590,13 @@ mod tests {
     use super::*;
     use mobius_text::{TextEdit, TextOffset, Transaction};
 
+    /// The handle of the language of that name.
+    fn lang(name: &str) -> LanguageId {
+        registry::language_of(name).unwrap_or_else(|| panic!("{name} is a language"))
+    }
+
     /// A syntax that highlights the given language.
-    fn syntax_of(language: Language) -> Syntax {
+    fn syntax_of(language: LanguageId) -> Syntax {
         let mut syntax = Syntax::new();
         syntax.set_language(Some(language));
         syntax
@@ -617,28 +616,32 @@ mod tests {
 
     #[test]
     fn every_language_has_queries_that_fit_its_grammar() {
-        for language in [
-            Language::Rust,
-            Language::Python,
-            Language::JavaScript,
-            Language::TypeScript,
-            Language::Tsx,
-            Language::Json,
-            Language::Yaml,
-            Language::Html,
-            Language::C,
-            Language::Cpp,
-            Language::Go,
-        ] {
-            let grammar = language.grammar();
-            let source = language.queries().join("\n");
+        for package in LANGUAGE_PACKAGES {
+            let grammar = crate::packages::grammar_of_name(package.grammar)
+                .unwrap_or_else(|| panic!("{} has a grammar", package.id));
+            let source = package.queries.join("\n");
             let query = Query::new(&grammar, &source);
             assert!(
                 query.is_ok(),
                 "the queries of {} do not fit its grammar: {:?}",
-                language.name(),
+                package.name,
                 query.err()
             );
+        }
+    }
+
+    #[test]
+    fn every_language_has_a_grammar_and_a_label() {
+        for package in LANGUAGE_PACKAGES {
+            assert!(
+                crate::packages::grammar_of_name(package.grammar).is_some(),
+                "{} has a grammar",
+                package.id
+            );
+            let info = registry::info_of(&lang(package.id))
+                .unwrap_or_else(|| panic!("{} is in the registry", package.id));
+            assert_eq!(info.label.as_ref(), package.name);
+            assert_eq!(info.extensions.len(), package.extensions.len());
         }
     }
 
@@ -685,8 +688,8 @@ mod tests {
     #[test]
     fn yaml_highlights_keys_values_and_comments() {
         for path in ["websites.yml", "websites.yaml"] {
-            let language = Language::from_path(std::path::Path::new(path)).unwrap();
-            assert_eq!(language, Language::Yaml);
+            let language = language_of_path(std::path::Path::new(path)).unwrap();
+            assert_eq!(language.name(), "yaml");
             let tokens = kinds_of(
                 &mut syntax_of(language),
                 "# sites\n- name: 示例\n  url: https://example.com/\n  count: 42\n",
@@ -705,8 +708,8 @@ mod tests {
 
     #[test]
     fn html_highlights_tags_attributes_and_values() {
-        let language = Language::from_path(std::path::Path::new("index.html")).unwrap();
-        assert_eq!(language, Language::Html);
+        let language = language_of_path(std::path::Path::new("index.html")).unwrap();
+        assert_eq!(language.name(), "html");
         let mut syntax = syntax_of(language);
         let tokens = kinds_of(&mut syntax, "<main id=\"root\">你好</main><!-- note -->");
         assert!(tokens.contains(&("main".to_owned(), HighlightKind::Type)));
@@ -717,24 +720,24 @@ mod tests {
 
     #[test]
     fn a_language_is_found_by_the_name_of_the_file() {
-        assert_eq!(
-            Language::from_path(std::path::Path::new("src/main.rs")),
-            Some(Language::Rust)
-        );
-        assert_eq!(
-            Language::from_path(std::path::Path::new("Cargo.toml")),
-            Some(Language::Rust)
-        );
-        assert_eq!(
-            Language::from_path(std::path::Path::new("app/page.tsx")),
-            Some(Language::Tsx)
-        );
-        assert_eq!(Language::from_path(std::path::Path::new("notes")), None);
+        let name_of = |path: &str| {
+            language_of_path(std::path::Path::new(path)).map(|one| one.name().to_owned())
+        };
+        assert_eq!(name_of("src/main.rs"), Some("rust".to_owned()));
+        // `Cargo.toml` is TOML: the extension of the file says what it is.
+        assert_eq!(name_of("Cargo.toml"), Some("toml".to_owned()));
+        assert_eq!(name_of("app/page.tsx"), Some("typescriptreact".to_owned()));
+        // The languages that came with this migration.
+        assert_eq!(name_of("style.css"), Some("css".to_owned()));
+        assert_eq!(name_of("run.sh"), Some("bash".to_owned()));
+        assert_eq!(name_of("Cargo.toml"), Some("toml".to_owned()));
+        assert_eq!(name_of("pom.xml"), Some("xml".to_owned()));
+        assert_eq!(name_of("notes"), None);
     }
 
     #[test]
     fn the_keywords_of_rust_are_keywords() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         let kinds = kinds_of(&mut syntax, "fn main() {}\n");
         assert_eq!(kinds[0], ("fn".to_owned(), HighlightKind::Keyword));
         assert!(
@@ -746,14 +749,14 @@ mod tests {
 
     #[test]
     fn the_comments_of_rust_are_comments() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         let kinds = kinds_of(&mut syntax, "// hello\nfn main() {}\n");
         assert_eq!(kinds[0], ("// hello".to_owned(), HighlightKind::Comment));
     }
 
     #[test]
     fn the_strings_of_rust_are_strings() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         let kinds = kinds_of(&mut syntax, "let a = \"text\";\n");
         assert!(
             kinds
@@ -764,7 +767,7 @@ mod tests {
 
     #[test]
     fn the_highlights_do_not_cover_each_other() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         let text = "fn main() {\n    let x: u32 = 42;\n    println!(\"{x}\");\n}\n";
         let buffer = Buffer::new(text);
         syntax.update(&buffer, None);
@@ -783,7 +786,7 @@ mod tests {
 
     #[test]
     fn the_tree_follows_a_change_to_the_text() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         let mut buffer = Buffer::new("fn main() {}\n");
         syntax.update(&buffer, None);
 
@@ -810,7 +813,7 @@ mod tests {
 
     #[test]
     fn a_change_that_cannot_be_followed_still_parses() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         let mut buffer = Buffer::new("fn main() {}\n");
         syntax.update(&buffer, None);
 
@@ -846,7 +849,7 @@ mod tests {
 
     #[test]
     fn a_document_that_is_too_big_is_not_parsed() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         syntax.set_policy(HighlightPolicy {
             max_bytes: 10,
             max_lines: 1_000,
@@ -867,7 +870,7 @@ mod tests {
 
     #[test]
     fn a_degraded_document_is_highlighted_again_when_the_policy_allows_it() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         syntax.set_policy(HighlightPolicy {
             max_bytes: 1,
             max_lines: 1,
@@ -886,10 +889,10 @@ mod tests {
     fn parsing_a_plain_text_gives_the_same_highlights_as_the_buffer() {
         let text = "fn main() { let x = 1; }\n";
 
-        let mut from_buffer = syntax_of(Language::Rust);
+        let mut from_buffer = syntax_of(lang("rust"));
         let expected = kinds_of(&mut from_buffer, text);
 
-        let mut from_text = syntax_of(Language::Rust);
+        let mut from_text = syntax_of(lang("rust"));
         from_text.parse_text(text, 1, 1);
         let actual: Vec<(String, HighlightKind)> = from_text
             .highlights_of_text(text, 0..text.len())
@@ -902,7 +905,7 @@ mod tests {
 
     #[test]
     fn a_text_that_has_not_changed_is_not_parsed_again() {
-        let mut syntax = syntax_of(Language::Rust);
+        let mut syntax = syntax_of(lang("rust"));
         let text = "fn main() {}\n";
         assert!(syntax.parse_text(text, 7, 1));
         // The same version is a scroll, not an edit.

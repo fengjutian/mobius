@@ -59,16 +59,6 @@ impl LanguageId {
     pub fn name(&self) -> &str {
         &self.name
     }
-
-    /// The handle of a built-in language.
-    ///
-    /// The built-in languages are in the binary, so their handle is only the
-    /// name: there is nothing to load and nothing to look up.
-    pub fn of_builtin(language: crate::language::Language) -> LanguageId {
-        LanguageId {
-            name: Arc::from(language.id_name()),
-        }
-    }
 }
 
 impl PartialEq for LanguageId {
@@ -282,11 +272,40 @@ fn the_registry() -> &'static Registry {
         let registry = Registry::new();
         // The built-in languages are put in when the registry is made: they
         // are the ones the editor was built with, and they are always there.
-        for language in crate::language::Language::all() {
-            let _ = registry.add(language.as_info());
+        for package in crate::packages::LANGUAGE_PACKAGES {
+            let _ = registry.add(the_info_of_a_package(package));
         }
         registry
     })
+}
+
+/// What a package of a language says, in the shape the registry holds.
+///
+/// This is how a built-in language gets into the registry: it is the same
+/// shape an extension's language has, so that the rest of the editor does
+/// not have to tell the two apart.
+fn the_info_of_a_package(package: &crate::packages::LanguagePackage) -> LanguageInfo {
+    LanguageInfo {
+        name: Arc::from(package.id),
+        label: Arc::from(package.name),
+        extensions: package
+            .extensions
+            .iter()
+            .map(|extension| Arc::from(*extension))
+            .collect(),
+        line_comment: package.line_comment.map(Arc::from),
+        block_comment: package
+            .block_comment
+            .map(|(begin, end)| (Arc::from(begin), Arc::from(end))),
+        grammar: crate::packages::grammar_of_name(package.grammar),
+        queries: package.queries.iter().map(|query| Arc::from(*query)).collect(),
+        tag_queries: package
+            .tag_queries
+            .iter()
+            .map(|query| Arc::from(*query))
+            .collect(),
+        extension: None,
+    }
 }
 
 /// The language of that name, when it is known.
@@ -306,33 +325,15 @@ pub fn language_of(name: &str) -> Option<LanguageId> {
     // The name may be written the way the person writes it and the language
     // may be known by another one: `c++` is `cpp`, `ts` is `typescript`.
     let wanted = name.to_lowercase();
-    let found = the_registry()
-        .names()
-        .into_iter()
-        .find(|known| known.to_lowercase() == wanted || the_aliases_of(known).contains(&wanted))?;
-    Some(LanguageId { name: found })
-}
-
-/// The names that mean the same language.
-fn the_aliases_of(name: &str) -> Vec<String> {
-    let lowered = name.to_lowercase();
-    match lowered.as_str() {
-        "rust" | "rs" => vec!["rust".to_owned(), "rs".to_owned()],
-        "python" | "py" => vec!["python".to_owned(), "py".to_owned()],
-        "javascript" | "js" => vec!["javascript".to_owned(), "js".to_owned()],
-        "typescript" | "ts" => vec!["typescript".to_owned(), "ts".to_owned()],
-        "typescriptreact" | "tsx" => {
-            vec!["typescriptreact".to_owned(), "tsx".to_owned()]
+    let found = the_registry().names().into_iter().find(|known| {
+        if known.to_lowercase() == wanted {
+            return true;
         }
-        "json" => vec!["json".to_owned()],
-        "yaml" | "yml" => vec!["yaml".to_owned(), "yml".to_owned()],
-        "html" => vec!["html".to_owned()],
-        "c" => vec!["c".to_owned()],
-        "cpp" | "c++" | "cxx" => vec!["cpp".to_owned(), "c++".to_owned(), "cxx".to_owned()],
-        "go" | "golang" => vec!["go".to_owned(), "golang".to_owned()],
-        "markdown" | "md" => vec!["markdown".to_owned(), "md".to_owned()],
-        _ => vec![lowered],
-    }
+        crate::packages::the_aliases_of(known)
+            .iter()
+            .any(|alias| alias.to_lowercase() == wanted)
+    })?;
+    Some(LanguageId { name: found })
 }
 
 /// The key of an extension, the way it is compared.
@@ -514,10 +515,10 @@ mod tests {
 
     #[test]
     fn the_built_in_languages_are_there() {
-        for language in crate::language::Language::all() {
-            let found = language_of(language.id_name())
-                .unwrap_or_else(|| panic!("{} is there", language.id_name()));
-            assert_eq!(found.name(), language.id_name());
+        for package in crate::packages::LANGUAGE_PACKAGES {
+            let found =
+                language_of(package.id).unwrap_or_else(|| panic!("{} is there", package.id));
+            assert_eq!(found.name(), package.id);
         }
     }
 
