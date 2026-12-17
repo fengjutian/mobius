@@ -11,6 +11,7 @@ use mobius_editor_core::Editor;
 use mobius_render::{Color, FrameScene, Rect, Renderer, TextFamily, TextShaper, TextStyle};
 use mobius_syntax::{BracketKind, BracketMatch, Highlight, HighlightKind};
 use mobius_text::{Buffer, TextOffset};
+use mobius_ui::layout::lay_out_line;
 use mobius_ui::{
     Decoration, InlineHint, LineMetrics, RowKind, TextLayout, TextMeasurer, ViewState, VisualLine,
     VisualPosition, WrapAffinity, selection_rects,
@@ -52,6 +53,27 @@ enum BracketMark {
     Matched(BracketKind),
     /// The bracket has no other half.
     Alone,
+}
+
+/// How many logical lines the view keeps laid out after they scroll away.
+///
+/// A row that is on screen again does not have to be shaped again while it
+/// is here. The limit keeps a long scroll from growing the cache without
+/// bound.
+const LAYOUT_CACHE_LINES: usize = 512;
+
+/// Drops the cached rows that are farthest from the viewport.
+fn trim_layout_cache(cache: &mut BTreeMap<usize, Vec<VisualLine>>, center: usize) {
+    while cache.len() > LAYOUT_CACHE_LINES {
+        let Some(line) = cache
+            .keys()
+            .copied()
+            .max_by_key(|line| line.abs_diff(center))
+        else {
+            break;
+        };
+        cache.remove(&line);
+    }
 }
 
 /// How bad a thing the language server found is.
@@ -165,6 +187,14 @@ pub struct EditorView {
     pub folded: Vec<Folded>,
     /// What the layout was built from.
     built: Built,
+    /// The first logical line the current layout starts at.
+    ///
+    /// The layout is kept when the scroll position moves: that is the point
+    /// of the cache below, so the window position is not part of `Built`.
+    layout_first_line: usize,
+    /// The rows of the logical lines that were laid out, in the shape the
+    /// current text, width and font give them.
+    layout_cache: BTreeMap<usize, Vec<VisualLine>>,
     /// The kinds the language server gave to the pieces of the text.
     semantic_tokens: Vec<SemanticToken>,
     /// The version of the text the semantic tokens are about.
@@ -193,7 +223,6 @@ struct Built {
     version: u64,
     width: f32,
     height: f32,
-    first_line: usize,
     /// How big the text was drawn at.
     zoom: f32,
     /// The regions that were folded when the layout was built.
@@ -232,10 +261,11 @@ impl EditorView {
                 version: u64::MAX,
                 width: 0.0,
                 height: 0.0,
-                first_line: 0,
                 zoom: 0.0,
                 folded: Vec::new(),
             },
+            layout_first_line: 0,
+            layout_cache: BTreeMap::new(),
         }
     }
 
@@ -347,11 +377,10 @@ impl EditorView {
             version: buffer.version(),
             width,
             height,
-            first_line: self.view.first_line,
             zoom: self.zoom.percent,
             folded: self.folded.clone(),
         };
-        if built == self.built {
+        if built == self.built && self.view.first_line == self.layout_first_line {
             return;
         }
         if built.version != self.built.version
@@ -362,6 +391,18 @@ impl EditorView {
         {
             self.caret_positions.clear();
         }
+        // The rows of a line only depend on the text, the width, the font,
+        // the folds, the hints and the lenses. A change to one of those
+        // makes every cached row stale; a scroll does not.
+        let same_rows = built.version == self.built.version
+            && built.width == self.built.width
+            && built.zoom == self.built.zoom
+            && built.folded == self.built.folded
+            && built.hints_revision == self.built.hints_revision
+            && built.lenses_revision == self.built.lenses_revision;
+        if !same_rows {
+            self.layout_cache.clear();
+        }
         let hints = if self.hints_version == Some(buffer.version()) {
             self.inline_hints.as_slice()
         } else {
@@ -370,19 +411,54 @@ impl EditorView {
         // The lenses of the server take rows of their own, above the lines
         // they belong to.
         let decorations = self.decorations_of(buffer);
-        self.layout = TextLayout::build_with_hints_and_decorations(
-            buffer,
-            self.view.first_line,
-            lines,
-            width,
-            self.zoom.font_size(),
+        let hidden = hidden_lines(&self.folded);
+        let font_size = self.zoom.font_size();
+        let mut layout = TextLayout {
+            lines: Vec::new(),
             line_height,
-            &hidden_lines(&self.folded),
-            hints,
-            &decorations,
-            measurer,
-        );
+            font_size,
+        };
+        let total_lines = buffer.line_count();
+        let mut logical_line = self.view.first_line.min(total_lines.saturating_sub(1));
+        while width > 0.0 && layout.lines.len() < lines && logical_line < total_lines {
+            if hidden.binary_search(&logical_line).is_ok() {
+                logical_line += 1;
+                continue;
+            }
+            let remaining = lines - layout.lines.len();
+            let rows = match self.layout_cache.get(&logical_line) {
+                Some(rows) => rows.clone(),
+                None => {
+                    let (rows, complete) = lay_out_line(
+                        buffer,
+                        logical_line,
+                        width,
+                        font_size,
+                        line_height,
+                        hints,
+                        &decorations,
+                        remaining,
+                        measurer,
+                    );
+                    if complete {
+                        self.layout_cache.insert(logical_line, rows.clone());
+                        trim_layout_cache(&mut self.layout_cache, self.view.first_line);
+                    }
+                    rows
+                }
+            };
+            for mut row in rows {
+                if layout.lines.len() >= lines {
+                    break;
+                }
+                row.y = layout.lines.len() as f32 * line_height;
+                layout.lines.push(row);
+            }
+            logical_line += 1;
+        }
+        self.layout = layout;
         self.built = built;
+        self.layout_first_line = self.view.first_line;
     }
 
     /// The place in the text that is under a point of the body.
@@ -1545,9 +1621,9 @@ fn push_text(
     font_size: f32,
     line_height: f32,
 ) {
-    // The run is wider than the body so the renderer does not wrap the
-    // text a second time: the body already wrapped it.
-    scene.push_text(
+    // The row was wrapped by the layout: the renderer must not wrap it a
+    // second time, and the shape it reuses is the one the layout measured.
+    scene.push_text_unwrapped(
         text,
         Rect::new(x, y, body.size.width * 2.0, line_height),
         TextStyle {
@@ -1567,11 +1643,31 @@ fn push_text(
 pub struct RendererMeasurer<'a> {
     renderer: &'a mut Renderer,
     family: TextFamily,
+    /// The scale of the drawing, so measuring shapes at the size the
+    /// renderer draws at. The scene is built in logical pixels; the renderer
+    /// shapes its runs in physical pixels.
+    scale: f32,
 }
 
 impl<'a> RendererMeasurer<'a> {
     pub fn new(renderer: &'a mut Renderer, family: TextFamily) -> Self {
-        RendererMeasurer { renderer, family }
+        RendererMeasurer {
+            renderer,
+            family,
+            scale: 1.0,
+        }
+    }
+
+    /// A measurer that measures at the scale the window draws at.
+    ///
+    /// With the same scale the layout and the drawing ask the shaper for the
+    /// same run: the drawing of a row finds the shape the layout measured.
+    pub fn with_scale(renderer: &'a mut Renderer, family: TextFamily, scale: f32) -> Self {
+        RendererMeasurer {
+            renderer,
+            family,
+            scale: if scale > 0.0 { scale } else { 1.0 },
+        }
     }
 
     pub fn monospace_cell_width(&mut self, font_size: f32) -> f32 {
@@ -1584,6 +1680,20 @@ impl<'a> RendererMeasurer<'a> {
 impl TextMeasurer for RendererMeasurer<'_> {
     fn measure(&mut self, text: &str, font_size: f32) -> LineMetrics {
         let measured = self.renderer.measure_text(text, font_size, self.family);
+        LineMetrics {
+            boundaries: measured.boundaries,
+            width: measured.width,
+        }
+    }
+
+    fn measure_line(&mut self, text: &str, font_size: f32, line_height: f32) -> LineMetrics {
+        let measured = self.renderer.measure_text_with_line_height(
+            text,
+            font_size,
+            line_height,
+            self.family,
+            self.scale,
+        );
         LineMetrics {
             boundaries: measured.boundaries,
             width: measured.width,
@@ -1609,6 +1719,16 @@ impl<'a> ShaperMeasurer<'a> {
 impl TextMeasurer for ShaperMeasurer<'_> {
     fn measure(&mut self, text: &str, font_size: f32) -> LineMetrics {
         let measured = self.shaper.measure(text, font_size, self.family);
+        LineMetrics {
+            boundaries: measured.boundaries,
+            width: measured.width,
+        }
+    }
+
+    fn measure_line(&mut self, text: &str, font_size: f32, line_height: f32) -> LineMetrics {
+        let measured = self
+            .shaper
+            .measure_line(text, font_size, line_height, self.family);
         LineMetrics {
             boundaries: measured.boundaries,
             width: measured.width,

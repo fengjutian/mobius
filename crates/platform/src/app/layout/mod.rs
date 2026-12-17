@@ -212,12 +212,19 @@ impl NativeApplication {
         if let Some(drag) = self.layout_state.minimap_drag.as_mut() {
             drag.target_line = line;
         }
+        // The viewport follows the pointer at once. Easing the movement over
+        // frames meant the content jumped to another part of the file on
+        // every frame, and a compressed map made each step many screens: the
+        // person saw the text flash past instead of a document following the
+        // pointer.
+        Self::set_minimap_view_line(pane, line);
     }
 
-    /// Moves the document viewport towards the minimap pointer over several
-    /// frames. A compressed map can represent dozens of document lines in a
-    /// single pixel; easing the viewport keeps that necessary large movement
-    /// from appearing as one abrupt jump.
+    /// Settles a minimap drag that is no longer moving.
+    ///
+    /// The viewport is already where the pointer asked for it: a drag moves
+    /// the view directly. This only forgets the drag when the button was
+    /// released.
     pub(crate) fn animate_minimap_drag(&mut self) -> bool {
         let Some(drag) = self.layout_state.minimap_drag else {
             return false;
@@ -227,18 +234,11 @@ impl NativeApplication {
             return false;
         }
         let pane = &mut self.panes[drag.tab];
-        let line_height = pane.view.zoom().line_height();
-        let current = pane.view.view.first_line as f32 + pane.view.view.scroll_y / line_height;
-        let distance = drag.target_line - current;
-        if distance.abs() < 0.05 {
-            Self::set_minimap_view_line(pane, drag.target_line);
-            if !drag.following {
-                self.layout_state.minimap_drag = None;
-            }
-            return false;
+        Self::set_minimap_view_line(pane, drag.target_line);
+        if !drag.following {
+            self.layout_state.minimap_drag = None;
         }
-        Self::set_minimap_view_line(pane, current + distance * 0.35);
-        true
+        false
     }
 
     fn set_minimap_view_line(pane: &mut EditorPane, line: f32) {
@@ -282,7 +282,8 @@ impl NativeApplication {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
-        let mut measurer = RendererMeasurer::new(renderer, TextFamily::Monospace);
+        let mut measurer =
+            RendererMeasurer::with_scale(renderer, TextFamily::Monospace, scale_factor as f32);
         let pane = &mut self.panes[front_tab(&self.groups)];
         pane.view.layout(
             pane.editor.buffer(),

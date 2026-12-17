@@ -418,7 +418,20 @@ impl TextShaper {
     pub fn measure(&mut self, text: &str, font_size: f32, family: TextFamily) -> MeasuredText {
         // The line height only moves the text up and down; the horizontal
         // positions the caret needs do not depend on it.
-        let line_height = font_size * 1.3;
+        self.measure_line(text, font_size, font_size * 1.3, family)
+    }
+
+    /// Measures a run of text at the line height the drawing uses.
+    ///
+    /// The line height is part of the shape key, so measuring with the height
+    /// of the row lets the drawing of that row reuse the shape.
+    pub fn measure_line(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        line_height: f32,
+        family: TextFamily,
+    ) -> MeasuredText {
         let key = ShapeKey {
             text: text.to_owned(),
             font_size: font_size.to_bits(),
@@ -504,9 +517,27 @@ impl TextShaper {
     }
 }
 
+/// Whether a character belongs to the CJK text that is drawn with the
+/// preferred Han family.
+///
+/// The punctuation is part of this set on purpose: a Chinese paragraph has a
+/// comma after nearly every clause. Leaving `，` and `。` outside would split
+/// every clause into spans of its own, and the shaping would do a run per
+/// clause instead of a run per paragraph.
 fn is_han(ch: char) -> bool {
-    matches!(ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF
-        | 0x20000..=0x2EE5F | 0x2F800..=0x2FA1F | 0x30000..=0x323AF)
+    matches!(ch as u32,
+        0x2000..=0x206F   // general punctuation: … and —
+        | 0x2E80..=0x2FFF // CJK radicals
+        | 0x3000..=0x303F // CJK symbols and punctuation
+        | 0x3040..=0x30FF // kana
+        | 0x3400..=0x4DBF // extension A
+        | 0x4E00..=0x9FFF // unified ideographs
+        | 0xF900..=0xFAFF // compatibility ideographs
+        | 0xFF00..=0xFFEF // halfwidth and fullwidth forms
+        | 0x20000..=0x2EE5F // extensions B and later
+        | 0x2F800..=0x2FA1F // compatibility supplement
+        | 0x30000..=0x323AF // extensions G and later
+    )
 }
 
 #[test]
@@ -538,6 +569,55 @@ fn common_han_glyphs_use_the_preferred_family_in_mixed_text() {
         }
     }
     assert_eq!(han_count, 8);
+}
+
+#[test]
+fn chinese_punctuation_uses_the_preferred_family_too() {
+    let mut shaper = TextShaper::new();
+    let Some(name) = shaper.han_family else {
+        return;
+    };
+    let text = "很多时候，悲剧。";
+    let shaped = shape_text(
+        &mut shaper.font_system,
+        text,
+        14.0,
+        22.0,
+        TextFamily::Monospace,
+        Some(name),
+        None,
+        None,
+        None,
+    );
+    let mut count = 0;
+    for run in shaped.buffer().layout_runs() {
+        for glyph in run.glyphs {
+            let face = shaper.font_system.db().face(glyph.font_id).unwrap();
+            assert!(
+                face.families.iter().any(|(family, _)| family == name),
+                "the glyph at {} used another family",
+                glyph.start
+            );
+            count += 1;
+        }
+    }
+    assert_eq!(count, text.chars().count());
+}
+
+#[test]
+fn measuring_a_row_at_its_line_height_reuses_the_shape_for_the_drawing() {
+    let mut shaper = TextShaper::new();
+    shaper.measure_line("abc", 14.0, 20.0, TextFamily::Monospace);
+    let entries = shaper.shapes.index.len();
+    let _ = shaper.shape(
+        "abc",
+        14.0,
+        20.0,
+        TextFamily::Monospace,
+        None,
+        None,
+    );
+    assert_eq!(shaper.shapes.index.len(), entries);
 }
 
 /// Shapes a run of text and works out where its byte boundaries are.
@@ -658,6 +738,34 @@ impl Renderer {
     /// placed with these numbers lands exactly on the glyph.
     pub fn measure_text(&mut self, text: &str, font_size: f32, family: TextFamily) -> MeasuredText {
         self.text.shaper.measure(text, font_size, family)
+    }
+
+    /// Measures a run at the line height and scale the drawing uses.
+    ///
+    /// The shape is made at the physical size, and the offsets are brought
+    /// back to logical pixels. The key is the one the drawing asks for, so the
+    /// row is not shaped a second time when it is drawn.
+    pub fn measure_text_with_line_height(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        line_height: f32,
+        family: TextFamily,
+        scale: f32,
+    ) -> MeasuredText {
+        let mut measured = self.text.shaper.measure_line(
+            text,
+            font_size * scale,
+            line_height * scale,
+            family,
+        );
+        if scale != 1.0 && scale > 0.0 {
+            for boundary in &mut measured.boundaries {
+                *boundary /= scale;
+            }
+            measured.width /= scale;
+        }
+        measured
     }
 
     /// The textures the window can draw.
@@ -1235,24 +1343,28 @@ impl Renderer {
         // expensive thing the editor does.
         let mut ids = Vec::with_capacity(scene.glyph_runs.len());
         for run in &scene.glyph_runs {
+            let width = (!run.no_wrap).then_some(run.bounds.size.width * scale);
+            let height = (!run.no_wrap).then_some(run.bounds.size.height * scale);
             ids.push(self.text.shaper.shape(
                 &run.text,
                 run.font_size * scale,
                 run.line_height * scale,
                 run.family,
-                Some(run.bounds.size.width * scale),
-                Some(run.bounds.size.height * scale),
+                width,
+                height,
             ));
         }
         let mut overlay_ids = Vec::with_capacity(scene.overlay_glyph_runs.len());
         for run in &scene.overlay_glyph_runs {
+            let width = (!run.no_wrap).then_some(run.bounds.size.width * scale);
+            let height = (!run.no_wrap).then_some(run.bounds.size.height * scale);
             overlay_ids.push(self.text.shaper.shape(
                 &run.text,
                 run.font_size * scale,
                 run.line_height * scale,
                 run.family,
-                Some(run.bounds.size.width * scale),
-                Some(run.bounds.size.height * scale),
+                width,
+                height,
             ));
         }
 

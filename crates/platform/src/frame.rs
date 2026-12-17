@@ -561,6 +561,7 @@ pub(crate) struct VideoData {
 
 pub(crate) fn build_scene(
     renderer: &mut Renderer,
+    scale: f32,
     layout: WindowLayout,
     panes: &mut [EditorPane],
     columns: &[ColumnData],
@@ -650,6 +651,7 @@ pub(crate) fn build_scene(
     push_the_text_of_the_columns(
         &mut scene,
         renderer,
+        scale,
         viewport,
         &layout,
         panes,
@@ -1016,6 +1018,7 @@ fn push_the_preview_and_the_pages(
 fn push_the_text_of_the_columns(
     scene: &mut FrameScene,
     renderer: &mut Renderer,
+    scale: f32,
     viewport: Rect,
     layout: &WindowLayout,
     panes: &mut [EditorPane],
@@ -1032,7 +1035,7 @@ fn push_the_text_of_the_columns(
     {
         // Only the renderer knows how the text is shaped, so the layout is
         // measured through it.
-        let mut measurer = RendererMeasurer::new(renderer, TextFamily::Monospace);
+        let mut measurer = RendererMeasurer::with_scale(renderer, TextFamily::Monospace, scale);
         for (index, column) in columns.iter().enumerate() {
             let Some(place) = layout.columns.get(index) else {
                 continue;

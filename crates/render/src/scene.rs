@@ -163,6 +163,13 @@ pub struct GlyphRun {
     pub font_size: f32,
     pub line_height: f32,
     pub family: TextFamily,
+    /// Whether the run was already wrapped by the caller.
+    ///
+    /// The editor wraps its rows itself, so drawing a row must not wrap it a
+    /// second time. The run is shaped without a width, which is the same
+    /// shape the layout measured: the drawing reuses it instead of shaping
+    /// the row again.
+    pub no_wrap: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -239,7 +246,18 @@ impl FrameScene {
     }
 
     pub fn push_text(&mut self, text: impl Into<String>, bounds: Rect, style: TextStyle) {
-        let text = text.into();
+        self.push_glyph_run(text.into(), bounds, style, false);
+    }
+
+    /// Draws a run that the caller has already wrapped.
+    ///
+    /// The shape does not wrap it again, so a row of the editor uses the same
+    /// shape the layout measured.
+    pub fn push_text_unwrapped(&mut self, text: impl Into<String>, bounds: Rect, style: TextStyle) {
+        self.push_glyph_run(text.into(), bounds, style, true);
+    }
+
+    fn push_glyph_run(&mut self, text: String, bounds: Rect, style: TextStyle, no_wrap: bool) {
         if !text.is_empty() && bounds.intersection(style.clip).is_some() {
             self.glyph_runs.push(GlyphRun {
                 text,
@@ -249,6 +267,7 @@ impl FrameScene {
                 font_size: style.font_size,
                 line_height: style.line_height,
                 family: style.family,
+                no_wrap,
             });
         }
     }
@@ -277,6 +296,7 @@ impl FrameScene {
                 font_size: style.font_size,
                 line_height: style.line_height,
                 family: style.family,
+                no_wrap: false,
             });
         }
     }

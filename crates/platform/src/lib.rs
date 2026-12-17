@@ -1655,7 +1655,7 @@ struct MinimapDrag {
     start_y: f32,
     /// The first visible line, including the fraction hidden above the body.
     start_line: f32,
-    /// The line the pointer currently asks the animated viewport to approach.
+    /// The line the pointer currently asks the viewport to show.
     target_line: f32,
     /// Whether the primary button is still holding the minimap.
     following: bool,

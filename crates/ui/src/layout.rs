@@ -241,108 +241,24 @@ impl TextLayout {
                 continue;
             }
 
-            let line_range = buffer.line_range(logical_line);
-
-            // The rows that belong above this line are drawn first: the line
-            // is pushed down by them.
-            for decoration in decorations.iter().filter(|one| one.line == logical_line) {
+            let remaining = max_lines - layout.lines.len();
+            let (rows, _) = lay_out_line(
+                buffer,
+                logical_line,
+                width,
+                font_size,
+                line_height,
+                hints,
+                decorations,
+                remaining,
+                measurer,
+            );
+            for mut row in rows {
                 if layout.lines.len() >= max_lines {
                     break;
                 }
-                layout.lines.push(VisualLine {
-                    hints: Vec::new(),
-                    // The row is not part of the document: its range is empty,
-                    // and it sits at the start of the line it belongs to.
-                    range: line_range.start.0..line_range.start.0,
-                    text: decoration.text.clone(),
-                    boundaries: vec![0.0],
-                    y: layout.lines.len() as f32 * line_height,
-                    kind: RowKind::Decoration,
-                });
-            }
-            if layout.lines.len() >= max_lines {
-                break;
-            }
-
-            let remaining = max_lines - layout.lines.len();
-            let mut budget = 16 * 1024;
-            let (text, mut metrics) = loop {
-                let end = line_range
-                    .start
-                    .0
-                    .saturating_add(budget)
-                    .min(line_range.end.0);
-                let text = buffer.slice(line_range.start..TextOffset(end));
-                let metrics = measurer.measure(&text, font_size);
-                if end == line_range.end.0
-                    || wrap(&text, &metrics, width, remaining)
-                        .last()
-                        .is_some_and(|(segment, _)| segment.end < text.len())
-                {
-                    break (text, metrics);
-                }
-                budget = budget.saturating_mul(2);
-            };
-            let start = hints.partition_point(|hint| hint.offset < line_range.start.0);
-            let end = hints.partition_point(|hint| hint.offset <= line_range.start.0 + text.len());
-            let mut positioned = Vec::new();
-            let mut added_width = 0.0;
-            let mut shifts = if start == end {
-                Vec::new()
-            } else {
-                vec![0.0; text.len() + 1]
-            };
-            for hint in &hints[start..end] {
-                let relative = hint.offset - line_range.start.0;
-                if !text.is_char_boundary(relative) {
-                    continue;
-                }
-                let hint_width = measurer.measure(&hint.text, font_size).width;
-                positioned.push(PositionedHint {
-                    offset: hint.offset,
-                    text: hint.text.clone(),
-                    x: metrics.offset_at(relative) + added_width,
-                    width: hint_width,
-                });
-                // Keep an interior hint on the same wrapped row as the next character.
-                shifts[(relative + 1).min(text.len())] += hint_width;
-                added_width += hint_width;
-            }
-            let mut shift = 0.0;
-            for (boundary, amount) in metrics.boundaries.iter_mut().zip(shifts) {
-                shift += amount;
-                *boundary += shift;
-            }
-            metrics.width += added_width;
-
-            for (segment, bounds) in wrap(&text, &metrics, width, remaining) {
-                let start = line_range.start.0 + segment.start;
-                let end = line_range.start.0 + segment.end;
-                let origin = if segment.is_empty() {
-                    0.0
-                } else {
-                    metrics.offset_at(segment.start)
-                };
-                let hints = positioned
-                    .iter()
-                    .filter(|hint| {
-                        (start..end).contains(&hint.offset)
-                            || (hint.offset == end && end == line_range.end.0)
-                    })
-                    .cloned()
-                    .map(|mut hint| {
-                        hint.x -= origin;
-                        hint
-                    })
-                    .collect();
-                layout.lines.push(VisualLine {
-                    hints,
-                    range: start..end,
-                    text: text[segment.clone()].to_owned(),
-                    boundaries: bounds,
-                    y: layout.lines.len() as f32 * line_height,
-                    kind: RowKind::Text,
-                });
+                row.y = layout.lines.len() as f32 * line_height;
+                layout.lines.push(row);
             }
             logical_line += 1;
         }
@@ -477,6 +393,141 @@ impl TextLayout {
         }
         best
     }
+}
+
+/// Lays out one logical line into the rows it takes.
+///
+/// The rows have their `y` counted from the top of the line, so a caller can
+/// stack them in a viewport. The second value says whether the whole line was
+/// laid out: a line cut short by `max_rows` is not complete, and a caller
+/// that keeps the rows for later has to lay the line out again.
+///
+/// The caller skips folded lines before asking: this lays out a line that is
+/// part of the viewport.
+#[allow(clippy::too_many_arguments)]
+pub fn lay_out_line(
+    buffer: &Buffer,
+    logical_line: usize,
+    width: f32,
+    font_size: f32,
+    line_height: f32,
+    hints: &[InlineHint],
+    decorations: &[Decoration],
+    max_rows: usize,
+    measurer: &mut dyn TextMeasurer,
+) -> (Vec<VisualLine>, bool) {
+    let mut rows: Vec<VisualLine> = Vec::new();
+    if max_rows == 0 {
+        return (rows, false);
+    }
+    let line_range = buffer.line_range(logical_line);
+
+    // The rows that belong above this line are laid out first: the line is
+    // pushed down by them.
+    for decoration in decorations.iter().filter(|one| one.line == logical_line) {
+        if rows.len() >= max_rows {
+            return (rows, false);
+        }
+        rows.push(VisualLine {
+            hints: Vec::new(),
+            // The row is not part of the document: its range is empty, and it
+            // sits at the start of the line it belongs to.
+            range: line_range.start.0..line_range.start.0,
+            text: decoration.text.clone(),
+            boundaries: vec![0.0],
+            y: rows.len() as f32 * line_height,
+            kind: RowKind::Decoration,
+        });
+    }
+    if rows.len() >= max_rows {
+        return (rows, false);
+    }
+
+    let remaining = max_rows - rows.len();
+    let mut budget = 16 * 1024;
+    let (text, mut metrics) = loop {
+        let end = line_range
+            .start
+            .0
+            .saturating_add(budget)
+            .min(line_range.end.0);
+        let text = buffer.slice(line_range.start..TextOffset(end));
+        let metrics = measurer.measure_line(&text, font_size, line_height);
+        if end == line_range.end.0
+            || wrap(&text, &metrics, width, remaining)
+                .last()
+                .is_some_and(|(segment, _)| segment.end < text.len())
+        {
+            break (text, metrics);
+        }
+        budget = budget.saturating_mul(2);
+    };
+    let start = hints.partition_point(|hint| hint.offset < line_range.start.0);
+    let end = hints.partition_point(|hint| hint.offset <= line_range.start.0 + text.len());
+    let mut positioned = Vec::new();
+    let mut added_width = 0.0;
+    let mut shifts = if start == end {
+        Vec::new()
+    } else {
+        vec![0.0; text.len() + 1]
+    };
+    for hint in &hints[start..end] {
+        let relative = hint.offset - line_range.start.0;
+        if !text.is_char_boundary(relative) {
+            continue;
+        }
+        let hint_width = measurer.measure(&hint.text, font_size).width;
+        positioned.push(PositionedHint {
+            offset: hint.offset,
+            text: hint.text.clone(),
+            x: metrics.offset_at(relative) + added_width,
+            width: hint_width,
+        });
+        // Keep an interior hint on the same wrapped row as the next character.
+        shifts[(relative + 1).min(text.len())] += hint_width;
+        added_width += hint_width;
+    }
+    let mut shift = 0.0;
+    for (boundary, amount) in metrics.boundaries.iter_mut().zip(shifts) {
+        shift += amount;
+        *boundary += shift;
+    }
+    metrics.width += added_width;
+
+    let segments = wrap(&text, &metrics, width, remaining);
+    let complete = segments
+        .last()
+        .is_some_and(|(segment, _)| segment.end >= text.len());
+    for (segment, bounds) in segments {
+        let start = line_range.start.0 + segment.start;
+        let end = line_range.start.0 + segment.end;
+        let origin = if segment.is_empty() {
+            0.0
+        } else {
+            metrics.offset_at(segment.start)
+        };
+        let hints = positioned
+            .iter()
+            .filter(|hint| {
+                (start..end).contains(&hint.offset)
+                    || (hint.offset == end && end == line_range.end.0)
+            })
+            .cloned()
+            .map(|mut hint| {
+                hint.x -= origin;
+                hint
+            })
+            .collect();
+        rows.push(VisualLine {
+            hints,
+            range: start..end,
+            text: text[segment.clone()].to_owned(),
+            boundaries: bounds,
+            y: rows.len() as f32 * line_height,
+            kind: RowKind::Text,
+        });
+    }
+    (rows, complete)
 }
 
 /// Splits a logical line into the pieces that fit the width.
@@ -789,5 +840,58 @@ mod tests {
         assert_eq!(layout.lines[0].kind, RowKind::Decoration);
         assert_eq!(layout.lines[1].kind, RowKind::Text);
         assert_eq!(layout.lines[1].text, "abcde");
+    }
+
+    #[test]
+    fn a_line_laid_out_alone_has_the_rows_the_layout_gives_it() {
+        let buffer = Buffer::new("one two three\n");
+        let mut measurer = MonospaceMeasurer::new(10.0);
+        let (rows, complete) = lay_out_line(
+            &buffer,
+            0,
+            40.0,
+            16.0,
+            20.0,
+            &[],
+            &[],
+            10,
+            &mut measurer,
+        );
+        assert!(complete);
+        let layout = TextLayout::build(
+            &buffer,
+            0,
+            rows.len(),
+            40.0,
+            16.0,
+            20.0,
+            &[],
+            &mut measurer,
+        );
+        assert_eq!(rows.len(), layout.lines.len());
+        for (row, expected) in rows.iter().zip(&layout.lines) {
+            assert_eq!(row.text, expected.text);
+            assert_eq!(row.range, expected.range);
+            assert_eq!(row.y, expected.y);
+        }
+    }
+
+    #[test]
+    fn a_line_cut_short_by_the_viewport_is_not_complete() {
+        let buffer = Buffer::new("one two three\n");
+        let mut measurer = MonospaceMeasurer::new(10.0);
+        let (rows, complete) = lay_out_line(
+            &buffer,
+            0,
+            40.0,
+            16.0,
+            20.0,
+            &[],
+            &[],
+            1,
+            &mut measurer,
+        );
+        assert_eq!(rows.len(), 1);
+        assert!(!complete);
     }
 }

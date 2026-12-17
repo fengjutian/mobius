@@ -32,6 +32,16 @@ impl LineMetrics {
 pub trait TextMeasurer {
     /// Measures the text at `font_size`.
     fn measure(&mut self, text: &str, font_size: f32) -> LineMetrics;
+
+    /// Measures the text at `font_size` with the line height it is drawn at.
+    ///
+    /// The line height only moves the glyphs up and down, so a measurer
+    /// without glyphs can ignore it. A shaper uses it to measure with the
+    /// same parameters the drawing uses, so the shaped run is reused instead
+    /// of shaped a second time.
+    fn measure_line(&mut self, text: &str, font_size: f32, _line_height: f32) -> LineMetrics {
+        self.measure(text, font_size)
+    }
 }
 
 /// A measurer for text that has no glyphs of its own.

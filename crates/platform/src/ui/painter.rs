@@ -107,6 +107,7 @@ impl<'a> UiPainter<'a> {
             font_size,
             line_height,
             family,
+            no_wrap: false,
         };
         match self.layer {
             PaintLayer::Content => self.scene.glyph_runs.push(run),

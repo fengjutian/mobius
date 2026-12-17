@@ -1597,6 +1597,7 @@ impl NativeApplication {
         // built: the scene borrows the panes of the window.
         let mut scene = build_scene(
             renderer,
+            scale_factor as f32,
             layout,
             &mut self.panes,
             &columns,
