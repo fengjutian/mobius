@@ -1063,6 +1063,15 @@ fn the_commands_of_the_text() -> Vec<Command> {
         command("editor.copy", "复制", "编辑", "ctrl+c", When::Always),
         command("editor.cut", "剪切", "编辑", "ctrl+x", When::Always),
         command("editor.paste", "粘贴", "编辑", "ctrl+v", When::Always),
+        // The command that inserts a snippet. VS Code has it under the same
+        // name (`editor.action.insertSnippet`) and gives it no key: it is run
+        // from the panel of the commands.
+        plain_command(
+            "editor.action.insertSnippet",
+            "插入片段…",
+            "编辑",
+            When::HasFile,
+        ),
         // Undo and redo are commands of their own, so that the panel of the
         // commands, the menu of Edit and the page of the keys all show them
         // like every other command. Ctrl+Shift+Z is the second key of redo:
@@ -2277,6 +2286,10 @@ mod tests {
             "search.refresh",
             "search.clearResults",
             "search.collapseAll",
+            // The command that inserts a snippet opens the list of the
+            // snippets of the language: it is one click away in the panel of
+            // the commands, and VS Code gives it no key either.
+            "editor.action.insertSnippet",
         ];
         assert!(
             registry.all().iter().all(|command| {

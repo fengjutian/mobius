@@ -538,6 +538,7 @@ impl NativeApplication {
                     | "editor.quickFix"
                     | "editor.refactor"
                     | "editor.codeAction"
+                    | "editor.action.insertSnippet"
             )
         {
             self.status = Some(
@@ -596,6 +597,9 @@ impl NativeApplication {
             // around it. VS Code keeps them apart, and so does this.
             "editor.quickFix" => self.request_the_quick_fix(),
             "editor.refactor" => self.request_the_refactor(),
+            // The list of the snippets of the language of the file. The
+            // person picks one of them, and it goes into the document.
+            "editor.action.insertSnippet" => self.open_the_list_of_every_snippet(),
             "editor.openWith" => self.open_the_file_with_another_program(),
             "editor.expandSelection" => self.grow_the_selection(),
             "editor.shrinkSelection" => self.shrink_the_selection(),

@@ -1294,3 +1294,90 @@ fn the_quick_fix_and_the_refactoring_are_asked_for_apart() {
     let said = app.status.clone().expect("the editor said something");
     assert!(said.contains("重构"), "got {said}");
 }
+
+/// An application with a file of that language open.
+fn app_with_a_file_of_that_language(name: &str, file_name: &str, text: &str) -> NativeApplication {
+    let directory = scratch_dir(name);
+    let file = directory.join(file_name);
+    fs::write(&file, text).expect("the file is written");
+    NativeApplication::new(Some(file)).expect("the application starts")
+}
+
+#[test]
+fn the_tab_key_puts_a_snippet_into_the_document() {
+    // The word that was typed is the prefix of a snippet, and the tab key
+    // puts the snippet into the document. This is what VS Code does.
+    let mut app = app_with_a_file_of_that_language("snippet-of-the-tab-key", "main.js", "for");
+    app.editor_mut().set_carets(&[TextOffset(3)]);
+
+    assert!(app.handle_lsp_key(&named(NamedKey::Tab)));
+
+    let text = app.editor().text();
+    assert!(
+        text.contains("for (let index = 0"),
+        "the snippet of the for loop is in the document, got {text}"
+    );
+    assert!(
+        app.language_state.snippet.is_some(),
+        "the places of the snippet are there to be filled in"
+    );
+}
+
+#[test]
+fn the_tab_key_leaves_the_document_alone_when_the_word_is_not_a_prefix() {
+    // The word is not the prefix of a snippet, so the tab key is the
+    // indentation and nothing else.
+    let mut app = app_with_a_file_of_that_language("snippet-of-a-word", "main.js", "before");
+    app.editor_mut().set_carets(&[TextOffset(6)]);
+
+    assert!(!app.handle_lsp_key(&named(NamedKey::Tab)));
+
+    assert_eq!(app.editor().text(), "before");
+    assert!(app.language_state.snippet.is_none());
+}
+
+#[test]
+fn the_snippets_that_come_with_the_editor_are_in_the_list_of_the_completions() {
+    let app = app_with_a_file_of_that_language("snippets-in-the-list", "main.js", "for");
+
+    let items = app.the_snippet_items();
+
+    let item = items
+        .iter()
+        .find(|item| item.label == "for")
+        .expect("the snippet of the for loop is on offer");
+    assert_eq!(item.insert_text_format, Some(2), "it is a snippet");
+    assert_eq!(item.detail.as_deref(), Some("For Loop"));
+}
+
+#[test]
+fn a_language_without_snippets_has_none_in_the_list() {
+    // Rust has no snippets of its own: the ones of VS Code are in the
+    // market, and the editor does not have them.
+    let app = app_with_a_file_of_that_language("snippets-of-rust", "main.rs", "fn main() {}");
+
+    assert!(app.the_snippet_items().is_empty());
+}
+
+#[test]
+fn the_command_of_the_snippets_lists_the_template_of_a_file() {
+    // The HTML document of VS Code is a template of a whole file: it has no
+    // prefix, so it never comes out of the list of completions. The command
+    // that inserts a snippet is where it is.
+    let mut app = app_with_a_file_of_that_language("snippet-command", "page.html", "");
+
+    assert!(app.run_named_command("editor.action.insertSnippet"));
+
+    let popup = app
+        .language_state
+        .completion
+        .as_ref()
+        .expect("the list of the snippets is open");
+    assert!(
+        popup
+            .items()
+            .iter()
+            .any(|item| item.label == "html doc"),
+        "the template of the HTML document is in the list"
+    );
+}

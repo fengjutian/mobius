@@ -279,9 +279,12 @@ pub(crate) fn templates_of(language: &str) -> Vec<CompletionItem> {
 ///
 /// The longest prefix wins: the prefix of `async function` is longer than the
 /// one of `function`, and it is the one that was typed.
-pub(crate) fn the_snippet_of(text: &str, snippets: &[Snippet]) -> Option<&Snippet> {
-    // The snippet that is found, and how long the word that brought it out is.
-    let mut found: Option<(&Snippet, usize)> = None;
+pub(crate) fn the_snippet_of<'a>(
+    text: &str,
+    snippets: &'a [Snippet],
+) -> Option<(&'a Snippet, &'a str)> {
+    // The snippet that is found, and the word that brought it out.
+    let mut found: Option<(&'a Snippet, &'a str)> = None;
     for snippet in snippets {
         if snippet.is_file_template {
             continue;
@@ -300,12 +303,12 @@ pub(crate) fn the_snippet_of(text: &str, snippets: &[Snippet]) -> Option<&Snippe
             {
                 continue;
             }
-            if found.is_none_or(|(_, length)| prefix.len() > length) {
-                found = Some((snippet, prefix.len()));
+            if found.is_none_or(|(_, word)| prefix.len() > word.len()) {
+                found = Some((snippet, prefix.as_str()));
             }
         }
     }
-    found.map(|(snippet, _)| snippet)
+    found
 }
 
 #[cfg(test)]
@@ -407,7 +410,10 @@ mod tests {
         assert_eq!(item.kind, Some(15));
         assert_eq!(item.detail.as_deref(), Some("For Loop"));
         assert!(
-            item.insert_text.as_deref().expect("the text is there").contains("$1"),
+            item.insert_text
+                .as_deref()
+                .expect("the text is there")
+                .contains("${1:"),
             "the text of the snippet has places in it"
         );
     }
@@ -415,8 +421,9 @@ mod tests {
     #[test]
     fn the_prefix_that_was_typed_is_the_snippet_that_is_found() {
         let snippets = parse(A_FILE).expect("the file is read");
-        let found = the_snippet_of("for", &snippets).expect("the snippet is found");
+        let (found, prefix) = the_snippet_of("for", &snippets).expect("the snippet is found");
         assert_eq!(found.name, "For Loop");
+        assert_eq!(prefix, "for");
     }
 
     #[test]
@@ -437,7 +444,9 @@ mod tests {
             }"#,
         )
         .expect("the file is read");
-        let found = the_snippet_of("async function", &snippets).expect("the snippet is found");
+        let (found, prefix) = the_snippet_of("async function", &snippets)
+            .expect("the snippet is found");
         assert_eq!(found.name, "Long");
+        assert_eq!(prefix, "async function");
     }
 }

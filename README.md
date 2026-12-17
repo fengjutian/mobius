@@ -246,6 +246,26 @@ Agent 面板里除了对话和差异，还有三样东西：
 （`completionItem/resolve`），服务器说了它能做这件事（`resolveProvider`）才会问——
 问来的说明就显示在列表的下面。
 
+## 内置的代码片段
+
+编辑器**自带**一批代码片段，是 VS Code 自己那几份（MIT，放在
+`vendor/vscode-snippets/`）：JavaScript、TypeScript、C、C++、Markdown 各一份，
+HTML 那份是整篇文档的**文件模板**。前缀和 VS Code 一模一样，在那边背过的
+在这儿也能用。
+
+有三种用法：
+
+- **补全列表**（`Ctrl+Space`）：片段和语言服务器给的补全在同一个列表里，
+  谁都能被挑中。
+- **Tab 直接展开**：光标前面那个词正好是某个片段的前缀时，按 `Tab`，片段就
+  进文档了——`for` + `Tab` 就是那个 `for` 循环。前缀有几个词也行
+  （`async function` + `Tab`）。这是 VS Code 的做法。
+- **命令「插入片段…」**（命令面板里）：列出这门语言的全部片段，连没有前缀的
+  文件模板也在里面；方向键挑，`Enter` 收。
+
+Rust 和 Python 的片段在 VS Code 的**市场**里（`rust-lang.rust`、
+`ms-python.python`），不在源码里，所以这里也没有。
+
 端到端自检（真实端点 + mock 运行时）：
 
 ```powershell

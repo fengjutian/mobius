@@ -1136,6 +1136,14 @@ impl NativeApplication {
             return true;
         }
 
+        // The tab key puts a snippet into the document when the word in front
+        // of the caret is the prefix of one. This is what VS Code does, and it
+        // is why the tab key of the text is only the indentation when the word
+        // that was typed is not the prefix of a snippet.
+        if matches!(key, Key::Named(NamedKey::Tab)) && self.expand_the_snippet_of_the_prefix() {
+            return true;
+        }
+
         // Ctrl+Space asks the server what could come next.
         if self.modifiers.control_key() && is_space(key) {
             self.request_completion(lsp::CompletionTrigger::Invoked);
@@ -1306,22 +1314,34 @@ impl NativeApplication {
         }
     }
 
-    /// The items the extensions offer for the file that is open.
+    /// The items the file that is open is offered.
     ///
     /// They are **snippets**: texts with places in them that the person fills
-    /// in. They are one list with the ones of the language server, so that a
-    /// snippet and a suggestion of the server are both in the same place.
+    /// in. Two kinds of them are on offer: the ones that come with the editor
+    /// — the ones VS Code ships — and the ones the extensions bring. They are
+    /// one list with the ones of the language server, so that a snippet and a
+    /// suggestion of the server are both in the same place.
     pub(crate) fn the_snippet_items(&self) -> Vec<mobius_lsp::protocol::CompletionItem> {
+        let Some(language) = self.the_language_of_the_open_file() else {
+            return Vec::new();
+        };
+        let mut items = crate::services::snippets::items_of(language.name());
+        items.extend(
+            self.extensions_state
+                .extension_contrib
+                .items_of(language.name()),
+        );
+        items
+    }
+
+    /// The language of the file that is open.
+    ///
+    /// It is nothing when there is no file, or when the file is of a language
+    /// the editor does not know.
+    fn the_language_of_the_open_file(&self) -> Option<LanguageId> {
         let tab = front_tab(&self.groups);
-        let Some(document) = self.panes[tab].document.as_ref() else {
-            return Vec::new();
-        };
-        let Some(language) = self.the_language_id_of(document.path()) else {
-            return Vec::new();
-        };
-        self.extensions_state
-            .extension_contrib
-            .items_of(language.name())
+        let document = self.panes[tab].document.as_ref()?;
+        self.the_language_id_of(document.path())
     }
 
     /// Opens the list of the snippets of the extensions.
@@ -1339,6 +1359,94 @@ impl NativeApplication {
             self.language_state.completion_origin = Some(origin);
             self.language_state.completion_asked.clear();
             self.inline.dismiss();
+        }
+    }
+
+    /// Opens the list of **every** snippet of the language of the file.
+    ///
+    /// This is what the command that inserts a snippet opens: the person is
+    /// looking for a snippet, and the list is the way to find it. Nothing is
+    /// filtered out by the word in front of the caret, and the templates of a
+    /// whole file are in the list as well: they are snippets without a
+    /// prefix, and they would never come out of a list of completions.
+    pub(crate) fn open_the_list_of_every_snippet(&mut self) {
+        let Some(origin) = self.completion_target() else {
+            self.status = Some("没有打开的文件".to_owned());
+            return;
+        };
+        let Some(language) = self.the_language_of_the_open_file() else {
+            self.status = Some("这个文件没有语言".to_owned());
+            return;
+        };
+        let mut items = crate::services::snippets::items_of(language.name());
+        items.extend(crate::services::snippets::templates_of(language.name()));
+        items.extend(
+            self.extensions_state
+                .extension_contrib
+                .items_of(language.name()),
+        );
+        if items.is_empty() {
+            self.status = Some("这个语言没有片段".to_owned());
+            return;
+        }
+        let caret = self.panes[origin.tab].editor.caret().0;
+        let start = completion::word_start(self.panes[origin.tab].editor.buffer(), caret);
+        if let Some(popup) = CompletionPopup::new(items, start) {
+            self.language_state.completion = Some(popup);
+            self.language_state.completion_origin = Some(origin);
+            self.language_state.completion_asked.clear();
+            self.inline.dismiss();
+        }
+    }
+
+    /// Puts a snippet into the document when the word in front of the caret is
+    /// the prefix of one.
+    ///
+    /// This is what the tab key does in VS Code: the word that was typed is
+    /// the prefix of a snippet, and the snippet goes into the document instead
+    /// of the word. The places of the snippet are filled in with the tab key
+    /// afterwards, the way they are for a snippet that was picked from the
+    /// list of completions.
+    ///
+    /// Returns whether a snippet went into the document.
+    pub(crate) fn expand_the_snippet_of_the_prefix(&mut self) -> bool {
+        // A file that is read-only is not changed: not by the tab key, and
+        // not by a snippet.
+        if self.the_front_file_is_read_only() {
+            return false;
+        }
+        let Some(language) = self.the_language_of_the_open_file() else {
+            return false;
+        };
+        let snippets = crate::services::snippets::snippets_of(language.name());
+        let tab = front_tab(&self.groups);
+        let caret = self.panes[tab].editor.caret().0;
+        // The text in front of the caret, on the line the caret is on: a
+        // prefix is on one line.
+        let buffer = self.panes[tab].editor.buffer();
+        let line = buffer.line_of_offset(caret);
+        let from = buffer.line_range(line).start.0;
+        let text = buffer.slice(TextOffset(from)..TextOffset(caret));
+        let Some((snippet, prefix)) = crate::services::snippets::the_snippet_of(&text, snippets)
+        else {
+            return false;
+        };
+        let Some(body) = snippet.body.as_deref() else {
+            return false;
+        };
+        // The word that was typed is the word the snippet takes the place of.
+        let start = caret - prefix.len();
+        let outcome = completion::insert_snippet(&mut self.panes[tab].editor, start, caret, body);
+        match outcome {
+            Ok(session) => {
+                self.language_state.snippet = session;
+                self.note_the_place_in_the_snippet();
+                true
+            }
+            Err(error) => {
+                self.status = Some(format!("无法插入片段：{error}"));
+                false
+            }
         }
     }
 
