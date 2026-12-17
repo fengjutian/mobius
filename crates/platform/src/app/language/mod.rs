@@ -1410,6 +1410,11 @@ impl NativeApplication {
     ///
     /// Returns whether a snippet went into the document.
     pub(crate) fn expand_the_snippet_of_the_prefix(&mut self) -> bool {
+        // A panel that is on the screen takes the keyboard: what is typed
+        // while it is open is not typed into the document behind it.
+        if !self.the_text_may_receive_the_key() {
+            return false;
+        }
         // A file that is read-only is not changed: not by the tab key, and
         // not by a snippet.
         if self.the_front_file_is_read_only() {

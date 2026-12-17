@@ -84,8 +84,8 @@ pub(crate) struct Snippet {
     pub description: Option<String>,
     /// Whether the snippet is a template of a whole file.
     ///
-    /// A template has no prefix: it does not come out of the completion list
-    /// when a word is typed, it is put into a new file.
+    /// The file says so. A template may have a prefix as well, and then it is
+    /// both: the word brings it out, and it is a template of a whole file.
     pub is_file_template: bool,
 }
 
