@@ -34,6 +34,10 @@
 JSON），再看扩展名。第一版支持 8 种：Rust、Python、JavaScript、TypeScript、
 TSX、JSON、C、C++、Go。
 
+> 2026-12-17 后续：`Language` 枚举换成了注册表里的句柄 `LanguageId`，语言本身
+> 是一张表（`crates/syntax/src/packages.rs`），文件名与扩展名的判定在
+> `language_of_path` 里。判定规则没变，变的是它问谁。
+
 ### 3. 查询用语法包自带的，补丁语言要把两份拼起来
 
 tree-sitter 的语法包里**带着** `queries/highlights.scm`（这是第一次探测时的
@@ -44,6 +48,10 @@ tree-sitter 的语法包里**带着** `queries/highlights.scm`（这是第一次
 只写"TypeScript 特有的部分"，C++ 的查询只写"C++ 特有的部分"，剩下的在
 JavaScript / C 的查询里。所以这两种语言要把两份查询**拼起来**再交给
 `Query::new`。
+
+> 2026-12-17 后续：新加的语言（CSS、Shell、TOML、XML）不再把查询拷进仓库，
+> 直接用语法包自带的常量（`tree_sitter_css::HIGHLIGHTS_QUERY`），出处与规则
+> 记在 `crates/syntax/queries/README.md`。
 
 拼接是否合法不能靠眼睛看：`syntax` crate 里有一条测试
 （`every_language_has_queries_that_fit_its_grammar`）对每种语言都编译一遍查询，
