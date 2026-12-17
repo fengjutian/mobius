@@ -23,6 +23,10 @@ use serde_json::Value;
 pub fn read(text: &str) -> Result<Value, String> {
     let plain = without_the_comments(text);
     let plain = without_the_dangling_commas(&plain);
+    // A file that has nothing in it is nothing, not a mistake.
+    if plain.trim().is_empty() {
+        return Ok(Value::Null);
+    }
     serde_json::from_str(&plain).map_err(|error| error.to_string())
 }
 

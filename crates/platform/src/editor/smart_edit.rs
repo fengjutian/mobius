@@ -2,9 +2,7 @@ use mobius_editor_core::Editor;
 use mobius_editor_core::indent::Indent;
 use mobius_text::{ApplyError, TextOffset};
 
-use crate::services::language::language_configuration::{
-    EnterAction, IndentAction, LanguageConfiguration,
-};
+use crate::services::language_configuration::{EnterAction, IndentAction, LanguageConfiguration};
 
 /// The pairs that can go around a selection.
 ///
@@ -44,10 +42,11 @@ pub fn enter(
     let before = editor.line_prefix_at_caret();
     let after = the_text_after_the_caret(editor);
     let previous = the_line_above(editor);
+    let line = the_line_of_the_caret(editor);
     // What the language says the key does. A language that says nothing gets
     // what the editor has always done.
     let action = match configuration {
-        Some(configuration) => configuration.the_enter_action(&before, &after, &previous),
+        Some(configuration) => configuration.the_enter_action(&before, &after, &previous, &line),
         None => None,
     };
     let action = action.unwrap_or_else(|| what_the_editor_has_always_done(&before, &after));
@@ -129,10 +128,10 @@ fn what_the_editor_has_always_done(before: &str, after: &str) -> EnterAction {
 
 /// The text of the line the caret is on, behind the caret.
 ///
-/// When the caret is at the end of the line, the last character of the line
-/// counts as the text behind it. This is what VS Code does, and the rules of
-/// the files are written for it: the rule that writes the comment of the
-/// next line says that the text behind the caret is not empty.
+/// It is the text from the caret to the end of the line, and nothing at all
+/// when the caret is at the end of the line. This is what VS Code does, and
+/// the rules of the files are written for it: the rule that writes the
+/// comment of the next line asks that there be something behind the caret.
 fn the_text_after_the_caret(editor: &Editor) -> String {
     let buffer = editor.buffer();
     let caret = editor.caret().0;
@@ -140,9 +139,6 @@ fn the_text_after_the_caret(editor: &Editor) -> String {
     let text = buffer.line_text(line);
     let start = buffer.line_range(line).start.0;
     let column = caret.saturating_sub(start).min(text.len());
-    if column >= text.len() {
-        return text.chars().last().map(String::from).unwrap_or_default();
-    }
     text[column..].to_owned()
 }
 
@@ -156,6 +152,12 @@ fn the_line_above(editor: &Editor) -> String {
         return String::new();
     }
     buffer.line_text(line - 1)
+}
+
+/// The whole line the caret is on.
+fn the_line_of_the_caret(editor: &Editor) -> String {
+    let buffer = editor.buffer();
+    buffer.line_text(buffer.line_of_offset(editor.caret().0))
 }
 
 /// The whitespace at the start of the text.
@@ -310,6 +312,11 @@ pub fn type_pair(editor: &mut Editor, text: &str) -> Option<Result<String, Apply
 mod tests {
     use super::*;
 
+    /// The configuration of a language, when the editor has one.
+    fn the_configuration_of(language: &str) -> Option<&'static LanguageConfiguration> {
+        crate::services::language_configuration::configuration_of(language)
+    }
+
     #[test]
     fn enter_keeps_the_current_indentation() {
         let mut editor = Editor::new("    value".to_owned());
@@ -343,6 +350,109 @@ mod tests {
         let inserted = enter(&mut editor, &Indent::default(), None).unwrap();
         assert_eq!(inserted, "\n ");
         assert_eq!(editor.text(), " \n    value");
+    }
+
+    #[test]
+    fn the_enter_key_of_rust_grows_the_line_that_opens_a_block() {
+        let configuration = the_configuration_of("rust").expect("rust has a configuration");
+        let mut editor = Editor::new("fn main() {".to_owned());
+        for _ in 0..11 {
+            editor.move_right();
+        }
+        let inserted = enter(&mut editor, &Indent::default(), Some(configuration)).unwrap();
+        assert_eq!(inserted, "\n    ");
+        assert_eq!(editor.text(), "fn main() {\n    ");
+    }
+
+    #[test]
+    fn the_enter_key_of_rust_shrinks_the_line_that_closes_a_block() {
+        let configuration = the_configuration_of("rust").expect("rust has a configuration");
+        let mut editor = Editor::new("    let x = 1;\n    }".to_owned());
+        for _ in 0..20 {
+            editor.move_right();
+        }
+        let inserted = enter(&mut editor, &Indent::default(), Some(configuration)).unwrap();
+        assert_eq!(inserted, "\n");
+        assert_eq!(editor.text(), "    let x = 1;\n    }\n");
+    }
+
+    #[test]
+    fn the_enter_key_of_rust_writes_the_comment_of_the_next_line() {
+        let configuration = the_configuration_of("rust").expect("rust has a configuration");
+        // The rule of the language asks that there be something behind the
+        // caret: the caret is in the middle of the line.
+        let mut editor = Editor::new("// hello world".to_owned());
+        for _ in 0..8 {
+            editor.move_right();
+        }
+        let inserted = enter(&mut editor, &Indent::default(), Some(configuration)).unwrap();
+        assert_eq!(inserted, "\n// ");
+        assert_eq!(editor.text(), "// hello\n//  world");
+    }
+
+    #[test]
+    fn the_enter_key_of_rust_says_nothing_at_the_end_of_a_comment() {
+        // At the end of the line there is nothing behind the caret, and the
+        // rule of the language says nothing. This is what VS Code does.
+        let configuration = the_configuration_of("rust").expect("rust has a configuration");
+        let mut editor = Editor::new("// hello".to_owned());
+        for _ in 0..8 {
+            editor.move_right();
+        }
+        let inserted = enter(&mut editor, &Indent::default(), Some(configuration)).unwrap();
+        assert_eq!(inserted, "\n");
+        assert_eq!(editor.text(), "// hello\n");
+    }
+
+    #[test]
+    fn the_enter_key_of_python_grows_the_line_after_a_colon() {
+        let configuration = the_configuration_of("python").expect("python has a configuration");
+        let mut editor = Editor::new("def name():".to_owned());
+        for _ in 0..11 {
+            editor.move_right();
+        }
+        let inserted = enter(&mut editor, &Indent::default(), Some(configuration)).unwrap();
+        assert_eq!(inserted, "\n    ");
+        assert_eq!(editor.text(), "def name():\n    ");
+    }
+
+    #[test]
+    fn the_enter_key_of_typescript_writes_the_star_of_the_next_line() {
+        let configuration = the_configuration_of("typescript").expect("typescript has one");
+        let mut editor = Editor::new("/** something".to_owned());
+        for _ in 0..13 {
+            editor.move_right();
+        }
+        let inserted = enter(&mut editor, &Indent::default(), Some(configuration)).unwrap();
+        assert_eq!(inserted, "\n * ");
+        assert_eq!(editor.text(), "/** something\n * ");
+    }
+
+    #[test]
+    fn the_enter_key_of_typescript_keeps_the_line_that_closes_the_comment() {
+        let configuration = the_configuration_of("typescript").expect("typescript has one");
+        let mut editor = Editor::new("/** */".to_owned());
+        for _ in 0..3 {
+            editor.move_right();
+        }
+        let inserted = enter(&mut editor, &Indent::default(), Some(configuration)).unwrap();
+        assert_eq!(inserted, "\n * \n");
+        assert_eq!(editor.text(), "/**\n * \n */");
+        // The caret goes to the end of the new line, before the line that
+        // closes the comment.
+        assert_eq!(editor.caret().0, 7);
+    }
+
+    #[test]
+    fn a_language_without_a_configuration_does_what_the_editor_always_did() {
+        // TOML has no configuration in VS Code, and so it has none here.
+        assert!(the_configuration_of("toml").is_none(), "toml");
+        let mut editor = Editor::new("fn main() {".to_owned());
+        for _ in 0..11 {
+            editor.move_right();
+        }
+        let inserted = enter(&mut editor, &Indent::default(), None).unwrap();
+        assert_eq!(inserted, "\n    ");
     }
 
     #[test]

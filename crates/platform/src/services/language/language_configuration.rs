@@ -21,7 +21,7 @@ use std::sync::OnceLock;
 use fancy_regex::Regex;
 use serde_json::Value;
 
-use crate::config::jsonc;
+use crate::jsonc;
 
 /// How the indentation changes when the enter key is pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,53 +139,53 @@ const CONFIGURATION_FILES: &[ConfigurationFile] = &[
         // The configuration of C is the configuration of C++: VS Code has
         // them in one file as well.
         languages: &["c", "cpp"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/cpp.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/cpp.json"),
     },
     ConfigurationFile {
         languages: &["css"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/css.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/css.json"),
     },
     ConfigurationFile {
         languages: &["go"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/go.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/go.json"),
     },
     ConfigurationFile {
         languages: &["html"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/html.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/html.json"),
     },
     ConfigurationFile {
         languages: &["javascript"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/javascript.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/javascript.json"),
     },
     ConfigurationFile {
         languages: &["json"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/json.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/json.json"),
     },
     ConfigurationFile {
         languages: &["markdown"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/markdown.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/markdown.json"),
     },
     ConfigurationFile {
         languages: &["python"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/python.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/python.json"),
     },
     ConfigurationFile {
         languages: &["rust"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/rust.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/rust.json"),
     },
     ConfigurationFile {
         languages: &["bash"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/shellscript.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/shellscript.json"),
     },
     ConfigurationFile {
         // The configuration of TypeScript is the configuration of TSX: that
         // is how VS Code has them, one file for the two languages.
         languages: &["typescript", "typescriptreact"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/typescript.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/typescript.json"),
     },
     ConfigurationFile {
         languages: &["yaml"],
-        source: include_str!("../../../../vendor/vscode-language-configuration/yaml.json"),
+        source: include_str!("../../../../../vendor/vscode-language-configuration/yaml.json"),
     },
 ];
 
@@ -380,16 +380,24 @@ fn pattern_of(value: Option<&Value>) -> Option<Regex> {
 
 /// A pattern of a rule.
 ///
-/// It is nothing when the rule does not have it, and nothing when it cannot
-/// be read — but then the rule is left out, because a rule that matches less
-/// than it should does the wrong thing.
+/// It is nothing when the rule does not have it: a rule without a pattern is
+/// about every text. It is nothing when the pattern cannot be read — but then
+/// the rule is left out, because a rule that matches less than it should does
+/// the wrong thing.
 fn read_pattern(value: Option<&Value>) -> Option<Option<Regex>> {
-    let text = pattern_text_of(value)?;
+    let Some(value) = value else {
+        // The rule does not have this pattern: it says nothing about it.
+        return Some(None);
+    };
+    let Some(text) = pattern_text_of(Some(value)) else {
+        // The pattern is there, but it is not a pattern.
+        return None;
+    };
     match Regex::new(&text) {
         Ok(pattern) => Some(Some(pattern)),
         Err(error) => {
             tracing::warn!("the rule of the language is not read: the pattern is not one: {error}");
-            Some(None)
+            None
         }
     }
 }
@@ -398,8 +406,8 @@ impl LanguageConfiguration {
     /// What the enter key does, when it is pressed in this language.
     ///
     /// The text is the text of the line the caret is on: `before` is the text
-    /// in front of the caret, `after` is the text behind it, and `previous` is
-    /// the line above.
+    /// in front of the caret, `after` is the text behind it, `previous` is
+    /// the line above, and `line` is the whole line the caret is on.
     ///
     /// The rules of the file come first. Then come the brackets: a line that
     /// opens a block and a line that closes it. Then come the rules of the
@@ -409,6 +417,7 @@ impl LanguageConfiguration {
         before: &str,
         after: &str,
         previous: &str,
+        line: &str,
     ) -> Option<EnterAction> {
         // (1) The rules of the file.
         for rule in &self.on_enter_rules {
@@ -438,12 +447,14 @@ impl LanguageConfiguration {
         }
         // (4) The rules of the indentation.
         if let Some(rules) = &self.indentation_rules {
-            let line = format!("{before}{after}");
-            if rules.increase.as_ref().is_some_and(|rule| rule.is_match(&line).unwrap_or(false))
+            if rules
+                .increase
+                .as_ref()
+                .is_some_and(|rule| rule.is_match(line).unwrap_or(false))
                 || rules
                     .indent_next_line
                     .as_ref()
-                    .is_some_and(|rule| rule.is_match(&line).unwrap_or(false))
+                    .is_some_and(|rule| rule.is_match(line).unwrap_or(false))
             {
                 return Some(EnterAction {
                     indent: IndentAction::Indent,
@@ -453,7 +464,7 @@ impl LanguageConfiguration {
             if rules
                 .decrease
                 .as_ref()
-                .is_some_and(|rule| rule.is_match(&line).unwrap_or(false))
+                .is_some_and(|rule| rule.is_match(line).unwrap_or(false))
             {
                 return Some(EnterAction {
                     indent: IndentAction::Outdent,
@@ -463,7 +474,7 @@ impl LanguageConfiguration {
             if rules
                 .un_indented_line
                 .as_ref()
-                .is_some_and(|rule| rule.is_match(&line).unwrap_or(false))
+                .is_some_and(|rule| rule.is_match(line).unwrap_or(false))
             {
                 return Some(EnterAction {
                     indent: IndentAction::None,
@@ -611,7 +622,7 @@ mod tests {
     fn the_enter_key_grows_the_line_that_opens_a_block() {
         let configuration = configuration_of("rust").expect("rust has a configuration");
         let action = configuration
-            .the_enter_action("fn main() {", "", "use something;")
+            .the_enter_action("fn main() {", "", "use something;", "fn main() {")
             .expect("the key does something");
         assert_eq!(action.indent, IndentAction::Indent);
     }
@@ -620,7 +631,7 @@ mod tests {
     fn the_enter_key_shrinks_the_line_that_closes_a_block() {
         let configuration = configuration_of("rust").expect("rust has a configuration");
         let action = configuration
-            .the_enter_action("}", "", "    let x = 1;")
+            .the_enter_action("}", "", "    let x = 1;", "}")
             .expect("the key does something");
         assert_eq!(action.indent, IndentAction::Outdent);
     }
@@ -628,17 +639,26 @@ mod tests {
     #[test]
     fn the_enter_key_writes_the_comment_of_the_next_line() {
         let configuration = configuration_of("rust").expect("rust has a configuration");
+        // The rule asks that there be something behind the caret: at the end
+        // of the line there is nothing, and the rule says nothing.
         let action = configuration
-            .the_enter_action("// hello", "", "use something;")
+            .the_enter_action("// hello", "world", "use something;", "// hello")
             .expect("the key does something");
         assert_eq!(action.append_text.as_deref(), Some("// "));
+    }
+
+    #[test]
+    fn the_enter_key_says_nothing_at_the_end_of_a_comment() {
+        let configuration = configuration_of("rust").expect("rust has a configuration");
+        let action = configuration.the_enter_action("// hello", "", "use something;", "// hello");
+        assert_eq!(action, None);
     }
 
     #[test]
     fn the_enter_key_of_python_grows_the_line_after_a_colon() {
         let configuration = configuration_of("python").expect("python has a configuration");
         let action = configuration
-            .the_enter_action("def name():", "", "")
+            .the_enter_action("def name():", "", "", "def name():")
             .expect("the key does something");
         assert_eq!(action.indent, IndentAction::Indent);
     }
@@ -647,7 +667,7 @@ mod tests {
     fn a_word_that_is_not_a_bracket_is_not_a_bracket() {
         let configuration = configuration_of("rust").expect("rust has a configuration");
         // The word ends in a letter, so the bracket in it is part of the word.
-        let action = configuration.the_enter_action("let begin", "", "");
+        let action = configuration.the_enter_action("let begin", "", "", "let begin");
         assert_eq!(action, None);
     }
 }
