@@ -67,6 +67,12 @@ license = "(Apache-2.0 OR MIT) AND BSD-3-Clause"
 source = "crates.io"
 
 [[package]]
+name = "fancy-regex"
+version = "0.21.0"
+license = "MIT"
+source = "crates.io"
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 license = "MIT OR Apache-2.0"

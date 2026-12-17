@@ -124,8 +124,6 @@ pub struct LanguageConfiguration {
     pub indentation_rules: Option<IndentationRules>,
     /// The rules of the enter key.
     pub on_enter_rules: Vec<OnEnterRule>,
-    /// The words a double click takes.
-    pub word_pattern: Option<String>,
 }
 
 /// One file of configuration that comes with the editor.
@@ -270,7 +268,6 @@ fn parse(text: &str) -> Result<LanguageConfiguration, String> {
         comments: comments_of(value.get("comments")),
         indentation_rules: indentation_rules_of(value.get("indentationRules")),
         on_enter_rules: on_enter_rules_of(value.get("onEnterRules")),
-        word_pattern: pattern_text_of(value.get("wordPattern")),
     })
 }
 

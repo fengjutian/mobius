@@ -322,9 +322,7 @@ pub fn type_pair(
         // No language: the pairs the editor has always known.
         return the_pair_the_editor_has_always_known(editor, character, after);
     };
-    let Some(pair) = the_pair_that_closes_itself(configuration, editor, character) else {
-        return None;
-    };
+    let pair = the_pair_that_closes_itself(configuration, editor, character)?;
     // The character behind the caret may stop the pair from closing itself.
     if let Some(character_after) = after
         && configuration
@@ -675,6 +673,109 @@ mod tests {
         }
         let inserted = enter(&mut editor, &Indent::default(), None).unwrap();
         assert_eq!(inserted, "\n    ");
+    }
+
+    #[test]
+    fn the_pair_of_the_language_closes_itself() {
+        let configuration = the_configuration_of("rust").expect("rust has a configuration");
+        let mut editor = Editor::new(String::new());
+        type_text(&mut editor, "(", Some(configuration)).unwrap();
+        assert_eq!(editor.text(), "()");
+        assert_eq!(editor.caret().0, 1);
+    }
+
+    #[test]
+    fn a_quote_of_the_language_closes_itself() {
+        let configuration = the_configuration_of("rust").expect("rust has a configuration");
+        let mut editor = Editor::new(String::new());
+        type_text(&mut editor, "\"", Some(configuration)).unwrap();
+        assert_eq!(editor.text(), "\"\"");
+        assert_eq!(editor.caret().0, 1);
+    }
+
+    #[test]
+    fn a_quote_does_not_close_itself_inside_a_string() {
+        let configuration = the_configuration_of("python").expect("python has a configuration");
+        // The caret is inside a string: a quote that closes itself would
+        // open a second string.
+        let mut editor = Editor::new("x = \"hello ".to_owned());
+        for _ in 0..11 {
+            editor.move_right();
+        }
+        type_text(&mut editor, "\"", Some(configuration)).unwrap();
+        assert_eq!(editor.text(), "x = \"hello \"");
+    }
+
+    #[test]
+    fn a_quote_does_not_close_itself_inside_a_comment() {
+        let configuration = the_configuration_of("typescript").expect("typescript has one");
+        // The quote of TypeScript does not close itself inside a comment.
+        let mut editor = Editor::new("// note ".to_owned());
+        for _ in 0..8 {
+            editor.move_right();
+        }
+        type_text(&mut editor, "'", Some(configuration)).unwrap();
+        assert_eq!(editor.text(), "// note '");
+    }
+
+    #[test]
+    fn the_pair_does_not_close_itself_before_a_character_that_cannot_start_an_expression() {
+        let configuration = the_configuration_of("rust").expect("rust has a configuration");
+        // A closing bracket is already there: the pair does not close itself.
+        let mut editor = Editor::new("()".to_owned());
+        editor.move_right();
+        type_text(&mut editor, "(", Some(configuration)).unwrap();
+        assert_eq!(editor.text(), "(()");
+    }
+
+    #[test]
+    fn the_pair_of_typescript_closes_itself_before_a_quote() {
+        // TypeScript says which characters stop a pair from closing itself,
+        // and a quote is not one of them.
+        let configuration = the_configuration_of("typescript").expect("typescript has one");
+        let mut editor = Editor::new("\"".to_owned());
+        type_text(&mut editor, "(", Some(configuration)).unwrap();
+        assert_eq!(editor.text(), "()\"");
+    }
+
+    #[test]
+    fn the_longest_pair_that_closes_itself_wins() {
+        // TypeScript has a pair of several characters: `/**` closes itself
+        // with ` */`.
+        let configuration = the_configuration_of("typescript").expect("typescript has one");
+        let mut editor = Editor::new(String::new());
+        for character in ["/", "*", "*"] {
+            type_text(&mut editor, character, Some(configuration)).unwrap();
+        }
+        assert_eq!(editor.text(), "/** */");
+        // The caret goes between the two halves of the pair.
+        assert_eq!(editor.caret().0, 3);
+    }
+
+    #[test]
+    fn a_quote_of_markdown_does_not_close_itself() {
+        // Markdown has no quote that closes itself: it has one that goes
+        // around a selection.
+        let configuration = the_configuration_of("markdown").expect("markdown has one");
+        let mut editor = Editor::new(String::new());
+        type_text(&mut editor, "\"", Some(configuration)).unwrap();
+        assert_eq!(editor.text(), "\"");
+    }
+
+    #[test]
+    fn the_pairs_that_go_around_a_selection_are_the_pairs_of_the_language() {
+        let configuration = the_configuration_of("markdown").expect("markdown has one");
+        let mut editor = Editor::new("word".to_owned());
+        editor.select_range(TextOffset(0), TextOffset(4));
+        type_text(&mut editor, "\"", Some(configuration)).unwrap();
+        assert_eq!(editor.text(), "\"word\"");
+    }
+
+    #[test]
+    fn a_language_without_a_configuration_keeps_the_pairs_the_editor_always_knew() {
+        let mut editor = Editor::new(String::new());
+        type_text(&mut editor, "(", None).unwrap();
+        assert_eq!(editor.text(), "()");
     }
 
     #[test]

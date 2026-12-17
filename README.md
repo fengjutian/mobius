@@ -266,6 +266,29 @@ HTML 那份是整篇文档的**文件模板**。前缀和 VS Code 一模一样�
 Rust 和 Python 的片段在 VS Code 的**市场**里（`rust-lang.rust`、
 `ms-python.python`），不在源码里，所以这里也没有。
 
+## 语言配置
+
+编辑器**自带** VS Code 那几份语言配置（MIT，放在
+`vendor/vscode-language-configuration/`）：C++（C 也用它）、CSS、Go、HTML、
+JavaScript、JSON、Markdown、Python、Rust、Shell、TypeScript（TSX 也用它）、YAML。
+
+它们说的是这门语言**怎么打字**：
+
+- **回车键**（`onEnterRules` + `indentationRules` + `brackets`）：行尾是 `{` 就
+  多缩进一级，行尾是 `}` 就少一级，Python 的 `def f():` 后面多一级，
+  块注释中间回车补上 ` * `，行注释**中间**回车补上 `// `（行尾不补——VS Code 的
+  规则要求光标后面还有东西，这是照它的源码来的）。
+- **自动闭合**（`autoClosingPairs` + `autoCloseBefore`）：哪些括号和引号会自己
+  带上另一半，哪门语言在字符串里不闭合引号（Python 的 `'` 在字符串里不再闭合），
+  哪些字符挡在前面就不再闭合（TypeScript 的 `autoCloseBefore` 和 Rust 不一样）。
+- **包围选区**（`surroundingPairs`）：选中文本再敲引号，配对就包在外面。
+
+TOML 和 XML 在 VS Code **没有**语言配置，所以这两门语言按编辑器原来的做法来。
+
+配置里的规则是**正则**，有些带前瞻（`(?!\s*$)`），Rust 自带的正则做不到，用的是
+`fancy-regex`；读不出来的规则整条作废并在日志里说一声。文件是 JSONC（带注释、
+带尾逗号），读它的是 [platform/src/config/jsonc.rs](crates/platform/src/config/jsonc.rs)。
+
 端到端自检（真实端点 + mock 运行时）：
 
 ```powershell
