@@ -1344,6 +1344,17 @@ impl NativeApplication {
         self.the_language_id_of(document.path())
     }
 
+    /// The configuration of the language of the file that is open.
+    ///
+    /// It is nothing when there is no file, or when the language of the file
+    /// has no configuration: the editor then does what it does without one.
+    pub(crate) fn the_configuration_of_the_front_pane(
+        &self,
+    ) -> Option<&'static crate::services::language_configuration::LanguageConfiguration> {
+        let language = self.the_language_of_the_open_file()?;
+        crate::services::language_configuration::configuration_of(language.name())
+    }
+
     /// Opens the list of the snippets of the extensions.
     pub(crate) fn open_the_list_of_the_snippets(&mut self, origin: CompletionOrigin) {
         let snippets = self.the_snippet_items();

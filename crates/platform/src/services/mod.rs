@@ -24,6 +24,8 @@ pub(crate) mod gpu_gate;
 pub mod index_process;
 #[path = "ai/inline.rs"]
 pub(crate) mod inline;
+#[path = "language/language_configuration.rs"]
+pub(crate) mod language_configuration;
 #[path = "language/language_services.rs"]
 pub(crate) mod language_services;
 #[path = "filesystem/large_file.rs"]

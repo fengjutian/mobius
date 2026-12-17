@@ -42,6 +42,7 @@ tracing-subscriber.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 zip.workspace = true
+fancy-regex = "=0.21.0"
 
 [target.'cfg(windows)'.dependencies]
 accesskit = "=0.21.1"

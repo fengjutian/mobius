@@ -90,6 +90,8 @@ use icon_ui::icons;
 pub mod i18n;
 #[path = "workbench/input.rs"]
 mod input;
+#[path = "config/jsonc.rs"]
+mod jsonc;
 #[path = "config/keybindings.rs"]
 mod keybindings;
 #[path = "workbench/layout.rs"]

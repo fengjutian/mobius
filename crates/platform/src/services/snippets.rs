@@ -18,6 +18,11 @@
 //! `typescript`, `c`, `cpp`, `html`, `markdown`. The snippets of TypeScript
 //! are the snippets of TSX as well, the way VS Code has them: one file, two
 //! languages.
+//!
+//! A snippet may be a **template of a whole file**: the file says so, and then
+//! it is in the list of the command that inserts a snippet. It may have a
+//! prefix as well, and then the word brings it out as well: the class of
+//! JavaScript is both.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -109,14 +114,13 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Snippet>, String> {
             return Err(format!("片段 {name} 不是一个东西"));
         };
         let prefixes = prefixes_of(entry.get("prefix"));
-        // A snippet that says it is a template of a whole file is one, and so
-        // is a snippet without a prefix: there is no word that brings it out,
-        // so it cannot come out of a list of completions.
+        // The file says whether the snippet is a template of a whole file.
+        // A template may have a prefix as well, and then the word brings it
+        // out as well: that is how the class of JavaScript is both.
         let is_file_template = entry
             .get("isFileTemplate")
             .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false)
-            || prefixes.is_empty();
+            .unwrap_or(false);
         snippets.push(Snippet {
             name: name.clone(),
             prefixes,
@@ -220,12 +224,12 @@ fn the_parsed_snippets() -> &'static HashMap<String, Vec<Snippet>> {
 /// text that goes in is the body of the snippet, and the words that bring it
 /// out are what the list is filtered by.
 ///
-/// A template of a whole file is not one of these: it has no prefix, and it
-/// does not come out of a list of completions.
+/// A snippet without a prefix is not one of these: no word brings it out, so
+/// it never comes out of a list of completions. The HTML document is one of
+/// them — it is a template of a whole file.
 pub(crate) fn items_of(language: &str) -> Vec<CompletionItem> {
     snippets_of(language)
         .iter()
-        .filter(|snippet| !snippet.is_file_template)
         .flat_map(|snippet| {
             let body = snippet.body.clone().unwrap_or_default();
             snippet.prefixes.iter().map(move |prefix| CompletionItem {
@@ -248,8 +252,10 @@ pub(crate) fn items_of(language: &str) -> Vec<CompletionItem> {
 
 /// The templates of a whole file that a language has.
 ///
-/// A template is a text that is put into a **new** file: it has no prefix,
-/// because no word brings it out. The HTML document is one of them.
+/// A template is a text that is the beginning of a **whole file**: the file
+/// says so, and the HTML document is one of them. A template may have a
+/// prefix as well, and then it is in the list of the completions too: the
+/// class of JavaScript is both.
 pub(crate) fn templates_of(language: &str) -> Vec<CompletionItem> {
     snippets_of(language)
         .iter()
@@ -286,9 +292,6 @@ pub(crate) fn the_snippet_of<'a>(
     // The snippet that is found, and the word that brought it out.
     let mut found: Option<(&'a Snippet, &'a str)> = None;
     for snippet in snippets {
-        if snippet.is_file_template {
-            continue;
-        }
         for prefix in &snippet.prefixes {
             if !text.ends_with(prefix) {
                 continue;
@@ -329,6 +332,11 @@ mod tests {
         "A Template": {
             "isFileTemplate": true,
             "body": "<!DOCTYPE html>"
+        },
+        "Both": {
+            "isFileTemplate": true,
+            "prefix": "both",
+            "body": "text"
         }
     }"#;
 
@@ -355,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snippet_without_a_word_is_a_template_of_a_file() {
+    fn a_snippet_the_file_calls_a_template_is_one() {
         let snippets = parse(A_FILE).expect("the file is read");
         let template = snippets
             .iter()
@@ -363,12 +371,25 @@ mod tests {
             .expect("the snippet is there");
         assert!(template.is_file_template);
         assert!(template.prefixes.is_empty());
-        // A template does not come out of the list of completions.
+        // A snippet the file does not call a template is not one.
         let for_loop = snippets
             .iter()
             .find(|snippet| snippet.name == "For Loop")
             .expect("the snippet is there");
         assert!(!for_loop.is_file_template);
+    }
+
+    #[test]
+    fn a_snippet_may_be_a_template_and_have_a_word_at_the_same_time() {
+        // The class of JavaScript is both: the word brings it out, and it is
+        // the beginning of a whole file.
+        let snippets = parse(A_FILE).expect("the file is read");
+        let both = snippets
+            .iter()
+            .find(|snippet| snippet.name == "Both")
+            .expect("the snippet is there");
+        assert!(both.is_file_template);
+        assert_eq!(both.prefixes, vec!["both".to_owned()]);
     }
 
     #[test]
@@ -397,6 +418,25 @@ mod tests {
         assert_eq!(templates_of("html").len(), 1, "the html document");
         // A language that has no snippets gets nothing.
         assert!(items_of("rust").is_empty(), "rust");
+    }
+
+    #[test]
+    fn a_snippet_that_is_a_template_too_is_in_both_the_lists() {
+        // The class of JavaScript is a template of a whole file, and it has
+        // the word "class" as well: the word brings it out, and it is a
+        // template. This is how VS Code has it.
+        assert!(
+            items_of("javascript")
+                .iter()
+                .any(|item| item.label == "class"),
+            "the word of the class brings it out"
+        );
+        assert!(
+            templates_of("javascript")
+                .iter()
+                .any(|item| item.label == "Class Definition"),
+            "the class is a template of a whole file as well"
+        );
     }
 
     #[test]

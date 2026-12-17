@@ -1,5 +1,10 @@
 use mobius_editor_core::Editor;
+use mobius_editor_core::indent::Indent;
 use mobius_text::{ApplyError, TextOffset};
+
+use crate::services::language::language_configuration::{
+    EnterAction, IndentAction, LanguageConfiguration,
+};
 
 /// The pairs that can go around a selection.
 ///
@@ -21,40 +26,169 @@ fn is_a_quote(character: char) -> bool {
     matches!(character, '"' | '\'' | '`')
 }
 
-/// Inserts a newline with the indentation implied by the current line.
+/// Inserts a newline with the indentation the language asks for.
+///
+/// The language says what the enter key does: the rules of the file of VS
+/// Code, the brackets of the language, and the rules of the indentation. A
+/// language that says nothing gets what the editor has always done: a line
+/// that ends with an opening bracket grows by one step.
 ///
 /// Only the caret's line and the characters on either side of the caret are
 /// read. Copying the text before and after the caret would walk the whole
 /// document on every keystroke, which is what large files cannot afford.
-pub fn enter(editor: &mut Editor) -> Result<String, ApplyError> {
-    let line = editor.line_prefix_at_caret();
-    let indent: String = line
-        .chars()
-        .take_while(|character| character.is_whitespace())
-        .collect();
-    let opener = line
+pub fn enter(
+    editor: &mut Editor,
+    indent: &Indent,
+    configuration: Option<&LanguageConfiguration>,
+) -> Result<String, ApplyError> {
+    let before = editor.line_prefix_at_caret();
+    let after = the_text_after_the_caret(editor);
+    let previous = the_line_above(editor);
+    // What the language says the key does. A language that says nothing gets
+    // what the editor has always done.
+    let action = match configuration {
+        Some(configuration) => configuration.the_enter_action(&before, &after, &previous),
+        None => None,
+    };
+    let action = action.unwrap_or_else(|| what_the_editor_has_always_done(&before, &after));
+    // The indentation of the line the caret is on.
+    let indentation = take_away_from_the_end(&the_leading_whitespace(&before), action.remove_text);
+    // The text that goes after the indentation: the text of the rule, or one
+    // step of the indentation when the rule says nothing.
+    let step = indent.unit();
+    let written = match &action.append_text {
+        Some(text) => match action.indent {
+            IndentAction::Indent => format!("{step}{text}"),
+            _ => text.clone(),
+        },
+        None => match action.indent {
+            IndentAction::Indent | IndentAction::IndentOutdent => step.clone(),
+            _ => String::new(),
+        },
+    };
+    match action.indent {
+        IndentAction::None => {
+            let inserted = format!("\n{indentation}{written}");
+            editor.insert(&inserted)?;
+            Ok(inserted)
+        }
+        IndentAction::Indent => {
+            let inserted = format!("\n{indentation}{written}");
+            editor.insert(&inserted)?;
+            Ok(inserted)
+        }
+        IndentAction::Outdent => {
+            let less = one_step_less(&indentation, indent);
+            let inserted = format!("\n{less}{written}");
+            editor.insert(&inserted)?;
+            Ok(inserted)
+        }
+        IndentAction::IndentOutdent => {
+            // The line that closes the block stays where it is, and the new
+            // line goes in front of it with one more step of the indentation.
+            let inserted = format!("\n{indentation}{written}\n{indentation}");
+            editor.insert(&inserted)?;
+            // The caret goes to the end of the new line, before the line that
+            // closes the block.
+            for _ in 0..indentation.chars().count() + 1 {
+                editor.move_left();
+            }
+            Ok(inserted)
+        }
+    }
+}
+
+/// What the editor has always done when the language says nothing.
+///
+/// A line that ends with an opening bracket grows by one step, and the line
+/// that closes the block stays where it is.
+fn what_the_editor_has_always_done(before: &str, after: &str) -> EnterAction {
+    let opener = before
         .trim_end()
         .chars()
         .last()
         .filter(|character| matches!(character, '{' | '[' | '('));
-    let closer = editor.char_after_caret();
+    let closer = after.trim_start().chars().next();
     let matching = matches!(
         (opener, closer),
         (Some('{'), Some('}')) | (Some('['), Some(']')) | (Some('('), Some(')'))
     );
-    let extra = if opener.is_some() { "    " } else { "" };
-    let inserted = if matching {
-        format!("\n{indent}{extra}\n{indent}")
+    let indent = if matching {
+        IndentAction::IndentOutdent
+    } else if opener.is_some() {
+        IndentAction::Indent
     } else {
-        format!("\n{indent}{extra}")
+        IndentAction::None
     };
-    editor.insert(&inserted)?;
-    if matching {
-        for _ in 0..indent.chars().count() + 1 {
-            editor.move_left();
-        }
+    EnterAction {
+        indent,
+        append_text: None,
+        remove_text: 0,
     }
-    Ok(inserted)
+}
+
+/// The text of the line the caret is on, behind the caret.
+///
+/// When the caret is at the end of the line, the last character of the line
+/// counts as the text behind it. This is what VS Code does, and the rules of
+/// the files are written for it: the rule that writes the comment of the
+/// next line says that the text behind the caret is not empty.
+fn the_text_after_the_caret(editor: &Editor) -> String {
+    let buffer = editor.buffer();
+    let caret = editor.caret().0;
+    let line = buffer.line_of_offset(caret);
+    let text = buffer.line_text(line);
+    let start = buffer.line_range(line).start.0;
+    let column = caret.saturating_sub(start).min(text.len());
+    if column >= text.len() {
+        return text.chars().last().map(String::from).unwrap_or_default();
+    }
+    text[column..].to_owned()
+}
+
+/// The line above the one the caret is on.
+///
+/// It is nothing when the caret is on the first line of the document.
+fn the_line_above(editor: &Editor) -> String {
+    let buffer = editor.buffer();
+    let line = buffer.line_of_offset(editor.caret().0);
+    if line == 0 {
+        return String::new();
+    }
+    buffer.line_text(line - 1)
+}
+
+/// The whitespace at the start of the text.
+fn the_leading_whitespace(text: &str) -> String {
+    text.chars()
+        .take_while(|character| character.is_whitespace())
+        .collect()
+}
+
+/// Takes that many characters away from the end of the text.
+fn take_away_from_the_end(text: &str, count: usize) -> String {
+    let mut characters: Vec<char> = text.chars().collect();
+    for _ in 0..count {
+        characters.pop();
+    }
+    characters.into_iter().collect()
+}
+
+/// The text without one step of the indentation.
+///
+/// A line that has less indentation than one step keeps what it has: taking
+/// away more than there is would take the text of the line away with it.
+fn one_step_less(indentation: &str, indent: &Indent) -> String {
+    let trimmed = indentation.trim_end();
+    if let Some(rest) = trimmed.strip_suffix('\t') {
+        return rest.to_owned();
+    }
+    let step = indent.tab_size.max(1);
+    let mut characters: Vec<char> = trimmed.chars().collect();
+    for _ in 0..step {
+        characters.pop();
+    }
+    characters.into_iter().collect()
 }
 
 /// Does what typing `text` does.
@@ -182,7 +316,7 @@ mod tests {
         for _ in 0..9 {
             editor.move_right();
         }
-        let inserted = enter(&mut editor).unwrap();
+        let inserted = enter(&mut editor, &Indent::default(), None).unwrap();
         assert_eq!(inserted, "\n    ");
         assert_eq!(editor.text(), "    value\n    ");
     }
@@ -191,7 +325,7 @@ mod tests {
     fn enter_between_braces_makes_an_indented_blank_line() {
         let mut editor = Editor::new("{}".to_owned());
         editor.move_right();
-        enter(&mut editor).unwrap();
+        enter(&mut editor, &Indent::default(), None).unwrap();
         assert_eq!(editor.text(), "{\n    \n}");
         editor.insert("value").unwrap();
         assert_eq!(editor.text(), "{\n    value\n}");
@@ -206,7 +340,7 @@ mod tests {
         // precedes it, not the indentation of the whole line.
         let mut editor = Editor::new("    value".to_owned());
         editor.move_right();
-        let inserted = enter(&mut editor).unwrap();
+        let inserted = enter(&mut editor, &Indent::default(), None).unwrap();
         assert_eq!(inserted, "\n ");
         assert_eq!(editor.text(), " \n    value");
     }

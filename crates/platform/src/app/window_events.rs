@@ -1369,7 +1369,16 @@ impl NativeApplication {
                 Ok(())
             }
             Key::Named(NamedKey::Enter) => {
-                let inserted = smart_edit::enter(&mut self.panes[front_tab(&self.groups)].editor);
+                // The enter key does what the language says it does: the
+                // rules of the language decide whether the line grows, and
+                // what is written on it.
+                let indent = self.the_indentation_of_the_front_pane();
+                let configuration = self.the_configuration_of_the_front_pane();
+                let inserted = smart_edit::enter(
+                    &mut self.panes[front_tab(&self.groups)].editor,
+                    &indent,
+                    configuration,
+                );
                 if let Ok(text) = &inserted {
                     typed = Some(text.clone());
                 }
