@@ -427,51 +427,15 @@ impl CompletionPopup {
         } else {
             (self.start, editor.caret().0, item.insert_text())
         };
-        let (text, placeholders) = if item.insert_text_format == Some(2) {
-            expand_vscode_snippet(source)?
-        } else {
-            (source.to_owned(), Vec::new())
-        };
         let extra = self.the_additional_edits(editor, item, start, end)?;
-        // The caret goes after the text of the item, moved along by the
-        // changes that come before it.
-        let mut shift = 0isize;
-        for (range, new_text) in &extra {
-            if range.start.0 < start {
-                shift += new_text.len() as isize - (range.end.0 - range.start.0) as isize;
-            }
-        }
-        let caret = (start as isize + shift.max(0) + text.len() as isize).max(0) as usize;
-        let mut edits = vec![(TextOffset(start)..TextOffset(end), text.clone())];
-        edits.extend(extra);
-        editor.replace_edits(edits)?;
-        // The caret goes where the text that was put in ends: the text
-        // changed, so the place the caret was in is a place in the old text.
-        editor.put_the_selection(TextOffset(caret), TextOffset(caret));
-        // The places of the snippet are in the text of the snippet; they are
-        // in the document once the text is put in.
-        let placeholders = placeholders
-            .into_iter()
-            .map(|placeholder| SnippetPlaceholder {
-                index: placeholder.index,
-                start: start + placeholder.start,
-                end: start + placeholder.end,
-            })
-            .collect::<Vec<_>>();
-        let Some(session) = SnippetSession::new(placeholders) else {
-            return Ok(None);
-        };
-        // The caret stands in the first place that is to be filled in. The
-        // places that share a number are all selected: what is typed stands
-        // in all of them.
-        if let Some(places) = session.the_places_now() {
-            let ranges: Vec<(TextOffset, TextOffset)> = places
-                .iter()
-                .map(|(start, end)| (TextOffset(*start), TextOffset(*end)))
-                .collect();
-            editor.select_ranges(&ranges);
-        }
-        Ok(Some(session))
+        put_the_text(
+            editor,
+            start,
+            end,
+            source,
+            extra,
+            item.insert_text_format == Some(2),
+        )
     }
 
     /// The other places of the document that the item changes.
@@ -515,6 +479,83 @@ impl CompletionPopup {
         }
         Ok(out)
     }
+}
+
+/// Puts a snippet into the document, and says where the places are.
+///
+/// The text of the snippet goes in where the range says, the places of the
+/// snippet are in the document once the text is in it, and the caret stands
+/// in the first place that is to be filled in.
+///
+/// This is the way a snippet that was asked for by its prefix goes into the
+/// document: it is not a completion of a server, and there is no list of
+/// completions on the screen when it is put in.
+pub fn insert_snippet(
+    editor: &mut Editor,
+    start: usize,
+    end: usize,
+    body: &str,
+) -> anyhow::Result<Option<SnippetSession>> {
+    put_the_text(editor, start, end, body, Vec::new(), true)
+}
+
+/// Puts a text into the document, and says where the places of a snippet are.
+///
+/// The text may be a snippet: then the places in it are filled in with the
+/// tab key afterwards. The other places of the document that the text
+/// changes come along in `extra`.
+fn put_the_text(
+    editor: &mut Editor,
+    start: usize,
+    end: usize,
+    source: &str,
+    extra: Vec<(Range<TextOffset>, String)>,
+    is_a_snippet: bool,
+) -> anyhow::Result<Option<SnippetSession>> {
+    let (text, placeholders) = if is_a_snippet {
+        expand_vscode_snippet(source)?
+    } else {
+        (source.to_owned(), Vec::new())
+    };
+    // The caret goes after the text of the item, moved along by the
+    // changes that come before it.
+    let mut shift = 0isize;
+    for (range, new_text) in &extra {
+        if range.start.0 < start {
+            shift += new_text.len() as isize - (range.end.0 - range.start.0) as isize;
+        }
+    }
+    let caret = (start as isize + shift.max(0) + text.len() as isize).max(0) as usize;
+    let mut edits = vec![(TextOffset(start)..TextOffset(end), text.clone())];
+    edits.extend(extra);
+    editor.replace_edits(edits)?;
+    // The caret goes where the text that was put in ends: the text
+    // changed, so the place the caret was in is a place in the old text.
+    editor.put_the_selection(TextOffset(caret), TextOffset(caret));
+    // The places of the snippet are in the text of the snippet; they are
+    // in the document once the text is put in.
+    let placeholders = placeholders
+        .into_iter()
+        .map(|placeholder| SnippetPlaceholder {
+            index: placeholder.index,
+            start: start + placeholder.start,
+            end: start + placeholder.end,
+        })
+        .collect::<Vec<_>>();
+    let Some(session) = SnippetSession::new(placeholders) else {
+        return Ok(None);
+    };
+    // The caret stands in the first place that is to be filled in. The
+    // places that share a number are all selected: what is typed stands
+    // in all of them.
+    if let Some(places) = session.the_places_now() {
+        let ranges: Vec<(TextOffset, TextOffset)> = places
+            .iter()
+            .map(|(start, end)| (TextOffset(*start), TextOffset(*end)))
+            .collect();
+        editor.select_ranges(&ranges);
+    }
+    Ok(Some(session))
 }
 
 /// The offset where the word before the caret starts.

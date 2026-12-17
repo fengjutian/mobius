@@ -42,6 +42,7 @@ pub(crate) mod remote_repository;
 pub(crate) mod screenshot;
 #[path = "filesystem/secrets.rs"]
 pub(crate) mod secrets;
+pub(crate) mod snippets;
 #[path = "diagnostics/telemetry.rs"]
 pub(crate) mod telemetry;
 #[path = "terminal/terminal_services.rs"]

@@ -2254,80 +2254,29 @@ pub(crate) mod extension_contrib {
     ) -> Result<Vec<SnippetOf>, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|error| format!("扩展 {extension} 的片段读不出来：{error}"))?;
-        let value: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|error| format!("扩展 {extension} 的片段不是 JSON：{error}"))?;
-        let Some(table) = value.as_object() else {
-            return Err(format!("扩展 {extension} 的片段不是一个表"));
-        };
-        let mut snippets = Vec::new();
-        for (name, entry) in table {
-            let Some(entry) = entry.as_object() else {
-                return Err(format!("扩展 {extension} 的片段 {name} 不是一个东西"));
-            };
-            let prefixes = prefixes_of(entry.get("prefix"));
-            if prefixes.is_empty() {
-                return Err(format!("扩展 {extension} 的片段 {name} 没有说前缀"));
+        // The file is read by the same reader that reads the snippets that
+        // come with the editor: a file of snippets is a file of snippets,
+        // whoever brought it.
+        let snippets = crate::services::snippets::parse(&text)
+            .map_err(|reason| format!("扩展 {extension} 的{reason}"))?;
+        let mut out = Vec::new();
+        for snippet in snippets {
+            if snippet.prefixes.is_empty() {
+                return Err(format!("扩展 {extension} 的片段 {} 没有说前缀", snippet.name));
             }
-            let Some(body) = body_of(entry.get("body")) else {
-                return Err(format!("扩展 {extension} 的片段 {name} 没有正文"));
+            let Some(body) = snippet.body else {
+                return Err(format!("扩展 {extension} 的片段 {} 没有正文", snippet.name));
             };
-            let description = entry
-                .get("description")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-            snippets.push(SnippetOf {
+            out.push(SnippetOf {
                 language: language.to_owned(),
-                name: name.clone(),
-                prefixes,
+                name: snippet.name,
+                prefixes: snippet.prefixes,
                 body,
-                description,
+                description: snippet.description,
                 extension: extension.to_owned(),
             });
         }
-        Ok(snippets)
-    }
-
-    /// The words that bring a snippet out.
-    fn prefixes_of(value: Option<&serde_json::Value>) -> Vec<String> {
-        match value {
-            Some(serde_json::Value::String(prefix)) => {
-                let prefix = prefix.trim();
-                if prefix.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![prefix.to_owned()]
-                }
-            }
-            Some(serde_json::Value::Array(prefixes)) => prefixes
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|prefix| !prefix.is_empty())
-                .map(str::to_owned)
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// The text of a snippet.
-    ///
-    /// The body is either one text or a list of lines: a snippet of more than
-    /// one line is written as a list, and the lines are put back together.
-    fn body_of(value: Option<&serde_json::Value>) -> Option<String> {
-        match value {
-            Some(serde_json::Value::String(body)) => Some(body.clone()),
-            Some(serde_json::Value::Array(lines)) => {
-                let lines: Vec<String> = lines
-                    .iter()
-                    .map(|line| match line {
-                        serde_json::Value::String(line) => line.clone(),
-                        other => other.to_string(),
-                    })
-                    .collect();
-                Some(lines.join("\n"))
-            }
-            _ => None,
-        }
+        Ok(out)
     }
 
     /// Reads the grammar an extension adds.
