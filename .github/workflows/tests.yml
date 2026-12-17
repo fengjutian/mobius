@@ -44,6 +44,17 @@ jobs:
       - name: Cache the build
         uses: Swatinem/rust-cache@v2
 
+      # The video player links the LGPL shared build of FFmpeg. Its headers and
+      # import libraries are needed by the build, its DLLs by the tests.
+      - name: Fetch FFmpeg
+        shell: pwsh
+        run: |
+          $dir = pwsh -File tools/fetch-ffmpeg.ps1
+          "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
+          $libclang = pwsh -File tools/fetch-libclang.ps1
+          "LIBCLANG_PATH=$libclang" >> $env:GITHUB_ENV
+
       # The scratch directory of the tests lives in the folder of the runner,
       # not in the repository: a test that writes a file must not leave it in
       # a checkout.
@@ -88,6 +99,15 @@ jobs:
 
       - name: Cache the build
         uses: Swatinem/rust-cache@v2
+
+      - name: Fetch FFmpeg
+        shell: pwsh
+        run: |
+          $dir = pwsh -File tools/fetch-ffmpeg.ps1
+          "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
+          $libclang = pwsh -File tools/fetch-libclang.ps1
+          "LIBCLANG_PATH=$libclang" >> $env:GITHUB_ENV
 
       - name: The checks of git
         shell: pwsh

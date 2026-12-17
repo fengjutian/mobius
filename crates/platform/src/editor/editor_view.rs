@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, ops::Range};
 
 use mobius_editor_core::Editor;
 use mobius_render::{Color, FrameScene, Rect, Renderer, TextFamily, TextShaper, TextStyle};
-use mobius_syntax::{Highlight, HighlightKind};
+use mobius_syntax::{BracketKind, BracketMatch, Highlight, HighlightKind};
 use mobius_text::{Buffer, TextOffset};
 use mobius_ui::{
     Decoration, InlineHint, LineMetrics, RowKind, TextLayout, TextMeasurer, ViewState, VisualLine,
@@ -36,6 +36,22 @@ struct Piece {
     end: usize,
     /// What the highlighter said about the text, if it said anything.
     kind: Option<HighlightKind>,
+    /// The bracket this piece is, if it is one.
+    bracket: Option<BracketMark>,
+}
+
+/// What a bracket says about itself.
+///
+/// A bracket that goes with another one is drawn in the color of its kind, so
+/// that the eye can tell at once which pair belongs to which. A bracket that
+/// has no other half is alone in the text, and it is drawn in the color of a
+/// mistake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BracketMark {
+    /// The bracket goes with another one.
+    Matched(BracketKind),
+    /// The bracket has no other half.
+    Alone,
 }
 
 /// How bad a thing the language server found is.
@@ -107,8 +123,12 @@ pub struct BodyOverlay<'a> {
     /// the text, like the selection is, so that the word itself can still be
     /// read.
     pub occurrences: &'a [Range<usize>],
-    /// The bracket that goes with the one next to the caret.
-    pub bracket: Option<Range<usize>>,
+    /// The bracket next to the caret, and the one that goes with it.
+    ///
+    /// The pair is drawn under the text, like the selection is, so that the
+    /// text can still be read. A bracket that has no mate is drawn in the
+    /// color of a mistake: it is alone in the text.
+    pub bracket: Option<BracketMatch>,
     /// The text the model offers at the caret.
     ///
     /// It is drawn as ghost text: the suggestion stands at the caret in a
@@ -829,7 +849,7 @@ impl EditorView {
         }
     }
 
-    /// Draws the bracket that goes with the one next to the caret.
+    /// Draws the brackets that go with the one next to the caret.
     fn push_bracket_match(
         &self,
         scene: &mut FrameScene,
@@ -838,11 +858,28 @@ impl EditorView {
         overlay: &BodyOverlay<'_>,
         theme: &Palette,
     ) {
-        // The bracket that goes with the one next to the caret is drawn over
-        // the selection: the person is looking for it, and the selection of
-        // the text would hide it.
-        if let Some(bracket) = overlay.bracket.as_ref() {
-            for rect in selection_rects(&self.layout, bracket.start..bracket.end) {
+        // The brackets are drawn over the selection: the person is looking
+        // for them, and the selection of the text would hide them.
+        let Some(bracket) = overlay.bracket.as_ref() else {
+            return;
+        };
+        // A pair is drawn in the quiet color of the editor. A bracket that is
+        // alone is a mistake in the text, and it is drawn in the color of a
+        // mistake.
+        let color = match bracket.mate {
+            Some(_) => theme.window.editor_bracket_match_background,
+            None => Color {
+                a: theme
+                    .window
+                    .editor_bracket_highlight_unexpected_foreground
+                    .a
+                    * 0.25,
+                ..theme.window.editor_bracket_highlight_unexpected_foreground
+            },
+        };
+        let places = [Some(&bracket.near), bracket.mate.as_ref()];
+        for place in places.into_iter().flatten() {
+            for rect in selection_rects(&self.layout, place.start..place.end) {
                 scene.push_quad(
                     Rect::new(
                         body.origin.x + rect.x,
@@ -850,7 +887,7 @@ impl EditorView {
                         rect.width,
                         rect.height,
                     ),
-                    theme.window.editor_bracket_match_background,
+                    color,
                     clip,
                 );
             }
@@ -1022,6 +1059,7 @@ impl EditorView {
                 line,
                 overlay.highlights,
                 semantic,
+                overlay.bracket.as_ref(),
                 body,
                 y,
                 line_clip,
@@ -1160,6 +1198,7 @@ impl EditorView {
         line: &VisualLine,
         highlights: &[Highlight],
         semantic: &[SemanticToken],
+        bracket: Option<&BracketMatch>,
         body: Rect,
         y: f32,
         clip: Rect,
@@ -1174,7 +1213,7 @@ impl EditorView {
         let split = self
             .preedit_split(line, caret, preedit)
             .map(|at| line.range.start + at);
-        let pieces = pieces_of(line, highlights, split);
+        let pieces = pieces_of(line, highlights, split, bracket);
         let font_size = self.zoom.font_size();
         let width = match split {
             Some(_) => measurer.measure(preedit, font_size).width,
@@ -1299,7 +1338,12 @@ impl EditorView {
 /// nothing about is in pieces of its own. The line is also split at the
 /// position of the composition, so that the text after it can be pushed to
 /// the right.
-fn pieces_of(line: &VisualLine, highlights: &[Highlight], split: Option<usize>) -> Vec<Piece> {
+fn pieces_of(
+    line: &VisualLine,
+    highlights: &[Highlight],
+    split: Option<usize>,
+    bracket: Option<&BracketMatch>,
+) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = Vec::new();
     let mut cursor = line.range.start;
     for highlight in highlights {
@@ -1316,12 +1360,14 @@ fn pieces_of(line: &VisualLine, highlights: &[Highlight], split: Option<usize>) 
                 start: cursor,
                 end: start,
                 kind: None,
+                bracket: None,
             });
         }
         pieces.push(Piece {
             start,
             end,
             kind: Some(highlight.kind),
+            bracket: None,
         });
         cursor = end;
     }
@@ -1330,20 +1376,24 @@ fn pieces_of(line: &VisualLine, highlights: &[Highlight], split: Option<usize>) 
             start: cursor,
             end: line.range.end,
             kind: None,
+            bracket: None,
         });
     }
 
-    if split.is_none() && line.hints.is_empty() {
-        return pieces;
-    }
+    // The brackets are cut out of the pieces, so that they can be drawn in
+    // their own color.
     let mut splits: Vec<_> = line
         .hints
         .iter()
         .map(|hint| hint.offset)
         .chain(split)
+        .chain(the_edges_of_the_brackets(bracket))
         .collect();
     splits.sort_unstable();
     splits.dedup();
+    if splits.is_empty() {
+        return pieces;
+    }
     let mut split_pieces: Vec<Piece> = Vec::with_capacity(pieces.len() + 1);
     for mut piece in pieces {
         for &split in &splits {
@@ -1358,7 +1408,45 @@ fn pieces_of(line: &VisualLine, highlights: &[Highlight], split: Option<usize>) 
         }
         split_pieces.push(piece);
     }
+    for piece in &mut split_pieces {
+        piece.bracket = the_mark_of_the_piece(piece.start, piece.end, bracket);
+    }
     split_pieces
+}
+
+/// The edges of the brackets, so that they are cut out of the pieces.
+fn the_edges_of_the_brackets(bracket: Option<&BracketMatch>) -> Vec<usize> {
+    let Some(bracket) = bracket else {
+        return Vec::new();
+    };
+    let mut edges = vec![bracket.near.start, bracket.near.end];
+    if let Some(mate) = bracket.mate.as_ref() {
+        edges.push(mate.start);
+        edges.push(mate.end);
+    }
+    edges
+}
+
+/// What the piece says about the bracket it is.
+fn the_mark_of_the_piece(
+    start: usize,
+    end: usize,
+    bracket: Option<&BracketMatch>,
+) -> Option<BracketMark> {
+    let bracket = bracket?;
+    if bracket.near.start < end && bracket.near.end > start {
+        return Some(match bracket.mate {
+            None => BracketMark::Alone,
+            Some(_) => BracketMark::Matched(bracket.kind),
+        });
+    }
+    if let Some(mate) = bracket.mate.as_ref()
+        && mate.start < end
+        && mate.end > start
+    {
+        return Some(BracketMark::Matched(bracket.kind));
+    }
+    None
 }
 
 /// Draws one piece of a line.
@@ -1382,6 +1470,14 @@ fn push_piece(
 ) {
     let text = &line.text[piece.start - line.range.start..piece.end - line.range.start];
     let color_of = |kind: Option<HighlightKind>| {
+        // A bracket is drawn in the color of its kind, and a bracket that is
+        // alone in the text in the color of a mistake.
+        if let Some(mark) = piece.bracket {
+            return match mark {
+                BracketMark::Matched(kind) => theme.window.the_color_of_the_bracket(kind),
+                BracketMark::Alone => theme.window.editor_bracket_highlight_unexpected_foreground,
+            };
+        }
         kind.map(|kind| theme.text.of_kind(kind))
             .unwrap_or(theme.window.editor_foreground)
     };
@@ -1848,7 +1944,11 @@ mod tests {
         let mut scene = FrameScene::default();
         let mut measurer = MonospaceMeasurer::new(10.0);
         let mut overlay = no_overlay(&[]);
-        overlay.bracket = Some(opening..opening + 1);
+        overlay.bracket = Some(BracketMatch {
+            near: closing..closing + 1,
+            mate: Some(opening..opening + 1),
+            kind: BracketKind::Round,
+        });
         view.draw(
             &mut scene,
             &editor,
@@ -1995,11 +2095,16 @@ mod tests {
         let text = "fn main() {\n    foo(1);\n}\n";
         let (view, editor) = view_of(text);
         let closing = text.find("foo(1)").unwrap() + 5;
+        let opening = text.find("foo(").unwrap() + 3;
 
         let mut scene = FrameScene::default();
         let mut measurer = MonospaceMeasurer::new(10.0);
         let mut overlay = no_overlay(&[]);
-        overlay.bracket = Some(closing..closing + 1);
+        overlay.bracket = Some(BracketMatch {
+            near: closing..closing + 1,
+            mate: Some(opening..opening + 1),
+            kind: BracketKind::Round,
+        });
         let colors = theme();
         view.draw(
             &mut scene,
@@ -2017,6 +2122,117 @@ mod tests {
                 .iter()
                 .any(|quad| quad.color == theme().window.editor_bracket_match_background),
             "the bracket that goes with the one next to the caret is drawn"
+        );
+    }
+
+    #[test]
+    fn both_brackets_of_the_pair_are_drawn() {
+        let text = "fn main() {\n    foo(1);\n}\n";
+        let (view, editor) = view_of(text);
+        let closing = text.find("foo(1)").unwrap() + 5;
+        let opening = text.find("foo(").unwrap() + 3;
+
+        let mut scene = FrameScene::default();
+        let mut measurer = MonospaceMeasurer::new(10.0);
+        let mut overlay = no_overlay(&[]);
+        overlay.bracket = Some(BracketMatch {
+            near: closing..closing + 1,
+            mate: Some(opening..opening + 1),
+            kind: BracketKind::Round,
+        });
+        view.draw(
+            &mut scene,
+            &editor,
+            "",
+            Rect::new(0.0, 0.0, 1000.0, 200.0),
+            overlay,
+            &mut measurer,
+            &theme(),
+        );
+
+        let drawn = scene
+            .quads
+            .iter()
+            .filter(|quad| quad.color == theme().window.editor_bracket_match_background)
+            .count();
+        assert!(drawn >= 2, "both brackets of the pair are drawn: {drawn}");
+    }
+
+    #[test]
+    fn a_pair_of_brackets_is_drawn_in_the_color_of_its_kind() {
+        let text = "fn main() {\n    foo(1);\n}\n";
+        let (view, editor) = view_of(text);
+        let closing = text.find("foo(1)").unwrap() + 5;
+        let opening = text.find("foo(").unwrap() + 3;
+
+        let mut scene = FrameScene::default();
+        let mut measurer = MonospaceMeasurer::new(10.0);
+        let mut overlay = no_overlay(&[]);
+        overlay.bracket = Some(BracketMatch {
+            near: closing..closing + 1,
+            mate: Some(opening..opening + 1),
+            kind: BracketKind::Round,
+        });
+        view.draw(
+            &mut scene,
+            &editor,
+            "",
+            Rect::new(0.0, 0.0, 1000.0, 200.0),
+            overlay,
+            &mut measurer,
+            &theme(),
+        );
+
+        let color = theme().window.the_color_of_the_bracket(BracketKind::Round);
+        assert!(
+            scene
+                .glyph_runs
+                .iter()
+                .any(|run| run.text == ")" && run.color == color),
+            "the bracket is drawn in the color of its kind"
+        );
+        assert!(
+            scene
+                .glyph_runs
+                .iter()
+                .any(|run| run.text == "(" && run.color == color),
+            "the other half of the pair is drawn in the color of its kind"
+        );
+    }
+
+    #[test]
+    fn a_bracket_that_is_alone_is_drawn_in_the_color_of_a_mistake() {
+        let text = "fn main() {\n";
+        let (view, editor) = view_of(text);
+        let opening = text.find('{').unwrap();
+
+        let mut scene = FrameScene::default();
+        let mut measurer = MonospaceMeasurer::new(10.0);
+        let mut overlay = no_overlay(&[]);
+        overlay.bracket = Some(BracketMatch {
+            near: opening..opening + 1,
+            mate: None,
+            kind: BracketKind::Curly,
+        });
+        view.draw(
+            &mut scene,
+            &editor,
+            "",
+            Rect::new(0.0, 0.0, 1000.0, 200.0),
+            overlay,
+            &mut measurer,
+            &theme(),
+        );
+
+        let mistake = theme()
+            .window
+            .editor_bracket_highlight_unexpected_foreground;
+        assert!(
+            scene.quads.iter().any(|quad| quad.color.a > 0.0
+                && (quad.color.r - mistake.r).abs() < 0.01
+                && (quad.color.g - mistake.g).abs() < 0.01
+                && (quad.color.b - mistake.b).abs() < 0.01),
+            "the bracket that is alone is drawn in the color of a mistake"
         );
     }
 

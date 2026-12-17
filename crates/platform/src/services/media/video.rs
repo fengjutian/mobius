@@ -1,35 +1,36 @@
 //! Playing a video file.
 //!
-//! The decoding is done by `ffmpeg` and the sound by `cpal`, the way the
-//! editor starts a language server: the picture and the sound are answers of
-//! processes and devices that live outside the window thread, and the window
-//! thread only asks for the next picture.
+//! The decoding is done by `ffmpeg-next`, the Rust bindings of FFmpeg, in the
+//! process of the editor: one thread per open video reads packets and turns
+//! them into pictures or samples. The sound is played by `cpal`.
 //!
 //! Nothing here knows about winit, wgpu or the document tabs. A [`Player`]
 //! starts from a path, says how long the video is, hands out RGBA pictures in
 //! order, and plays its sound. The caller decides where the picture goes and
 //! what a control does.
 //!
-//! The formats are the ones `ffmpeg` was built with; the editor does not keep
-//! a list of its own.
+//! The formats are the ones the linked FFmpeg was built with; the editor does
+//! not keep a list of codecs of its own.
 
 use std::collections::VecDeque;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, TrySendError, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cpal::traits::StreamTrait;
+use ffmpeg_next as ffmpeg;
 
-/// The files that an `ffmpeg` build can decode. These are containers rather
-/// than codecs: what is inside is `ffmpeg`'s business.
+/// The files that FFmpeg can open as a video. These are containers rather
+/// than codecs: what is inside is FFmpeg's business.
 const EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "3gp",
 ];
+
+/// One second in the time base of the format context (`AV_TIME_BASE`).
+const MICROSECONDS: f64 = 1_000_000.0;
 
 /// Whether a file of this kind is a video the editor tries to play.
 pub fn supports(path: &Path) -> bool {
@@ -57,126 +58,64 @@ pub struct VideoInfo {
 
 /// One decoded picture, in the order of the screen.
 pub struct Frame {
-    /// Where in the video the picture is. The count starts again at every seek.
-    pub index: u64,
+    /// Where in the video the picture is, in seconds from the place the
+    /// decoder started (a seek starts a new count from zero).
+    pub time: f64,
     /// `width * height * 4` bytes of RGBA.
     pub rgba: Vec<u8>,
 }
 
-/// The name of the program that decodes.
-fn ffmpeg() -> String {
-    std::env::var("MOBIUS_FFMPEG").unwrap_or_else(|_| "ffmpeg".to_owned())
+/// Starts FFmpeg once (or again: it is idempotent) and says why when it
+/// cannot.
+fn start_ffmpeg() -> Result<(), String> {
+    ffmpeg::init().map_err(|error| format!("ffmpeg: {error}"))
 }
 
-/// The name of the program that reads the header of the video.
-fn ffprobe() -> String {
-    if let Ok(probe) = std::env::var("MOBIUS_FFPROBE") {
-        return probe;
+/// Turns a time in seconds into the time base of a stream.
+fn pts_of(seconds: f64, time_base: ffmpeg::Rational) -> i64 {
+    let denominator = f64::from(time_base.denominator());
+    if denominator <= 0.0 {
+        return 0;
     }
-    if let Ok(editor) = std::env::var("MOBIUS_FFMPEG") {
-        let path = PathBuf::from(&editor);
-        if let Some(folder) = path.parent() {
-            let name = if cfg!(windows) {
-                "ffprobe.exe"
-            } else {
-                "ffprobe"
-            };
-            let beside = folder.join(name);
-            if beside.is_file() {
-                return beside.to_string_lossy().into_owned();
-            }
-        }
-    }
-    "ffprobe".to_owned()
-}
-
-/// A command that does not open a console window of its own.
-fn program(name: &str) -> Command {
-    let mut command = Command::new(name);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: the editor has no console, and a console window
-        // that flashes up for every video is not part of the editor.
-        command.creation_flags(0x0800_0000);
-    }
-    command
+    (seconds * denominator / f64::from(time_base.numerator()).max(1.0)) as i64
 }
 
 /// Reads the header of a video.
 pub fn probe(path: &Path) -> Result<VideoInfo, String> {
-    let output = program(&ffprobe())
-        .args([
-            "-v",
-            "error",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-        ])
-        .arg(path)
-        .output()
-        .map_err(|error| format!("ffprobe: {error}"))?;
-    if !output.status.success() {
-        let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        return Err(if said.is_empty() {
-            format!("ffprobe could not read {}", path.display())
-        } else {
-            said
-        });
-    }
-    let value: serde_json::Value =
-        serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
-    let streams = value
-        .get("streams")
-        .and_then(serde_json::Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let the_video = streams
-        .iter()
-        .find(|stream| {
-            stream.get("codec_type").and_then(serde_json::Value::as_str) == Some("video")
-        })
+    start_ffmpeg()?;
+    let input = ffmpeg::format::input(path).map_err(|error| format!("{error}"))?;
+    let video = input
+        .streams()
+        .best(ffmpeg::media::Type::Video)
         .ok_or_else(|| "the file has no video stream".to_owned())?;
-    let number = |value: &serde_json::Value, key: &str| {
-        value
-            .get(key)
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|number| u32::try_from(number).ok())
-    };
-    let width = number(the_video, "width").ok_or_else(|| "the video has no width".to_owned())?;
-    let height = number(the_video, "height").ok_or_else(|| "the video has no height".to_owned())?;
+    let context = ffmpeg::codec::context::Context::from_parameters(video.parameters())
+        .map_err(|error| format!("{error}"))?;
+    let decoder = context
+        .decoder()
+        .video()
+        .map_err(|error| format!("{error}"))?;
+    let (width, height) = (decoder.width(), decoder.height());
     if width == 0 || height == 0 {
         return Err("the video has no picture".to_owned());
     }
-    let fps = the_video
-        .get("avg_frame_rate")
-        .and_then(serde_json::Value::as_str)
-        .and_then(rate)
-        .or_else(|| {
-            the_video
-                .get("r_frame_rate")
-                .and_then(serde_json::Value::as_str)
-                .and_then(rate)
-        })
-        .filter(|fps| *fps > 0.0)
+    let time_base = video.time_base();
+    let rate = |rate: ffmpeg::Rational| {
+        (rate.numerator() > 0 && rate.denominator() > 0)
+            .then(|| f64::from(rate.numerator()) / f64::from(rate.denominator()))
+            .filter(|fps| fps.is_finite() && *fps > 0.0)
+    };
+    let fps = rate(video.avg_frame_rate())
+        .or_else(|| rate(video.rate()))
         .unwrap_or(30.0);
-    let duration = value
-        .get("format")
-        .and_then(|format| format.get("duration"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(|duration| duration.parse::<f64>().ok())
-        .or_else(|| {
-            the_video
-                .get("duration")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|duration| duration.parse::<f64>().ok())
-        })
-        .filter(|duration| duration.is_finite() && *duration >= 0.0)
-        .unwrap_or(0.0);
-    let has_audio = streams.iter().any(|stream| {
-        stream.get("codec_type").and_then(serde_json::Value::as_str) == Some("audio")
-    });
+    let duration = if input.duration() > 0 {
+        input.duration() as f64 / MICROSECONDS
+    } else if video.duration() > 0 {
+        video.duration() as f64 * f64::from(time_base.numerator())
+            / f64::from(time_base.denominator()).max(1.0)
+    } else {
+        0.0
+    };
+    let has_audio = input.streams().best(ffmpeg::media::Type::Audio).is_some();
     Ok(VideoInfo {
         width,
         height,
@@ -186,17 +125,86 @@ pub fn probe(path: &Path) -> Result<VideoInfo, String> {
     })
 }
 
-/// Reads a frame rate that ffprobe writes as `30000/1001`.
-fn rate(text: &str) -> Option<f64> {
-    let (top, bottom) = text.split_once('/')?;
-    let top = top.parse::<f64>().ok()?;
-    let bottom = bottom.parse::<f64>().ok()?;
-    (bottom > 0.0).then(|| top / bottom)
+/// One picture in RGBA, copied out of the frame FFmpeg filled.
+fn rgba_of(frame: &ffmpeg::util::frame::video::Video, width: u32, height: u32) -> Vec<u8> {
+    let stride = frame.stride(0);
+    let row = width as usize * 4;
+    let mut rgba = Vec::with_capacity(row * height as usize);
+    let data = frame.data(0);
+    for line in 0..height as usize {
+        let start = line * stride;
+        rgba.extend_from_slice(&data[start..start + row]);
+    }
+    rgba
 }
 
-/// One decoding process and the thread that reads its pictures.
+/// Puts a picture on its way, waiting when the window is not keeping up.
+///
+/// The answer is false when the decoder has been told to stop.
+fn send_frame(send: &SyncSender<Frame>, mut frame: Frame, cancel: &AtomicBool) -> bool {
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        match send.try_send(frame) {
+            Ok(()) => return true,
+            Err(TrySendError::Full(returned)) => {
+                frame = returned;
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            Err(TrySendError::Disconnected(_)) => return false,
+        }
+    }
+}
+
+/// Receives decoded pictures from the decoder and scales them to RGBA.
+#[allow(clippy::too_many_arguments)]
+fn receive_pictures(
+    decoder: &mut ffmpeg::decoder::Video,
+    scaler: &mut ffmpeg::software::scaling::Context,
+    width: u32,
+    height: u32,
+    target: i64,
+    time_base: ffmpeg::Rational,
+    segment: f64,
+    fps: f64,
+    next: &mut u64,
+    cancel: &AtomicBool,
+    send: &SyncSender<Frame>,
+) -> bool {
+    let mut decoded = ffmpeg::util::frame::video::Video::empty();
+    let mut scaled = ffmpeg::util::frame::video::Video::empty();
+    while decoder.receive_frame(&mut decoded).is_ok() {
+        let pts = decoded.pts();
+        if pts.is_some_and(|pts| pts < target) {
+            continue;
+        }
+        if scaler.run(&decoded, &mut scaled).is_err() {
+            continue;
+        }
+        let index = *next;
+        *next += 1;
+        let time = match pts {
+            Some(pts) => {
+                pts as f64 * f64::from(time_base.numerator())
+                    / f64::from(time_base.denominator()).max(1.0)
+                    - segment
+            }
+            None => index as f64 / fps,
+        };
+        let frame = Frame {
+            time: time.max(0.0),
+            rgba: rgba_of(&scaled, width, height),
+        };
+        if !send_frame(send, frame, cancel) {
+            return false;
+        }
+    }
+    true
+}
+
+/// One decoding thread and the pictures it has made.
 struct Decoder {
-    child: Child,
     frames: Receiver<Frame>,
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -205,67 +213,89 @@ struct Decoder {
 
 impl Decoder {
     fn start(path: &Path, at: f64, width: u32, height: u32, fps: f64) -> Result<Self, String> {
-        let frame_size = width as usize * height as usize * 4;
-        let mut child = program(&ffmpeg())
-            .arg("-v")
-            .arg("error")
-            .arg("-nostdin")
-            .arg("-ss")
-            .arg(format!("{at:.3}"))
-            .arg("-i")
-            .arg(path)
-            .arg("-an")
-            .arg("-vf")
-            .arg(format!("fps={fps}"))
-            .arg("-pix_fmt")
-            .arg("rgba")
-            .arg("-f")
-            .arg("rawvideo")
-            .arg("pipe:1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| format!("ffmpeg: {error}"))?;
-        let Some(mut stdout) = child.stdout.take() else {
-            let _ = child.kill();
-            return Err("ffmpeg did not give its picture pipe".to_owned());
+        start_ffmpeg()?;
+        let mut input = ffmpeg::format::input(path).map_err(|error| format!("{error}"))?;
+        let stream = input
+            .streams()
+            .best(ffmpeg::media::Type::Video)
+            .ok_or_else(|| "the file has no video stream".to_owned())?;
+        let stream_index = stream.index();
+        let time_base = stream.time_base();
+        let context = ffmpeg::codec::context::Context::from_parameters(stream.parameters())
+            .map_err(|error| format!("{error}"))?;
+        let mut decoder = context
+            .decoder()
+            .video()
+            .map_err(|error| format!("{error}"))?;
+        decoder.set_packet_time_base(time_base);
+        if at > 0.0 {
+            let ts = (at * MICROSECONDS) as i64;
+            input.seek(ts, ..ts).map_err(|error| format!("{error}"))?;
+            decoder.flush();
+        }
+        let target = if at > 0.0 {
+            pts_of(at, time_base)
+        } else {
+            i64::MIN
         };
         let (send, frames) = sync_channel::<Frame>(2);
         let cancel = Arc::new(AtomicBool::new(false));
         let thread_cancel = Arc::clone(&cancel);
         let thread = std::thread::spawn(move || {
-            let mut buffer = vec![0u8; frame_size];
-            let mut index = 0u64;
-            loop {
-                if thread_cancel.load(Ordering::Relaxed) {
+            // The scaler is made here and not before the thread: a scaler is
+            // not safe to move between threads.
+            let Ok(mut scaler) = ffmpeg::software::scaling::Context::get(
+                decoder.format(),
+                decoder.width(),
+                decoder.height(),
+                ffmpeg::format::Pixel::RGBA,
+                width,
+                height,
+                ffmpeg::software::scaling::flag::Flags::BILINEAR,
+            ) else {
+                return;
+            };
+            let mut next = 0u64;
+            for (stream, packet) in input.packets() {
+                if stream.index() != stream_index {
+                    continue;
+                }
+                if decoder.send_packet(&packet).is_err() {
                     return;
                 }
-                if stdout.read_exact(&mut buffer).is_err() {
+                if !receive_pictures(
+                    &mut decoder,
+                    &mut scaler,
+                    width,
+                    height,
+                    target,
+                    time_base,
+                    at,
+                    fps,
+                    &mut next,
+                    &thread_cancel,
+                    &send,
+                ) {
                     return;
                 }
-                let mut picture = Frame {
-                    index,
-                    rgba: buffer.clone(),
-                };
-                index += 1;
-                loop {
-                    if thread_cancel.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    match send.try_send(picture) {
-                        Ok(()) => break,
-                        Err(TrySendError::Full(returned)) => {
-                            picture = returned;
-                            std::thread::sleep(Duration::from_millis(4));
-                        }
-                        Err(TrySendError::Disconnected(_)) => return,
-                    }
-                }
+            }
+            if decoder.send_eof().is_ok() {
+                receive_pictures(
+                    &mut decoder,
+                    &mut scaler,
+                    width,
+                    height,
+                    target,
+                    time_base,
+                    at,
+                    fps,
+                    &mut next,
+                    &thread_cancel,
+                    &send,
+                );
             }
         });
         Ok(Self {
-            child,
             frames,
             cancel,
             thread: Some(thread),
@@ -289,16 +319,83 @@ impl Decoder {
 impl Drop for Decoder {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
     }
 }
 
+/// Adds samples to the queue the sound device reads, waiting when it is full.
+///
+/// The answer is false when the decoder has been told to stop.
+fn push_samples(
+    queue: &Arc<Mutex<VecDeque<f32>>>,
+    samples: &[f32],
+    room: usize,
+    cancel: &AtomicBool,
+) -> bool {
+    let mut at = 0;
+    while at < samples.len() {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        let pushed = {
+            let mut queue = queue.lock().expect("the sound queue");
+            let left = room.saturating_sub(queue.len());
+            if left == 0 {
+                0
+            } else {
+                let take = left.min(samples.len() - at);
+                queue.extend(samples[at..at + take].iter().copied());
+                take
+            }
+        };
+        at += pushed;
+        if at < samples.len() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    true
+}
+
+/// Turns decoded sound frames into the samples the device wants.
+#[allow(clippy::too_many_arguments)]
+fn receive_samples(
+    decoder: &mut ffmpeg::decoder::Audio,
+    resampler: &mut ffmpeg::software::resampling::Context,
+    rate: u32,
+    layout: ffmpeg::ChannelLayout,
+    target: i64,
+    queue: &Arc<Mutex<VecDeque<f32>>>,
+    room: usize,
+    cancel: &AtomicBool,
+) -> bool {
+    let mut decoded = ffmpeg::util::frame::audio::Audio::empty();
+    while decoder.receive_frame(&mut decoded).is_ok() {
+        if decoded.pts().is_some_and(|pts| pts < target) {
+            continue;
+        }
+        let source_rate = decoded.rate().max(1);
+        let expected =
+            (decoded.samples() as u64 * u64::from(rate) / u64::from(source_rate)) as usize + 64;
+        let mut output = ffmpeg::util::frame::audio::Audio::new(
+            ffmpeg::format::Sample::F32(ffmpeg::format::sample::Type::Packed),
+            expected,
+            layout,
+        );
+        if resampler.run(&decoded, &mut output).is_err() {
+            continue;
+        }
+        let samples = output.plane::<f32>(0);
+        if !push_samples(queue, samples, room, cancel) {
+            return false;
+        }
+    }
+    true
+}
+
 /// The sound of a video: a device that plays the samples, a queue between the
-/// decoder and the device, and the process that makes the samples.
+/// decoder and the device, and the thread that makes the samples.
 struct Audio {
     stream: cpal::Stream,
     /// Kept alive for as long as the sound plays: dropping it stops decoding.
@@ -307,7 +404,7 @@ struct Audio {
 
 impl Audio {
     fn start(path: &Path, at: f64) -> Option<Self> {
-        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        use cpal::traits::{DeviceTrait, HostTrait};
 
         let host = cpal::default_host();
         let device = host.default_output_device()?;
@@ -387,9 +484,8 @@ impl Audio {
     }
 }
 
-/// The process that decodes the sound, and the thread that fills the queue.
+/// The thread that decodes the sound and fills the queue.
 struct AudioDecoder {
-    child: Child,
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -402,74 +498,84 @@ impl AudioDecoder {
         channels: usize,
         queue: Arc<Mutex<VecDeque<f32>>>,
     ) -> Option<Self> {
-        let mut child = program(&ffmpeg())
-            .arg("-v")
-            .arg("error")
-            .arg("-nostdin")
-            .arg("-ss")
-            .arg(format!("{at:.3}"))
-            .arg("-i")
-            .arg(path)
-            .arg("-vn")
-            .arg("-f")
-            .arg("f32le")
-            .arg("-ac")
-            .arg(channels.to_string())
-            .arg("-ar")
-            .arg(rate.to_string())
-            .arg("pipe:1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let mut stdout = child.stdout.take()?;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let thread_cancel = Arc::clone(&cancel);
-        // One chunk is a fiftieth of a second: small enough to follow a pause
-        // and a seek, big enough not to wake the thread for every sample.
-        let chunk = ((rate as usize / 50).max(1) * channels * 4).max(4);
-        let room = (rate as usize * channels).max(chunk / 4);
+        start_ffmpeg().ok()?;
+        let mut input = ffmpeg::format::input(path).ok()?;
+        let stream = input.streams().best(ffmpeg::media::Type::Audio)?;
+        let stream_index = stream.index();
+        let time_base = stream.time_base();
+        let context = ffmpeg::codec::context::Context::from_parameters(stream.parameters()).ok()?;
+        let mut decoder = context.decoder().audio().ok()?;
+        decoder.set_packet_time_base(time_base);
+        if at > 0.0 {
+            let ts = (at * MICROSECONDS) as i64;
+            input.seek(ts, ..ts).ok()?;
+            decoder.flush();
+        }
+        let target = if at > 0.0 {
+            pts_of(at, time_base)
+        } else {
+            i64::MIN
+        };
+        let thread_cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::clone(&thread_cancel);
         let thread = std::thread::spawn(move || {
-            let mut bytes = vec![0u8; chunk];
-            loop {
-                if thread_cancel.load(Ordering::Relaxed) {
+            // The resampler and the layout are made here: neither is safe to
+            // move between threads.
+            let Ok(channels) = i32::try_from(channels) else {
+                return;
+            };
+            let layout = ffmpeg::ChannelLayout::default(channels);
+            let source_layout = decoder.channel_layout();
+            let source_layout = if source_layout.channels() <= 0 {
+                ffmpeg::ChannelLayout::default(i32::from(decoder.channels()))
+            } else {
+                source_layout
+            };
+            let Ok(mut resampler) = ffmpeg::software::resampling::Context::get(
+                decoder.format(),
+                source_layout,
+                decoder.rate(),
+                ffmpeg::format::Sample::F32(ffmpeg::format::sample::Type::Packed),
+                layout,
+                rate,
+            ) else {
+                return;
+            };
+            let room = (rate as usize * channels as usize).max(1);
+            for (stream, packet) in input.packets() {
+                if stream.index() != stream_index {
+                    continue;
+                }
+                if decoder.send_packet(&packet).is_err() {
                     return;
                 }
-                if stdout.read_exact(&mut bytes).is_err() {
+                if !receive_samples(
+                    &mut decoder,
+                    &mut resampler,
+                    rate,
+                    layout,
+                    target,
+                    &queue,
+                    room,
+                    &thread_cancel,
+                ) {
                     return;
                 }
-                let mut samples = Vec::with_capacity(bytes.len() / 4);
-                for sample in bytes.chunks_exact(4) {
-                    samples.push(f32::from_le_bytes([
-                        sample[0], sample[1], sample[2], sample[3],
-                    ]));
-                }
-                let mut at = 0;
-                while at < samples.len() {
-                    if thread_cancel.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let pushed = {
-                        let mut queue = queue.lock().expect("the sound queue");
-                        let left = room.saturating_sub(queue.len());
-                        if left == 0 {
-                            0
-                        } else {
-                            let take = left.min(samples.len() - at);
-                            queue.extend(samples[at..at + take].iter().copied());
-                            take
-                        }
-                    };
-                    at += pushed;
-                    if at < samples.len() {
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                }
+            }
+            if decoder.send_eof().is_ok() {
+                receive_samples(
+                    &mut decoder,
+                    &mut resampler,
+                    rate,
+                    layout,
+                    target,
+                    &queue,
+                    room,
+                    &thread_cancel,
+                );
             }
         });
         Some(Self {
-            child,
             cancel,
             thread: Some(thread),
         })
@@ -479,8 +585,6 @@ impl AudioDecoder {
 impl Drop for AudioDecoder {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -492,10 +596,10 @@ pub struct Player {
     path: PathBuf,
     info: VideoInfo,
     decoder: Option<Decoder>,
-    /// The place in the video that picture 0 of the current decoder is at.
+    /// The place in the video that time 0 of the current decoder is at.
     segment: f64,
     frames: VecDeque<Frame>,
-    shown: Option<u64>,
+    shown: bool,
     playing: bool,
     ended: bool,
     anchor: Instant,
@@ -518,7 +622,7 @@ impl Player {
             decoder: Some(decoder),
             segment: 0.0,
             frames: VecDeque::new(),
-            shown: None,
+            shown: false,
             playing: false,
             ended: false,
             anchor: Instant::now(),
@@ -613,7 +717,7 @@ impl Player {
         self.anchor = Instant::now();
         self.ended = false;
         self.frames.clear();
-        self.shown = None;
+        self.shown = false;
         self.audio = None;
         self.decoder = None;
         match Decoder::start(
@@ -649,7 +753,7 @@ impl Player {
         let reached_the_end = self.info.duration > 0.0 && self.position() >= self.info.duration;
         let decoder_stopped = self.decoder.as_ref().is_some_and(|decoder| decoder.eof)
             && self.frames.is_empty()
-            && self.shown.is_some();
+            && self.shown;
         if reached_the_end || decoder_stopped {
             let at = if self.info.duration > 0.0 {
                 self.info.duration
@@ -671,15 +775,11 @@ impl Player {
     /// are dropped without being shown: a slow upload does not make the
     /// video play in slow motion.
     pub fn next_frame(&mut self) -> Option<Frame> {
-        let target = ((self.position() - self.segment) * self.info.fps).max(0.0) as u64;
+        let target = (self.position() - self.segment).max(0.0);
         // Pull just far enough: the newest picture the play head has passed
         // is the one that belongs on the screen.
         while self.frames.len() < 4 {
-            if self
-                .frames
-                .back()
-                .is_some_and(|frame| frame.index >= target)
-            {
+            if self.frames.back().is_some_and(|frame| frame.time >= target) {
                 break;
             }
             let Some(decoder) = self.decoder.as_mut() else {
@@ -691,18 +791,15 @@ impl Player {
             }
         }
         // All but the last picture behind the play head are dropped unshown.
-        while self.frames.len() >= 2 && self.frames[1].index <= target {
+        while self.frames.len() >= 2 && self.frames[1].time <= target {
             self.frames.pop_front();
         }
         let frame = self.frames.front()?;
-        if frame.index > target {
+        if frame.time > target {
             return None;
         }
         let frame = self.frames.pop_front()?;
-        if self.shown == Some(frame.index) {
-            return None;
-        }
-        self.shown = Some(frame.index);
+        self.shown = true;
         Some(frame)
     }
 
@@ -738,17 +835,20 @@ mod tests {
         for path in ["a.mp4", "B.MKV", "clip.webm", "movie.MOV"] {
             assert!(supports(Path::new(path)), "{path} is a video");
         }
-        for path in ["a.rs", "b.png", "c.txt", "d", "e.mp4.txt"] {
+        for path in ["a.rs", "b.png", "c.txt", "d", "e.mp4.txt", "main.ts"] {
             assert!(!supports(Path::new(path)), "{path} is not a video");
         }
     }
 
     #[test]
-    fn a_frame_rate_is_read_as_a_fraction() {
-        assert_eq!(rate("25/1"), Some(25.0));
-        assert_eq!(rate("30000/1001"), Some(30000.0 / 1001.0));
-        assert_eq!(rate("25/0"), None);
-        assert_eq!(rate("25"), None);
+    fn a_time_in_seconds_maps_to_the_time_base_of_a_stream() {
+        // A stream whose clock ticks a thousand times a second.
+        let time_base = ffmpeg::Rational::new(1, 1000);
+        assert_eq!(pts_of(0.0, time_base), 0);
+        assert_eq!(pts_of(1.5, time_base), 1500);
+        assert_eq!(pts_of(-1.0, time_base), -1000);
+        // A broken time base does not panic.
+        assert_eq!(pts_of(1.0, ffmpeg::Rational::new(1, 0)), 0);
     }
 
     #[test]
@@ -768,16 +868,16 @@ mod tests {
         assert_eq!(time_at(0.5, 0.0), 0.0);
     }
 
-    /// The whole player against a real file. It is ignored because it starts
-    /// `ffmpeg`, opens the sound device of the machine and takes a few
-    /// seconds: run it by hand with
+    /// The whole player against a real file. It is ignored because it needs
+    /// `ffmpeg` to make the sample, opens the sound device of the machine and
+    /// takes a few seconds: run it by hand with
     /// `cargo test -p mobius-platform a_generated_video -- --ignored`.
     #[test]
     #[ignore = "needs ffmpeg, an audio device and a few seconds"]
     fn a_generated_video_plays_seeks_and_reaches_its_end() {
         let folder = crate::testing::scratch_dir("video-player");
         let path = folder.join("sample.mp4");
-        let made = program(&ffmpeg())
+        let made = std::process::Command::new("ffmpeg")
             .args([
                 "-v",
                 "error",
@@ -793,7 +893,7 @@ mod tests {
                 "-t",
                 "2",
                 "-c:v",
-                "libx264",
+                "mpeg4",
                 "-pix_fmt",
                 "yuv420p",
                 "-c:a",

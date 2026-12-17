@@ -15,6 +15,9 @@ dist/
 # The scratch directory the unit tests and the local checks write into.
 .tmp-tests/
 
+# The FFmpeg development build that tools\fetch-ffmpeg.ps1 downloads.
+.deps/
+
 # The scratch directory of the window rendering probes.
 .tmp-probe/
 

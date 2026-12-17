@@ -353,6 +353,26 @@ cargo run -p mobius-platform --example file_agent_check
 （`textDocument/documentHighlight`），那些地方会被点亮。换了词就再问一次；
 服务器说它不做这件事，就一个也不问。
 
+## 括号
+
+光标旁边那个括号，编辑器会照顾它：
+
+- **配上了**：那一对括号都画上框，而且**按种类上不同的颜色**——圆括号一种、方括号
+  一种、花括号一种（VS Code 的 `editorBracketHighlight.foreground1..3`，暗色主题和
+  亮色主题各有一套颜色）。一眼能看出哪一对是配的。
+- **没配上**：那个括号**画成红的**（VS Code 的
+  `editorBracketHighlight.unexpectedBracket.foreground`），底下垫一层淡红。少写一个
+  括号，编辑器当场说一声。
+
+配没配上是**语法树**说的，不是数括号：字符串里的括号、注释里的括号不算，
+`fn main() {` 这种少了一个 `}` 的，`{` 就是红的。
+
+主题里写的颜色算数：VS Code 的主题文件里的 `editorBracketHighlight.*` 直接被读进来，
+写别的颜色也认。
+
+跟 VS Code 有一处不同：VS Code 1.93 以后给**全文**的括号按嵌套层级上色（越往里
+颜色越不一样），我们只给**光标旁那一对**上色——全文着色要改排版管线，是另一片。
+
 ## 文档大纲
 
 `Ctrl+Shift+O` 打开当前文档的大纲：服务器说的符号树（`textDocument/documentSymbol`）
@@ -483,6 +503,23 @@ GitHub Actions 里有一个工作流（`.github/workflows/release.yml`）：
 ## 运行
 
 使用 Rust 1.96 或更新版本。通过 rustup 安装 Rust 时，`rust-toolchain.toml` 会为本项目选用 stable 工具链。
+
+视频解码由 `ffmpeg-next` 在进程内完成，编译前需要 FFmpeg 9.1 的开发包（头文件、导入库与 DLL），并设置 `FFMPEG_DIR` 指向它；运行时要让它的 `bin` 在 `PATH` 中（打包时 DLL 会放在可执行文件旁）。仓库带一个下载 LGPL 共享包的脚本：
+
+```powershell
+$dir = powershell -ExecutionPolicy Bypass -File tools\fetch-ffmpeg.ps1
+$env:FFMPEG_DIR = $dir
+$env:PATH = "$dir\bin;$env:PATH"
+```
+
+`ffmpeg-sys-next` 用 bindgen 从 FFmpeg 的 C 头文件生成 Rust 绑定，这一步需要一个 `libclang.dll`；完整的 LLVM 不需要。机器上没有 LLVM 时，仓库的脚本会从 PyPI 的 `libclang` 包取出这一个 DLL：
+
+```powershell
+$libclang = powershell -ExecutionPolicy Bypass -File tools\fetch-libclang.ps1
+$env:LIBCLANG_PATH = $libclang
+```
+
+已经装了 LLVM 或 Python 的 `libclang` 包时，直接把 `LIBCLANG_PATH` 指向含有 `libclang.dll` 的目录即可。
 
 在 `editor` 项目根目录启动编辑器：
 

@@ -346,7 +346,7 @@ pub(crate) fn push_the_text_of_a_column(
         marks,
         annotations,
         occurrences,
-        matching,
+        bracket,
         folds,
         foldables,
         ..
@@ -430,7 +430,7 @@ pub(crate) fn push_the_text_of_a_column(
             marks: marks.as_slice(),
             annotations: annotations.as_slice(),
             occurrences: occurrences.as_slice(),
-            bracket: matching.as_ref().cloned(),
+            bracket: bracket.as_ref().cloned(),
             ghost,
         },
         measurer,

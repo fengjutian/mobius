@@ -605,9 +605,10 @@ fn the_bracket_next_to_the_caret_is_found() {
 
     assert!(wait_for_syntax(&mut app), "the highlighter answers");
     let pane = &app.panes[front_tab(&app.groups)];
-    let matching = pane.matching.clone().expect("the bracket is found");
+    let bracket = pane.bracket.clone().expect("the bracket is found");
+    let mate = bracket.mate.expect("the bracket has a mate");
     assert_eq!(
-        &text[matching], ")",
+        &text[mate], ")",
         "the bracket that goes with the one next to the caret is found"
     );
 }
@@ -648,15 +649,16 @@ fn the_bracket_next_to_a_caret_that_moved_is_found() {
     let mut matching = None;
     for _ in 0..400 {
         app.pump_syntax();
-        matching = app.panes[front_tab(&app.groups)].matching.clone();
+        matching = app.panes[front_tab(&app.groups)].bracket.clone();
         if matching.is_some() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let matching = matching.expect("the bracket that goes with the one next to the caret is found");
+    let mate = matching.mate.expect("the bracket has a mate");
     assert_eq!(
-        &text[matching], "(",
+        &text[mate], "(",
         "the bracket that goes with the one next to the caret is found"
     );
 }
@@ -677,7 +679,7 @@ fn a_caret_that_is_not_next_to_a_bracket_finds_none() {
     assert!(wait_for_syntax(&mut app), "the highlighter answers");
     let pane = &app.panes[front_tab(&app.groups)];
     assert!(
-        pane.matching.is_none(),
+        pane.bracket.is_none(),
         "a caret that is not next to a bracket has no bracket"
     );
 }

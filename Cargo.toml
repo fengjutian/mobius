@@ -143,6 +143,9 @@ debug = false
 [profile.dev.package.tree-sitter-toml-ng]
 debug = false
 
+[profile.dev.package.ffmpeg-sys-next]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

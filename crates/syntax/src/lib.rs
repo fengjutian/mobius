@@ -30,6 +30,7 @@ use std::ops::Range;
 use mobius_text::{Buffer, BufferChange, BufferVersion};
 use tree_sitter::{InputEdit, Node, Parser, Point, Query, QueryCursor, StreamingIterator, Tree};
 
+pub use brackets::{BracketKind, BracketMatch};
 pub use folding::Foldable;
 pub use highlight::{Highlight, HighlightKind};
 pub use language::{language_of_name, language_of_path};

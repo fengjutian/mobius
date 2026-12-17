@@ -254,7 +254,7 @@ where
         })
         .collect();
 
-    let window = Window::from_colors(&colors);
+    let window = Window::from_colors_of_kind(&colors, kind);
     let text_colors = token_colors(&rules);
     Theme::new(
         id,

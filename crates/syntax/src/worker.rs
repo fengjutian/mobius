@@ -29,7 +29,7 @@ use std::{
 
 use mobius_text::{Buffer, BufferVersion};
 
-use crate::{Foldable, Highlight, HighlightPolicy, LanguageId, Syntax};
+use crate::{BracketMatch, Foldable, Highlight, HighlightPolicy, LanguageId, Syntax};
 
 /// What the window asks the highlighter for.
 enum Job {
@@ -70,11 +70,13 @@ pub struct Outcome {
     pub highlights: Vec<Highlight>,
     /// The document was too big to be highlighted.
     pub degraded: bool,
-    /// The bracket that goes with the one next to the caret.
+    /// The bracket next to the caret, and the one that goes with it.
     ///
     /// There is none when the caret is not next to a bracket, and none when
-    /// the document has no grammar to be read with.
-    pub matching: Option<Range<usize>>,
+    /// the document has no grammar to be read with. The mate of the bracket
+    /// may be missing: a bracket that is alone in the text is a mistake, and
+    /// the editor says so.
+    pub bracket: Option<BracketMatch>,
     /// The regions of the text that can be folded.
     ///
     /// They are the regions that start on a line that is on screen: a region
@@ -275,7 +277,7 @@ impl SyntaxWorker {
                 generation: self.generation,
                 highlights: Vec::new(),
                 degraded: !self.policy.allows(bytes, lines),
-                matching: None,
+                bracket: None,
                 foldables: Vec::new(),
             });
             return;
@@ -395,10 +397,10 @@ fn run(
                     // was just parsed. The tree is kept when the text did not
                     // change, so a caret that moved is answered without
                     // parsing again.
-                    let matching = if degraded {
+                    let bracket = if degraded {
                         None
                     } else {
-                        syntax.matching_bracket(&text, caret)
+                        syntax.bracket_at_the_caret(&text, caret)
                     };
                     // The regions that can be folded come from the same tree:
                     // a region is a node that spans more than one line.
@@ -413,7 +415,7 @@ fn run(
                         generation,
                         highlights,
                         degraded,
-                        matching,
+                        bracket,
                         foldables,
                     });
                 }
@@ -558,8 +560,21 @@ mod tests {
         worker.request(1, text.clone(), 0..text.len(), 4, caret);
 
         let outcome = wait_for(&mut worker);
-        let matching = outcome.matching.expect("a bracket is found");
-        assert_eq!(&text[matching], ")");
+        let bracket = outcome.bracket.expect("a bracket is found");
+        let mate = bracket.mate.expect("the bracket has a mate");
+        assert_eq!(&text[mate], ")");
+    }
+
+    #[test]
+    fn the_worker_says_when_a_bracket_is_alone() {
+        let mut worker = SyntaxWorker::new(Some(lang("rust")));
+        let text = "fn main() {\n".to_owned();
+        let caret = text.find('{').unwrap() + 1;
+        worker.request(1, text.clone(), 0..text.len(), 1, caret);
+
+        let outcome = wait_for(&mut worker);
+        let bracket = outcome.bracket.expect("a bracket is found");
+        assert_eq!(bracket.mate, None, "the bracket has no mate");
     }
 
     #[test]
@@ -570,7 +585,7 @@ mod tests {
 
         let outcome = wait_for(&mut worker);
         assert!(
-            outcome.matching.is_none(),
+            outcome.bracket.is_none(),
             "a caret that is not next to a bracket has no bracket"
         );
     }

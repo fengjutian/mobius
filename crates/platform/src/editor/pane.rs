@@ -16,7 +16,7 @@
 use std::ops::Range;
 
 use mobius_editor_core::Editor;
-use mobius_syntax::{Foldable, Highlight, HighlightPolicy, LanguageId, SyntaxWorker};
+use mobius_syntax::{BracketMatch, Foldable, Highlight, HighlightPolicy, LanguageId, SyntaxWorker};
 use mobius_text::BufferVersion;
 use mobius_workbench::TabId;
 use mobius_workspace::Document;
@@ -74,11 +74,12 @@ pub struct EditorPane {
     /// brackets, and asking about it would copy the whole document for
     /// nothing.
     pub asked: Option<(BufferVersion, Range<usize>, Option<usize>)>,
-    /// The bracket that goes with the one next to the caret.
+    /// The bracket next to the caret, and the one that goes with it.
     ///
     /// It is found on the highlighter's own thread, because the answer is a
-    /// fact about the syntax tree.
-    pub matching: Option<Range<usize>>,
+    /// fact about the syntax tree. The mate of the bracket may be missing: a
+    /// bracket that is alone in the text is a mistake, and the editor says so.
+    pub bracket: Option<BracketMatch>,
     /// The regions of the document that are folded.
     ///
     /// The state of a fold belongs to the file: two columns show two files,
@@ -177,7 +178,7 @@ impl EditorPane {
             document_uri: None,
             server_version: None,
             asked: None,
-            matching: None,
+            bracket: None,
             folds: Folds::default(),
             foldables: Vec::new(),
             crumbs: Vec::new(),
@@ -228,7 +229,7 @@ impl EditorPane {
             document_uri,
             server_version: None,
             asked: None,
-            matching: None,
+            bracket: None,
             folds: Folds::default(),
             foldables: Vec::new(),
             crumbs: Vec::new(),

@@ -32,7 +32,7 @@ pub mod scopes;
 use std::collections::{BTreeMap, HashMap};
 
 use mobius_render::Color;
-use mobius_syntax::HighlightKind;
+use mobius_syntax::{BracketKind, HighlightKind};
 
 /// What kind of theme it is.
 ///
@@ -193,6 +193,20 @@ pub struct Window {
     pub editor_find_match_highlight_background: Color,
     pub editor_bracket_match_background: Color,
     pub editor_bracket_match_border: Color,
+    /// The color of a pair of brackets that are matched with each other.
+    ///
+    /// There is one color for each kind of bracket: the round brackets are
+    /// one color, the square ones another, and the curly ones a third, so
+    /// that the eye can tell at once which pair belongs to which. These are
+    /// the colors of VS Code, under the names VS Code gives them.
+    pub editor_bracket_highlight_foreground_1: Color,
+    pub editor_bracket_highlight_foreground_2: Color,
+    pub editor_bracket_highlight_foreground_3: Color,
+    /// The color of a bracket that has no other half.
+    ///
+    /// A bracket that is alone in the text is a mistake in the text, and the
+    /// editor says so with this color.
+    pub editor_bracket_highlight_unexpected_foreground: Color,
     /// The places of the document that hold the same word as the one at the
     /// caret.
     ///
@@ -518,12 +532,34 @@ fn slot(colors: &BTreeMap<String, Color>, id: &str, fallback: &str, default: Col
 }
 
 impl Window {
+    /// The color of a pair of brackets of this kind.
+    ///
+    /// The round brackets are one color, the square ones another, and the
+    /// curly ones a third, so that the eye can tell at once which pair
+    /// belongs to which.
+    pub fn the_color_of_the_bracket(&self, kind: BracketKind) -> Color {
+        match kind {
+            BracketKind::Round => self.editor_bracket_highlight_foreground_1,
+            BracketKind::Square => self.editor_bracket_highlight_foreground_2,
+            BracketKind::Curly => self.editor_bracket_highlight_foreground_3,
+        }
+    }
+
     /// The colors of the window, out of the colors a theme gives.
     ///
     /// The names are the ids VS Code gives the colors of the window. A few of
     /// them are the editor's own — the editor draws a few things that VS Code
     /// draws in a different way — and those names start with `codeweaver.`.
     pub fn from_colors(colors: &BTreeMap<String, Color>) -> Window {
+        Self::from_colors_of_kind(colors, Kind::Dark)
+    }
+
+    /// The colors of the window, out of the colors a theme gives.
+    ///
+    /// The kind of the theme says which colors the brackets get: VS Code
+    /// gives them one set of colors for a dark theme and another for a light
+    /// one.
+    pub fn from_colors_of_kind(colors: &BTreeMap<String, Color>, kind: Kind) -> Window {
         let mut window = Window::default();
         Self::the_frame_and_the_title_bar(&mut window, colors);
         Self::the_activity_bar(&mut window, colors);
@@ -546,6 +582,7 @@ impl Window {
         Self::the_gutter(&mut window, colors);
         Self::the_kinds_of_file(&mut window, colors);
         Self::the_repository(&mut window, colors);
+        Self::the_brackets_of_the_theme(&mut window, colors, kind);
         window
     }
 
@@ -868,6 +905,77 @@ impl Window {
             "editorBracketMatch.border",
             "editorBracketMatch.background",
             rgb(26, 115, 107),
+        );
+    }
+
+    /// The colors of the brackets.
+    ///
+    /// VS Code gives the colors of the brackets per kind of theme: a dark
+    /// theme gets one set of colors and a light theme another. A theme that
+    /// says a color of its own under the name of VS Code wins.
+    fn the_brackets_of_the_theme(
+        window: &mut Window,
+        colors: &BTreeMap<String, Color>,
+        kind: Kind,
+    ) {
+        let (round, square, curly, unexpected) = match kind {
+            Kind::Dark => (
+                rgb(255, 215, 0),
+                rgb(218, 112, 214),
+                rgb(23, 159, 255),
+                Color {
+                    r: 1.0,
+                    g: 18.0 / 255.0,
+                    b: 18.0 / 255.0,
+                    a: 0.8,
+                },
+            ),
+            Kind::Light => (
+                rgb(4, 49, 250),
+                rgb(49, 147, 49),
+                rgb(123, 56, 20),
+                Color {
+                    r: 1.0,
+                    g: 18.0 / 255.0,
+                    b: 18.0 / 255.0,
+                    a: 0.8,
+                },
+            ),
+            Kind::HighContrast => (
+                rgb(255, 215, 0),
+                rgb(218, 112, 214),
+                rgb(135, 206, 250),
+                Color {
+                    r: 1.0,
+                    g: 50.0 / 255.0,
+                    b: 50.0 / 255.0,
+                    a: 1.0,
+                },
+            ),
+        };
+        window.editor_bracket_highlight_foreground_1 = slot(
+            colors,
+            "editorBracketHighlight.foreground1",
+            "codeweaver.bracketHighlight.foreground1",
+            round,
+        );
+        window.editor_bracket_highlight_foreground_2 = slot(
+            colors,
+            "editorBracketHighlight.foreground2",
+            "codeweaver.bracketHighlight.foreground2",
+            square,
+        );
+        window.editor_bracket_highlight_foreground_3 = slot(
+            colors,
+            "editorBracketHighlight.foreground3",
+            "codeweaver.bracketHighlight.foreground3",
+            curly,
+        );
+        window.editor_bracket_highlight_unexpected_foreground = slot(
+            colors,
+            "editorBracketHighlight.unexpectedBracket.foreground",
+            "codeweaver.bracketHighlight.unexpectedBracket.foreground",
+            unexpected,
         );
     }
 

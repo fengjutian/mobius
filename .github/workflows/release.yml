@@ -1,9 +1,9 @@
 # The package of the editor.
 #
-# The editor is one program: everything it needs is inside the binary, so a
-# package is the binary, the two programs the checks need, and a note that
-# says how to start it. The script under `tools/package.ps1` builds that
-# package.
+# The editor is one program: everything it needs is inside the binary except
+# the FFmpeg DLLs of the video player, so a package is the binary, those DLLs
+# and their licence, the two programs the checks need, and a note that says
+# how to start it. The script under `tools/package.ps1` builds that package.
 #
 # The run happens when a tag of the shape `v0.13.0` is pushed: the tag says
 # which version the package is, and the package is published as a release of
@@ -46,6 +46,15 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: './crates/platform -> target'
+
+      - name: Fetch FFmpeg
+        shell: pwsh
+        run: |
+          $dir = pwsh -File tools/fetch-ffmpeg.ps1
+          "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
+          $libclang = pwsh -File tools/fetch-libclang.ps1
+          "LIBCLANG_PATH=$libclang" >> $env:GITHUB_ENV
 
       # The version comes from the tag, and from the input when the workflow
       # is started by hand.

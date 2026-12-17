@@ -1,10 +1,11 @@
-﻿# Puts the editor into a folder that somebody else can unpack and run.
+# Puts the editor into a folder that somebody else can unpack and run.
 #
 # The editor is one program: the shaders, the fonts, the themes and the
-# translations are all inside the binary. So a package is the binary, the two
-# programs the checks need (the fake language server and the fake debug
-# adapter), and a note that says how to point the editor at a real language
-# server, a real debugger and the real agent endpoint.
+# translations are all inside the binary. So a package is the binary, the
+# FFmpeg DLLs of the video player and their licence, the two programs the
+# checks need (the fake language server and the fake debug adapter), and a
+# note that says how to point the editor at a real language server, a real
+# debugger and the real agent endpoint.
 #
 # Usage:
 #
@@ -84,6 +85,27 @@ foreach ($program in $programs) {
     Copy-Item $binary $stage -Force
 }
 
+# The video player links the shared build of FFmpeg: the DLLs have to travel
+# with the editor, and the license of the LGPL build has to go with them.
+if (-not $env:FFMPEG_DIR) {
+    throw '没有设置 FFMPEG_DIR：先运行 tools\fetch-ffmpeg.ps1 并设置 FFMPEG_DIR'
+}
+$ffmpegBin = Join-Path $env:FFMPEG_DIR 'bin'
+if (-not (Test-Path -LiteralPath $ffmpegBin)) {
+    throw "在 $env:FFMPEG_DIR 里找不到 bin 目录"
+}
+$ffmpegDlls = Get-ChildItem -LiteralPath $ffmpegBin -Filter '*.dll'
+if (-not $ffmpegDlls) {
+    throw "在 $ffmpegBin 里找不到 FFmpeg 的 DLL"
+}
+foreach ($dll in $ffmpegDlls) {
+    Copy-Item $dll.FullName $stage -Force
+}
+$ffmpegLicense = Join-Path $env:FFMPEG_DIR 'LICENSE.txt'
+if (Test-Path -LiteralPath $ffmpegLicense) {
+    Copy-Item $ffmpegLicense (Join-Path $stage 'FFmpeg-LICENSE.txt') -Force
+}
+
 # The note that goes with the program: it says what the editor is and how to
 # point it at the things it talks to. A package without it is a program that
 # nobody knows how to start.
@@ -133,6 +155,7 @@ Agent 端点（ACP）用环境变量指出来：
 
 - fake-lsp-server.exe：假的语言服务器，给检查用，它会说自己会什么。
 - fake-dap-adapter.exe：假的调试适配器，给检查用。
+- avcodec、avformat 等 DLL：FFmpeg 的共享库，视频解码用它（LGPL，见 FFmpeg-LICENSE.txt）。
 
 ## 出了事怎么办
 

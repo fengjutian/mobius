@@ -60,6 +60,15 @@ jobs:
         with:
           workspaces: './crates/platform -> target'
 
+      - name: Fetch FFmpeg
+        shell: pwsh
+        run: |
+          $dir = pwsh -File tools/fetch-ffmpeg.ps1
+          "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
+          $libclang = pwsh -File tools/fetch-libclang.ps1
+          "LIBCLANG_PATH=$libclang" >> $env:GITHUB_ENV
+
       - name: Build the editor
         run: cargo build -p mobius-editor
         env:

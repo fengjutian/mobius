@@ -229,10 +229,10 @@ impl NativeApplication {
         // typing in a big file does not grow with the file.
         if !pane.policy.allows(bytes, lines) {
             pane.asked = Some((version, visible, wanted));
-            let changed = !pane.degraded || !pane.highlights.is_empty() || pane.matching.is_some();
+            let changed = !pane.degraded || !pane.highlights.is_empty() || pane.bracket.is_some();
             pane.degraded = true;
             pane.highlights.clear();
-            pane.matching = None;
+            pane.bracket = None;
             return changed;
         }
 
@@ -250,11 +250,11 @@ impl NativeApplication {
         }
         let changed = outcome.highlights != pane.highlights
             || outcome.degraded != pane.degraded
-            || outcome.matching != pane.matching
+            || outcome.bracket != pane.bracket
             || outcome.foldables != pane.foldables;
         pane.highlights = outcome.highlights;
         pane.degraded = outcome.degraded;
-        pane.matching = outcome.matching;
+        pane.bracket = outcome.bracket;
         pane.foldables = outcome.foldables;
         // The parts the language server knows are foldable are arrows too: a
         // tree that does not see a region is not a reason the region is not
