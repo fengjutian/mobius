@@ -9,8 +9,10 @@ description = "Syntax highlighting for the CodeWeaver editor, with tree-sitter."
 [dependencies]
 mobius-text = { path = "../text" }
 tree-sitter = "0.25"
+tree-sitter-bash = "0.25.1"
 tree-sitter-c = "0.24"
 tree-sitter-cpp = "0.23"
+tree-sitter-css = "0.25.0"
 tree-sitter-go = "0.25"
 tree-sitter-html = "0.23.2"
 tree-sitter-javascript = "0.25"
@@ -18,7 +20,9 @@ tree-sitter-json = "0.24"
 tree-sitter-md = { git = "https://github.com/zed-industries/tree-sitter-markdown", rev = "b596e737286780d7bfa9fcddceaeeb754574b352" }
 tree-sitter-python = "0.25"
 tree-sitter-rust = "0.24"
+tree-sitter-toml-ng = "0.7.0"
 tree-sitter-typescript = "0.23"
+tree-sitter-xml = "0.7.0"
 tree-sitter-yaml = "0.7.2"
 
 # The engine that reads the grammar of an extension.
