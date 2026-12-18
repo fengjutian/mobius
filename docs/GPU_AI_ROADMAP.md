@@ -138,7 +138,7 @@ CODEWEAVER_FRAME_STATS=<path>
 
 - 人：出问题时看 p95、看掉帧分布；
 - 回归脚本：`tools/` 下的窗口级检查读它，断言阶段验收数字；
-- CI：超过红线即失败，与 `text_report` 的 100 MB / 16 ms 门禁同一机制。
+- CI：超过红线即失败，与 `perf/budgets.toml` 的 100 MB / 16 ms 门禁同一机制。
 
 没有这份文件，路线图里的每个数字都只是口号。
 

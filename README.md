@@ -481,6 +481,28 @@ GitHub Actions 里有一个手动触发的工作流（`.github/workflows/window-
 脚本用 `tools/window-layout.ps1` 读它。
 写两遍的数字早晚会对不上——菜单栏是 30px 高，脚本里曾经一个都不知道。
 
+## 一致性台账
+
+与 VS Code 的行为差距和窗口验收进度记在 [一致性台账](docs/parity/ledger.md)：
+每个区域一行，写着状态、开放缺口和最窄的检查命令。台账由
+`tools/parity-ledger-check.ps1` 校验，本节的数字由
+`tools/parity-readme-coverage.ps1` 从台账生成。
+
+<!-- parity:start -->
+一致性工作来自 [一致性台账](docs/parity/ledger.md)：**30 行，其中 3 行已验证**。
+
+| 状态 | 数量 |
+|---|---:|
+| verified | 3 |
+| partial | 0 |
+| open | 26 |
+| deferred | 1 |
+| n/a | 0 |
+| removed | 0 |
+
+> 这一段由 `tools/parity-readme-coverage.ps1` 从台账生成，不要手改。
+<!-- parity:end -->
+
 ## 打包
 
 编辑器是一个程序：着色器、字体、主题和翻译都编进了二进制里，
@@ -541,15 +563,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-性能基准：
+性能基准：预算、噪声余量和门禁命令都在 [`perf/budgets.toml`](perf/budgets.toml)，
+benchmark 和 example 只打印数字，判定由 `tools/perf-gate.ps1` 做。
+`cargo run -p mobius-text --example text_report --release` 仍给出阶段 0 的测量值
+（100 MB 打开 < 3 s、单次编辑 < 16 ms 是它们的预算），门禁是：
 
 ```powershell
-cargo bench -p mobius-text
-cargo run -p mobius-text --example text_report --release
+pwsh -File tools/perf-gate.ps1        # 全部门禁（计时门禁需要安静机器）
+pwsh -File tools/perf-gate.ps1 -Ci    # 只跑 deterministic 门禁，CI 里跑这一组
 ```
-
-`text_report` 按阶段 0 的退出条件（100 MB 打开 < 3 s、单次编辑 < 16 ms）输出
-对照表，超过目标时以非零码退出，可直接用作 CI 门禁。
 
 ## 分层约束
 

@@ -14,6 +14,9 @@
 //! - `highlights`: a frame. The query runs over the text that is on screen,
 //!   not over the whole document.
 //!
+//! The budget of each case lives in `perf/budgets.toml`; `tools/perf-gate.ps1`
+//! reads this table and enforces it. The program only prints the numbers.
+//!
 //! Run with:
 //!
 //! ```powershell
@@ -169,53 +172,6 @@ fn bench_highlights(lines: usize, visible: usize) -> Measurement {
     )
 }
 
-/// The budgets the measurements have to stay inside.
-///
-/// The plan gives a frame 16 ms for the whole round trip from a keystroke to
-/// the picture. The highlighter is a part of that round trip, and it has to
-/// leave room for the rest of it: the layout, the shaping and the drawing
-/// all happen in the same frame.
-///
-/// The warm number is the cost of typing, so it is the tight one. Tree-sitter
-/// walks the old tree to find the place that changed, so the cost of a
-/// keystroke grows with the document: a file of two thousand lines is well
-/// inside a frame, a file of ten thousand lines is not. The budget is set
-/// where the measurement is, so that a change that makes the parse slower
-/// stops the merge; closing the gap with the plan's 16 ms is the job of
-/// parsing in the background, and that is a separate piece of work.
-///
-/// The cold number is the cost of opening a file, which happens once. The
-/// plan allows three seconds for a hundred megabyte file, and ten thousand
-/// lines is far smaller than that.
-///
-/// The last four numbers are the ones V0.4.0 added. The parse moved to a
-/// thread of its own, so the numbers that matter for a frame are the ones the
-/// thread that draws the picture pays:
-///
-/// - `ui_decision` is what that thread does with a file that is too big to be
-///   coloured: the decision whether to parse it at all. It happens on the
-///   way of every keystroke, so it has to be far inside a frame.
-/// - `ui_handoff` is what that thread pays for a file that *is* coloured: the
-///   copy of the text for the other thread. The copy is the only part of the
-///   highlighter that is left on this thread, so it has to fit in a frame.
-/// - `background` is the whole round trip over the channel, parse included.
-///   It is not on the frame's way, so its budget is about the user waiting
-///   for the colours, not about the frame.
-///
-/// The big file is measured twice on purpose: once over the limit, where the
-/// answer has to come back saying "degraded" instead of parsing, and once
-/// under it, where the parse really happens.
-const BUDGETS: &[(&str, f64)] = &[
-    ("parse_cold/10000-lines", 300.0),
-    ("parse_warm/2000-lines", 12.0),
-    ("parse_warm/10000-lines", 35.0),
-    ("highlights/10000-lines/40-visible", 1.0),
-    ("ui_decision/60000-lines", 1.0),
-    ("ui_handoff/20000-lines", 16.0),
-    ("background/60000-lines", 100.0),
-    ("background/20000-lines", 2000.0),
-];
-
 /// The number of lines that fit on the screen.
 const VISIBLE_LINES: usize = 40;
 
@@ -337,28 +293,4 @@ fn main() {
             format!("{:.3} ms", measurement.mean_ms()),
         );
     }
-
-    let mut failures: Vec<String> = Vec::new();
-    for (label, budget) in BUDGETS {
-        let Some(measurement) = measurements.iter().find(|m| m.label == *label) else {
-            failures.push(format!("{label}: not measured"));
-            continue;
-        };
-        let measured = measurement.p95().as_secs_f64() * 1000.0;
-        if measured > *budget {
-            failures.push(format!(
-                "{label}: {measured:.3} ms is over the {budget:.3} ms budget"
-            ));
-        }
-    }
-
-    println!();
-    if failures.is_empty() {
-        println!("every case is inside its budget");
-        return;
-    }
-    for failure in failures {
-        eprintln!("{failure}");
-    }
-    std::process::exit(1);
 }

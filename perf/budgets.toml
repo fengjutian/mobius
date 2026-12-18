@@ -1,0 +1,90 @@
+# Performance budgets for the editor.
+#
+# One file holds every number a gate compares against. The benchmarks and the
+# examples print measurements; `tools/perf-gate.ps1` reads this file, runs the
+# commands below and fails when a measurement is over its budget by more than
+# its noise margin.
+#
+# Fields of a [[gate]]:
+#
+#   id             stable name, shown in the report
+#   kind           "timing": run the command and parse one row of its output
+#                  "test":   run the command and take its exit code
+#   deterministic  true when the verdict does not depend on machine speed.
+#                  Only these gates run in CI (`-Ci`); timing gates run on a
+#                  quiet machine, by hand, before a release or after a hot-path
+#                  change.
+#   command        the command to run from the repository root
+#   case           (timing only) the row of the printed table to read
+#   statistic      (timing only) the column of that row: "measured", "median",
+#                  "p95" or "mean"
+#   budget_ms      the budget in milliseconds
+#   margin         the fraction the measurement may go over the budget before
+#                  the gate fails; it comes from the spread of repeated runs
+#
+# A budget changes only with a measurement: lower one after an improvement with
+# the run that shows it, and say what was bought with the cost when rising one.
+
+[[gate]]
+id = "text-open-100mb"
+kind = "timing"
+deterministic = false
+command = "cargo run --release -p mobius-text --example text_report"
+case = "100mb/open"
+statistic = "measured"
+budget_ms = 3000
+margin = 0.25
+source = "crates/text/examples/text_report.rs"
+notes = "A 100 MB file must open within three seconds without freezing the UI (stage 0 exit criteria)."
+
+[[gate]]
+id = "text-edit-100mb"
+kind = "timing"
+deterministic = false
+command = "cargo run --release -p mobius-text --example text_report"
+case = "100mb/edit"
+statistic = "measured"
+budget_ms = 16
+margin = 0.25
+source = "crates/text/examples/text_report.rs"
+notes = "One keystroke inside a 100 MB file must stay inside a frame."
+
+[[gate]]
+id = "syntax-highlights-10k-40"
+kind = "timing"
+deterministic = false
+command = "cargo bench -p mobius-syntax"
+case = "highlights/10000-lines/40-visible"
+statistic = "p95"
+budget_ms = 1.0
+margin = 0.25
+source = "crates/syntax/benches/highlight.rs"
+notes = "Colouring the text in view on a 10,000-line Rust file is part of the frame budget."
+
+[[gate]]
+id = "platform-layout-warm-10k-40"
+kind = "timing"
+deterministic = false
+command = "cargo bench -p mobius-platform"
+case = "layout_warm/10000-lines/40-visible"
+statistic = "p95"
+budget_ms = 0.5
+margin = 0.25
+source = "crates/platform/benches/editor_frame.rs"
+notes = "Warm layout of the 40 lines in view is what a keystroke pays."
+
+[[gate]]
+id = "layout-measures-only-the-visible-lines"
+kind = "test"
+deterministic = true
+command = "cargo test -p mobius-editor-ui --lib the_layout_measures_only_the_visible_lines"
+source = "crates/ui/src/layout.rs"
+notes = "Counts the measurer calls: a huge document must cost the same as the viewport."
+
+[[gate]]
+id = "long-line-measured-up-to-the-layout-window"
+kind = "test"
+deterministic = true
+command = "cargo test -p mobius-editor-ui --lib a_long_line_is_measured_only_up_to_the_layout_window"
+source = "crates/ui/src/layout.rs"
+notes = "Counts the bytes measured: wrapping one very long line must stop at the viewport."

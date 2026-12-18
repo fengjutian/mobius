@@ -1,5 +1,7 @@
 # 与 VS Code 的实现差距清单
 
+> 状态只在 [一致性台账](parity/ledger.md) 里维护；这份文档保留证据、补法和取舍，不再单独改状态。
+
 工作台视觉、焦点与端到端交互的后续验收见 [工作台体验路线图](WORKBENCH_UX_ROADMAP.md)。
 
 这份清单记的是 **CodeWeaver 相对 VS Code 的实现差距**。

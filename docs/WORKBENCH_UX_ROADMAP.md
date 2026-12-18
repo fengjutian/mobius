@@ -1,5 +1,7 @@
 # Möbius 与 VS Code 工作台体验对比
 
+> 状态只在 [一致性台账](parity/ledger.md) 里维护；这份文档保留验收方法与历史记录。
+
 基线为 Windows 桌面版 Möbius。已有功能和历史修复见 [实现差距清单](VSCODE_PARITY_GAPS.md)。VS Code 的参考行为见 [工作台文档](https://code.visualstudio.com/docs/getstarted/userinterface) 与 [基础编辑文档](https://code.visualstudio.com/docs/editing/codebasics)。视觉、焦点与响应速度需要窗口实测。
 
 | 区域 | 当前基础 | 下一步验收 |

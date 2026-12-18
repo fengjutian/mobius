@@ -74,6 +74,17 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
 
+      # Only the gates whose verdict does not depend on the speed of the
+      # machine run here. The timing gates need a quiet machine and are run by
+      # hand (`pwsh -File tools/perf-gate.ps1`); a shared runner varies by more
+      # than their noise margin.
+      - name: Run the deterministic performance gates
+        shell: pwsh
+        run: pwsh -File tools/perf-gate.ps1 -Ci
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
   # The checks that need no desktop and nothing outside this repository.
   #
   # They are in the pull request on purpose: a check that only runs when
@@ -158,3 +169,24 @@ jobs:
           cargo test --locked
           -p mobius-text -p mobius-editor-core -p mobius-editor-ui
           -p mobius-diff -p mobius-context -p mobius-rpc-framing
+
+  # The parity ledger and the checks that guard it. They need nothing but the
+  # repository, so they run on every push and pull request.
+  parity-ledger:
+    name: The parity ledger and the checks themselves
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The ledger is consistent
+        shell: pwsh
+        run: pwsh -File tools/parity-ledger-check.ps1
+
+      - name: The README coverage block is current
+        shell: pwsh
+        run: pwsh -File tools/parity-readme-coverage.ps1 -Check
+
+      - name: The checks catch planted defects
+        shell: pwsh
+        run: pwsh -File tools/check-selftest.ps1

@@ -597,6 +597,107 @@ mod tests {
     use super::*;
     use crate::measure::MonospaceMeasurer;
 
+    /// Counts what the layout asks the measurer for.
+    ///
+    /// This is the deterministic part of "the layout is built for a viewport":
+    /// the number of calls and the bytes measured depend on what is in view,
+    /// not on how big the document is, and they do not depend on machine speed.
+    struct CountingMeasurer {
+        advance: f32,
+        calls: usize,
+        bytes: usize,
+    }
+
+    impl CountingMeasurer {
+        fn new(advance: f32) -> Self {
+            CountingMeasurer {
+                advance,
+                calls: 0,
+                bytes: 0,
+            }
+        }
+    }
+
+    impl TextMeasurer for CountingMeasurer {
+        fn measure(&mut self, text: &str, font_size: f32) -> LineMetrics {
+            self.calls += 1;
+            self.bytes += text.len();
+            MonospaceMeasurer::new(self.advance).measure(text, font_size)
+        }
+    }
+
+    fn lines(count: usize) -> String {
+        let mut text = String::new();
+        for index in 0..count {
+            text.push_str(&format!("line {index} of the document\n"));
+        }
+        text
+    }
+
+    #[test]
+    fn the_layout_measures_only_the_visible_lines() {
+        let visible = 40;
+        let width = 100_000.0;
+
+        let small_buffer = Buffer::new(lines(100));
+        let mut small = CountingMeasurer::new(10.0);
+        let small_layout = TextLayout::build(
+            &small_buffer,
+            0,
+            visible,
+            width,
+            16.0,
+            20.0,
+            &[],
+            &mut small,
+        );
+
+        let huge_buffer = Buffer::new(lines(100_000));
+        let mut huge = CountingMeasurer::new(10.0);
+        let huge_layout = TextLayout::build(
+            &huge_buffer,
+            0,
+            visible,
+            width,
+            16.0,
+            20.0,
+            &[],
+            &mut huge,
+        );
+
+        assert_eq!(small_layout.lines.len(), visible);
+        assert_eq!(huge_layout.lines.len(), visible);
+        assert_eq!(
+            small.calls, huge.calls,
+            "the measurer is asked once per visible line, not once per line of the file"
+        );
+        assert_eq!(small.calls, visible);
+        assert_eq!(
+            small.bytes, huge.bytes,
+            "the bytes measured do not grow with the file"
+        );
+    }
+
+    #[test]
+    fn a_long_line_is_measured_only_up_to_the_layout_window() {
+        let width = 200.0;
+        let visible = 10;
+
+        let text = "x".repeat(1_000_000);
+        let buffer = Buffer::new(text.as_str());
+        let mut measurer = CountingMeasurer::new(10.0);
+        let layout =
+            TextLayout::build(&buffer, 0, visible, width, 16.0, 20.0, &[], &mut measurer);
+
+        assert_eq!(layout.lines.len(), visible);
+        assert!(
+            measurer.bytes <= 16 * 1024,
+            "the whole line must not be measured: {} bytes where the window is 16 KiB",
+            measurer.bytes
+        );
+        assert_eq!(measurer.calls, 1, "the line is measured in one bounded window");
+    }
+
     fn layout_of(text: &str, width: f32, max_lines: usize) -> TextLayout {
         let buffer = Buffer::new(text);
         let mut measurer = MonospaceMeasurer::new(10.0);

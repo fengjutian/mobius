@@ -28,3 +28,10 @@
 从仓库根目录运行相关包的测试，例如 `cargo test --manifest-path Cargo.toml -p mobius-text`。跨 crate 修改可运行 `cargo test --manifest-path Cargo.toml --workspace` 与 `cargo clippy --manifest-path Cargo.toml --workspace --all-targets`。
 
 保留现有 Rust 格式，避免全仓库格式化。窗口级验收脚本会操作桌面并关闭编辑器进程，在专门的回归轮次串行执行。
+
+## 验收证据
+
+- **修复带失败测试**：先让测试在修复前失败一次，再看它通过；测试名和注释写清它防的是哪一种回归。没有可失败的测试，就不算修好。
+- **对齐状态只写在台账里**：关闭 VS Code 差距时，改 [一致性台账](docs/parity/ledger.md) 的那一行——状态改 `verified`，缺口列写 `—`，最窄检查列填能失败的检查命令；不要只在正文写「已补」。改完运行 `pwsh -File tools/parity-ledger-check.ps1` 和 `pwsh -File tools/parity-readme-coverage.ps1`，README 的覆盖率数字由后一个脚本生成，不要手改。
+- **检查自己要被检查**：新增或修改验证脚本时，在 `tools/check-selftest.ps1` 补一个种入缺陷的用例（必要时为检查加 `-SelfTest` 或可注入的测量文件），证明缺陷存在时它以非零码退出、不存在时通过；运行 `pwsh -File tools/check-selftest.ps1`。
+- **性能数字只有一个来源**：预算写在 `perf/budgets.toml`，不要在 benchmark 里再写一份常量。改热路径要给出同一台机器、同一时段的改前/改后数字。只有 `deterministic = true` 的门禁进 CI；计时门禁在安静机器上运行 `pwsh -File tools/perf-gate.ps1`。
